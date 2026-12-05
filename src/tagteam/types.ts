@@ -1,0 +1,162 @@
+export type FighterId =
+  | 'bodvar'
+  | 'ching-shih'
+  | 'joan'
+  | 'maman-brijit'
+  | 'mephisto'
+  | 'milady'
+  | 'mordred'
+  | 'shango'
+  | 'the-fey-folk'
+  | 'the-golem'
+  | 'the-wild-bunch'
+  | 'wong-fei-hung';
+
+export type SchemeKind =
+  | 'attack_both'
+  | 'partner_power_unleash'
+  | 'partner_heal_6'
+  | 'self_power_2'
+  | 'partner_power_2'
+  | 'poison_halve'
+  | 'direct_4'
+  | 'both_power_1'
+  | 'attack_unleash';
+
+export interface FightCardDef {
+  id: string;
+  fighterId: FighterId;
+  name: string;
+  copies: number;
+  isStartingCard?: boolean;
+  imageUrl: string;
+  tags: (
+    | 'attack'
+    | 'block'
+    | 'heal'
+    | 'power'
+    | 'direct'
+    | 'cancel'
+    | 'special'
+  )[];
+  description: string;
+  flippedDescription?: string; // For Fey Folk Summonings once flipped!
+  instantBonus?: {
+    label: string;
+    healSelf?: number;
+  };
+}
+
+export type HealthTrackIcon =
+  | 'power_1'
+  | 'flip_serpent'
+  | 'unleash_scheme'
+  | 'stop';
+
+export interface FighterDef {
+  id: FighterId;
+  name: string;
+  nickname: string;
+  complexity: number; // 1..5
+  roleTags: [string, string];
+  color: string;
+  maxHp: number;
+  startingPower: number;
+  partnerStartingPowerBonus?: number; // The Wild Bunch gives Partner +1 Power at setup!
+  bio: string;
+  specialSummary: string;
+  portraitUrl: string;
+  boardUrl: string;
+  healthTrackIcons: Record<number, HealthTrackIcon>; // hpSpace -> icon
+  cards: FightCardDef[];
+}
+
+export interface FighterRuntimeState {
+  fighterId: FighterId;
+  hp: number;
+  maxHp: number;
+  power: number; // purple Power Cubes (no upper cap!)
+  // Fighter-specific official mechanics:
+  rage?: number; // Bodvar 0..8
+  isBear?: boolean; // Bodvar transformed into Berserker Bear (15 HP, +3 Power)
+  ships?: number; // Ching Shih 0..20
+  divineVoice?: number; // Joan 0..3 cycle
+  serpentSide?: 'white' | 'black'; // Mephisto starts 'white'
+  schemeBag?: SchemeKind[]; // Milady remaining unplanted schemes (starts 11)
+  plantedSchemes?: SchemeKind[]; // Milady face-down planted schemes
+  aflameTokens: number; // Shango Aflame! tokens ON this fighter (5 = instant KO!)
+  concentrationTokens: number; // Wong Fei-Hung Concentration tokens ON this fighter
+  hasGolemToken?: boolean; // Golem's Presence token currently protecting this fighter
+  hasSheriffToken?: boolean; // Wild Bunch's Sheriff token currently held by this fighter
+  feySprites?: [number, number, number]; // Fey Folk 3 sub-fighters: [3, 4, 5]
+  feySpirits?: number; // Fey Folk Spirit count (starts at 1, max 4)
+}
+
+export interface DeckSlot {
+  uid: string;
+  cardId: string;
+  revealedEver: boolean;
+  flipped?: boolean; // Fey Folk Summoning cards flip upside-down permanently after successful Block!
+}
+
+export interface PendingInstantBonus {
+  playerIndex: 0 | 1;
+  fighterId: FighterId;
+  label: string;
+  healSelf?: number;
+}
+
+export interface TagTeamPlayerState {
+  id: string; // 'p_1' | 'p_2'
+  name: string;
+  isAi: boolean;
+  fighters: [FighterRuntimeState, FighterRuntimeState];
+  activeFighterIndex: 0 | 1;
+  fightDeck: DeckSlot[];
+  buildDeck: string[]; // cardIds
+  buildOptions: string[]; // 3 cardIds drawn during Build! Step
+  buildLocked: boolean;
+  pendingInstantBonus: PendingInstantBonus | null;
+  doubleNextTurn: boolean; // Golem's Reanimation!
+  shangoSupplyAflame: number; // remaining Aflame! tokens (starts 5)
+  wongSupplyConcentration: number; // remaining Concentration tokens (starts 2)
+}
+
+export interface ClashSummary {
+  round: number;
+  turnNumber: number;
+  p1CardId: string;
+  p2CardId: string;
+  p1CardFlipped?: boolean;
+  p2CardFlipped?: boolean;
+  p1FighterId: FighterId;
+  p2FighterId: FighterId;
+  notes: string[];
+}
+
+export interface TagTeamLogEntry {
+  id: string;
+  round: number;
+  category: 'clash' | 'damage' | 'block' | 'bonus' | 'system' | 'ko';
+  message: string;
+}
+
+export interface TagTeamConfig {
+  players: [
+    { name: string; fighterIds: [FighterId, FighterId]; isAi?: boolean },
+    { name: string; fighterIds: [FighterId, FighterId]; isAi?: boolean }
+  ];
+}
+
+export interface TagTeamState {
+  round: number;
+  phase: 'setup_order' | 'fight' | 'build' | 'game_over';
+  fightTurnIndex: number;
+  players: [TagTeamPlayerState, TagTeamPlayerState];
+  lastClash: ClashSummary | null;
+  roundClashes: ClashSummary[];
+  winnerIndex: 0 | 1 | 'draw' | null;
+  winReason: string | null;
+  log: TagTeamLogEntry[];
+  nextUid: number;
+}

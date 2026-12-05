@@ -1,5 +1,5 @@
-import React from 'react';
-import { Flame, Heart, Shield, Skull, Sparkles, Swords, Zap } from 'lucide-react';
+import React, { useState } from 'react';
+import { Sparkles, ZoomIn } from 'lucide-react';
 import { FIGHTERS } from './fighters';
 import { FightCardDef } from './types';
 
@@ -7,184 +7,236 @@ interface FightCardViewProps {
   card: FightCardDef;
   selected?: boolean;
   compact?: boolean;
+  flipped?: boolean;
   badgeText?: string;
   onClick?: () => void;
+  onZoom?: () => void;
 }
 
 export const FightCardView: React.FC<FightCardViewProps> = ({
   card,
   selected,
   compact,
+  flipped,
   badgeText,
   onClick,
+  onZoom,
 }) => {
+  const [imgFailed, setImgFailed] = useState(false);
   const fighter = FIGHTERS[card.fighterId];
+  const width = compact ? 138 : 196;
 
-  const renderTagIcon = (tag: FightCardDef['tags'][number]) => {
-    switch (tag) {
-      case 'attack':
-        return <Swords size={11} color="#f87171" />;
-      case 'block':
-        return <Shield size={11} color="#38bdf8" />;
-      case 'direct':
-        return <Flame size={11} color="#fb923c" />;
-      case 'heal':
-        return <Heart size={11} color="#4ade80" />;
-      case 'power':
-        return <Zap size={11} color="#c084fc" />;
-      case 'counter':
-        return <Sparkles size={11} color="#facc15" />;
-      case 'poison':
-        return <Skull size={11} color="#a855f7" />;
-    }
-  };
+  // If no selection onClick is provided, clicking the entire card enlarges it!
+  const primaryClick = onClick ?? onZoom;
+  const cursorStyle = onClick
+    ? 'pointer'
+    : onZoom
+    ? 'zoom-in'
+    : 'default';
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!onClick}
+    <div
       style={{
-        textAlign: 'left',
-        width: compact ? 156 : 210,
-        minWidth: compact ? 156 : 196,
-        padding: compact ? '7px 8px' : '10px 11px',
-        borderRadius: 11,
-        background: selected
-          ? `linear-gradient(180deg, ${fighter.color}38 0%, #142233 100%)`
-          : 'linear-gradient(180deg, #1b2d42 0%, #111e2d 100%)',
-        border: `2px solid ${
-          selected ? '#fde047' : `${fighter.color}77`
-        }`,
-        boxShadow: selected
-          ? '0 0 18px rgba(250, 204, 21, 0.35)'
-          : '0 6px 16px rgba(0,0,0,0.35)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: compact ? 4 : 6,
-        cursor: onClick ? 'pointer' : 'default',
-        opacity: 1,
-        transition: 'transform 0.14s, border-color 0.14s',
+        position: 'relative',
+        width,
+        minWidth: width,
+        display: 'inline-flex',
       }}
     >
-      {/* Fighter Header Strip */}
-      <div
+      <button
+        type="button"
+        onClick={primaryClick}
+        onDoubleClick={onZoom ? () => onZoom() : undefined}
+        disabled={!primaryClick}
+        title={
+          onZoom && !onClick
+            ? `Click to enlarge ${fighter.name} — ${card.name}`
+            : `${fighter.name} — ${card.name}: ${
+                flipped && card.flippedDescription
+                  ? card.flippedDescription
+                  : card.description
+              }`
+        }
         style={{
+          textAlign: 'left',
+          width: '100%',
+          padding: 0,
+          borderRadius: 11,
+          overflow: 'hidden',
+          background: '#111e2d',
+          border: `2.5px solid ${
+            selected
+              ? '#fde047'
+              : flipped
+              ? '#4ade80'
+              : `${fighter.color}88`
+          }`,
+          boxShadow: selected
+            ? '0 0 20px rgba(250, 204, 21, 0.45)'
+            : '0 6px 16px rgba(0,0,0,0.4)',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 6,
+          flexDirection: 'column',
+          cursor: cursorStyle,
+          opacity: 1,
+          position: 'relative',
+          transition: 'transform 0.14s, border-color 0.14s',
+          transform: selected ? 'translateY(-4px)' : undefined,
         }}
       >
-        <span
-          style={{
-            fontSize: compact ? 10 : 11,
-            fontWeight: 800,
-            textTransform: 'uppercase',
-            letterSpacing: '0.06em',
-            color: fighter.color,
+        {/* Top Floating Badge */}
+        {(badgeText || flipped) && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 6,
+              left: 6,
+              zIndex: 5,
+              display: 'flex',
+              gap: 4,
+            }}
+          >
+            {badgeText && (
+              <span
+                style={{
+                  fontSize: 10,
+                  fontWeight: 800,
+                  padding: '2px 6px',
+                  borderRadius: 5,
+                  background: 'rgba(9, 17, 26, 0.88)',
+                  border: '1px solid rgba(250, 204, 21, 0.6)',
+                  color: '#fde047',
+                }}
+              >
+                {badgeText}
+              </span>
+            )}
+            {flipped && (
+              <span
+                style={{
+                  fontSize: 9.5,
+                  fontWeight: 800,
+                  padding: '2px 6px',
+                  borderRadius: 5,
+                  background: 'rgba(22, 163, 74, 0.92)',
+                  color: '#fff',
+                }}
+              >
+                FLIPPED!
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Official Card Image (with crisp text fallback if offline) */}
+        {!imgFailed ? (
+          <div
+            style={{
+              width: '100%',
+              aspectRatio: '0.715',
+              overflow: 'hidden',
+              background: '#0b131e',
+            }}
+          >
+            <img
+              src={card.imageUrl}
+              alt={`${fighter.name} - ${card.name}`}
+              onError={() => setImgFailed(true)}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                display: 'block',
+                transform: flipped ? 'rotate(180deg)' : undefined,
+              }}
+            />
+          </div>
+        ) : (
+          <div
+            style={{
+              padding: compact ? 8 : 11,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 5,
+              minHeight: compact ? 155 : 220,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 10.5,
+                fontWeight: 800,
+                color: fighter.color,
+                textTransform: 'uppercase',
+              }}
+            >
+              {fighter.name}
+            </div>
+            <div
+              className="font-display"
+              style={{
+                fontSize: compact ? 12 : 14,
+                fontWeight: 700,
+                color: '#fff',
+              }}
+            >
+              {card.name}
+            </div>
+            {card.instantBonus && (
+              <div
+                style={{
+                  fontSize: 10,
+                  color: '#fde047',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 3,
+                }}
+              >
+                <Sparkles size={10} /> {card.instantBonus.label}
+              </div>
+            )}
+            <div
+              style={{
+                fontSize: compact ? 10.5 : 11.5,
+                color: 'var(--text-secondary)',
+                lineHeight: 1.35,
+              }}
+            >
+              {flipped && card.flippedDescription
+                ? card.flippedDescription
+                : card.description}
+            </div>
+          </div>
+        )}
+      </button>
+
+      {/* Corner Zoom Button (shown whenever onZoom is provided alongside an onClick) */}
+      {onZoom && onClick && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onZoom();
           }}
-        >
-          {fighter.name}
-        </span>
-        {badgeText ? (
-          <span
-            style={{
-              fontSize: 9.5,
-              padding: '1px 5px',
-              borderRadius: 4,
-              background: 'rgba(255,255,255,0.1)',
-              color: 'var(--gold-bright)',
-              fontWeight: 700,
-            }}
-          >
-            {badgeText}
-          </span>
-        ) : card.isStarting ? (
-          <span
-            style={{
-              fontSize: 9,
-              padding: '1px 5px',
-              borderRadius: 4,
-              background: 'rgba(148, 179, 209, 0.18)',
-              color: 'var(--text-secondary)',
-              fontWeight: 700,
-            }}
-          >
-            START
-          </span>
-        ) : null}
-      </div>
-
-      {/* Card Title */}
-      <div
-        className="font-display"
-        style={{
-          fontSize: compact ? 12 : 14,
-          fontWeight: 700,
-          color: '#f8fafc',
-          lineHeight: 1.2,
-        }}
-      >
-        {card.name}
-      </div>
-
-      {/* Instant Bonus Banner */}
-      {card.instantBonus && (
-        <div
+          title="Enlarge card"
           style={{
-            padding: '3px 6px',
-            borderRadius: 5,
-            background: 'rgba(250, 204, 21, 0.18)',
-            border: '1px solid rgba(250, 204, 21, 0.45)',
-            fontSize: 10,
-            fontWeight: 700,
+            position: 'absolute',
+            top: 6,
+            right: 6,
+            zIndex: 10,
+            width: 26,
+            height: 26,
+            borderRadius: '50%',
+            background: 'rgba(9, 17, 26, 0.88)',
+            border: '1px solid rgba(250, 204, 21, 0.65)',
             color: '#fde047',
             display: 'flex',
             alignItems: 'center',
-            gap: 4,
+            justifyContent: 'center',
+            cursor: 'zoom-in',
           }}
         >
-          <Sparkles size={11} />
-          <span>{card.instantBonus.label}</span>
-        </div>
+          <ZoomIn size={13} />
+        </button>
       )}
-
-      {/* Tag Chips */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-        {card.tags.map((t) => (
-          <span
-            key={t}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              fontSize: 9.5,
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              padding: '2px 5px',
-              borderRadius: 4,
-              background: 'rgba(8, 15, 24, 0.55)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            {renderTagIcon(t)}
-            {t}
-          </span>
-        ))}
-      </div>
-
-      {/* Rules Text */}
-      <div
-        style={{
-          fontSize: compact ? 10.5 : 11.5,
-          lineHeight: 1.38,
-          color: 'var(--text-secondary)',
-          flex: 1,
-        }}
-      >
-        {card.description}
-      </div>
-    </button>
+    </div>
   );
 };

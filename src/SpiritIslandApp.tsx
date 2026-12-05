@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { MapActionBanner, PendingActionModal } from './components/ActionModal';
+import { ElementIcon } from './components/ElementIcon';
 import { EndGameOverlay, RulesHelpModal } from './components/EndGameOverlay';
 import { IslandMap } from './components/IslandMap';
 import { LandInspector } from './components/LandInspector';
@@ -61,9 +63,11 @@ import {
   updateLobbyMember,
   updateLobbySettings,
 } from './engine/lanSync';
+import { ALL_POWERS, BLIGHT_CARDS, FEAR_CARDS } from './engine/powers';
 import { SPIRITS } from './engine/spirits';
 import {
   BoardId,
+  ElementType,
   GameConfig,
   GameState,
   MovableTokenType,
@@ -87,6 +91,21 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [savedToast, setSavedToast] = useState(false);
   const [selectedPushType, setSelectedPushType] =
     useState<MovableTokenType>('explorer');
+  const [zoomItem, setZoomItem] = useState<
+    | { kind: 'power'; id: string }
+    | { kind: 'fear'; id: string }
+    | { kind: 'blight'; id: string }
+    | null
+  >(null);
+
+  useEffect(() => {
+    if (!zoomItem) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomItem(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomItem]);
 
   const clientIdRef = useRef<string>(getClientId());
   const lastVersionRef = useRef<number>(0);
@@ -555,6 +574,16 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         onNewGame={handleLeaveLobby}
         onSaveGame={handleManualSave}
         onShowHelp={() => setShowHelp(true)}
+        onInspectBlightCard={() => {
+          if (gameState.blightCardId) {
+            setZoomItem({ kind: 'blight', id: gameState.blightCardId });
+          }
+        }}
+        onInspectLastFearCard={() => {
+          const lastFear =
+            gameState.discardedFearCards[gameState.discardedFearCards.length - 1];
+          if (lastFear) setZoomItem({ kind: 'fear', id: lastFear });
+        }}
         savedToast={savedToast}
       />
 
@@ -599,6 +628,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
                   }
                   onFinishGather={() =>
                     mutateShared((s) => finishGatherTokens(s))
+                  }
+                  onInspectFearCard={(fearId) =>
+                    setZoomItem({ kind: 'fear', id: fearId })
                   }
                 />
               )
@@ -653,6 +685,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           if (!canControlPlayer(pid)) return;
           mutateShared((s) => beginUsePower(s, pid, kind, powerId));
         }}
+        onZoomCard={(cid) => setZoomItem({ kind: 'power', id: cid })}
       />
 
       {needsToClaimSeat && (
@@ -756,12 +789,217 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
             mutateShared((s) => chooseRepeatPowerCard(s, cid))
           }
           onSkipRepeat={() => mutateShared((s) => skipRepeatPower(s))}
+          onZoomCard={(cid) => setZoomItem({ kind: 'power', id: cid })}
         />
       )}
 
       <EndGameOverlay state={gameState} onNewGame={handleLeaveLobby} />
 
       <RulesHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+
+      {/* Click-to-Enlarge Official Card Lightbox */}
+      {zoomItem && (() => {
+        const power = zoomItem.kind === 'power' ? ALL_POWERS[zoomItem.id] : null;
+        const fear = zoomItem.kind === 'fear' ? FEAR_CARDS[zoomItem.id] : null;
+        const blight = zoomItem.kind === 'blight' ? BLIGHT_CARDS[zoomItem.id] : null;
+        const imgUrl = power?.imageUrl ?? fear?.imageUrl ?? blight?.imageUrl;
+        const title = power?.name ?? fear?.name ?? blight?.name ?? '';
+
+        return (
+          <div
+            className="modal-backdrop"
+            style={{ zIndex: 120 }}
+            onClick={() => setZoomItem(null)}
+          >
+            <div
+              className="modal-card"
+              style={{
+                maxWidth: 740,
+                padding: 18,
+                display: 'flex',
+                gap: 18,
+                flexWrap: 'wrap',
+                alignItems: 'flex-start',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {imgUrl && (
+                <div
+                  style={{
+                    flex: '0 0 280px',
+                    maxWidth: '100%',
+                    borderRadius: 12,
+                    overflow: 'hidden',
+                    border: '1.5px solid rgba(232, 193, 112, 0.45)',
+                    boxShadow: '0 16px 40px rgba(0,0,0,0.65)',
+                    background: '#09111a',
+                  }}
+                >
+                  <img
+                    src={imgUrl}
+                    alt={title}
+                    style={{ width: '100%', height: 'auto', display: 'block' }}
+                  />
+                </div>
+              )}
+
+              <div style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 800,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.08em',
+                        color:
+                          zoomItem.kind === 'blight'
+                            ? '#fda4af'
+                            : zoomItem.kind === 'fear'
+                            ? '#d8b4fe'
+                            : power?.deck === 'major'
+                            ? '#d8b4fe'
+                            : '#7dd3fc',
+                      }}
+                    >
+                      {zoomItem.kind === 'blight'
+                        ? 'Blighted Island Card'
+                        : zoomItem.kind === 'fear'
+                        ? 'Fear Card'
+                        : power?.deck === 'unique'
+                        ? `Unique Power${power.spiritId ? ` • ${SPIRITS[power.spiritId].name}` : ''}`
+                        : power?.deck === 'major'
+                        ? 'Major Power'
+                        : 'Minor Power'}
+                    </div>
+                    <h2 className="modal-title" style={{ margin: '2px 0 0', fontSize: 22 }}>
+                      {title}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setZoomItem(null)}
+                    aria-label="Close card preview"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+
+                {power && (
+                  <>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="metric-chip" style={{ fontWeight: 700, color: '#fde68a' }}>
+                        Cost: {power.cost} Energy
+                      </span>
+                      <span className={`speed-badge ${power.speed}`}>
+                        {power.speed.toUpperCase()}
+                      </span>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        {power.target.targetDescription}
+                      </span>
+                    </div>
+
+                    {power.elements.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        {power.elements.map((el, i) => (
+                          <ElementIcon key={`${el}_${i}`} element={el} size={16} showLabel />
+                        ))}
+                      </div>
+                    )}
+
+                    <div
+                      className="dash-card-panel"
+                      style={{ padding: 12, fontSize: 13.5, lineHeight: 1.5, color: 'var(--text-primary)' }}
+                    >
+                      {power.description}
+                    </div>
+
+                    {power.threshold && (
+                      <div
+                        className="dash-card-panel"
+                        style={{
+                          padding: 12,
+                          borderColor: 'rgba(232, 193, 112, 0.45)',
+                          background: 'rgba(232, 193, 112, 0.08)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            marginBottom: 6,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: 'var(--gold-bright)',
+                          }}
+                        >
+                          <span>ELEMENTAL THRESHOLD:</span>
+                          {(Object.entries(power.threshold.elements) as [ElementType, number][]).map(
+                            ([el, cnt]) => (
+                              <ElementIcon key={el} element={el} size={13} count={cnt} />
+                            )
+                          )}
+                        </div>
+                        <div style={{ fontSize: 13, lineHeight: 1.45 }}>
+                          {power.threshold.description}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {fear && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {[
+                      { lvl: 1, text: fear.terror1 },
+                      { lvl: 2, text: fear.terror2 },
+                      { lvl: 3, text: fear.terror3 },
+                    ].map(({ lvl, text }) => (
+                      <div
+                        key={lvl}
+                        className="dash-card-panel"
+                        style={{
+                          padding: 10,
+                          borderColor:
+                            gameState.terrorLevel === lvl
+                              ? 'rgba(192, 132, 252, 0.7)'
+                              : undefined,
+                          background:
+                            gameState.terrorLevel === lvl
+                              ? 'rgba(126, 34, 206, 0.2)'
+                              : undefined,
+                        }}
+                      >
+                        <div style={{ fontSize: 11, fontWeight: 800, color: '#d8b4fe', marginBottom: 3 }}>
+                          TERROR LEVEL {lvl} {gameState.terrorLevel === lvl ? '(ACTIVE)' : ''}
+                        </div>
+                        <div style={{ fontSize: 13, lineHeight: 1.4 }}>{text}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {blight && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="dash-card-panel" style={{ padding: 12, borderColor: 'rgba(244, 63, 94, 0.5)' }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#fda4af', marginBottom: 4 }}>
+                        {blight.blightPerPlayer} Blight per Player
+                      </div>
+                      <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>{blight.ongoingText}</div>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ marginTop: 'auto', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Click outside or press <strong>Esc</strong> to close.
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

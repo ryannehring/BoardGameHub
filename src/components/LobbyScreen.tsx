@@ -396,7 +396,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     ? '✓ Selected (Click to Change)'
                     : takenByOther && owner
                     ? `Claimed by ${owner.name}`
-                    : `Choose ${spirit.name.split(' ')[0]}`}
+                    : `Choose ${spirit.id === 'green' ? 'Rampant Green' : spirit.id === 'earth' ? 'Vital Earth' : spirit.name.split(' ')[0]}`}
                 </button>
               </div>
             );

@@ -219,8 +219,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5, color: 'var(--text-muted)' }}>
-              <span className="metric-chip">4 Base Spirits</span>
-              <span className="metric-chip">Boards A–D</span>
+              <span className="metric-chip">6 Official Spirits</span>
+              <span className="metric-chip">36 Minor • 22 Major • 15 Fear</span>
+              <span className="metric-chip">Official Card Art</span>
               <span className="metric-chip">LAN Lobby &amp; Seat Lock</span>
             </div>
 
@@ -279,8 +280,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5, color: 'var(--text-muted)' }}>
-              <span className="metric-chip">8 Fighters • 80 Cards</span>
-              <span className="metric-chip">Secret Build! Step</span>
+              <span className="metric-chip">12 Official Fighters • 120 Cards</span>
+              <span className="metric-chip">Official Card Art</span>
               <span className="metric-chip">LAN 2P / Local / AI</span>
             </div>
 

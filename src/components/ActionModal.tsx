@@ -23,6 +23,7 @@ interface MapActionBannerProps {
   onFinishPush: () => void;
   onGatherOne: (sourceLandId: string, tokenType: MovableTokenType) => void;
   onFinishGather: () => void;
+  onInspectFearCard?: (fearId: string) => void;
 }
 
 export const MapActionBanner: React.FC<MapActionBannerProps> = ({
@@ -36,6 +37,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
   onFinishPush,
   onGatherOne,
   onFinishGather,
+  onInspectFearCard,
 }) => {
   const p = state.pending;
   if (!p) return null;
@@ -172,6 +174,16 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             {p.description} (Click a glowing purple land.)
           </div>
         </div>
+        {onInspectFearCard && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ borderColor: 'rgba(192, 132, 252, 0.5)', color: '#e9d5ff' }}
+            onClick={() => onInspectFearCard(p.fearCardId)}
+          >
+            Inspect Fear Card
+          </button>
+        )}
       </div>
     );
   }
@@ -311,6 +323,7 @@ interface PendingActionModalProps {
   onAutoDamage: () => void;
   onChooseRepeatCard: (cardId: string) => void;
   onSkipRepeat: () => void;
+  onZoomCard?: (cardId: string) => void;
 }
 
 export const PendingActionModal: React.FC<PendingActionModalProps> = ({
@@ -328,6 +341,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   onAutoDamage,
   onChooseRepeatCard,
   onSkipRepeat,
+  onZoomCard,
 }) => {
   const p = state.pending;
   if (!p) return null;
@@ -403,6 +417,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
                 card={ALL_POWERS[cid]}
                 actionLabel="Click to Take"
                 onClick={() => onDraftPowerCard(cid)}
+                onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
               />
             ))}
           </div>
@@ -427,6 +442,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
                 card={ALL_POWERS[cid]}
                 actionLabel="Click to Forget"
                 onClick={() => onForgetPowerCard(cid)}
+                onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
               />
             ))}
           </div>
@@ -452,6 +468,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
                 card={ALL_POWERS[cid]}
                 actionLabel="Click to Reclaim"
                 onClick={() => onSelectReclaimOne(cid)}
+                onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
               />
             ))}
           </div>
@@ -674,6 +691,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
                   card={ALL_POWERS[cid]}
                   actionLabel="Grant Repeat"
                   onClick={() => onChooseRepeatCard(cid)}
+                  onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
                 />
               ))}
             </div>

@@ -4,7 +4,13 @@ import path from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 
 export type GameType = 'spirit-island' | 'tag-team' | 'toy-battle';
-type SpiritId = 'lightning' | 'river' | 'earth' | 'shadows';
+type SpiritId =
+  | 'lightning'
+  | 'river'
+  | 'earth'
+  | 'shadows'
+  | 'thunderspeaker'
+  | 'green';
 type BoardId = 'A' | 'B' | 'C' | 'D';
 
 export interface LobbyMember {

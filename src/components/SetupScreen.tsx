@@ -459,7 +459,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                                 color: sp.color,
                               }}
                             />
-                            {sp.name.split(' ')[0]}
+                            {sp.id === 'green' ? 'Rampant Green' : sp.id === 'earth' ? 'Vital Earth' : sp.name.split(' ')[0]}
                           </button>
                         );
                       })}

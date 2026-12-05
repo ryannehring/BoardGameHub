@@ -23,7 +23,13 @@ export type TerrainType = 'jungle' | 'mountain' | 'sands' | 'wetlands';
 
 export type BoardId = 'A' | 'B' | 'C' | 'D';
 
-export type SpiritId = 'lightning' | 'river' | 'earth' | 'shadows';
+export type SpiritId =
+  | 'lightning'
+  | 'river'
+  | 'earth'
+  | 'shadows'
+  | 'thunderspeaker'
+  | 'green';
 
 export type PowerSpeed = 'fast' | 'slow';
 
@@ -36,11 +42,14 @@ export type LandFilterType =
   | 'coastal'
   | 'inland'
   | 'has_invaders'
+  | 'no_invaders'
   | 'has_town_or_city'
   | 'has_dahan'
   | 'has_blight'
   | 'no_blight'
   | 'jungle_or_sands'
+  | 'jungle_or_wetlands'
+  | 'mountain_or_wetlands'
   | 'wetlands_or_sands'
   | 'mountain_or_jungle';
 
@@ -99,6 +108,8 @@ export interface LandState {
   defend: number;
   skipInvaderActions: boolean;
   dahanInvulnerable: boolean;
+  dahanStrikeSimultaneous?: boolean;
+  preventBlight?: boolean;
 }
 
 export interface TrackSpace {
@@ -139,6 +150,7 @@ export interface PowerCardDef {
   name: string;
   deck: PowerDeckType;
   spiritId?: SpiritId;
+  imageUrl?: string;
   cost: number;
   speed: PowerSpeed;
   elements: ElementType[];
@@ -167,7 +179,7 @@ export interface SpiritDef {
   subtitle: string;
   color: string;
   accentColor: string;
-  complexity: 'Low';
+  complexity: 'Low' | 'Moderate';
   stats: {
     offense: number;
     control: number;
@@ -188,6 +200,7 @@ export interface SpiritDef {
 export interface FearCardDef {
   id: string;
   name: string;
+  imageUrl?: string;
   terror1: string;
   terror2: string;
   terror3: string;
@@ -196,6 +209,7 @@ export interface FearCardDef {
 export interface BlightCardDef {
   id: string;
   name: string;
+  imageUrl?: string;
   blightPerPlayer: number;
   immediateText: string;
   ongoingText: string;
@@ -225,6 +239,7 @@ export interface PlayerState {
   slowAsFastUsed: number;
   giftOfConstancyActive: boolean;
   encompassingWardDefend: number; // +2 defend in all lands with presence
+  bonusRange: number; // from Reaching Grasp (+2 Range)
 }
 
 export type MovableTokenType = 'explorer' | 'town' | 'city' | 'dahan';

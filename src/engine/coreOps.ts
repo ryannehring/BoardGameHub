@@ -152,6 +152,14 @@ export function getEffectiveDefend(state: GameState, land: LandState): number {
       if (p.spiritId === 'earth' && isSacredSite(p, land)) {
         total += 3;
       }
+      // A Spread of Rampant Green: Creeping Jungle Growth
+      if (
+        p.spiritId === 'green' &&
+        (land.terrain === 'jungle' || land.terrain === 'wetlands') &&
+        isSacredSite(p, land)
+      ) {
+        total += 2;
+      }
       // Encompassing Ward
       if (p.encompassingWardDefend > 0) {
         total += p.encompassingWardDefend;
@@ -214,6 +222,8 @@ export function matchesLandFilter(
       return !land.isCoastal;
     case 'has_invaders':
       return land.invaders.length > 0;
+    case 'no_invaders':
+      return land.invaders.length === 0;
     case 'has_town_or_city':
       return land.invaders.some((u) => u.type === 'town' || u.type === 'city');
     case 'has_dahan':
@@ -224,6 +234,10 @@ export function matchesLandFilter(
       return land.blight === 0;
     case 'jungle_or_sands':
       return land.terrain === 'jungle' || land.terrain === 'sands';
+    case 'jungle_or_wetlands':
+      return land.terrain === 'jungle' || land.terrain === 'wetlands';
+    case 'mountain_or_wetlands':
+      return land.terrain === 'mountain' || land.terrain === 'wetlands';
     case 'wetlands_or_sands':
       return land.terrain === 'wetlands' || land.terrain === 'sands';
     case 'mountain_or_jungle':
@@ -237,7 +251,8 @@ export function getValidTargetLands(
   state: GameState,
   player: PlayerState,
   targetDef: PowerTargetDef,
-  useShadowsReach: boolean
+  useShadowsReach: boolean,
+  extraRange = 0
 ): string[] {
   if (targetDef.targetType !== 'land') return [];
 
@@ -259,7 +274,8 @@ export function getValidTargetLands(
     .map((l) => l.id);
 
   if (origins.length === 0) return [];
-  const inRange = getLandsWithinRange(state, origins, Math.max(0, targetDef.range));
+  const effectiveRange = Math.max(0, targetDef.range + (player.bonusRange ?? 0) + extraRange);
+  const inRange = getLandsWithinRange(state, origins, effectiveRange);
   return inRange.filter((id) => matchesLandFilter(state.lands[id], targetDef.landFilter));
 }
 
@@ -524,6 +540,15 @@ export function addBlightToLand(
 ): void {
   const land = state.lands[landId];
   if (!land || state.winner) return;
+
+  if (land.preventBlight) {
+    addLog(
+      state,
+      'power',
+      `Infinite Vitality prevented Blight from being added to ${landId}!`
+    );
+    return;
+  }
 
   const hadBlightBefore = land.blight > 0;
   land.blight += 1;

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { FIGHTER_LIST } from './fighters';
 import {
   commitBuildChoice,
   createTagTeamGame,
   enterBuildPhase,
   isFightRoundFinished,
   resolveNextClash,
+  swapStartingOrder,
 } from './tagTeamEngine';
 
 function makeRng(seed = 7): () => number {
@@ -15,108 +17,143 @@ function makeRng(seed = 7): () => number {
   };
 }
 
-describe('Tag Team Board Game Engine', () => {
-  it('initializes 2-fighter teams with 2-card Fight Decks and 18-card Build Decks', () => {
+describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
+  it('has all 12 official Base Set fighters with exact 10 cards each (120 total)', () => {
+    expect(FIGHTER_LIST).toHaveLength(12);
+    for (const f of FIGHTER_LIST) {
+      const total = f.cards.reduce((sum, c) => sum + c.copies, 0);
+      expect(total).toBe(10);
+      expect(f.cards.some((c) => c.isStartingCard)).toBe(true);
+    }
+  });
+
+  it('sets up Official First Game (Joan & Ching Shih vs Bodvar & Wong Fei-Hung) with exact HP, Power, and 18-card Build Decks', () => {
     const state = createTagTeamGame(
       {
         players: [
-          { name: 'Ryan', fighterIds: ['joan', 'bodvar'] },
-          { name: 'Friend', fighterIds: ['wong', 'chingshih'] },
+          { name: 'P1', fighterIds: ['joan', 'ching-shih'] },
+          { name: 'P2', fighterIds: ['bodvar', 'wong-fei-hung'] },
         ],
       },
       makeRng(1)
     );
 
-    expect(state.round).toBe(1);
-    expect(state.phase).toBe('fight');
+    expect(state.players[0].fighters[0].hp).toBe(18); // Joan
+    expect(state.players[0].fighters[0].power).toBe(1);
+    expect(state.players[0].fighters[1].hp).toBe(14); // Ching Shih
+    expect(state.players[0].fighters[1].power).toBe(2);
+    expect(state.players[1].fighters[0].hp).toBe(11); // Bodvar
+    expect(state.players[1].fighters[0].power).toBe(3);
+    expect(state.players[1].fighters[1].hp).toBe(17); // Wong
+    expect(state.players[1].fighters[1].power).toBe(2);
+
     expect(state.players[0].fightDeck).toHaveLength(2);
     expect(state.players[0].buildDeck).toHaveLength(18);
     expect(state.players[1].fightDeck).toHaveLength(2);
     expect(state.players[1].buildDeck).toHaveLength(18);
-    expect(state.players[0].fighters[0].hp).toBe(12); // Joan
-    expect(state.players[0].fighters[1].power).toBe(3); // Bodvar
+
+    // Swap starting order before Turn 1
+    const orig0 = state.players[0].fightDeck[0].cardId;
+    const swapped = swapStartingOrder(state, 0);
+    expect(swapped.players[0].fightDeck[1].cardId).toBe(orig0);
   });
 
-  it('resolves simultaneous clash with Block + Counter vs Attack accurately', () => {
-    let state = createTagTeamGame(
+  it('resolves official mechanics: Joan Divine Voice, Wild Bunch STOP spaces, Golem Health Track icons, and Maman Brijit Resurrection', () => {
+    // 1. Wild Bunch gives Partner +1 Power at setup and stops at 4 HP when taking 3 damage!
+    let s1 = createTagTeamGame(
       {
         players: [
-          { name: 'P1', fighterIds: ['joan', 'bodvar'] },
-          { name: 'P2', fighterIds: ['wong', 'chingshih'] },
+          { name: 'P1', fighterIds: ['the-wild-bunch', 'joan'] },
+          { name: 'P2', fighterIds: ['bodvar', 'mordred'] },
         ],
       },
       makeRng(2)
     );
+    expect(s1.players[0].fighters[1].power).toBe(2); // Joan 1 + Wild Bunch Partner bonus 1!
+    // Put Bodvar Berserk! (3 dmg) vs Wild Bunch Outlaw Doc (no block)
+    s1.players[0].fightDeck[0] = { uid: 'a', cardId: 'wild_outlaw_doc', revealedEver: false };
+    s1.players[1].fightDeck[0] = { uid: 'b', cardId: 'bodvar_berserk', revealedEver: false };
+    s1 = resolveNextClash(s1);
+    // Wild Bunch took 3 damage from 5 HP, but STOP at 4 HP halts them at 4 HP!
+    expect(s1.players[0].fighters[0].hp).toBe(4);
 
-    // Turn 1: Joan (Banner of Courage: Attack Power 2) vs Wong (Tiger-Crane Stance: Block + Counter 2 Direct Dmg vs Attack!)
-    state = resolveNextClash(state);
-    // Wong blocked Joan's attack -> Wong still full HP (11), Joan took 2 Counter Direct Damage -> 10 HP!
-    expect(state.players[1].fighters[0].hp).toBe(11);
-    expect(state.players[0].fighters[0].hp).toBe(10);
-    expect(state.fightTurnIndex).toBe(1);
-
-    // Turn 2: Bodvar (Axe Cleave: Attack Power 3) vs Ching-Shih (Cutlass & Pistol: Attack Power 2 + 1 Direct Dmg)
-    state = resolveNextClash(state);
-    expect(state.players[1].fighters[1].hp).toBe(11 - 3); // Ching-Shih took 3
-    expect(state.players[0].fighters[1].hp).toBe(13 - 3); // Bodvar took 2 Atk + 1 Direct = 3
-    expect(isFightRoundFinished(state)).toBe(true);
-  });
-
-  it('executes Build! step inserting cards at exact slots without reordering and advances to Round 2', () => {
-    let state = createTagTeamGame(
+    // 2. Golem passing through 20 HP gains +1 Power!
+    let s2 = createTagTeamGame(
       {
         players: [
-          { name: 'P1', fighterIds: ['joan', 'bodvar'] },
-          { name: 'Bot', fighterIds: ['golem', 'milady'], isAi: true },
+          { name: 'P1', fighterIds: ['the-golem', 'joan'] },
+          { name: 'P2', fighterIds: ['bodvar', 'mordred'] },
         ],
       },
       makeRng(3)
     );
+    s2.players[0].fighters[0].hp = 21;
+    s2.players[0].fightDeck[0] = { uid: 'g', cardId: 'golem_fist_clay', revealedEver: false };
+    s2.players[1].fightDeck[0] = { uid: 'b', cardId: 'bodvar_berserk', revealedEver: false };
+    s2 = resolveNextClash(s2);
+    expect(s2.players[0].fighters[0].hp).toBe(18);
+    expect(s2.players[0].fighters[0].power).toBe(2); // 1 start + 1 from passing HP 20!
 
-    state = resolveNextClash(state);
-    state = resolveNextClash(state);
-    state = enterBuildPhase(state);
-
-    expect(state.phase).toBe('build');
-    expect(state.players[0].buildOptions).toHaveLength(3);
-    // AI opponent automatically locked its secret Build choice!
-    expect(state.players[1].buildLocked).toBe(true);
-    expect(state.players[1].fightDeck).toHaveLength(3);
-
-    const origFirst = state.players[0].fightDeck[0].cardId;
-    const origSecond = state.players[0].fightDeck[1].cardId;
-    const pickedCard = state.players[0].buildOptions[0];
-
-    // Insert pickedCard BETWEEN origFirst and origSecond (index 1)
-    state = commitBuildChoice(state, 0, pickedCard, 1);
-
-    expect(state.phase).toBe('fight');
-    expect(state.round).toBe(2);
-    expect(state.players[0].fightDeck.map((s) => s.cardId)).toEqual([
-      origFirst,
-      pickedCard,
-      origSecond,
-    ]);
-    // 18 - 3 drawn + 2 returned to bottom = 17 remaining in buildDeck
-    expect(state.players[0].buildDeck).toHaveLength(17);
-  });
-
-  it('detects KO victory when a fighter drops to 0 HP', () => {
-    let state = createTagTeamGame(
+    // 3. Maman Brijit overkill past both KO spaces (0 and -1 -> -2) resurrects to 16 HP +1 Power!
+    let s3 = createTagTeamGame(
       {
         players: [
-          { name: 'P1', fighterIds: ['bodvar', 'mephisto'] },
-          { name: 'P2', fighterIds: ['milady', 'shango'] },
+          { name: 'P1', fighterIds: ['maman-brijit', 'joan'] },
+          { name: 'P2', fighterIds: ['bodvar', 'mordred'] },
         ],
       },
       makeRng(4)
     );
+    s3.players[0].fighters[0].hp = 1;
+    s3.players[0].fightDeck[0] = { uid: 'm', cardId: 'brijit_soul_embrace', revealedEver: false };
+    s3.players[1].fightDeck[0] = { uid: 'b', cardId: 'bodvar_berserk', revealedEver: false }; // 3 dmg: 1 -> 0 -> -1 -> -2!
+    s3 = resolveNextClash(s3);
+    expect(s3.phase).toBe('fight');
+    expect(s3.players[0].fighters[0].hp).toBe(16);
+    expect(s3.players[0].fighters[0].power).toBe(4); // 2 start + 1 Soul Embrace + 1 Resurrection!
+  });
 
-    // Lower Milady to 2 HP so Bodvar's 3-Power Axe Cleave KOs her on Turn 1
-    state.players[1].fighters[0].hp = 2;
-    state = resolveNextClash(state);
-    expect(state.phase).toBe('game_over');
-    expect(state.winnerIndex).toBe(0);
-    expect(state.winReason).toContain('KNOCKOUT');
+  it('resolves Mephisto Drag You to Hell reverse victory, Shango 5-Aflame KO, and Build! step deck preservation', () => {
+    let s1 = createTagTeamGame(
+      {
+        players: [
+          { name: 'MephistoPlayer', fighterIds: ['mephisto', 'joan'] },
+          { name: 'BodvarPlayer', fighterIds: ['bodvar', 'shango'] },
+        ],
+      },
+      makeRng(5)
+    );
+    s1.players[0].fighters[0].hp = 2;
+    s1.players[0].fightDeck[0] = { uid: 'd', cardId: 'mephisto_drag_hell', revealedEver: false };
+    s1.players[1].fightDeck[0] = { uid: 'b', cardId: 'bodvar_berserk', revealedEver: false };
+    s1 = resolveNextClash(s1);
+    // Mephisto would be KO'd by 3 dmg, so Drag You to Hell reverses it into an instant WIN!
+    expect(s1.phase).toBe('game_over');
+    expect(s1.winnerIndex).toBe(0);
+
+    // Build! step with AI preserves card order and applies deferred Instant Bonus
+    let s2 = createTagTeamGame(
+      {
+        players: [
+          { name: 'P1', fighterIds: ['joan', 'ching-shih'] },
+          { name: 'Bot', fighterIds: ['the-golem', 'mordred'], isAi: true },
+        ],
+      },
+      makeRng(6)
+    );
+    s2 = resolveNextClash(s2);
+    s2 = resolveNextClash(s2);
+    expect(isFightRoundFinished(s2)).toBe(true);
+    s2 = enterBuildPhase(s2);
+    expect(s2.phase).toBe('build');
+    expect(s2.players[1].buildLocked).toBe(true);
+
+    const orig0 = s2.players[0].fightDeck[0].cardId;
+    const orig1 = s2.players[0].fightDeck[1].cardId;
+    const pick = s2.players[0].buildOptions[0];
+    s2 = commitBuildChoice(s2, 0, pick, 1);
+    expect(s2.phase).toBe('fight');
+    expect(s2.round).toBe(2);
+    expect(s2.players[0].fightDeck.map((sl) => sl.cardId)).toEqual([orig0, pick, orig1]);
   });
 });

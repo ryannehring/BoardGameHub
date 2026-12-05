@@ -6,8 +6,11 @@ import {
   checkVictoryDefeat,
   dealDamageToEachInvader,
   destroyInvaderOfType,
+  destroyInvaderUnit,
+  getLandsWithinRange,
   getPlayer,
   getPlayerElements,
+  invaderMaxHp,
   isSacredSite,
   meetsElementThreshold,
   nextUnitId,
@@ -15,7 +18,7 @@ import {
   removeBlightFromLand,
   removeInvaderOfType,
 } from './coreOps';
-import { ALL_POWERS, FEAR_CARDS } from './powers';
+import { ALL_POWERS, FEAR_CARDS, shuffleArray } from './powers';
 import { SPIRITS } from './spirits';
 import {
   GameState,
@@ -91,6 +94,58 @@ function maybeQueueGather(
     onCompleteTag,
   });
   return true;
+}
+
+function queueMinorDraftForPlayer(state: GameState, playerId: string): void {
+  const drawn: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    if (state.minorDeck.length === 0 && state.minorDiscard.length > 0) {
+      state.minorDeck.push(...shuffleArray(state.minorDiscard.splice(0)));
+    }
+    if (state.minorDeck.length > 0) {
+      drawn.push(state.minorDeck.shift()!);
+    }
+  }
+  if (drawn.length > 0) {
+    queuePending(state, {
+      type: 'gain_power_draft',
+      playerId,
+      deck: 'minor',
+      options: drawn,
+    });
+  }
+}
+
+function addOnePresenceFromTrackOrFree(
+  state: GameState,
+  player: PlayerState,
+  landId: string,
+  sourceName: string
+): void {
+  const land = state.lands[landId];
+  if (!land) return;
+  const spirit = SPIRITS[player.spiritId];
+  if (player.playsTrackRevealed < spirit.playsTrack.length) {
+    player.playsTrackRevealed += 1;
+  } else if (player.energyTrackRevealed < spirit.energyTrack.length) {
+    player.energyTrackRevealed += 1;
+  }
+  land.presence[player.id] = (land.presence[player.id] ?? 0) + 1;
+  addLog(
+    state,
+    'power',
+    `${sourceName}: ${player.name} added 1 Presence to ${landId}.`
+  );
+}
+
+function downgradeTopInvader(state: GameState, landId: string): void {
+  const land = state.lands[landId];
+  if (!land) return;
+  if (land.invaders.some((u) => u.type === 'city')) {
+    replaceUnit(state, landId, 'city', 'town');
+  } else if (land.invaders.some((u) => u.type === 'town')) {
+    replaceUnit(state, landId, 'town', 'explorer');
+  }
 }
 
 export function resolvePowerCardOnLand(
@@ -282,10 +337,439 @@ export function resolvePowerCardOnLand(
       );
       break;
     }
+    // Thunderspeaker Uniques
+    case 'manifestation_of_power_and_glory': {
+      addFear(state, 1);
+      const pres = land.presence[player.id] ?? 0;
+      const dmg = land.dahan * pres;
+      if (dmg > 0) {
+        applyDamageOrPrompt(
+          state,
+          player.id,
+          landId,
+          dmg,
+          `Manifestation of Power and Glory (${land.dahan} Dahan × ${pres} Presence)`
+        );
+      }
+      break;
+    }
+    case 'words_of_warning': {
+      land.defend += 3;
+      land.dahanStrikeSimultaneous = true;
+      addLog(
+        state,
+        'power',
+        `Words of Warning: Defend 3 in ${landId}; Dahan strike simultaneously with Ravaging Invaders!`
+      );
+      break;
+    }
+    case 'sudden_ambush': {
+      const queued = maybeQueueGather(
+        state,
+        player.id,
+        landId,
+        ['dahan'],
+        1,
+        'Sudden Ambush: You may Gather 1 Dahan',
+        'sudden_ambush_destroy'
+      );
+      if (!queued) {
+        runPostCallback(state, 'sudden_ambush_destroy', player.id, landId);
+      }
+      break;
+    }
+    case 'voice_of_thunder': {
+      const canFear = land.invaders.length > 0;
+      const canPush = land.dahan > 0;
+      if (canFear && canPush) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Voice of Thunder',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'push_dahan', label: 'Push up to 4 Dahan', detail: 'Move Dahan (and your Presence!) to adjacent lands' },
+            { id: 'fear_2', label: '2 Fear', detail: 'Generate 2 Fear (Invaders are present)' },
+          ],
+          callbackTag: 'voice_of_thunder',
+        });
+      } else if (canFear) {
+        addFear(state, 2);
+        addLog(state, 'power', `Voice of Thunder generated 2 Fear in ${landId}.`);
+      } else if (canPush) {
+        maybeQueuePush(state, player.id, landId, ['dahan'], 4, 'Voice of Thunder: Push up to 4 Dahan');
+      }
+      break;
+    }
+    // A Spread of Rampant Green Uniques
+    case 'overgrow_in_a_night': {
+      const canFear = (land.presence[player.id] ?? 0) > 0 && land.invaders.length > 0;
+      if (canFear) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Overgrow in a Night',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'add_presence', label: 'Add 1 Presence', detail: `Place 1 Presence in ${landId}` },
+            { id: 'fear_3', label: '3 Fear', detail: 'Generate 3 Fear (your Presence & Invaders present)' },
+          ],
+          callbackTag: 'overgrow_in_a_night',
+        });
+      } else {
+        addOnePresenceFromTrackOrFree(state, player, landId, 'Overgrow in a Night');
+      }
+      break;
+    }
+    case 'fields_choked_with_growth': {
+      const hasTown = land.invaders.some((u) => u.type === 'town');
+      const hasDahan = land.dahan > 0;
+      if (hasTown && hasDahan) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Fields Choked with Growth',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'push_town', label: 'Push 1 Town', detail: 'Push 1 Town to an adjacent land' },
+            { id: 'push_dahan', label: 'Push up to 3 Dahan', detail: 'Push Dahan to adjacent lands' },
+          ],
+          callbackTag: 'fields_choked_with_growth',
+        });
+      } else if (hasTown) {
+        maybeQueuePush(state, player.id, landId, ['town'], 1, 'Fields Choked with Growth: Push 1 Town');
+      } else if (hasDahan) {
+        maybeQueuePush(state, player.id, landId, ['dahan'], 3, 'Fields Choked with Growth: Push up to 3 Dahan');
+      }
+      break;
+    }
+    case 'stem_the_flow_of_fresh_water': {
+      const isDry = land.terrain === 'mountain' || land.terrain === 'sands';
+      if (isDry) {
+        const kills = dealDamageToEachInvader(state, landId, 1, ['town', 'city']);
+        addLog(
+          state,
+          'power',
+          `Stem the Flow of Fresh Water dealt 1 Damage to each Town/City in ${landId} (${kills} destroyed).`
+        );
+      } else {
+        const targetUnit =
+          land.invaders.find((u) => u.type === 'town' && u.damage >= 1) ??
+          land.invaders.find((u) => u.type === 'city' && u.damage >= 2) ??
+          land.invaders.find((u) => u.type === 'town' || u.type === 'city');
+        if (targetUnit) {
+          targetUnit.damage += 1;
+          if (targetUnit.damage >= invaderMaxHp(targetUnit.type)) {
+            destroyInvaderUnit(state, landId, targetUnit.id);
+            addLog(state, 'power', `Stem the Flow of Fresh Water destroyed 1 ${targetUnit.type} in ${landId}.`);
+          } else {
+            addLog(state, 'power', `Stem the Flow of Fresh Water dealt 1 Damage to a ${targetUnit.type} in ${landId}.`);
+          }
+        }
+      }
+      break;
+    }
 
-    // === MINOR POWERS ===
+    // === ALL 30 LAND-TARGETING MINOR POWERS ===
+    case 'savage_mawbeasts': {
+      let dmg = 0;
+      if (land.terrain === 'jungle' || land.terrain === 'wetlands') {
+        addFear(state, 1);
+        dmg += 1;
+      }
+      if (thresholdMet) dmg += 1;
+      if (dmg > 0) {
+        applyDamageOrPrompt(state, player.id, landId, dmg, 'Savage Mawbeasts');
+      }
+      break;
+    }
+    case 'voracious_growth': {
+      if (land.blight > 0 && land.invaders.length > 0) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Voracious Growth',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'damage_2', label: '2 Damage', detail: 'Deal 2 Damage to Invaders' },
+            { id: 'remove_blight', label: 'Remove 1 Blight', detail: 'Return 1 Blight to the pool' },
+          ],
+          callbackTag: 'voracious_growth',
+        });
+      } else if (land.blight > 0) {
+        removeBlightFromLand(state, landId);
+      } else {
+        applyDamageOrPrompt(state, player.id, landId, 2, 'Voracious Growth');
+      }
+      break;
+    }
+    case 'rouse_the_trees_and_stones': {
+      applyDamageOrPrompt(state, player.id, landId, 2, 'Rouse the Trees and Stones');
+      maybeQueuePush(
+        state,
+        player.id,
+        landId,
+        ['explorer'],
+        1,
+        'Rouse the Trees and Stones: Push 1 Explorer'
+      );
+      break;
+    }
+    case 'song_of_sanctity': {
+      const expCount = land.invaders.filter((u) => u.type === 'explorer').length;
+      if (expCount === 1) {
+        maybeQueuePush(
+          state,
+          player.id,
+          landId,
+          ['explorer'],
+          expCount,
+          'Song of Sanctity: Push all Explorers'
+        );
+      } else {
+        removeBlightFromLand(state, landId);
+      }
+      break;
+    }
+    case 'uncanny_melting': {
+      if (land.invaders.length > 0) addFear(state, 1);
+      if (land.terrain === 'sands' || land.terrain === 'wetlands') {
+        removeBlightFromLand(state, landId);
+      }
+      break;
+    }
+    case 'shadows_of_the_burning_forest': {
+      addFear(state, 2);
+      if (land.terrain === 'mountain' || land.terrain === 'jungle') {
+        maybeQueuePush(
+          state,
+          player.id,
+          landId,
+          ['explorer'],
+          1,
+          'Shadows of the Burning Forest: Push 1 Explorer'
+        );
+        maybeQueuePush(
+          state,
+          player.id,
+          landId,
+          ['town'],
+          1,
+          'Shadows of the Burning Forest: Push 1 Town'
+        );
+      }
+      break;
+    }
+    case 'steam_vents': {
+      const hasTown = land.invaders.some((u) => u.type === 'town');
+      const hasExp = land.invaders.some((u) => u.type === 'explorer');
+      if (thresholdMet && hasTown) {
+        if (hasExp) {
+          queuePending(state, {
+            type: 'choose_option',
+            playerId: player.id,
+            title: 'Steam Vents (3 Earth Threshold!)',
+            description: `Choose which Invader to destroy in ${landId}:`,
+            landId,
+            options: [
+              { id: 'destroy_town', label: 'Destroy 1 Town', detail: '3 Earth threshold effect (+1 Fear)' },
+              { id: 'destroy_explorer', label: 'Destroy 1 Explorer', detail: 'Base effect' },
+            ],
+            callbackTag: 'steam_vents',
+          });
+        } else {
+          destroyInvaderOfType(state, landId, 'town');
+          addLog(state, 'power', `Steam Vents destroyed 1 Town in ${landId}!`);
+        }
+      } else {
+        const d = destroyInvaderOfType(state, landId, 'explorer');
+        if (d) addLog(state, 'power', `Steam Vents destroyed 1 Explorer in ${landId}.`);
+      }
+      break;
+    }
+    case 'veil_the_nights_hunt': {
+      if (land.invaders.length > 0 && land.dahan > 0) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: "Veil the Night's Hunt",
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            {
+              id: 'dahan_strike',
+              label: `Each Dahan deals 1 Damage (${land.dahan})`,
+              detail: 'Each Dahan deals 1 Damage to a different Invader',
+            },
+            { id: 'push_dahan', label: 'Push up to 3 Dahan', detail: 'Move Dahan to adjacent lands' },
+          ],
+          callbackTag: 'veil_the_nights_hunt',
+        });
+      } else {
+        maybeQueuePush(state, player.id, landId, ['dahan'], 3, "Veil the Night's Hunt: Push up to 3 Dahan");
+      }
+      break;
+    }
+    case 'devouring_ants': {
+      addFear(state, 1);
+      if (land.dahan > 0) {
+        land.dahan -= 1;
+        addLog(state, 'power', `Devouring Ants destroyed 1 Dahan in ${landId}.`);
+      }
+      const dmg = land.terrain === 'jungle' || land.terrain === 'sands' ? 2 : 1;
+      applyDamageOrPrompt(state, player.id, landId, dmg, 'Devouring Ants');
+      break;
+    }
+    case 'dark_and_tangled_woods': {
+      addFear(state, 2);
+      if (land.terrain === 'mountain' || land.terrain === 'jungle') {
+        land.defend += 3;
+        addLog(state, 'power', `Dark and Tangled Woods added Defend 3 in ${landId}.`);
+      }
+      break;
+    }
+    case 'sap_the_strength': {
+      land.defend += 5;
+      addLog(state, 'power', `Sap the Strength added Defend 5 in ${landId}.`);
+      break;
+    }
+    case 'drift_down_into_slumber': {
+      const def = land.terrain === 'jungle' || land.terrain === 'sands' ? 4 : 1;
+      land.defend += def;
+      addLog(state, 'power', `Drift Down into Slumber added Defend ${def} in ${landId}.`);
+      break;
+    }
+    case 'land_of_haunts_and_embers': {
+      const hadBlight = land.blight > 0;
+      addFear(state, hadBlight ? 4 : 2);
+      const pushCount = hadBlight ? 4 : 2;
+      const queued = maybeQueuePush(
+        state,
+        player.id,
+        landId,
+        ['explorer', 'town'],
+        pushCount,
+        `Land of Haunts and Embers: Push up to ${pushCount} Explorers/Towns`,
+        'haunts_add_blight'
+      );
+      if (!queued) {
+        addBlightToLand(state, landId);
+      }
+      break;
+    }
+    case 'natures_resilience': {
+      if (thresholdMet && land.blight > 0) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: "Nature's Resilience (2 Water Threshold!)",
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'defend_6', label: 'Defend 6', detail: 'Add Defend 6 in this land' },
+            { id: 'remove_blight', label: 'Remove 1 Blight', detail: '2 Water threshold effect' },
+          ],
+          callbackTag: 'natures_resilience',
+        });
+      } else {
+        land.defend += 6;
+        addLog(state, 'power', `Nature's Resilience added Defend 6 in ${landId}.`);
+      }
+      break;
+    }
+    case 'visions_of_fiery_doom': {
+      addFear(state, thresholdMet ? 2 : 1);
+      maybeQueuePush(
+        state,
+        player.id,
+        landId,
+        ['explorer', 'town'],
+        1,
+        'Visions of Fiery Doom: Push 1 Explorer or Town'
+      );
+      break;
+    }
+    case 'pull_beneath_the_earth': {
+      const hasPresence = (land.presence[player.id] ?? 0) > 0;
+      const isSandyWet = land.terrain === 'sands' || land.terrain === 'wetlands';
+      let dmg = 0;
+      if (hasPresence) {
+        addFear(state, 1);
+        dmg += 1;
+      }
+      if (isSandyWet) dmg += 1;
+      if (dmg > 0) {
+        applyDamageOrPrompt(state, player.id, landId, dmg, 'Pull Beneath the Hungry Earth');
+      }
+      break;
+    }
+    case 'call_of_the_dahan_ways': {
+      const hasTown = land.invaders.some((u) => u.type === 'town');
+      const hasExp = land.invaders.some((u) => u.type === 'explorer');
+      if (thresholdMet && hasTown) {
+        removeInvaderOfType(state, landId, 'town');
+        land.dahan += 1;
+        addLog(state, 'power', `Call of the Dahan Ways (2 Moon) replaced 1 Town with 1 Dahan in ${landId}!`);
+      } else if (hasExp) {
+        removeInvaderOfType(state, landId, 'explorer');
+        land.dahan += 1;
+        addLog(state, 'power', `Call of the Dahan Ways replaced 1 Explorer with 1 Dahan in ${landId}.`);
+      }
+      break;
+    }
+    case 'call_to_bloodshed': {
+      const canDmg = land.invaders.length > 0 && land.dahan > 0;
+      const canGather = hasMovableInAdjacent(state, land, ['dahan']);
+      if (canDmg && canGather) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Call to Bloodshed',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'damage', label: `${land.dahan} Damage`, detail: '1 Damage per Dahan in target land' },
+            { id: 'gather', label: 'Gather up to 3 Dahan', detail: 'Bring Dahan from adjacent lands' },
+          ],
+          callbackTag: 'call_to_bloodshed',
+        });
+      } else if (canDmg) {
+        applyDamageOrPrompt(state, player.id, landId, land.dahan, 'Call to Bloodshed');
+      } else {
+        maybeQueueGather(state, player.id, landId, ['dahan'], 3, 'Call to Bloodshed: Gather up to 3 Dahan');
+      }
+      break;
+    }
+    case 'call_to_isolation': {
+      const hasInv = land.invaders.some((u) => u.type === 'explorer' || u.type === 'town');
+      if (hasInv && land.dahan > 0) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Call to Isolation',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            {
+              id: 'push_invaders',
+              label: `Push up to ${land.dahan} Explorer/Town`,
+              detail: 'Push 1 Explorer/Town per Dahan',
+            },
+            { id: 'push_dahan', label: 'Push 1 Dahan', detail: 'Move 1 Dahan to an adjacent land' },
+          ],
+          callbackTag: 'call_to_isolation',
+        });
+      } else {
+        maybeQueuePush(state, player.id, landId, ['dahan'], 1, 'Call to Isolation: Push 1 Dahan');
+      }
+      break;
+    }
     case 'call_to_migrate': {
-      maybeQueueGather(
+      const queued = maybeQueueGather(
         state,
         player.id,
         landId,
@@ -294,6 +778,9 @@ export function resolvePowerCardOnLand(
         'Call to Migrate: Gather up to 3 Dahan',
         'call_to_migrate_push'
       );
+      if (!queued) {
+        maybeQueuePush(state, player.id, landId, ['dahan'], 3, 'Call to Migrate: Push up to 3 Dahan');
+      }
       break;
     }
     case 'call_to_tend': {
@@ -312,6 +799,27 @@ export function resolvePowerCardOnLand(
         });
       } else {
         maybeQueuePush(state, player.id, landId, ['dahan'], 3, 'Call to Tend: Push up to 3 Dahan');
+      }
+      break;
+    }
+    case 'quicken_the_earths_struggles': {
+      const hasTownCity = land.invaders.some((u) => u.type === 'town' || u.type === 'city');
+      if (hasTownCity) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: "Quicken the Earth's Struggles",
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'defend_10', label: 'Defend 10', detail: 'Add Defend 10 in this land' },
+            { id: 'damage_tc', label: '1 Damage to each Town/City', detail: 'Weaken or finish every Town and City' },
+          ],
+          callbackTag: 'quicken_the_earths_struggles',
+        });
+      } else {
+        land.defend += 10;
+        addLog(state, 'power', `Quicken the Earth's Struggles added Defend 10 in ${landId}.`);
       }
       break;
     }
@@ -336,43 +844,65 @@ export function resolvePowerCardOnLand(
       }
       break;
     }
-    case 'devouring_ants': {
-      addFear(state, 1);
-      const dmg = land.terrain === 'jungle' || land.terrain === 'sands' ? 2 : 1;
-      applyDamageOrPrompt(state, player.id, landId, dmg, 'Devouring Ants');
-      break;
-    }
-    case 'drift_down_into_slumber': {
-      const def = land.terrain === 'jungle' || land.terrain === 'sands' ? 4 : 1;
-      land.defend += def;
-      addLog(state, 'power', `Drift Down into Slumber added Defend ${def} in ${landId}.`);
-      break;
-    }
     case 'drought': {
-      addFear(state, 3);
       for (let i = 0; i < 3; i++) {
         destroyInvaderOfType(state, landId, 'town');
       }
       dealDamageToEachInvader(state, landId, 1, ['town', 'city']);
       addBlightToLand(state, landId);
+      if (thresholdMet) {
+        const c = destroyInvaderOfType(state, landId, 'city');
+        if (c) addLog(state, 'power', `Drought (3 Sun) destroyed 1 City in ${landId}!`);
+      }
       break;
     }
-    case 'land_of_haunts_and_embers': {
-      const hadBlight = land.blight > 0;
-      addFear(state, hadBlight ? 4 : 2);
-      const pushCount = hadBlight ? 4 : 2;
-      const queued = maybeQueuePush(
+    case 'enticing_splendor': {
+      const canInv = hasMovableInAdjacent(state, land, ['explorer', 'town']);
+      const canDahan = hasMovableInAdjacent(state, land, ['dahan']);
+      if (canInv && canDahan) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Enticing Splendor',
+          description: `Choose what to Gather into ${landId}:`,
+          landId,
+          options: [
+            { id: 'gather_inv', label: 'Gather 1 Explorer/Town', detail: 'Pull 1 Explorer or Town into this land' },
+            { id: 'gather_dahan', label: 'Gather up to 2 Dahan', detail: 'Pull up to 2 Dahan into this land' },
+          ],
+          callbackTag: 'enticing_splendor',
+        });
+      } else if (canInv) {
+        maybeQueueGather(state, player.id, landId, ['explorer', 'town'], 1, 'Enticing Splendor: Gather 1 Explorer/Town');
+      } else if (canDahan) {
+        maybeQueueGather(state, player.id, landId, ['dahan'], 2, 'Enticing Splendor: Gather up to 2 Dahan');
+      }
+      break;
+    }
+    case 'entrancing_apparitions': {
+      land.defend += 2;
+      addLog(state, 'power', `Entrancing Apparitions added Defend 2 in ${landId}.`);
+      if (land.invaders.length === 0) {
+        maybeQueueGather(
+          state,
+          player.id,
+          landId,
+          ['explorer'],
+          2,
+          'Entrancing Apparitions: Gather up to 2 Explorers'
+        );
+      }
+      break;
+    }
+    case 'gnawing_rootbiters': {
+      maybeQueuePush(
         state,
         player.id,
         landId,
-        ['explorer', 'town'],
-        pushCount,
-        `Land of Haunts and Embers: Push up to ${pushCount} Explorers/Towns`,
-        'haunts_add_blight'
+        ['town'],
+        2,
+        'Gnawing Rootbiters: Push up to 2 Towns'
       );
-      if (!queued) {
-        addBlightToLand(state, landId);
-      }
       break;
     }
     case 'lure_of_the_unknown': {
@@ -386,143 +916,50 @@ export function resolvePowerCardOnLand(
       );
       break;
     }
-    case 'natures_resilience': {
-      land.defend += 6;
-      addLog(state, 'power', `Nature's Resilience added Defend 6 in ${landId}.`);
-      if (thresholdMet) {
-        removeBlightFromLand(state, landId);
-      }
-      break;
-    }
-    case 'pull_beneath_the_earth': {
-      const bonus = land.terrain === 'sands' || land.terrain === 'wetlands';
-      addFear(state, bonus ? 2 : 1);
-      applyDamageOrPrompt(
-        state,
-        player.id,
-        landId,
-        bonus ? 2 : 1,
-        'Pull Beneath the Hungry Earth'
-      );
-      break;
-    }
     case 'purifying_flame': {
-      addFear(state, 1);
-      const hadBlight = land.blight > 0;
-      if (hadBlight) removeBlightFromLand(state, landId);
-      applyDamageOrPrompt(
-        state,
-        player.id,
-        landId,
-        hadBlight ? 2 : 1,
-        'Purifying Flame'
-      );
-      break;
-    }
-    case 'quicken_the_earths_struggles': {
-      dealDamageToEachInvader(state, landId, 1);
-      if (land.dahan > 0) {
-        land.defend += 2;
-        addLog(state, 'power', `Defend 2 added to ${landId}.`);
+      const isMtnSands = land.terrain === 'mountain' || land.terrain === 'sands';
+      if (isMtnSands && land.blight > 0 && land.invaders.length > 0) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          title: 'Purifying Flame',
+          description: `Choose effect in ${landId}:`,
+          landId,
+          options: [
+            { id: 'remove_blight', label: 'Remove 1 Blight', detail: 'Mountain/Sands bonus: purify the land' },
+            { id: 'damage', label: `${land.blight} Damage`, detail: '1 Damage per Blight in target land' },
+          ],
+          callbackTag: 'purifying_flame',
+        });
+      } else if (isMtnSands && land.blight > 0) {
+        removeBlightFromLand(state, landId);
+      } else if (land.blight > 0) {
+        applyDamageOrPrompt(state, player.id, landId, land.blight, 'Purifying Flame');
       }
       break;
     }
     case 'rain_of_blood': {
-      const hasTownOrCity = land.invaders.some(
+      const tcCount = land.invaders.filter(
         (u) => u.type === 'town' || u.type === 'city'
-      );
-      const f = hasTownOrCity ? 3 : 2;
+      ).length;
+      const f = tcCount >= 2 ? 3 : 2;
       addFear(state, f);
       addLog(state, 'power', `Rain of Blood generated ${f} Fear.`);
       break;
     }
-    case 'sap_the_strength': {
-      land.defend += 5;
-      addLog(state, 'power', `Sap the Strength added Defend 5 in ${landId}.`);
-      break;
-    }
-    case 'shadows_of_the_burning_forest': {
-      addFear(state, 2);
-      maybeQueuePush(
-        state,
-        player.id,
-        landId,
-        ['explorer'],
-        1,
-        'Shadows of the Burning Forest: Push 1 Explorer'
-      );
-      maybeQueuePush(
-        state,
-        player.id,
-        landId,
-        ['town'],
-        1,
-        'Shadows of the Burning Forest: Push 1 Town'
-      );
-      break;
-    }
-    case 'steam_vents': {
-      addFear(state, 1);
-      const d = destroyInvaderOfType(state, landId, 'explorer');
-      if (d) addLog(state, 'power', `Steam Vents destroyed 1 Explorer in ${landId}.`);
-      break;
-    }
-    case 'visions_of_fiery_doom': {
-      addFear(state, thresholdMet ? 2 : 1);
-      maybeQueuePush(
-        state,
-        player.id,
-        landId,
-        ['explorer', 'town'],
-        1,
-        'Visions of Fiery Doom: Push 1 Explorer or Town'
-      );
-      break;
-    }
 
-    // === MAJOR POWERS ===
+    // === ALL 20 LAND-TARGETING MAJOR POWERS ===
+    case 'accelerated_rot': {
+      addFear(state, 2);
+      const dmg = thresholdMet ? 9 : 4;
+      if (thresholdMet) removeBlightFromLand(state, landId);
+      applyDamageOrPrompt(state, player.id, landId, dmg, 'Accelerated Rot');
+      break;
+    }
     case 'cleansing_floods': {
       const dmg = thresholdMet ? 14 : 4;
       removeBlightFromLand(state, landId);
       applyDamageOrPrompt(state, player.id, landId, dmg, 'Cleansing Floods');
-      break;
-    }
-    case 'dissolve_the_bonds': {
-      if (land.invaders.some((u) => u.type === 'city')) {
-        removeInvaderOfType(state, landId, 'city');
-        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
-        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
-      }
-      if (land.invaders.some((u) => u.type === 'town')) {
-        replaceUnit(state, landId, 'town', 'explorer');
-      }
-      if (land.invaders.some((u) => u.type === 'town')) {
-        removeInvaderOfType(state, landId, 'town');
-        land.dahan += 1;
-      }
-      if (thresholdMet) {
-        maybeQueuePush(
-          state,
-          player.id,
-          landId,
-          ['explorer', 'town'],
-          3,
-          'Dissolve the Bonds: Push up to 3 Explorers/Towns'
-        );
-      }
-      break;
-    }
-    case 'manifest_incarnation': {
-      addFear(state, thresholdMet ? 10 : 6);
-      destroyInvaderOfType(state, landId, 'city');
-      destroyInvaderOfType(state, landId, 'town');
-      dealDamageToEachInvader(state, landId, thresholdMet ? 3 : 1);
-      break;
-    }
-    case 'paralyzing_fright': {
-      addFear(state, thresholdMet ? 8 : 4);
-      land.skipInvaderActions = true;
-      addLog(state, 'power', `Invaders skip all Actions in ${landId} this turn.`);
       break;
     }
     case 'pillar_of_living_flame': {
@@ -551,8 +988,45 @@ export function resolvePowerCardOnLand(
       applyDamageOrPrompt(state, player.id, landId, dmg, 'Poisoned Land');
       break;
     }
+    case 'terrifying_nightmares': {
+      addFear(state, thresholdMet ? 6 : 2);
+      maybeQueuePush(
+        state,
+        player.id,
+        landId,
+        ['explorer', 'town'],
+        4,
+        'Terrifying Nightmares: Push up to 4 Explorers/Towns'
+      );
+      break;
+    }
+    case 'the_trees_and_stones_speak_of_war': {
+      const dCount = land.dahan;
+      if (dCount > 0) {
+        land.defend += dCount * 2;
+        addLog(state, 'power', `The Trees and Stones Speak of War added Defend ${dCount * 2} in ${landId}.`);
+        applyDamageOrPrompt(state, player.id, landId, dCount, 'The Trees and Stones Speak of War');
+      }
+      if (thresholdMet) {
+        maybeQueuePush(
+          state,
+          player.id,
+          landId,
+          ['dahan'],
+          2,
+          'The Trees and Stones Speak of War: Push up to 2 Dahan'
+        );
+      }
+      break;
+    }
+    case 'paralyzing_fright': {
+      addFear(state, thresholdMet ? 8 : 4);
+      land.skipInvaderActions = true;
+      addLog(state, 'power', `Invaders skip all Actions in ${landId} this turn.`);
+      break;
+    }
     case 'talons_of_lightning': {
-      addFear(state, thresholdMet ? 5 : 3);
+      addFear(state, 3);
       applyDamageOrPrompt(state, player.id, landId, 5, 'Talons of Lightning');
       if (thresholdMet) {
         for (const adjId of land.adjacentLandIds) {
@@ -564,16 +1038,40 @@ export function resolvePowerCardOnLand(
       }
       break;
     }
-    case 'terrifying_nightmares': {
-      addFear(state, thresholdMet ? 6 : 2);
-      maybeQueuePush(
-        state,
-        player.id,
-        landId,
-        ['explorer', 'town'],
-        4,
-        'Terrifying Nightmares: Push up to 4 Explorers/Towns'
+    case 'the_jungle_hungers': {
+      const ids = land.invaders
+        .filter((u) => u.type === 'explorer' || u.type === 'town')
+        .map((u) => u.id);
+      for (const id of ids) destroyInvaderUnit(state, landId, id);
+      if (thresholdMet) {
+        destroyInvaderOfType(state, landId, 'city');
+        addLog(state, 'power', `The Jungle Hungers (Threshold) spared Dahan and devoured a City in ${landId}!`);
+      } else {
+        land.dahan = 0;
+        addLog(state, 'power', `The Jungle Hungers devoured all Explorers, Towns, and Dahan in ${landId}.`);
+      }
+      break;
+    }
+    case 'the_land_thrashes_in_furious_pain': {
+      const adjBlight = land.adjacentLandIds.reduce(
+        (sum, id) => sum + (state.lands[id]?.blight ?? 0),
+        0
       );
+      const dmg = land.blight * 2 + adjBlight;
+      applyDamageOrPrompt(state, player.id, landId, dmg, 'The Land Thrashes in Furious Pain');
+      if (thresholdMet) {
+        for (const adjId of land.adjacentLandIds) {
+          if (state.lands[adjId]?.invaders.length > 0) {
+            applyDamageOrPrompt(
+              state,
+              player.id,
+              adjId,
+              2,
+              `The Land Thrashes (Adjacent ${adjId})`
+            );
+          }
+        }
+      }
       break;
     }
     case 'tsunami': {
@@ -598,24 +1096,141 @@ export function resolvePowerCardOnLand(
       }
       break;
     }
+    case 'vigor_of_the_breaking_dawn': {
+      const dmg = land.dahan * 2 + (thresholdMet ? 2 : 0);
+      if (thresholdMet) land.defend += 4;
+      applyDamageOrPrompt(state, player.id, landId, dmg, 'Vigor of the Breaking Dawn');
+      if (thresholdMet) {
+        maybeQueuePush(
+          state,
+          player.id,
+          landId,
+          ['dahan'],
+          2,
+          'Vigor of the Breaking Dawn: Push up to 2 Dahan'
+        );
+      }
+      break;
+    }
     case 'vengeance_of_the_dead': {
       addFear(state, thresholdMet ? 5 : 3);
       const dmg = (land.dahan + land.blight) * 2 + (thresholdMet ? 3 : 0);
       applyDamageOrPrompt(state, player.id, landId, dmg, 'Vengeance of the Dead');
       break;
     }
-    case 'vigor_of_the_breaking_dawn': {
-      const dmg = land.dahan * 2 + (thresholdMet ? 2 : 0);
-      if (thresholdMet) land.defend += 4;
-      applyDamageOrPrompt(state, player.id, landId, dmg, 'Vigor of the Breaking Dawn');
-      maybeQueuePush(
+    case 'wrap_in_wings_of_sunlight': {
+      land.defend += 5;
+      addLog(state, 'power', `Wrap in Wings of Sunlight added Defend 5 in ${landId}.`);
+      if (thresholdMet) {
+        const queued = maybeQueueGather(
+          state,
+          player.id,
+          landId,
+          ['dahan'],
+          3,
+          'Wrap in Wings of Sunlight: Gather up to 3 Dahan',
+          'wrap_wings_push'
+        );
+        if (!queued) {
+          maybeQueuePush(state, player.id, landId, ['dahan'], 5, 'Wrap in Wings of Sunlight: Push up to 5 Dahan');
+        }
+      } else {
+        maybeQueuePush(state, player.id, landId, ['dahan'], 5, 'Wrap in Wings of Sunlight: Push up to 5 Dahan');
+      }
+      break;
+    }
+    case 'blazing_renewal': {
+      land.presence[player.id] = (land.presence[player.id] ?? 0) + 2;
+      addLog(state, 'power', `Blazing Renewal added 2 Presence of ${player.name} to ${landId}!`);
+      const kills = dealDamageToEachInvader(state, landId, 2, ['town', 'city']);
+      addLog(state, 'power', `Blazing Renewal dealt 2 Damage to each Town/City in ${landId} (${kills} destroyed).`);
+      if (thresholdMet) {
+        applyDamageOrPrompt(state, player.id, landId, 4, 'Blazing Renewal (Threshold)');
+      }
+      break;
+    }
+    case 'winds_of_rust_and_atrophy': {
+      const reps = thresholdMet ? 2 : 1;
+      for (let r = 0; r < reps; r++) {
+        addFear(state, 1);
+        land.defend += 6;
+        downgradeTopInvader(state, landId);
+      }
+      addLog(
         state,
-        player.id,
-        landId,
-        ['dahan'],
-        2,
-        'Vigor of the Breaking Dawn: Push up to 2 Dahan'
+        'power',
+        `Winds of Rust and Atrophy granted ${reps} Fear & Defend ${6 * reps} in ${landId}.`
       );
+      break;
+    }
+    case 'indomitable_claim': {
+      addOnePresenceFromTrackOrFree(state, player, landId, 'Indomitable Claim');
+      land.defend += 20;
+      addLog(state, 'power', `Indomitable Claim fortified ${landId} with Defend 20!`);
+      if (thresholdMet) {
+        if (land.invaders.length > 0) addFear(state, 3);
+        land.skipInvaderActions = true;
+        addLog(state, 'power', `Indomitable Claim (Threshold): Invaders skip all Actions in ${landId}!`);
+      }
+      break;
+    }
+    case 'mists_of_oblivion': {
+      const beforeTC = land.invaders.filter((u) => u.type === 'town' || u.type === 'city').length;
+      dealDamageToEachInvader(state, landId, 1);
+      const afterTC = land.invaders.filter((u) => u.type === 'town' || u.type === 'city').length;
+      const bonusFear = Math.min(4, Math.max(0, beforeTC - afterTC));
+      if (bonusFear > 0) {
+        addFear(state, bonusFear);
+        addLog(state, 'power', `Mists of Oblivion generated +${bonusFear} extra Fear from destroyed Towns/Cities!`);
+      }
+      if (thresholdMet) {
+        applyDamageOrPrompt(state, player.id, landId, 3, 'Mists of Oblivion (Threshold)');
+      }
+      break;
+    }
+    case 'infinite_vitality': {
+      land.dahanInvulnerable = true;
+      land.preventBlight = true;
+      addLog(
+        state,
+        'power',
+        `Infinite Vitality shields ${landId}: Dahan take no damage and all Blight additions are prevented this turn!`
+      );
+      if (thresholdMet) {
+        if (!removeBlightFromLand(state, landId)) {
+          const adjBlighted = land.adjacentLandIds.find((id) => state.lands[id]?.blight > 0);
+          if (adjBlighted) removeBlightFromLand(state, adjBlighted);
+        }
+      }
+      break;
+    }
+    case 'dissolve_the_bonds': {
+      if (land.invaders.some((u) => u.type === 'city')) {
+        removeInvaderOfType(state, landId, 'city');
+        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
+        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
+      }
+      if (land.invaders.some((u) => u.type === 'town')) {
+        replaceUnit(state, landId, 'town', 'explorer');
+      }
+      if (land.dahan > 0) {
+        land.dahan -= 1;
+        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
+      }
+      if (thresholdMet) {
+        applyDamageOrPrompt(state, player.id, landId, 2, 'Dissolve the Bonds (Threshold)');
+      }
+      const expCount = land.invaders.filter((u) => u.type === 'explorer').length;
+      if (expCount > 0) {
+        maybeQueuePush(
+          state,
+          player.id,
+          landId,
+          ['explorer'],
+          expCount,
+          'Dissolve the Bonds: Push all Explorers'
+        );
+      }
       break;
     }
   }
@@ -657,6 +1272,29 @@ export function resolvePowerCardOnSpirit(
       addLog(state, 'power', `${target.name} gained ${gain} Energy from Boon of Vigor.`);
       break;
     }
+    case 'gift_of_proliferation': {
+      const spirit = SPIRITS[target.spiritId];
+      const canEnergy = target.energyTrackRevealed < spirit.energyTrack.length;
+      const canPlays = target.playsTrackRevealed < spirit.playsTrack.length;
+      if (!canEnergy && !canPlays) {
+        addLog(state, 'power', `${target.name} has no Presence remaining on tracks to place.`);
+        break;
+      }
+      const origins = Object.values(state.lands)
+        .filter((l) => (l.presence[target.id] ?? 0) > 0)
+        .map((l) => l.id);
+      const validLandIds = getLandsWithinRange(state, origins, 1);
+      if (validLandIds.length > 0) {
+        queuePending(state, {
+          type: 'place_presence',
+          playerId: target.id,
+          range: 1,
+          selectedTrack: canPlays ? 'plays' : 'energy',
+          validLandIds,
+        });
+      }
+      break;
+    }
     case 'elemental_boon': {
       queuePending(state, {
         type: 'choose_elements',
@@ -664,7 +1302,7 @@ export function resolvePowerCardOnSpirit(
         targetPlayerId: target.id,
         count: 3,
         chosen: [],
-        title: `Elemental Boon: Pick 3 different Elements for ${target.name}`,
+        title: `Elemental Boon: Pick 3 different Elements for ${target.name}${caster.id !== target.id ? ` (and ${caster.name})` : ''}`,
       });
       break;
     }
@@ -680,21 +1318,51 @@ export function resolvePowerCardOnSpirit(
     case 'gift_of_constancy': {
       target.energy += 2;
       target.giftOfConstancyActive = true;
+      if (caster.id !== target.id) {
+        caster.giftOfConstancyActive = true;
+      }
       addLog(
         state,
         'power',
-        `${target.name} gained 2 Energy and will Reclaim 1 played card at end of turn.`
+        `${target.name} gained 2 Energy and will Reclaim 1 played card at end of turn${caster.id !== target.id ? ` (${caster.name} will also Reclaim 1)` : ''}.`
       );
       break;
     }
+    case 'gift_of_living_energy': {
+      const sacredSites = Object.values(state.lands).filter((l) => isSacredSite(caster, l)).length;
+      let gain = 1;
+      if (caster.id !== target.id) gain += 1;
+      if (sacredSites >= 2) gain += 1;
+      target.energy += gain;
+      addLog(state, 'power', `${target.name} gained +${gain} Energy from Gift of Living Energy.`);
+      break;
+    }
+    case 'gift_of_power': {
+      queueMinorDraftForPlayer(state, target.id);
+      break;
+    }
+    case 'reaching_grasp': {
+      target.bonusRange += 2;
+      addLog(state, 'power', `${target.name} gained +2 Range with all Powers this turn!`);
+      break;
+    }
+    case 'entwined_power': {
+      caster.bonusRange += 2;
+      if (thresholdMet) {
+        caster.energy += 3;
+        if (target.id !== caster.id) target.energy += 3;
+        addLog(state, 'power', `Entwined Power (Threshold): Spirits gained +3 Energy!`);
+      }
+      queueMinorDraftForPlayer(state, target.id);
+      break;
+    }
     case 'powerstorm': {
-      const energyGain = thresholdMet ? 6 : 3;
-      const repeats = thresholdMet ? 3 : 2;
-      target.energy += energyGain;
+      const repeats = thresholdMet ? 3 : 1;
+      target.energy += 3;
       addLog(
         state,
         'power',
-        `Powerstorm granted ${target.name} +${energyGain} Energy and up to ${repeats} Power Repeats!`
+        `Powerstorm granted ${target.name} +3 Energy and up to ${repeats} Power Repeat(s)!`
       );
       if (target.played.length > 0) {
         queuePending(state, {
@@ -823,6 +1491,61 @@ export function resolveInnatePower(
     if (!queued && postTag) {
       runPostCallback(state, postTag, player.id, targetId);
     }
+  } else if (spirit.innate.id === 'innate_lead_furious_assault') {
+    const land = state.lands[targetId];
+    if (!land) return;
+    addLog(
+      state,
+      'power',
+      `${player.name} unleashes Lead the Furious Assault (Tier ${maxTier + 1}) on ${targetId}!`
+    );
+    const townsToDestroy = Math.floor(land.dahan / 2);
+    for (let i = 0; i < townsToDestroy; i++) {
+      destroyInvaderOfType(state, targetId, 'town');
+    }
+    if (maxTier >= 1) {
+      const citiesToDestroy = Math.floor(land.dahan / 3);
+      for (let i = 0; i < citiesToDestroy; i++) {
+        destroyInvaderOfType(state, targetId, 'city');
+      }
+    }
+    if (maxTier >= 2) {
+      maybeQueuePush(
+        state,
+        player.id,
+        targetId,
+        ['dahan'],
+        4,
+        'Lead the Furious Assault: Push up to 4 Dahan'
+      );
+    }
+  } else if (spirit.innate.id === 'innate_creepers_tear') {
+    const land = state.lands[targetId];
+    if (!land) return;
+    addLog(
+      state,
+      'power',
+      `${player.name} unleashes Creepers Tear into Mortar (Tier ${maxTier + 1}) on ${targetId}!`
+    );
+    const tcUnits = land.invaders.filter((u) => u.type === 'town' || u.type === 'city');
+    if (maxTier === 0) {
+      if (tcUnits.length > 0) {
+        const u = tcUnits[0];
+        u.damage += 1;
+        if (u.damage >= invaderMaxHp(u.type)) destroyInvaderUnit(state, targetId, u.id);
+      }
+    } else if (maxTier === 1) {
+      if (tcUnits.length >= 2) {
+        dealDamageToEachInvader(state, targetId, 1, ['town', 'city']);
+      } else if (tcUnits.length === 1) {
+        const u = tcUnits[0];
+        u.damage += 2;
+        if (u.damage >= invaderMaxHp(u.type)) destroyInvaderUnit(state, targetId, u.id);
+      }
+    } else {
+      addFear(state, 1);
+      applyDamageOrPrompt(state, player.id, targetId, 4, 'Creepers Tear into Mortar');
+    }
   }
 
   checkVictoryDefeat(state);
@@ -874,6 +1597,18 @@ export function runPostCallback(
       }
       break;
     }
+    case 'sudden_ambush_destroy': {
+      let killed = 0;
+      for (let i = 0; i < land.dahan; i++) {
+        if (destroyInvaderOfType(state, landId, 'explorer')) {
+          killed += 1;
+        }
+      }
+      if (killed > 0) {
+        addLog(state, 'power', `Sudden Ambush: Dahan destroyed ${killed} Explorer(s) in ${landId}!`);
+      }
+      break;
+    }
     case 'call_to_migrate_push': {
       maybeQueuePush(
         state,
@@ -882,6 +1617,17 @@ export function runPostCallback(
         ['dahan'],
         3,
         'Call to Migrate: Push up to 3 Dahan'
+      );
+      break;
+    }
+    case 'wrap_wings_push': {
+      maybeQueuePush(
+        state,
+        playerId,
+        landId,
+        ['dahan'],
+        5,
+        'Wrap in Wings of Sunlight: Push up to 5 Dahan'
       );
       break;
     }
@@ -927,6 +1673,9 @@ export function resolveChooseOption(
   playerId: string,
   landId?: string
 ): void {
+  const player = getPlayer(state, playerId);
+  const land = landId ? state.lands[landId] : undefined;
+
   if (callbackTag === 'crops_wither' && landId) {
     if (optionId === 'city_to_town') replaceUnit(state, landId, 'city', 'town');
     else replaceUnit(state, landId, 'town', 'explorer');
@@ -942,6 +1691,138 @@ export function resolveChooseOption(
     } else {
       addFear(state, 2);
       addLog(state, 'power', 'Delusions of Danger generated 2 Fear.');
+    }
+  } else if (callbackTag === 'voice_of_thunder' && landId) {
+    if (optionId === 'push_dahan') {
+      maybeQueuePush(state, playerId, landId, ['dahan'], 4, 'Voice of Thunder: Push up to 4 Dahan');
+    } else {
+      addFear(state, 2);
+      addLog(state, 'power', `Voice of Thunder generated 2 Fear in ${landId}.`);
+    }
+  } else if (callbackTag === 'overgrow_in_a_night' && landId) {
+    if (optionId === 'add_presence') {
+      addOnePresenceFromTrackOrFree(state, player, landId, 'Overgrow in a Night');
+    } else {
+      addFear(state, 3);
+      addLog(state, 'power', `Overgrow in a Night generated 3 Fear in ${landId}.`);
+    }
+  } else if (callbackTag === 'fields_choked_with_growth' && landId) {
+    if (optionId === 'push_town') {
+      maybeQueuePush(state, playerId, landId, ['town'], 1, 'Fields Choked with Growth: Push 1 Town');
+    } else {
+      maybeQueuePush(state, playerId, landId, ['dahan'], 3, 'Fields Choked with Growth: Push up to 3 Dahan');
+    }
+  } else if (callbackTag === 'voracious_growth' && landId) {
+    if (optionId === 'remove_blight') {
+      removeBlightFromLand(state, landId);
+    } else {
+      applyDamageOrPrompt(state, playerId, landId, 2, 'Voracious Growth');
+    }
+  } else if (callbackTag === 'steam_vents' && landId) {
+    if (optionId === 'destroy_town') {
+      destroyInvaderOfType(state, landId, 'town');
+      addLog(state, 'power', `Steam Vents destroyed 1 Town in ${landId}!`);
+    } else {
+      destroyInvaderOfType(state, landId, 'explorer');
+      addLog(state, 'power', `Steam Vents destroyed 1 Explorer in ${landId}.`);
+    }
+  } else if (callbackTag === 'veil_the_nights_hunt' && landId && land) {
+    if (optionId === 'dahan_strike') {
+      const targets = [...land.invaders].slice(0, land.dahan);
+      let kills = 0;
+      for (const u of targets) {
+        u.damage += 1;
+        if (u.damage >= invaderMaxHp(u.type)) {
+          destroyInvaderUnit(state, landId, u.id);
+          kills += 1;
+        }
+      }
+      addLog(
+        state,
+        'power',
+        `Veil the Night's Hunt: ${targets.length} Dahan dealt 1 Damage each (${kills} destroyed).`
+      );
+    } else {
+      maybeQueuePush(state, playerId, landId, ['dahan'], 3, "Veil the Night's Hunt: Push up to 3 Dahan");
+    }
+  } else if (callbackTag === 'natures_resilience' && landId && land) {
+    if (optionId === 'remove_blight') {
+      removeBlightFromLand(state, landId);
+    } else {
+      land.defend += 6;
+      addLog(state, 'power', `Nature's Resilience added Defend 6 in ${landId}.`);
+    }
+  } else if (callbackTag === 'call_to_bloodshed' && landId && land) {
+    if (optionId === 'damage') {
+      applyDamageOrPrompt(state, playerId, landId, land.dahan, 'Call to Bloodshed');
+    } else {
+      maybeQueueGather(state, playerId, landId, ['dahan'], 3, 'Call to Bloodshed: Gather up to 3 Dahan');
+    }
+  } else if (callbackTag === 'call_to_isolation' && landId && land) {
+    if (optionId === 'push_invaders') {
+      maybeQueuePush(
+        state,
+        playerId,
+        landId,
+        ['explorer', 'town'],
+        land.dahan,
+        `Call to Isolation: Push up to ${land.dahan} Explorer/Town`
+      );
+    } else {
+      maybeQueuePush(state, playerId, landId, ['dahan'], 1, 'Call to Isolation: Push 1 Dahan');
+    }
+  } else if (callbackTag === 'quicken_the_earths_struggles' && landId && land) {
+    if (optionId === 'defend_10') {
+      land.defend += 10;
+      addLog(state, 'power', `Quicken the Earth's Struggles added Defend 10 in ${landId}.`);
+    } else {
+      const kills = dealDamageToEachInvader(state, landId, 1, ['town', 'city']);
+      addLog(
+        state,
+        'power',
+        `Quicken the Earth's Struggles dealt 1 Damage to each Town/City in ${landId} (${kills} destroyed).`
+      );
+    }
+  } else if (callbackTag === 'enticing_splendor' && landId) {
+    if (optionId === 'gather_inv') {
+      maybeQueueGather(state, playerId, landId, ['explorer', 'town'], 1, 'Enticing Splendor: Gather 1 Explorer/Town');
+    } else {
+      maybeQueueGather(state, playerId, landId, ['dahan'], 2, 'Enticing Splendor: Gather up to 2 Dahan');
+    }
+  } else if (callbackTag === 'purifying_flame' && landId && land) {
+    if (optionId === 'remove_blight') {
+      removeBlightFromLand(state, landId);
+    } else {
+      applyDamageOrPrompt(state, playerId, landId, land.blight, 'Purifying Flame');
+    }
+  } else if (callbackTag === 'memory_fades_choice') {
+    if (optionId === 'forget_card') {
+      queuePending(
+        state,
+        {
+          type: 'forget_power',
+          playerId,
+          reason: `Memory Fades to Dust: ${player.name} must Forget 1 Power Card.`,
+        },
+        true
+      );
+    } else {
+      const valid = Object.values(state.lands)
+        .filter((l) => (l.presence[playerId] ?? 0) > 0)
+        .map((l) => l.id);
+      if (valid.length > 0) {
+        queuePending(
+          state,
+          {
+            type: 'destroy_presence',
+            playerId,
+            validLandIds: valid,
+            reason: `Memory Fades to Dust: ${player.name} must destroy 1 Presence.`,
+            remainingPlayerIds: [],
+          },
+          true
+        );
+      }
     }
   }
 }
@@ -961,12 +1842,11 @@ function replaceUnit(
   }
 }
 
-// === FEAR CARD RESOLUTION ===
+// === ALL 15 OFFICIAL BASEGAME FEAR CARD RESOLVERS ===
 export function resolveNextFearCard(
   state: GameState,
   fearIds: string[]
 ): boolean {
-  // Returns true if an interactive choice was queued (pause Invader Phase until resolved)
   const queue = [...fearIds];
   while (queue.length > 0) {
     const fearId = queue.shift()!;
@@ -999,18 +1879,26 @@ export function resolveNextFearCard(
         break;
       }
       case 'belief_takes_root': {
-        const def = tl === 1 ? 2 : tl === 2 ? 3 : 4;
+        const def = tl === 3 ? 3 : 2;
         for (const l of allLands) {
           if (Object.values(l.presence).some((c) => c > 0)) {
             l.defend += def;
           }
         }
-        if (tl === 3) {
+        if (tl === 2) {
+          for (const p of state.players) {
+            const bonus = allLands.filter((l) => isSacredSite(p, l) && l.invaders.length > 0).length;
+            if (bonus > 0) {
+              p.energy += bonus;
+              addLog(state, 'fear', `${p.name} gained +${bonus} Energy from Belief Takes Root.`);
+            }
+          }
+        } else if (tl === 3) {
           const valid = allLands
             .filter(
               (l) =>
                 Object.values(l.presence).some((c) => c > 0) &&
-                l.invaders.some((u) => u.type === 'explorer')
+                l.invaders.some((u) => u.type === 'explorer' || u.type === 'town')
             )
             .map((l) => l.id);
           if (valid.length > 0) {
@@ -1019,9 +1907,9 @@ export function resolveNextFearCard(
               fearCardId: fearId,
               terrorLevel: tl,
               title: `${card.name} (Terror III)`,
-              description: 'Choose a land with Presence to Remove 1 Explorer.',
+              description: text,
               validLandIds: valid,
-              effectKey: 'remove_explorer',
+              effectKey: 'emigration_2',
               remainingFearIds: queue,
             });
             return true;
@@ -1029,14 +1917,33 @@ export function resolveNextFearCard(
         }
         break;
       }
+      case 'dahan_enheartened': {
+        const valid = allLands
+          .filter((l) =>
+            tl === 1 ? l.invaders.length > 0 : l.invaders.length > 0 || l.dahan > 0
+          )
+          .map((l) => l.id);
+        if (valid.length > 0) {
+          queuePending(state, {
+            type: 'choose_fear_land',
+            fearCardId: fearId,
+            terrorLevel: tl,
+            title: `${card.name} (Terror ${tl})`,
+            description: text,
+            validLandIds: valid,
+            effectKey: `dahan_enheartened_${tl}`,
+            remainingFearIds: queue,
+          });
+          return true;
+        }
+        break;
+      }
       case 'dahan_on_their_guard': {
-        const mult = tl === 1 ? 1 : 2;
         for (const l of allLands) {
           if (l.dahan > 0) {
-            l.defend += l.dahan * mult;
-            if (tl === 3 && l.invaders.length > 0) {
-              dealDamageToEachInvader(state, l.id, 1);
-            }
+            if (tl === 1) l.defend += l.dahan;
+            else if (tl === 2) l.defend += 1 + l.dahan;
+            else l.defend += l.dahan * 2;
           }
         }
         break;
@@ -1062,7 +1969,7 @@ export function resolveNextFearCard(
       }
       case 'emigration_accelerates': {
         const valid = allLands
-          .filter((l) => l.isCoastal && l.invaders.length > 0)
+          .filter((l) => (tl < 3 ? l.isCoastal : true) && l.invaders.length > 0)
           .map((l) => l.id);
         if (valid.length > 0) {
           queuePending(state, {
@@ -1072,7 +1979,7 @@ export function resolveNextFearCard(
             title: `${card.name} (Terror ${tl})`,
             description: text,
             validLandIds: valid,
-            effectKey: `emigration_${tl}`,
+            effectKey: tl === 1 ? 'emigration_1' : 'emigration_2',
             remainingFearIds: queue,
           });
           return true;
@@ -1086,7 +1993,7 @@ export function resolveNextFearCard(
             if (tl === 1) {
               return (
                 state.players.some((p) => isSacredSite(p, l)) &&
-                l.invaders.some((u) => u.type === 'explorer')
+                l.invaders.some((u) => u.type === 'explorer' || u.type === 'town')
               );
             }
             return Object.values(l.presence).some((c) => c > 0);
@@ -1100,7 +2007,7 @@ export function resolveNextFearCard(
             title: `${card.name} (Terror ${tl})`,
             description: text,
             validLandIds: valid,
-            effectKey: `unseen_${tl}`,
+            effectKey: tl < 3 ? 'unseen_2' : 'unseen_3',
             remainingFearIds: queue,
           });
           return true;
@@ -1108,18 +2015,24 @@ export function resolveNextFearCard(
         break;
       }
       case 'isolation': {
-        const valid = allLands.map((l) => l.id);
-        queuePending(state, {
-          type: 'choose_fear_land',
-          fearCardId: fearId,
-          terrorLevel: tl,
-          title: `${card.name} (Terror ${tl})`,
-          description: text,
-          validLandIds: valid,
-          effectKey: `isolation_${tl}`,
-          remainingFearIds: queue,
-        });
-        return true;
+        const maxInv = tl === 1 ? 1 : 2;
+        const valid = allLands
+          .filter((l) => l.invaders.length > 0 && l.invaders.length <= maxInv)
+          .map((l) => l.id);
+        if (valid.length > 0) {
+          queuePending(state, {
+            type: 'choose_fear_land',
+            fearCardId: fearId,
+            terrorLevel: tl,
+            title: `${card.name} (Terror ${tl})`,
+            description: text,
+            validLandIds: valid,
+            effectKey: tl < 3 ? 'emigration_2' : 'unseen_3',
+            remainingFearIds: queue,
+          });
+          return true;
+        }
+        break;
       }
       case 'overseas_trade_seems_safer': {
         const def = tl === 1 ? 3 : tl === 2 ? 6 : 9;
@@ -1132,7 +2045,9 @@ export function resolveNextFearCard(
         break;
       }
       case 'retreat': {
-        const valid = allLands.filter((l) => l.invaders.length > 0).map((l) => l.id);
+        const valid = allLands
+          .filter((l) => (tl < 3 ? !l.isCoastal : true) && l.invaders.length > 0)
+          .map((l) => l.id);
         if (valid.length > 0) {
           queuePending(state, {
             type: 'choose_fear_land',
@@ -1149,43 +2064,36 @@ export function resolveNextFearCard(
         break;
       }
       case 'scapegoats': {
-        const valid = allLands
-          .filter((l) => {
-            if (tl === 1) {
-              return (
-                l.invaders.some((u) => u.type === 'town') &&
-                l.invaders.some((u) => u.type === 'explorer')
-              );
+        for (const l of allLands) {
+          const towns = l.invaders.filter((u) => u.type === 'town').length;
+          const cities = l.invaders.filter((u) => u.type === 'city').length;
+          if (tl === 1) {
+            for (let i = 0; i < towns; i++) destroyInvaderOfType(state, l.id, 'explorer');
+          } else if (tl === 2) {
+            for (let i = 0; i < towns + cities * 2; i++) destroyInvaderOfType(state, l.id, 'explorer');
+          } else {
+            if (towns + cities > 0) {
+              while (destroyInvaderOfType(state, l.id, 'explorer')) {
+                // destroy all explorers
+              }
             }
-            if (tl === 2) {
-              return l.invaders.some((u) => u.type === 'town' || u.type === 'city');
-            }
-            return l.invaders.some((u) => u.type === 'city');
-          })
-          .map((l) => l.id);
-        if (valid.length > 0) {
-          queuePending(state, {
-            type: 'choose_fear_land',
-            fearCardId: fearId,
-            terrorLevel: tl,
-            title: `${card.name} (Terror ${tl})`,
-            description: text,
-            validLandIds: valid,
-            effectKey: `scapegoats_${tl}`,
-            remainingFearIds: queue,
-          });
-          return true;
+            for (let i = 0; i < cities; i++) destroyInvaderOfType(state, l.id, 'town');
+          }
         }
         break;
       }
       case 'seek_safety': {
-        const def = tl === 1 ? 2 : 4;
-        for (const l of allLands) {
-          if (!l.isCoastal) l.defend += def;
-        }
-        if (tl === 3) {
+        if (tl < 3) {
+          const def = tl === 1 ? 2 : 4;
+          for (const l of allLands) {
+            if (!l.isCoastal) l.defend += def;
+          }
+        } else {
           const valid = allLands
-            .filter((l) => !l.isCoastal && l.invaders.some((u) => u.type === 'explorer'))
+            .filter(
+              (l) =>
+                l.invaders.length > 0 && !l.invaders.some((u) => u.type === 'city')
+            )
             .map((l) => l.id);
           if (valid.length > 0) {
             queuePending(state, {
@@ -1193,9 +2101,9 @@ export function resolveNextFearCard(
               fearCardId: fearId,
               terrorLevel: tl,
               title: `${card.name} (Terror III)`,
-              description: 'Choose an Inland land to Remove 1 Explorer.',
+              description: text,
               validLandIds: valid,
-              effectKey: 'remove_explorer',
+              effectKey: 'retreat_3',
               remainingFearIds: queue,
             });
             return true;
@@ -1204,17 +2112,53 @@ export function resolveNextFearCard(
         break;
       }
       case 'tall_tales_of_savagery': {
-        const gain = tl === 1 ? 1 : 2;
-        for (const p of state.players) p.energy += gain;
-        if (tl === 1) {
-          for (const l of allLands) {
-            if (l.dahan >= 2) l.defend += 2;
+        if (tl < 3) {
+          const valid = allLands
+            .filter((l) => l.dahan > 0 && l.invaders.length > 0)
+            .map((l) => l.id);
+          if (valid.length > 0) {
+            queuePending(state, {
+              type: 'choose_fear_land',
+              fearCardId: fearId,
+              terrorLevel: tl,
+              title: `${card.name} (Terror ${tl})`,
+              description: text,
+              validLandIds: valid,
+              effectKey: tl === 1 ? 'remove_explorer' : 'tall_tales_2',
+              remainingFearIds: queue,
+            });
+            return true;
           }
         } else {
-          const targetType = tl === 2 ? 'explorer' : 'town';
+          for (const l of allLands) {
+            if (l.dahan > 0) {
+              if (!removeInvaderOfType(state, l.id, 'town')) {
+                removeInvaderOfType(state, l.id, 'explorer');
+                removeInvaderOfType(state, l.id, 'explorer');
+              }
+            }
+            if (l.dahan >= 2) {
+              removeInvaderOfType(state, l.id, 'city');
+            }
+          }
+        }
+        break;
+      }
+      case 'trade_suffers': {
+        if (tl === 1) {
+          for (const l of allLands) {
+            if (l.invaders.some((u) => u.type === 'city')) {
+              l.skipInvaderActions = true;
+            }
+          }
+        } else {
           const valid = allLands
             .filter(
-              (l) => l.dahan > 0 && l.invaders.some((u) => u.type === targetType)
+              (l) =>
+                l.isCoastal &&
+                l.invaders.some((u) =>
+                  tl === 2 ? u.type === 'town' : u.type === 'town' || u.type === 'city'
+                )
             )
             .map((l) => l.id);
           if (valid.length > 0) {
@@ -1225,11 +2169,30 @@ export function resolveNextFearCard(
               title: `${card.name} (Terror ${tl})`,
               description: text,
               validLandIds: valid,
-              effectKey: tl === 2 ? 'remove_explorer' : 'remove_town',
+              effectKey: tl === 2 ? 'trade_suffers_2' : 'trade_suffers_3',
               remainingFearIds: queue,
             });
             return true;
           }
+        }
+        break;
+      }
+      case 'wary_of_the_interior': {
+        const valid = allLands
+          .filter((l) => (tl < 3 ? !l.isCoastal : true) && l.invaders.length > 0)
+          .map((l) => l.id);
+        if (valid.length > 0) {
+          queuePending(state, {
+            type: 'choose_fear_land',
+            fearCardId: fearId,
+            terrorLevel: tl,
+            title: `${card.name} (Terror ${tl})`,
+            description: text,
+            validLandIds: valid,
+            effectKey: tl === 1 ? 'emigration_1' : 'emigration_2',
+            remainingFearIds: queue,
+          });
+          return true;
         }
         break;
       }
@@ -1253,6 +2216,12 @@ export function applyFearLandEffect(
     case 'remove_town':
       removeInvaderOfType(state, landId, 'town');
       break;
+    case 'tall_tales_2':
+      if (!removeInvaderOfType(state, landId, 'town')) {
+        removeInvaderOfType(state, landId, 'explorer');
+        removeInvaderOfType(state, landId, 'explorer');
+      }
+      break;
     case 'dahan_raid_1':
       applyDamageOrPrompt(state, state.players[0].id, landId, 1, 'Dahan Raid');
       break;
@@ -1262,6 +2231,44 @@ export function applyFearLandEffect(
     case 'dahan_raid_3':
       applyDamageOrPrompt(state, state.players[0].id, landId, land.dahan * 2, 'Dahan Raid');
       break;
+    case 'dahan_enheartened_1': {
+      const adj = land.adjacentLandIds.find((id) => state.lands[id]?.dahan > 0);
+      if (adj) {
+        state.lands[adj].dahan -= 1;
+        land.dahan += 1;
+      } else if (land.dahan > 0) {
+        land.defend += 2;
+      }
+      break;
+    }
+    case 'dahan_enheartened_2': {
+      let moved = 0;
+      for (const adjId of land.adjacentLandIds) {
+        while (moved < 2 && state.lands[adjId]?.dahan > 0) {
+          state.lands[adjId].dahan -= 1;
+          land.dahan += 1;
+          moved++;
+        }
+      }
+      if (land.dahan > 0) {
+        applyDamageOrPrompt(state, state.players[0].id, landId, 1, 'Dahan Enheartened');
+      }
+      break;
+    }
+    case 'dahan_enheartened_3': {
+      let moved = 0;
+      for (const adjId of land.adjacentLandIds) {
+        while (moved < 2 && state.lands[adjId]?.dahan > 0) {
+          state.lands[adjId].dahan -= 1;
+          land.dahan += 1;
+          moved++;
+        }
+      }
+      if (land.dahan > 0) {
+        applyDamageOrPrompt(state, state.players[0].id, landId, land.dahan, 'Dahan Enheartened');
+      }
+      break;
+    }
     case 'emigration_1':
       removeInvaderOfType(state, landId, 'explorer');
       break;
@@ -1272,9 +2279,6 @@ export function applyFearLandEffect(
       break;
     case 'emigration_3':
       removeInvaderOfType(state, landId, 'town');
-      removeInvaderOfType(state, landId, 'explorer');
-      break;
-    case 'unseen_1':
       removeInvaderOfType(state, landId, 'explorer');
       break;
     case 'unseen_2':
@@ -1289,38 +2293,24 @@ export function applyFearLandEffect(
         }
       }
       break;
-    case 'isolation_1':
-      land.defend += 2;
-      break;
-    case 'isolation_2':
-      land.skipInvaderActions = true;
-      break;
-    case 'isolation_3':
-      land.skipInvaderActions = true;
-      removeInvaderOfType(state, landId, 'explorer');
-      break;
     case 'retreat_1':
       removeInvaderOfType(state, landId, 'explorer');
       break;
     case 'retreat_2':
-      removeInvaderOfType(state, landId, 'explorer');
+      if (!removeInvaderOfType(state, landId, 'town')) {
+        removeInvaderOfType(state, landId, 'explorer');
+      }
       removeInvaderOfType(state, landId, 'explorer');
       break;
     case 'retreat_3':
       removeInvaderOfType(state, landId, 'town');
       removeInvaderOfType(state, landId, 'explorer');
       break;
-    case 'scapegoats_1':
-      destroyInvaderOfType(state, landId, 'explorer');
+    case 'trade_suffers_2':
+      replaceUnit(state, landId, 'town', 'explorer');
       break;
-    case 'scapegoats_2':
-      destroyInvaderOfType(state, landId, 'town');
-      break;
-    case 'scapegoats_3':
-      if (!destroyInvaderOfType(state, landId, 'city')) {
-        destroyInvaderOfType(state, landId, 'town');
-        destroyInvaderOfType(state, landId, 'town');
-      }
+    case 'trade_suffers_3':
+      downgradeTopInvader(state, landId);
       break;
   }
 

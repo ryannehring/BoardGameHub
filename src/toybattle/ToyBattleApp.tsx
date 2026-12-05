@@ -861,7 +861,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       : null;
 
   // Highlighted target bases on SVG map
-  const validBaseSet = useMemo(() => {
+  const validBaseSet = (() => {
     if (!canActNow) return new Set<string>();
     if (state.pending?.type === 'jumbo_discard') {
       return new Set(state.pending.validTargetBaseIds);
@@ -870,12 +870,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       return new Set(getValidTargetBaseIds(state, currIdx, selectedTile));
     }
     return new Set<string>();
-  }, [canActNow, state, currIdx, selectedTile]);
+  })();
 
   // Unique edges list for SVG rendering
-  const edges = useMemo(() => {
+  const edges = (() => {
     const seen = new Set<string>();
-    const list: { a: typeof terrain.bases[0]; b: typeof terrain.bases[0] }[] = [];
+    const list: { a: (typeof terrain.bases)[0]; b: (typeof terrain.bases)[0] }[] = [];
     const map = new Map(terrain.bases.map((b) => [b.id, b]));
     for (const base of terrain.bases) {
       for (const nbId of base.neighbors) {
@@ -887,7 +887,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       }
     }
     return list;
-  }, [terrain]);
+  })();
 
   const handleBaseClick = (baseId: string) => {
     if (!canActNow) return;

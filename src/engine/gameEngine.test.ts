@@ -16,12 +16,22 @@ import {
   createGame,
   draftPowerCard,
   placePresenceOnLand,
+  pushOneToken,
+  selectChooseOption,
   selectPresenceTrack,
   stepInvaderPhase,
   togglePlayCard,
   togglePlayerReady,
   toggleShadowsReach,
 } from './gameEngine';
+import {
+  ALL_POWERS,
+  BLIGHT_CARDS,
+  FEAR_CARDS,
+  MAJOR_POWERS,
+  MINOR_POWERS,
+} from './powers';
+import { SPIRIT_LIST, UNIQUE_POWERS } from './spirits';
 
 // Deterministic RNG for tests
 function makeRng(seed = 42): () => number {
@@ -218,5 +228,125 @@ describe('Spirit Island Game Engine', () => {
     addFear(afterCascade, 4 * 9);
     expect(afterCascade.winner).toBe('spirits');
     expect(afterCascade.phase).toBe('game_over');
+  });
+
+  it('includes the full official Basegame card catalog with verified SICK artwork URLs', () => {
+    expect(SPIRIT_LIST).toHaveLength(6);
+    expect(Object.keys(UNIQUE_POWERS)).toHaveLength(24);
+    expect(Object.keys(MINOR_POWERS)).toHaveLength(36);
+    expect(Object.keys(MAJOR_POWERS)).toHaveLength(22);
+    expect(Object.keys(FEAR_CARDS)).toHaveLength(15);
+    expect(Object.keys(BLIGHT_CARDS)).toHaveLength(2);
+
+    for (const card of Object.values(ALL_POWERS)) {
+      expect(card.imageUrl).toMatch(/^https:\/\/sick\.oberien\.de\/imgs\/powers\/.+\.webp$/);
+    }
+    for (const card of Object.values(FEAR_CARDS)) {
+      expect(card.imageUrl).toMatch(/^https:\/\/sick\.oberien\.de\/imgs\/fears\/.+\.webp$/);
+    }
+    for (const card of Object.values(BLIGHT_CARDS)) {
+      expect(card.imageUrl).toMatch(/^https:\/\/sick\.oberien\.de\/imgs\/blights\/.+\.webp$/);
+    }
+  });
+
+  it('supports Thunderspeaker Ally of the Dahan marching & Words of Warning simultaneous strike', () => {
+    let state = createGame(
+      {
+        players: [{ name: 'Thunder', spiritId: 'thunderspeaker', boardId: 'A' }],
+        useBlightedIslandCard: true,
+      },
+      makeRng(11)
+    );
+
+    // On Board A, lands A-1 and A-7 start with 2 Dahan -> Thunderspeaker gets 2 Presence in each
+    const dahan2Lands = Object.values(state.lands).filter((l) => l.dahan === 2);
+    expect(dahan2Lands.length).toBeGreaterThan(0);
+    for (const l of dahan2Lands) {
+      expect(l.presence['p_1']).toBe(2);
+    }
+
+    const startLand = dahan2Lands[0];
+    const adjLandId = startLand.adjacentLandIds[0];
+
+    // Grow G3 (+4 energy, add presence from Plays track to unlock 2 Plays!) and play Voice of Thunder (0) + Words of Warning (1)
+    state = chooseGrowthOption(state, 'p_1', 'thunder_g3');
+    state = selectPresenceTrack(state, 'plays');
+    state = placePresenceOnLand(state, startLand.id);
+    state = togglePlayCard(state, 'p_1', 'words_of_warning');
+    state = togglePlayCard(state, 'p_1', 'voice_of_thunder');
+    state = togglePlayerReady(state, 'p_1');
+
+    // Cast Words of Warning (Fast) on startLand
+    state = beginUsePower(state, 'p_1', 'card', 'words_of_warning');
+    state = confirmPowerTarget(state, startLand.id);
+    expect(state.lands[startLand.id].defend).toBe(3);
+    expect(state.lands[startLand.id].dahanStrikeSimultaneous).toBe(true);
+
+    // Advance to Slow Powers and cast Voice of Thunder to Push Dahan -> Presence marches!
+    state = advanceFromPowersPhase(state); // fast -> invader
+    while (state.phase === 'invader_phase') {
+      state = stepInvaderPhase(state);
+    }
+    expect(state.phase).toBe('slow_powers');
+
+    const presBefore = state.lands[startLand.id].presence['p_1'] ?? 0;
+    const adjPresBefore = state.lands[adjLandId].presence['p_1'] ?? 0;
+
+    state = beginUsePower(state, 'p_1', 'card', 'voice_of_thunder');
+    state = confirmPowerTarget(state, startLand.id);
+    if (state.pending?.type === 'choose_option') {
+      state = selectChooseOption(state, 'push_dahan');
+    }
+    expect(state.pending?.type).toBe('push_tokens');
+    state = pushOneToken(state, 'dahan', adjLandId);
+    expect(state.lands[startLand.id].presence['p_1'] ?? 0).toBe(presBefore - 1);
+    expect(state.lands[adjLandId].presence['p_1'] ?? 0).toBe(adjPresBefore + 1);
+  });
+
+  it('supports Rampant Green passive defense, Reaching Grasp +2 Range, and Infinite Vitality blight prevention', () => {
+    let state = createGame(
+      {
+        players: [{ name: 'Green', spiritId: 'green', boardId: 'A' }],
+        useBlightedIslandCard: true,
+      },
+      makeRng(12)
+    );
+
+    // Green starts with 2 Presence in highest Wetlands on Board A (A-3) -> Sacred Site -> +2 Defend!
+    const highestWetland = Object.values(state.lands)
+      .filter((l) => l.terrain === 'wetlands')
+      .sort((a, b) => b.landNumber - a.landNumber)[0];
+    expect(highestWetland.presence['p_1']).toBe(2);
+    expect(getEffectiveDefend(state, highestWetland)).toBe(2);
+
+    // Inject Reaching Grasp & Infinite Vitality into hand to test both mechanics
+    state.players[0].hand.push('reaching_grasp', 'infinite_vitality');
+    state = chooseGrowthOption(state, 'p_1', 'green_g3'); // +3 Energy, add presence
+    state = placePresenceOnLand(state, highestWetland.id);
+    // Unlock 2 plays (playsTrack index 2 = 2 plays? Wait green playsTrack is [1,1,2...], let's set playsTrackRevealed = 3 & energy = 5)
+    state.players[0].playsTrackRevealed = 3;
+    state.players[0].energy = 6;
+    state = togglePlayCard(state, 'p_1', 'reaching_grasp');
+    state = togglePlayCard(state, 'p_1', 'infinite_vitality');
+    state = togglePlayerReady(state, 'p_1');
+
+    // Use Reaching Grasp on self -> +2 bonusRange!
+    state = beginUsePower(state, 'p_1', 'card', 'reaching_grasp');
+    state = confirmPowerTarget(state, 'p_1');
+    expect(state.players[0].bonusRange).toBe(2);
+
+    // Use Infinite Vitality (normally Range 1, now Range 3!) -> prevents Blight
+    state = beginUsePower(state, 'p_1', 'card', 'infinite_vitality');
+    expect(state.pending?.type).toBe('target_power');
+    if (state.pending?.type === 'target_power') {
+      expect(state.pending.validLandIds.length).toBe(8); // Reaches entire Board A with +2 Range!
+    }
+    state = confirmPowerTarget(state, 'A-8');
+    expect(state.lands['A-8'].preventBlight).toBe(true);
+
+    const blightPoolBefore = state.blightPool;
+    addBlightToLand(state, 'A-8', true);
+    expect(state.lands['A-8'].blight).toBe(0);
+    expect(state.blightPool).toBe(blightPoolBefore);
   });
 });

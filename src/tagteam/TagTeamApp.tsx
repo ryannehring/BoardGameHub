@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Award,
   Bot,
   Check,
@@ -51,8 +52,11 @@ import {
   enterBuildPhase,
   isFightRoundFinished,
   resolveNextClash,
+  swapStartingOrder,
 } from './tagTeamEngine';
 import {
+  FightCardDef,
+  FighterDef,
   FighterId,
   FighterRuntimeState,
   TagTeamConfig,
@@ -73,7 +77,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const clientId = clientIdRef.current;
   const lastVersionRef = useRef<number>(0);
 
-  // Game & LAN state
   const [state, setState] = useState<TagTeamState | null>(null);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
@@ -85,23 +88,24 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
 
-  // Setup screen state
+  // Setup state — defaults to Official First Game (Joan & Ching Shih vs Bodvar & Wong Fei-Hung)
   const [setupMode, setSetupMode] = useState<'lan' | 'ai' | 'local'>('lan');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [myName, setMyName] = useState('Player 1');
-  const [roomCodeInput, setRoomCodeInput] = useState(
-    initialRoomCode || 'ARENA'
-  );
+  const [roomCodeInput, setRoomCodeInput] = useState(initialRoomCode || 'ARENA');
   const [p1Name, setP1Name] = useState('Player 1');
   const [p2Name, setP2Name] = useState('Player 2');
-  const [p1Team, setP1Team] = useState<[FighterId, FighterId]>(['joan', 'bodvar']);
+  const [p1Team, setP1Team] = useState<[FighterId, FighterId]>([
+    'joan',
+    'ching-shih',
+  ]);
   const [p2Team, setP2Team] = useState<[FighterId, FighterId]>([
-    'wong',
-    'chingshih',
+    'bodvar',
+    'wong-fei-hung',
   ]);
 
-  // Build! interactive UI state
-  const [selectedBuildCardId, setSelectedBuildCardId] = useState<string | null>(
+  // Build! step selection (use index into buildOptions so duplicate cards work cleanly!)
+  const [selectedBuildOptIdx, setSelectedBuildOptIdx] = useState<number | null>(
     null
   );
   const [selectedInsertIndex, setSelectedInsertIndex] = useState<number | null>(
@@ -111,8 +115,22 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     null
   );
   const [autoFighting, setAutoFighting] = useState(false);
+  const [zoomTarget, setZoomTarget] = useState<
+    | { kind: 'card'; card: FightCardDef; flipped?: boolean }
+    | { kind: 'fighter'; fighter: FighterDef; showBearBack?: boolean }
+    | null
+  >(null);
 
-  // Determine which player index (0 or 1) this browser controls in LAN mode
+  // Close enlarged Card / Fighter modal on Escape key
+  useEffect(() => {
+    if (!zoomTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomTarget]);
+
   const controlledPlayerIndex = useMemo<0 | 1 | null>(() => {
     if (!lanRoomId || !state) return null;
     for (const [pid, ownerCid] of Object.entries(seatOwners)) {
@@ -124,19 +142,21 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     return null;
   }, [lanRoomId, state, seatOwners, clientId]);
 
-  const applyRoomSnapshot = useCallback((payload: RoomSyncPayload<TagTeamState>) => {
-    setLanClientsCount(payload.connectedClients || 1);
-    setLanPhase(payload.phase);
-    setLobbyState(payload.lobby);
-    setSeatOwners(payload.seatOwners || {});
-    if (payload.phase === 'playing' && payload.state) {
-      setState(payload.state);
-    } else if (payload.phase === 'lobby') {
-      setState(null);
-    }
-  }, []);
+  const applyRoomSnapshot = useCallback(
+    (payload: RoomSyncPayload<TagTeamState>) => {
+      setLanClientsCount(payload.connectedClients || 1);
+      setLanPhase(payload.phase);
+      setLobbyState(payload.lobby);
+      setSeatOwners(payload.seatOwners || {});
+      if (payload.phase === 'playing' && payload.state) {
+        setState(payload.state);
+      } else if (payload.phase === 'lobby') {
+        setState(null);
+      }
+    },
+    []
+  );
 
-  // Poll active Tag Team LAN rooms while on Setup screen
   useEffect(() => {
     if (state || lanRoomId) return;
     let alive = true;
@@ -152,7 +172,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     };
   }, [state, lanRoomId]);
 
-  // Auto-join if opened with initialRoomCode
   useEffect(() => {
     if (!initialRoomCode) return;
     let alive = true;
@@ -178,14 +197,12 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     };
   }, [initialRoomCode, clientId, applyRoomSnapshot]);
 
-  // Subscribe to SSE room updates
   useEffect(() => {
     if (!lanRoomId) {
       setLanConnected(false);
       setLanClientsCount(1);
       return;
     }
-
     return subscribeToRoom<TagTeamState>(lanRoomId, {
       onSync: (payload) => {
         setLanClientsCount(payload.connectedClients || 1);
@@ -203,9 +220,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     });
   }, [lanRoomId, clientId, applyRoomSnapshot]);
 
-  // Reset build selections whenever round or phase changes
   useEffect(() => {
-    setSelectedBuildCardId(null);
+    setSelectedBuildOptIdx(null);
     setSelectedInsertIndex(null);
     setHotSeatRevealedIndex(null);
     if (state?.phase !== 'fight') setAutoFighting(false);
@@ -233,20 +249,23 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     [lanRoomId, clientId]
   );
 
-  // Auto-Fight timer during Fight! Step
   useEffect(() => {
     if (!autoFighting || !state) return;
-    if (state.phase !== 'fight' || state.winnerIndex !== null || isFightRoundFinished(state)) {
+    if (
+      state.phase !== 'fight' ||
+      state.winnerIndex !== null ||
+      isFightRoundFinished(state)
+    ) {
       setAutoFighting(false);
       return;
     }
     const t = setTimeout(() => {
       mutateShared((s) => resolveNextClash(s));
-    }, 850);
+    }, 950);
     return () => clearTimeout(t);
   }, [autoFighting, state, mutateShared]);
 
-  // === LOBBY ACTIONS ===
+  // === LOBBY HANDLERS ===
   const handleCreateLobby = async () => {
     setErrorMsg(null);
     const code = sanitizeRoomCode(roomCodeInput);
@@ -306,12 +325,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     let nextFighters: string[];
     if (me.fighterIds.includes(fid)) {
       nextFighters = me.fighterIds.filter((id) => id !== fid);
+    } else if (me.fighterIds.length >= 2) {
+      nextFighters = [me.fighterIds[1], fid];
     } else {
-      if (me.fighterIds.length >= 2) {
-        nextFighters = [me.fighterIds[1], fid];
-      } else {
-        nextFighters = [...me.fighterIds, fid];
-      }
+      nextFighters = [...me.fighterIds, fid];
     }
 
     const res = await updateLobbyMember<TagTeamState>(lanRoomId, clientId, {
@@ -352,11 +369,17 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       players: [
         {
           name: m0.name.trim() || 'Player 1',
-          fighterIds: [m0.fighterIds[0] as FighterId, m0.fighterIds[1] as FighterId],
+          fighterIds: [
+            m0.fighterIds[0] as FighterId,
+            m0.fighterIds[1] as FighterId,
+          ],
         },
         {
           name: m1.name.trim() || 'Player 2',
-          fighterIds: [m1.fighterIds[0] as FighterId, m1.fighterIds[1] as FighterId],
+          fighterIds: [
+            m1.fighterIds[0] as FighterId,
+            m1.fighterIds[1] as FighterId,
+          ],
         },
       ],
     };
@@ -447,7 +470,238 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     setState(createTagTeamGame(cfg));
   };
 
-  // === VIEW 1: TAG TEAM LAN CHARACTER SELECT LOBBY ===
+  const renderZoomModal = () => {
+    if (!zoomTarget) return null;
+
+    if (zoomTarget.kind === 'card') {
+      const { card, flipped } = zoomTarget;
+      const fighter = FIGHTERS[card.fighterId];
+      return (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 200 }}
+          onClick={() => setZoomTarget(null)}
+        >
+          <div
+            className="modal-card"
+            style={{
+              maxWidth: 680,
+              display: 'flex',
+              gap: 20,
+              alignItems: 'flex-start',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              borderColor: fighter.color,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: 310,
+                maxWidth: '100%',
+                borderRadius: 14,
+                overflow: 'hidden',
+                border: `2.5px solid ${fighter.color}`,
+                boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
+                flexShrink: 0,
+              }}
+            >
+              <img
+                src={card.imageUrl}
+                alt={`${fighter.name} - ${card.name}`}
+                style={{
+                  width: '100%',
+                  display: 'block',
+                  transform: flipped ? 'rotate(180deg)' : undefined,
+                }}
+              />
+            </div>
+
+            <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: fighter.color, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    {fighter.name} • {card.copies}× in Deck{card.isStartingCard ? ' • Starting Card' : ''}
+                  </div>
+                  <h2 className="modal-title" style={{ margin: '4px 0 0', fontSize: 22 }}>
+                    {card.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setZoomTarget(null)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              {flipped && (
+                <div style={{ padding: '6px 10px', borderRadius: 7, background: 'rgba(22, 163, 74, 0.22)', border: '1px solid #4ade80', color: '#bbf7d0', fontSize: 12.5, fontWeight: 700 }}>
+                  {card.flippedDescription}
+                </div>
+              )}
+
+              <div style={{ fontSize: 14, color: 'var(--text-primary)', lineHeight: 1.55 }}>
+                {card.description}
+              </div>
+
+              {card.instantBonus && (
+                <div style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(250, 204, 21, 0.16)', border: '1px solid rgba(250, 204, 21, 0.5)', color: '#fde047', fontSize: 12.5, fontWeight: 700 }}>
+                  ⚡ {card.instantBonus.label}
+                </div>
+              )}
+
+              <div style={{ marginTop: 'auto', paddingTop: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    setZoomTarget({ kind: 'fighter', fighter })
+                  }
+                >
+                  View {fighter.name}’s Fighter Board
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Fighter Board Zoom Modal
+    const { fighter, showBearBack } = zoomTarget;
+    const imgSrc =
+      fighter.id === 'bodvar' && showBearBack
+        ? 'https://ryanascherr.github.io/tag-team/img/bodvar/other/bodvar_board-back.jpg'
+        : fighter.boardUrl;
+
+    return (
+      <div
+        className="modal-backdrop"
+        style={{ zIndex: 200 }}
+        onClick={() => setZoomTarget(null)}
+      >
+        <div
+          className="modal-card"
+          style={{
+            maxWidth: 740,
+            display: 'flex',
+            gap: 20,
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+            borderColor: fighter.color,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            style={{
+              width: 280,
+              maxWidth: '100%',
+              borderRadius: 12,
+              overflow: 'hidden',
+              border: `2.5px solid ${fighter.color}`,
+              boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src={imgSrc}
+              alt={`${fighter.name} Fighter Board`}
+              style={{ width: '100%', display: 'block' }}
+            />
+          </div>
+
+          <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)' }}>
+                  {fighter.nickname} • {fighter.roleTags.join(' • ')}
+                </div>
+                <h2 className="modal-title" style={{ margin: '3px 0 0', fontSize: 24, color: fighter.color }}>
+                  {fighter.id === 'bodvar' && showBearBack
+                    ? 'Berserker Bear'
+                    : fighter.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setZoomTarget(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, fontSize: 13 }}>
+              <span className="metric-chip">
+                <strong style={{ color: '#4ade80' }}>
+                  {fighter.id === 'the-fey-folk'
+                    ? '3 / 4 / 5 HP'
+                    : fighter.id === 'bodvar' && showBearBack
+                    ? '15 HP'
+                    : `${fighter.maxHp} HP`}
+                </strong>
+              </span>
+              <span className="metric-chip">
+                <strong style={{ color: '#c084fc' }}>
+                  Start Power: {fighter.startingPower}
+                </strong>
+              </span>
+            </div>
+
+            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              {fighter.bio}
+            </p>
+
+            <div className="dash-card-panel" style={{ fontSize: 12.5, color: 'var(--gold-bright)', lineHeight: 1.45 }}>
+              <strong>Special Mechanics:</strong> {fighter.specialSummary}
+            </div>
+
+            {fighter.id === 'bodvar' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() =>
+                  setZoomTarget({
+                    kind: 'fighter',
+                    fighter,
+                    showBearBack: !showBearBack,
+                  })
+                }
+              >
+                <ArrowLeftRight size={13} />{' '}
+                {showBearBack
+                  ? 'Flip to Bödvar Side'
+                  : 'Flip to Berserker Bear Side'}
+              </button>
+            )}
+
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+              <strong>Deck Cards ({fighter.cards.length} unique / 10 total):</strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
+                {fighter.cards.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: 11, padding: '3px 7px' }}
+                    onClick={() => setZoomTarget({ kind: 'card', card: c })}
+                  >
+                    {c.name} ×{c.copies}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // === VIEW 1: LAN FIGHTER SELECT LOBBY (ALL 12 BASE FIGHTERS!) ===
   if (lanRoomId && lanPhase === 'lobby' && lobbyState) {
     const me = lobbyState.members.find((m) => m.clientId === clientId) ?? null;
     const isHost = lobbyState.hostClientId === clientId;
@@ -457,17 +711,16 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
     return (
       <div className="setup-screen">
-        <div className="setup-container">
-          <div className="setup-hero" style={{ marginBottom: 16 }}>
-            <h1 style={{ fontSize: 34, color: '#fb923c' }}>
-              TAG TEAM — FIGHTER SELECT LOBBY
+        <div className="setup-container" style={{ maxWidth: 1120 }}>
+          <div className="setup-hero" style={{ marginBottom: 14 }}>
+            <h1 style={{ fontSize: 32, color: '#fb923c' }}>
+              TAG TEAM — FIGHTER SELECT (ALL 12 BASE FIGHTERS)
             </h1>
             <p>
-              Each player drafts a tag team of <strong>2 Fighters</strong>. Your Build! cards stay secret on your own screen!
+              Each player drafts a team of <strong>2 unique Fighters</strong>. Your Build! Step cards remain secret on your own screen!
             </p>
           </div>
 
-          {/* Room Bar */}
           <div
             className="dash-card-panel"
             style={{
@@ -476,7 +729,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               justifyContent: 'space-between',
               flexWrap: 'wrap',
               gap: 10,
-              padding: '12px 16px',
+              padding: '10px 16px',
               borderColor: 'rgba(251, 146, 60, 0.5)',
               marginBottom: 14,
             }}
@@ -508,7 +761,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           )}
 
           {/* 2 Player Slots */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
             {[0, 1].map((slot) => {
               const m = lobbyState.members[slot];
               if (!m) {
@@ -527,10 +780,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 <div
                   key={m.clientId}
                   className="dash-card-panel"
-                  style={{
-                    padding: '12px 14px',
-                    borderColor: isMe ? 'var(--gold)' : 'var(--border-subtle)',
-                  }}
+                  style={{ padding: '10px 14px', borderColor: isMe ? 'var(--gold)' : 'var(--border-subtle)' }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
                     {isMe ? (
@@ -543,19 +793,16 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     ) : (
                       <strong>{m.name}</strong>
                     )}
-                    {m.clientId === lobbyState.hostClientId && (
-                      <Crown size={14} color="#facc15" />
-                    )}
+                    {m.clientId === lobbyState.hostClientId && <Crown size={14} color="#facc15" />}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {m.fighterIds.length === 0 ? (
-                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          Pick 2 Fighters below...
-                        </span>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Pick 2 Fighters below...</span>
                       ) : (
                         m.fighterIds.map((fid) => {
                           const f = FIGHTERS[fid as FighterId];
+                          if (!f) return null;
                           return (
                             <span
                               key={fid}
@@ -595,8 +842,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             })}
           </div>
 
-          {/* 8 Fighters Roster Grid */}
-          <div className="setup-grid">
+          {/* 12 Official Fighters Roster */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))', gap: 10 }}>
             {FIGHTER_LIST.map((f) => {
               const owner = lobbyState.members.find((m) => m.fighterIds.includes(f.id));
               const isMine = owner?.clientId === clientId;
@@ -607,31 +854,52 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   key={f.id}
                   className="setup-player-card"
                   style={{
+                    padding: 11,
+                    gap: 8,
                     borderColor: isMine ? f.color : `${f.color}44`,
                     boxShadow: isMine ? `0 0 18px ${f.color}44` : undefined,
-                    opacity: takenByOther ? 0.55 : 1,
+                    opacity: takenByOther ? 0.52 : 1,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div>
-                      <div className="font-display" style={{ fontSize: 16, fontWeight: 700, color: f.color }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <img
+                      src={f.portraitUrl}
+                      alt={f.name}
+                      title={`Click to enlarge ${f.name}’s Fighter Board`}
+                      onClick={() => setZoomTarget({ kind: 'fighter', fighter: f })}
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: '50%',
+                        objectFit: 'cover',
+                        border: `2px solid ${f.color}`,
+                        flexShrink: 0,
+                        background: '#0b131e',
+                        cursor: 'zoom-in',
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="font-display" style={{ fontSize: 14.5, fontWeight: 700, color: f.color }}>
                         {f.name}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {f.title}
+                      <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                        {f.nickname}
+                      </div>
+                      <div style={{ fontSize: 10.5, marginTop: 2, display: 'flex', gap: 8 }}>
+                        <span style={{ color: '#4ade80', fontWeight: 700 }}>
+                          {f.id === 'the-fey-folk' ? '3/4/5 HP' : `${f.maxHp} HP`}
+                        </span>
+                        <span style={{ color: '#c084fc', fontWeight: 700 }}>
+                          {f.startingPower} PWR
+                        </span>
                       </div>
                     </div>
-                    <div style={{ textAlign: 'right', fontSize: 11.5 }}>
-                      <div style={{ color: '#4ade80', fontWeight: 700 }}>{f.maxHp} HP</div>
-                      <div style={{ color: '#c084fc', fontWeight: 700 }}>{f.startingPower} PWR</div>
-                    </div>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--gold)', fontWeight: 600 }}>
-                    {f.archetype}
+
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.35, flex: 1 }}>
+                    {f.specialSummary}
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.35, flex: 1 }}>
-                    {f.summary}
-                  </div>
+
                   <button
                     type="button"
                     className={`btn btn-sm ${
@@ -652,7 +920,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             })}
           </div>
 
-          <div style={{ marginTop: 22, textAlign: 'center' }}>
+          <div style={{ marginTop: 20, textAlign: 'center' }}>
             {isHost ? (
               <button
                 type="button"
@@ -663,39 +931,39 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               >
                 <Swords size={16} />{' '}
                 {bothReadyToStart
-                  ? 'START TAG TEAM MATCH!'
+                  ? 'START TAG TEAM FIGHT!'
                   : 'Waiting for Both Players to Pick 2 Fighters...'}
               </button>
             ) : (
               <div className="dash-card-panel" style={{ display: 'inline-block', padding: '10px 20px', fontSize: 13 }}>
-                Waiting for the Host to start the match...
+                Waiting for the Host to start the Fight...
               </div>
             )}
           </div>
         </div>
+        {renderZoomModal()}
       </div>
     );
   }
 
-  // === VIEW 2: TAG TEAM SETUP SCREEN ===
+  // === VIEW 2: SETUP SCREEN ===
   if (!state) {
     return (
       <div className="setup-screen">
-        <div className="setup-container">
+        <div className="setup-container" style={{ maxWidth: 1080 }}>
           <div style={{ marginBottom: 10 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
               <ArrowLeft size={14} /> Back to Game Hub
             </button>
           </div>
 
-          <div className="setup-hero" style={{ marginBottom: 18 }}>
+          <div className="setup-hero" style={{ marginBottom: 16 }}>
             <h1 style={{ fontSize: 38, color: '#fb923c' }}>TAG TEAM</h1>
             <p>
-              2-Player Deck-Programming Auto-Battler • Never Shuffle Your Deck • Outsmart Your Opponent
+              Official 12-Fighter Base Set • 120 Official Cards • Never Shuffle Your Deck
             </p>
           </div>
 
-          {/* Mode Tabs */}
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -722,13 +990,12 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
           {setupMode === 'lan' ? (
             <div style={{ maxWidth: 720, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Active Tag Team LAN Rooms */}
               <div
                 className="dash-card-panel"
                 style={{
                   padding: '14px 18px',
-                  borderColor: activeRooms.length > 0 ? 'rgba(52, 211, 153, 0.5)' : 'var(--border-subtle)',
-                  background: activeRooms.length > 0 ? 'rgba(6, 78, 59, 0.22)' : undefined,
+                  borderColor: activeRooms.length > 0 ? 'rgba(52,211,153,0.5)' : 'var(--border-subtle)',
+                  background: activeRooms.length > 0 ? 'rgba(6,78,59,0.22)' : undefined,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 700, color: activeRooms.length > 0 ? '#6ee7b7' : 'var(--gold)', marginBottom: 8 }}>
@@ -776,24 +1043,19 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 )}
               </div>
 
-              {/* Create Lobby */}
               <div className="dash-card-panel" style={{ padding: '18px 20px' }}>
                 <h2 className="font-display" style={{ margin: '0 0 6px', fontSize: 18, color: 'var(--gold-bright)' }}>
                   Host a Tag Team Lobby
                 </h2>
                 <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--text-secondary)' }}>
-                  Each player joins on their own screen, drafts 2 Fighters in the lobby, and secretly inserts cards during every Build! step.
+                  Draft from all 12 official base-set Fighters in the lobby, then secretly program your Fight Deck every round!
                 </p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
                       Your Name
                     </label>
-                    <input
-                      className="setup-input"
-                      value={myName}
-                      onChange={(e) => setMyName(e.target.value)}
-                    />
+                    <input className="setup-input" value={myName} onChange={(e) => setMyName(e.target.value)} />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
@@ -807,9 +1069,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     />
                   </div>
                 </div>
-                {errorMsg && (
-                  <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 10 }}>{errorMsg}</div>
-                )}
+                {errorMsg && <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 10 }}>{errorMsg}</div>}
                 <button type="button" className="btn btn-primary" onClick={handleCreateLobby}>
                   <Play size={15} /> Create Fighter Select Lobby ({sanitizeRoomCode(roomCodeInput)})
                 </button>
@@ -817,18 +1077,17 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             </div>
           ) : (
             <div>
-              {/* Local / AI Team Picker */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
                 {[0, 1].map((side) => {
                   const isP1 = side === 0;
                   const team = isP1 ? p1Team : p2Team;
                   return (
                     <div key={side} className="dash-card-panel" style={{ padding: 14 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, gap: 8 }}>
                         {isP1 ? (
                           <input
                             className="setup-input"
-                            style={{ maxWidth: 200, fontWeight: 700 }}
+                            style={{ maxWidth: 180, fontWeight: 700 }}
                             value={p1Name}
                             onChange={(e) => setP1Name(e.target.value)}
                           />
@@ -837,13 +1096,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                         ) : (
                           <input
                             className="setup-input"
-                            style={{ maxWidth: 200, fontWeight: 700 }}
+                            style={{ maxWidth: 180, fontWeight: 700 }}
                             value={p2Name}
                             onChange={(e) => setP2Name(e.target.value)}
                           />
                         )}
-                        <span style={{ fontSize: 12, color: 'var(--gold)' }}>
-                          Team: {FIGHTERS[team[0]].name} &amp; {FIGHTERS[team[1]].name}
+                        <span style={{ fontSize: 12, color: 'var(--gold)', fontWeight: 700 }}>
+                          {FIGHTERS[team[0]].name} &amp; {FIGHTERS[team[1]].name}
                         </span>
                       </div>
 
@@ -858,23 +1117,36 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                               className="btn btn-sm"
                               disabled={pickedOther}
                               onClick={() => toggleLocalTeamPick(side as 0 | 1, f.id)}
+                              title={f.specialSummary}
                               style={{
                                 flexDirection: 'column',
-                                padding: '7px 4px',
-                                background: pickedHere
-                                  ? `${f.color}30`
-                                  : 'rgba(8,15,24,0.65)',
-                                border: `1.5px solid ${
-                                  pickedHere ? f.color : 'rgba(148,179,209,0.16)'
-                                }`,
-                                opacity: pickedOther ? 0.35 : 1,
+                                padding: '6px 4px',
+                                background: pickedHere ? `${f.color}30` : 'rgba(8,15,24,0.65)',
+                                border: `1.5px solid ${pickedHere ? f.color : 'rgba(148,179,209,0.16)'}`,
+                                opacity: pickedOther ? 0.3 : 1,
                               }}
                             >
-                              <span style={{ fontWeight: 700, fontSize: 11.5, color: pickedHere ? '#fff' : f.color }}>
+                              <img
+                                src={f.portraitUrl}
+                                alt={f.name}
+                                title={`Click portrait to inspect ${f.name}’s board`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setZoomTarget({ kind: 'fighter', fighter: f });
+                                }}
+                                style={{
+                                  width: 28,
+                                  height: 28,
+                                  borderRadius: '50%',
+                                  objectFit: 'cover',
+                                  cursor: 'zoom-in',
+                                }}
+                              />
+                              <span style={{ fontWeight: 700, fontSize: 10.5, color: pickedHere ? '#fff' : f.color, textAlign: 'center' }}>
                                 {f.name}
                               </span>
-                              <span style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                                {f.maxHp}HP • {f.startingPower}P
+                              <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>
+                                {f.id === 'the-fey-folk' ? '3/4/5' : `${f.maxHp}HP`} • {f.startingPower}P
                               </span>
                             </button>
                           );
@@ -898,6 +1170,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             </div>
           )}
         </div>
+        {renderZoomModal()}
       </div>
     );
   }
@@ -907,7 +1180,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     lanRoomId && lanPhase === 'playing' && controlledPlayerIndex === null
   );
 
-  // Determine which player is currently programming their deck in Build! Step
   let activeBuildPlayerIndex: 0 | 1 | null = null;
   if (state.phase === 'build') {
     if (lanRoomId) {
@@ -918,7 +1190,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         activeBuildPlayerIndex = controlledPlayerIndex;
       }
     } else {
-      // Local / AI mode: first unlocked human player
       if (!state.players[0].isAi && !state.players[0].buildLocked) {
         activeBuildPlayerIndex = 0;
       } else if (!state.players[1].isAi && !state.players[1].buildLocked) {
@@ -933,7 +1204,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     activeBuildPlayerIndex !== null &&
     hotSeatRevealedIndex !== activeBuildPlayerIndex;
 
-  // Which player's full deck is visible at bottom (in LAN: only YOUR own deck; in AI: P1; in Local: hidden during build unless revealed)
   const myViewerIndex: 0 | 1 | null = lanRoomId
     ? controlledPlayerIndex
     : state.players[1].isAi
@@ -947,117 +1217,229 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     isActive: boolean
   ) => {
     const def = FIGHTERS[fighter.fighterId];
-    const hpPct = Math.max(0, (fighter.hp / fighter.maxHp) * 100);
+    const isFey = fighter.fighterId === 'the-fey-folk' && fighter.feySprites;
+    const isKo = !isFey && fighter.hp <= 0;
+    const hpPct = Math.max(0, Math.min(100, (fighter.hp / fighter.maxHp) * 100));
+
     return (
       <div
         key={fighter.fighterId}
+        title={def.specialSummary}
         style={{
           flex: 1,
-          padding: '9px 11px',
+          padding: '8px 10px',
           borderRadius: 10,
           background: isActive
             ? `linear-gradient(135deg, ${def.color}28 0%, rgba(16,28,42,0.95) 100%)`
             : 'rgba(13, 23, 36, 0.85)',
           border: `1.5px solid ${
-            fighter.hp <= 0
-              ? '#f43f5e'
-              : isActive
-              ? def.color
-              : 'var(--border-subtle)'
+            isKo ? '#f43f5e' : isActive ? def.color : 'var(--border-subtle)'
           }`,
-          boxShadow: isActive ? `0 0 16px ${def.color}33` : undefined,
+          boxShadow: isActive ? `0 0 14px ${def.color}33` : undefined,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
-          <span className="font-display" style={{ fontWeight: 700, fontSize: 14, color: def.color }}>
-            {def.name}
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            {fighter.poison > 0 && (
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 800,
-                  padding: '1px 5px',
-                  borderRadius: 4,
-                  background: 'rgba(168, 85, 247, 0.28)',
-                  color: '#e9d5ff',
-                }}
-                title="Poison deals direct damage when this Fighter reveals a card"
-              >
-                ☠ {fighter.poison}
-              </span>
-            )}
-            <span
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 5 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <button
+              type="button"
+              title={`Click to enlarge ${def.name}’s Fighter Board`}
+              onClick={() =>
+                setZoomTarget({
+                  kind: 'fighter',
+                  fighter: def,
+                  showBearBack: Boolean(fighter.isBear),
+                })
+              }
               style={{
-                fontSize: 9.5,
-                fontWeight: 800,
-                padding: '1px 6px',
-                borderRadius: 99,
-                background:
-                  fighter.hp <= 0
-                    ? '#dc2626'
-                    : isActive
-                    ? def.color
-                    : 'rgba(148,179,209,0.16)',
-                color: fighter.hp <= 0 || isActive ? '#09111a' : 'var(--text-muted)',
+                padding: 0,
+                borderRadius: '50%',
+                display: 'inline-flex',
+                cursor: 'zoom-in',
+                flexShrink: 0,
               }}
             >
-              {fighter.hp <= 0 ? 'KO!' : isActive ? 'ACTIVE' : 'PARTNER'}
-            </span>
-          </div>
-        </div>
-
-        {/* HP Bar */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <div style={{ flex: 1, height: 10, borderRadius: 99, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
-            <div
+              <img
+                src={def.portraitUrl}
+                alt={def.name}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                  border: `2px solid ${def.color}`,
+                }}
+              />
+            </button>
+            <button
+              type="button"
+              className="font-display"
+              title={`Click to view ${def.name}’s Fighter Board`}
+              onClick={() =>
+                setZoomTarget({
+                  kind: 'fighter',
+                  fighter: def,
+                  showBearBack: Boolean(fighter.isBear),
+                })
+              }
               style={{
-                width: `${hpPct}%`,
-                height: '100%',
-                background:
-                  hpPct > 50
-                    ? 'linear-gradient(90deg, #16a34a, #4ade80)'
-                    : hpPct > 25
-                    ? 'linear-gradient(90deg, #d97706, #facc15)'
-                    : 'linear-gradient(90deg, #b91c1c, #f43f5e)',
-                transition: 'width 0.35s ease',
+                fontWeight: 700,
+                fontSize: 13,
+                color: def.color,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                cursor: 'zoom-in',
+                padding: 0,
               }}
-            />
+            >
+              {fighter.isBear ? '🐻 Bear' : def.name}
+            </button>
           </div>
-          <span style={{ fontSize: 12, fontWeight: 800, minWidth: 46, textAlign: 'right' }}>
-            {fighter.hp}/{fighter.maxHp}
+          <span
+            style={{
+              fontSize: 9,
+              fontWeight: 800,
+              padding: '1px 5px',
+              borderRadius: 99,
+              background: isKo ? '#dc2626' : isActive ? def.color : 'rgba(148,179,209,0.16)',
+              color: isKo || isActive ? '#09111a' : 'var(--text-muted)',
+              flexShrink: 0,
+            }}
+          >
+            {isKo ? 'KO!' : isActive ? 'ACTIVE' : 'PARTNER'}
           </span>
         </div>
 
-        {/* Purple Power Cubes */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11 }}>
-          <span style={{ color: 'var(--text-muted)' }}>Power Cubes</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            {[0, 1, 2, 3, 4, 5].map((cubeIdx) => (
-              <span
-                key={cubeIdx}
+        {/* HP Bar (or Fey Folk 3-Sprite Bars!) */}
+        {isFey && fighter.feySprites ? (
+          <div style={{ display: 'flex', gap: 4, marginBottom: 5, fontSize: 10.5 }}>
+            {([3, 4, 5] as const).map((maxS, si) => {
+              const cur = fighter.feySprites![si];
+              return (
+                <div
+                  key={si}
+                  style={{
+                    flex: 1,
+                    padding: '2px 5px',
+                    borderRadius: 5,
+                    textAlign: 'center',
+                    background: cur > 0 ? 'rgba(34,197,94,0.2)' : 'rgba(148,163,184,0.15)',
+                    border: `1px solid ${cur > 0 ? '#4ade80' : '#64748b'}`,
+                    color: cur > 0 ? '#bbf7d0' : '#94a3b8',
+                    fontWeight: 700,
+                  }}
+                >
+                  {cur > 0 ? `${cur}/${maxS}` : '👻'}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 5 }}>
+            <div style={{ flex: 1, height: 9, borderRadius: 99, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
+              <div
                 style={{
-                  width: 11,
-                  height: 11,
-                  borderRadius: 2.5,
+                  width: `${hpPct}%`,
+                  height: '100%',
                   background:
-                    cubeIdx < fighter.power
+                    hpPct > 50
+                      ? 'linear-gradient(90deg, #16a34a, #4ade80)'
+                      : hpPct > 25
+                      ? 'linear-gradient(90deg, #d97706, #facc15)'
+                      : 'linear-gradient(90deg, #b91c1c, #f43f5e)',
+                  transition: 'width 0.35s ease',
+                }}
+              />
+            </div>
+            <span style={{ fontSize: 11.5, fontWeight: 800, minWidth: 42, textAlign: 'right' }}>
+              {fighter.hp}/{fighter.maxHp}
+            </span>
+          </div>
+        )}
+
+        {/* Power Cubes (supports 0..unlimited!) */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, marginBottom: 4 }}>
+          <span style={{ color: 'var(--text-muted)' }}>Power</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+            {Array.from({ length: Math.min(8, Math.max(3, fighter.power)) }).map((_, ci) => (
+              <span
+                key={ci}
+                style={{
+                  width: 9,
+                  height: 9,
+                  borderRadius: 2,
+                  background:
+                    ci < fighter.power
                       ? 'linear-gradient(135deg, #d8b4fe, #9333ea)'
                       : 'rgba(255,255,255,0.08)',
                   border:
-                    cubeIdx < fighter.power
+                    ci < fighter.power
                       ? '1px solid #f3e8ff'
                       : '1px solid rgba(255,255,255,0.12)',
-                  boxShadow:
-                    cubeIdx < fighter.power
-                      ? '0 0 6px rgba(192, 132, 252, 0.55)'
-                      : undefined,
                 }}
               />
             ))}
             <strong style={{ color: '#d8b4fe', marginLeft: 3 }}>{fighter.power}</strong>
           </div>
+        </div>
+
+        {/* Live Special Track & Token Badges */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: 10 }}>
+          {fighter.fighterId === 'bodvar' && !fighter.isBear && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(239,68,68,0.22)', color: '#fca5a5', fontWeight: 700 }}>
+              🐾 Rage {fighter.rage ?? 0}/8
+            </span>
+          )}
+          {fighter.fighterId === 'ching-shih' && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(16,185,129,0.22)', color: '#6ee7b7', fontWeight: 700 }}>
+              ⛵ Ships {fighter.ships ?? 0}/20
+            </span>
+          )}
+          {fighter.fighterId === 'joan' && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(250,204,21,0.2)', color: '#fde047', fontWeight: 700 }}>
+              ✨ Voice {(fighter.divineVoice ?? 0)}/4
+            </span>
+          )}
+          {fighter.fighterId === 'mephisto' && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(124,58,237,0.25)', color: '#ddd6fe', fontWeight: 700 }}>
+              {fighter.serpentSide === 'black' ? '⚫ Black Serpent' : '⚪ White Serpent'}
+            </span>
+          )}
+          {fighter.fighterId === 'milady' && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(225,29,72,0.25)', color: '#fda4af', fontWeight: 700 }}>
+              🗡️ Schemes: {fighter.plantedSchemes?.length ?? 0} planted
+            </span>
+          )}
+          {fighter.fighterId === 'the-fey-folk' && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(34,197,94,0.2)', color: '#86efac', fontWeight: 700 }}>
+              👻 Spirits {fighter.feySpirits ?? 1}/4
+            </span>
+          )}
+          {fighter.fighterId === 'the-wild-bunch' && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(234,179,8,0.2)', color: '#fde047', fontWeight: 700 }}>
+              ✋ STOP Track
+            </span>
+          )}
+          {fighter.hasGolemToken && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(217,119,6,0.28)', color: '#fed7aa', fontWeight: 700 }}>
+              🛡️ Golem Token
+            </span>
+          )}
+          {fighter.hasSheriffToken && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(250,204,21,0.28)', color: '#fef08a', fontWeight: 700 }}>
+              ⭐ Sheriff
+            </span>
+          )}
+          {fighter.aflameTokens > 0 && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(249,115,22,0.32)', color: '#fdba74', fontWeight: 800 }}>
+              🔥 Aflame {fighter.aflameTokens}/5
+            </span>
+          )}
+          {fighter.concentrationTokens > 0 && (
+            <span style={{ padding: '1px 5px', borderRadius: 4, background: 'rgba(14,165,233,0.3)', color: '#7dd3fc', fontWeight: 800 }}>
+              🌀 Conc. ×{fighter.concentrationTokens}
+            </span>
+          )}
         </div>
       </div>
     );
@@ -1065,30 +1447,52 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
   const renderDeckStrip = (player: TagTeamPlayerState, sideIdx: 0 | 1) => {
     const canSeeHidden = myViewerIndex === sideIdx;
+    const canSwapStart =
+      state.round === 1 &&
+      state.phase === 'fight' &&
+      state.fightTurnIndex === 0 &&
+      !player.isAi &&
+      (lanRoomId === null || controlledPlayerIndex === sideIdx);
+
     return (
       <div className="dash-card-panel" style={{ padding: '8px 10px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: 'var(--gold)', marginBottom: 6 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 700, color: 'var(--gold)', marginBottom: 6, gap: 6 }}>
           <span>
-            {player.name}’s Fight Deck ({player.fightDeck.length} cards)
-            {canSeeHidden && ' • YOUR DECK'}
+            {player.name}’s Fight Deck ({player.fightDeck.length})
+            {canSeeHidden && ' • YOURS'}
           </span>
-          <span style={{ color: 'var(--text-muted)' }}>
-            Build Pool: {player.buildDeck.length}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {canSwapStart && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '1px 6px', fontSize: 10 }}
+                onClick={() => mutateShared((s) => swapStartingOrder(s, sideIdx))}
+                title="Swap the order of your 2 Starting Cards before Round 1 begins"
+              >
+                <ArrowLeftRight size={10} /> Swap Start Order
+              </button>
+            )}
+            <span style={{ color: 'var(--text-muted)' }}>Build: {player.buildDeck.length}</span>
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 3 }}>
           {player.fightDeck.map((slot, i) => {
-            const visible = canSeeHidden || slot.revealedEver;
+            // Only the deck owner can see their full deck; opponents ONLY see cards already revealed in the CURRENT Fight! round (never during Build! or before they flip!)
+            const visible =
+              canSeeHidden ||
+              (state.phase === 'fight' && i < state.fightTurnIndex);
             const isCurrent = state.phase === 'fight' && state.fightTurnIndex - 1 === i;
             const isNext = state.phase === 'fight' && state.fightTurnIndex === i;
             if (!visible) {
               return (
                 <div
-                  key={i}
+                  key={canSeeHidden ? slot.uid : `hidden_${sideIdx}_${i}`}
                   style={{
-                    minWidth: 112,
+                    minWidth: 105,
+                    height: 165,
                     padding: '8px',
-                    borderRadius: 8,
+                    borderRadius: 9,
                     background: 'rgba(9, 15, 24, 0.85)',
                     border: `1.5px dashed ${isNext ? '#facc15' : 'rgba(148,179,209,0.28)'}`,
                     textAlign: 'center',
@@ -1103,16 +1507,14 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     TURN #{i + 1}
                   </span>
                   <Lock size={14} color="#64748b" />
-                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                    Secret Card
-                  </span>
+                  <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Face Down</span>
                 </div>
               );
             }
             const card = ALL_FIGHT_CARDS[slot.cardId];
             return (
               <div
-                key={`${slot.cardId}_${i}`}
+                key={slot.uid}
                 style={{
                   outline: isCurrent
                     ? '2px solid #facc15'
@@ -1125,7 +1527,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 <FightCardView
                   card={card}
                   compact
-                  badgeText={`#${i + 1}${!slot.revealedEver ? ' NEW' : ''}`}
+                  flipped={slot.flipped}
+                  badgeText={`#${i + 1}${canSeeHidden && !slot.revealedEver ? ' NEW' : ''}`}
+                  onZoom={() =>
+                    setZoomTarget({ kind: 'card', card, flipped: slot.flipped })
+                  }
                 />
               </div>
             );
@@ -1139,7 +1545,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
   return (
     <div className="app-shell">
-      {/* Top Arena Bar */}
       <header className="top-bar">
         <div className="top-bar-brand">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
@@ -1187,10 +1592,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         </div>
       </header>
 
-      {/* Main Arena Body */}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* Fighter Teams Row */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           {([0, 1] as const).map((idx) => {
             const p = state.players[idx];
             const isMine = controlledPlayerIndex === idx;
@@ -1198,33 +1602,24 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               <div
                 key={p.id}
                 className="dash-card-panel"
-                style={{
-                  padding: '10px 12px',
-                  borderColor: isMine ? 'var(--gold)' : 'var(--border-subtle)',
-                }}
+                style={{ padding: '8px 10px', borderColor: isMine ? 'var(--gold)' : 'var(--border-subtle)' }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontSize: 14 }}>{p.name}</strong>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
                     {isMine && (
-                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'rgba(232,193,112,0.25)', color: '#fde68a', fontWeight: 800 }}>
+                      <span style={{ fontSize: 9.5, padding: '1px 6px', borderRadius: 4, background: 'rgba(232,193,112,0.25)', color: '#fde68a', fontWeight: 800 }}>
                         YOU
                       </span>
                     )}
-                    {p.isAi && (
-                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'rgba(56,189,248,0.2)', color: '#7dd3fc', fontWeight: 700 }}>
-                        BOT
+                    {p.doubleNextTurn && (
+                      <span style={{ fontSize: 9.5, padding: '1px 6px', borderRadius: 4, background: 'rgba(217,119,6,0.3)', color: '#fed7aa', fontWeight: 800 }}>
+                        ×2 REANIMATION NEXT!
                       </span>
                     )}
                   </div>
                   {state.phase === 'build' && (
-                    <span
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: p.buildLocked ? '#6ee7b7' : '#fdba74',
-                      }}
-                    >
+                    <span style={{ fontSize: 11, fontWeight: 700, color: p.buildLocked ? '#6ee7b7' : '#fdba74' }}>
                       {p.buildLocked ? 'Build Locked ✓' : 'Drafting Card...'}
                     </span>
                   )}
@@ -1238,23 +1633,23 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           })}
         </div>
 
-        {/* Center Stage: FIGHT! OR BUILD! */}
+        {/* Center Stage: FIGHT! */}
         {state.phase === 'fight' && (
           <div
             className="dash-card-panel"
             style={{
-              padding: '16px 20px',
-              background: 'radial-gradient(circle at 50% 0%, rgba(185, 28, 28, 0.22) 0%, rgba(14, 24, 38, 0.92) 70%)',
+              padding: '14px 18px',
+              background: 'radial-gradient(circle at 50% 0%, rgba(185, 28, 28, 0.2) 0%, rgba(14, 24, 38, 0.94) 70%)',
               borderColor: 'rgba(251, 146, 60, 0.45)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
               <div>
-                <div className="font-display" style={{ fontSize: 18, fontWeight: 700, color: '#fdba74' }}>
-                  ROUND {state.round} — FIGHT! STEP (Clash {Math.min(state.fightTurnIndex, state.players[0].fightDeck.length)} / {state.players[0].fightDeck.length})
+                <div className="font-display" style={{ fontSize: 17, fontWeight: 700, color: '#fdba74' }}>
+                  ROUND {state.round} — FIGHT! STEP (Turn {Math.min(state.fightTurnIndex, state.players[0].fightDeck.length)} / {Math.min(state.players[0].fightDeck.length, state.players[1].fightDeck.length)})
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Both players flip their next Fight Card simultaneously. Attacks deal damage equal to your Fighter’s Power Cubes!
+                  Both players flip simultaneously. All Actions resolve at once using start-of-turn Power Cubes!
                 </div>
               </div>
 
@@ -1267,7 +1662,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                       disabled={needsSeatClaim}
                       onClick={() => mutateShared((s) => resolveNextClash(s))}
                     >
-                      <Swords size={15} /> Reveal Clash #{state.fightTurnIndex + 1}
+                      <Swords size={15} /> Reveal Turn #{state.fightTurnIndex + 1}
                     </button>
                     <button
                       type="button"
@@ -1292,24 +1687,28 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               </div>
             </div>
 
-            {/* Active Clash Cards VS Display */}
             {state.lastClash && state.lastClash.round === state.round ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 22, flexWrap: 'wrap' }}>
                 <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 5 }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
                     {state.players[0].name}
                   </div>
                   <FightCardView
                     card={ALL_FIGHT_CARDS[state.lastClash.p1CardId]}
-                    badgeText={`Clash #${state.lastClash.turnNumber}`}
+                    flipped={state.lastClash.p1CardFlipped}
+                    badgeText={`Turn #${state.lastClash.turnNumber}`}
+                    onZoom={() =>
+                      setZoomTarget({
+                        kind: 'card',
+                        card: ALL_FIGHT_CARDS[state.lastClash!.p1CardId],
+                        flipped: state.lastClash!.p1CardFlipped,
+                      })
+                    }
                   />
                 </div>
 
-                <div style={{ maxWidth: 320, minWidth: 220, textAlign: 'center' }}>
-                  <div
-                    className="font-display"
-                    style={{ fontSize: 28, fontWeight: 800, color: '#facc15', marginBottom: 8 }}
-                  >
+                <div style={{ maxWidth: 340, minWidth: 230, textAlign: 'center' }}>
+                  <div className="font-display" style={{ fontSize: 26, fontWeight: 800, color: '#facc15', marginBottom: 8 }}>
                     VS
                   </div>
                   <div
@@ -1318,7 +1717,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                       flexDirection: 'column',
                       gap: 5,
                       textAlign: 'left',
-                      background: 'rgba(8, 15, 24, 0.7)',
+                      background: 'rgba(8, 15, 24, 0.72)',
                       padding: '10px 12px',
                       borderRadius: 9,
                       border: '1px solid var(--border-subtle)',
@@ -1333,30 +1732,40 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 </div>
 
                 <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 5 }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
                     {state.players[1].name}
                   </div>
                   <FightCardView
                     card={ALL_FIGHT_CARDS[state.lastClash.p2CardId]}
-                    badgeText={`Clash #${state.lastClash.turnNumber}`}
+                    flipped={state.lastClash.p2CardFlipped}
+                    badgeText={`Turn #${state.lastClash.turnNumber}`}
+                    onZoom={() =>
+                      setZoomTarget({
+                        kind: 'card',
+                        card: ALL_FIGHT_CARDS[state.lastClash!.p2CardId],
+                        flipped: state.lastClash!.p2CardFlipped,
+                      })
+                    }
                   />
                 </div>
               </div>
             ) : (
-              <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--text-muted)', fontSize: 14 }}>
-                Click <strong>Reveal Clash #1</strong> or <strong>Auto-Fight</strong> to begin Round {state.round}!
+              <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-muted)', fontSize: 13.5 }}>
+                {state.round === 1 && state.fightTurnIndex === 0
+                  ? 'Optional: Use "Swap Start Order" below on your deck, then click Reveal Turn #1!'
+                  : `Click Reveal Turn #1 or Auto-Fight to start Round ${state.round}!`}
               </div>
             )}
           </div>
         )}
 
-        {/* BUILD! STEP */}
+        {/* Center Stage: BUILD! */}
         {state.phase === 'build' && (
           <div
             className="dash-card-panel"
             style={{
-              padding: '16px 20px',
-              background: 'radial-gradient(circle at 50% 0%, rgba(14, 116, 144, 0.22) 0%, rgba(14, 24, 38, 0.94) 70%)',
+              padding: '14px 18px',
+              background: 'radial-gradient(circle at 50% 0%, rgba(14, 116, 144, 0.22) 0%, rgba(14, 24, 38, 0.95) 70%)',
               borderColor: 'rgba(56, 189, 248, 0.5)',
             }}
           >
@@ -1366,17 +1775,17 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   YOUR FIGHT DECK IS LOCKED IN ✓
                 </div>
                 <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 13.5 }}>
-                  Waiting for your opponent to secretly pick 1 of 3 cards and slot it into their Fight Deck...
+                  Waiting for your opponent to secretly draft 1 of 3 cards and slide it into their Fight Deck...
                 </p>
               </div>
             ) : needsPrivacyCover ? (
-              <div style={{ textAlign: 'center', padding: '26px 0' }}>
+              <div style={{ textAlign: 'center', padding: '24px 0' }}>
                 <EyeOff size={36} color="#38bdf8" style={{ marginBottom: 8 }} />
                 <div className="font-display" style={{ fontSize: 22, color: 'var(--gold-bright)', marginBottom: 6 }}>
                   PASS SCREEN TO {state.players[activeBuildPlayerIndex].name.toUpperCase()}
                 </div>
                 <p style={{ margin: '0 0 14px', color: 'var(--text-secondary)', fontSize: 13 }}>
-                  Keep your drafted card and insertion slot secret from your opponent!
+                  Keep your 3 drafted cards and placement slot secret!
                 </p>
                 <button
                   type="button"
@@ -1389,7 +1798,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             ) : (
               (() => {
                 const builder = state.players[activeBuildPlayerIndex];
-                const opp = state.players[activeBuildPlayerIndex === 0 ? 1 : 0];
+                const chosenCardId =
+                  selectedBuildOptIdx !== null
+                    ? builder.buildOptions[selectedBuildOptIdx] ?? null
+                    : null;
+
                 return (
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
@@ -1398,31 +1811,23 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                           BUILD! STEP — {builder.name}: Draft 1 of 3 Cards
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          1) Pick 1 card below. 2) Choose WHERE to slide it into your Fight Deck (existing cards stay in order!).
+                          1) Pick 1 card below. 2) Click a slot to slide it into your Fight Deck without changing existing card order!
                         </div>
                       </div>
 
                       <button
                         type="button"
                         className="btn btn-success"
-                        disabled={
-                          selectedBuildCardId === null ||
-                          selectedInsertIndex === null
-                        }
+                        disabled={chosenCardId === null || selectedInsertIndex === null}
                         onClick={() => {
-                          if (
-                            selectedBuildCardId !== null &&
-                            selectedInsertIndex !== null
-                          ) {
+                          if (chosenCardId !== null && selectedInsertIndex !== null) {
                             const pidx = activeBuildPlayerIndex;
-                            const cid = selectedBuildCardId;
+                            const cid = chosenCardId;
                             const ins = selectedInsertIndex;
-                            setSelectedBuildCardId(null);
+                            setSelectedBuildOptIdx(null);
                             setSelectedInsertIndex(null);
                             setHotSeatRevealedIndex(null);
-                            mutateShared((s) =>
-                              commitBuildChoice(s, pidx, cid, ins)
-                            );
+                            mutateShared((s) => commitBuildChoice(s, pidx, cid, ins));
                           }
                         }}
                       >
@@ -1431,102 +1836,85 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                       </button>
                     </div>
 
-                    {/* Step 1: 3 Drafted Cards */}
-                    <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
-                      {builder.buildOptions.map((cid) => (
+                    <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
+                      {builder.buildOptions.map((cid, optIdx) => (
                         <FightCardView
-                          key={cid}
+                          key={`${cid}_${optIdx}`}
                           card={ALL_FIGHT_CARDS[cid]}
-                          selected={selectedBuildCardId === cid}
-                          onClick={() => setSelectedBuildCardId(cid)}
+                          selected={selectedBuildOptIdx === optIdx}
+                          onClick={() => setSelectedBuildOptIdx(optIdx)}
+                          onZoom={() =>
+                            setZoomTarget({
+                              kind: 'card',
+                              card: ALL_FIGHT_CARDS[cid],
+                            })
+                          }
                         />
                       ))}
                     </div>
 
-                    {/* Step 2: Visual Deck Insertion Timeline with Opponent Known-Card Alignment */}
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--gold)', marginBottom: 6 }}>
-                      CHOOSE INSERTION SLOT IN YOUR FIGHT DECK (Opponent’s known cards shown below each slot for counter-programming):
+                      CHOOSE INSERTION SLOT IN YOUR FIGHT DECK (Existing card order never changes):
                     </div>
                     <div style={{ display: 'flex', alignItems: 'stretch', gap: 6, overflowX: 'auto', paddingBottom: 6 }}>
-                      {Array.from({ length: builder.fightDeck.length + 1 }).map(
-                        (_, insertPos) => {
-                          const isPickedPos = selectedInsertIndex === insertPos;
-                          const existingSlot = builder.fightDeck[insertPos];
-                          const oppSlot = opp.fightDeck[insertPos];
-                          const oppKnownCard =
-                            oppSlot && oppSlot.revealedEver
-                              ? ALL_FIGHT_CARDS[oppSlot.cardId]
-                              : null;
+                      {Array.from({ length: builder.fightDeck.length + 1 }).map((_, insertPos) => {
+                        const isPickedPos = selectedInsertIndex === insertPos;
+                        const existingSlot = builder.fightDeck[insertPos];
 
-                          return (
-                            <React.Fragment key={insertPos}>
-                              {/* Insertion Slot Button */}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedInsertIndex(insertPos)}
-                                style={{
-                                  minWidth: 74,
-                                  padding: '8px 6px',
-                                  borderRadius: 9,
-                                  border: `2px dashed ${
-                                    isPickedPos
-                                      ? '#34d399'
-                                      : 'rgba(56, 189, 248, 0.55)'
-                                  }`,
-                                  background: isPickedPos
-                                    ? 'rgba(16, 185, 129, 0.25)'
-                                    : 'rgba(14, 116, 144, 0.14)',
-                                  color: isPickedPos ? '#a7f3d0' : '#7dd3fc',
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                  gap: 4,
-                                  fontSize: 10.5,
-                                  fontWeight: 700,
-                                }}
-                              >
-                                <Plus size={15} />
-                                <span>
-                                  {insertPos === 0
-                                    ? 'Top (#1)'
-                                    : insertPos === builder.fightDeck.length
-                                    ? `End (#${insertPos + 1})`
-                                    : `Slot #${insertPos + 1}`}
-                                </span>
-                                {isPickedPos && <span>✓ HERE</span>}
-                              </button>
+                        return (
+                          <React.Fragment key={insertPos}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedInsertIndex(insertPos)}
+                              style={{
+                                minWidth: 72,
+                                padding: '8px 6px',
+                                borderRadius: 9,
+                                border: `2px dashed ${
+                                  isPickedPos ? '#34d399' : 'rgba(56,189,248,0.55)'
+                                }`,
+                                background: isPickedPos
+                                  ? 'rgba(16,185,129,0.25)'
+                                  : 'rgba(14,116,144,0.14)',
+                                color: isPickedPos ? '#a7f3d0' : '#7dd3fc',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 4,
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                              }}
+                            >
+                              <Plus size={15} />
+                              <span>
+                                {insertPos === 0
+                                  ? 'Top (#1)'
+                                  : insertPos === builder.fightDeck.length
+                                  ? `End (#${insertPos + 1})`
+                                  : `Slot #${insertPos + 1}`}
+                              </span>
+                              {isPickedPos && <span>✓ HERE</span>}
+                            </button>
 
-                              {/* Existing Card at insertPos + Opponent Known Card Hint */}
-                              {existingSlot && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                  <FightCardView
-                                    card={ALL_FIGHT_CARDS[existingSlot.cardId]}
-                                    compact
-                                    badgeText={`Now #${insertPos + 1}`}
-                                  />
-                                  <div
-                                    style={{
-                                      fontSize: 10,
-                                      padding: '3px 6px',
-                                      borderRadius: 5,
-                                      background: 'rgba(8,15,24,0.75)',
-                                      border: '1px solid var(--border-subtle)',
-                                      color: oppKnownCard ? '#fca5a5' : 'var(--text-muted)',
-                                      textAlign: 'center',
-                                    }}
-                                  >
-                                    Opp #{insertPos + 1}:{' '}
-                                    {oppKnownCard
-                                      ? `${FIGHTERS[oppKnownCard.fighterId].name} (${oppKnownCard.name})`
-                                      : 'Hidden ?'}
-                                  </div>
-                                </div>
-                              )}
-                            </React.Fragment>
-                          );
-                        }
-                      )}
+                            {existingSlot && (
+                              <FightCardView
+                                card={ALL_FIGHT_CARDS[existingSlot.cardId]}
+                                compact
+                                flipped={existingSlot.flipped}
+                                badgeText={`Now #${insertPos + 1}`}
+                                onZoom={() =>
+                                  setZoomTarget({
+                                    kind: 'card',
+                                    card: ALL_FIGHT_CARDS[existingSlot.cardId],
+                                    flipped: existingSlot.flipped,
+                                  })
+                                }
+                              />
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -1535,12 +1923,12 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           </div>
         )}
 
-        {/* Deck Strips & Combat Chronicle */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 290px', gap: 12 }}>
+        {/* Bottom Deck Strips & Combat Chronicle */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 290px', gap: 10 }}>
           {renderDeckStrip(state.players[0], 0)}
           {renderDeckStrip(state.players[1], 1)}
 
-          <div className="dash-card-panel" style={{ padding: '8px 10px', maxHeight: 205, display: 'flex', flexDirection: 'column' }}>
+          <div className="dash-card-panel" style={{ padding: '8px 10px', maxHeight: 230, display: 'flex', flexDirection: 'column' }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--gold)', marginBottom: 5 }}>
               COMBAT LOG
             </div>
@@ -1566,7 +1954,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         </div>
       </div>
 
-      {/* Seat Claim Modal for joining a running LAN match */}
+      {/* Seat Claim Modal */}
       {needsSeatClaim && (
         <div className="modal-backdrop">
           <div className="modal-card" style={{ maxWidth: 460 }}>
@@ -1630,7 +2018,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             </div>
             <h2 className="modal-title" style={{ fontSize: 28 }}>
               {state.winnerIndex === 'draw'
-                ? 'DOUBLE KNOCKOUT!'
+                ? 'DRAW!'
                 : `${state.players[state.winnerIndex].name.toUpperCase()} WINS!`}
             </h2>
             <p className="modal-subtitle">{state.winReason}</p>
@@ -1649,38 +2037,35 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         </div>
       )}
 
-      {/* Tag Team Quick Rules Modal */}
+      {/* Official Rules Modal */}
       {showHelp && (
         <div className="modal-backdrop" onClick={() => setShowHelp(false)}>
-          <div className="modal-card" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 className="modal-title">Tag Team — How to Play</h2>
+              <h2 className="modal-title">Tag Team — Official Rules Summary</h2>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp(false)}>
                 <X size={15} />
               </button>
             </div>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, display: 'flex', flexDirection: 'column', gap: 9 }}>
               <div>
-                <strong style={{ color: 'var(--gold-bright)' }}>The Golden Rule:</strong> You <strong>never shuffle</strong> your Fight Deck! Every round runs through your programmed Fight Deck from top to bottom in exact order.
+                <strong style={{ color: 'var(--gold-bright)' }}>Never Shuffle Your Fight Deck!</strong> Start with your 2 Starting Cards (you may swap their order before Round 1). Every Round plays through your entire Fight Deck top-to-bottom, then enters Build! where you draw 3 cards, secretly insert 1 anywhere into your Fight Deck (keeping existing card order!), and put the other 2 on the bottom of your Build Deck.
               </div>
               <div>
-                <strong style={{ color: '#fdba74' }}>1. FIGHT! Step:</strong> Both players simultaneously flip card #1, then #2, etc. Whoever is pictured on your card becomes your <strong>Active Fighter</strong> (your other is your <strong>Partner</strong>).
-                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-                  <li><strong>Attack</strong> deals damage equal to your Active Fighter’s purple <strong>Power Cubes</strong> (plus any card bonus).</li>
-                  <li><strong>Block</strong> completely stops a normal Attack (but <em>Direct Damage</em> and <em>Piercing Attacks</em> bypass Block!).</li>
-                  <li><strong>Poison</strong> deals unblockable Direct Damage whenever that Fighter reveals a card.</li>
-                </ul>
+                <strong style={{ color: '#fdba74' }}>Simultaneous Timing:</strong> Both revealed cards happen at once. Attack damage ALWAYS uses your Fighter’s Power at the <strong>beginning</strong> of the turn (Power gained/lost this turn takes effect next turn). Blocks negate ALL opposing Attacks (but NOT Direct Damage!).
               </div>
               <div>
-                <strong style={{ color: '#7dd3fc' }}>2. BUILD! Step:</strong> Draw 3 cards from your Build Pool, secretly pick 1, and slide it anywhere into your Fight Deck without changing the order of existing cards. If it has an <strong>Instant Bonus</strong>, it triggers right away!
+                <strong style={{ color: '#7dd3fc' }}>Health Tracks &amp; STOPs:</strong> Passing through or landing on a Health Track icon triggers it after HP movement (up OR down!). Landing on a <strong>STOP</strong> space (Wild Bunch 4/3/2/1, Milady 1) immediately halts further HP loss or Healing that turn.
               </div>
               <div>
-                <strong style={{ color: '#6ee7b7' }}>Winning:</strong> Knock out EITHER of your opponent’s Fighters (0 HP) to win instantly!
+                <strong style={{ color: '#6ee7b7' }}>Winning:</strong> Knock out an opposing Fighter (0 HP) or place 5 Aflame! tokens on an Opponent to win! (Watch out for Maman Brijit’s overkill Resurrection and Mephisto’s Drag You to Hell!)
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {renderZoomModal()}
     </div>
   );
 };

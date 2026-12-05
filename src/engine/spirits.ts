@@ -1,5 +1,7 @@
 import { PowerCardDef, SpiritDef, SpiritId } from './types';
 
+const SICK_POWER = 'https://sick.oberien.de/imgs/powers';
+
 export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
   // === LIGHTNING'S SWIFT STRIKE ===
   harbingers_of_the_lightning: {
@@ -7,6 +9,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Harbingers of the Lightning',
     deck: 'unique',
     spiritId: 'lightning',
+    imageUrl: `${SICK_POWER}/harbingers_of_the_lightning.webp`,
     cost: 0,
     speed: 'slow',
     elements: ['fire', 'air'],
@@ -24,6 +27,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: "Lightning's Boon",
     deck: 'unique',
     spiritId: 'lightning',
+    imageUrl: `${SICK_POWER}/lightnings_boon.webp`,
     cost: 1,
     speed: 'fast',
     elements: ['fire', 'air'],
@@ -40,6 +44,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Raging Storm',
     deck: 'unique',
     spiritId: 'lightning',
+    imageUrl: `${SICK_POWER}/raging_storm.webp`,
     cost: 3,
     speed: 'slow',
     elements: ['fire', 'air', 'water'],
@@ -56,6 +61,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Shatter Homesteads',
     deck: 'unique',
     spiritId: 'lightning',
+    imageUrl: `${SICK_POWER}/shatter_homesteads.webp`,
     cost: 2,
     speed: 'slow',
     elements: ['fire', 'air'],
@@ -75,6 +81,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Boon of Vigor',
     deck: 'unique',
     spiritId: 'river',
+    imageUrl: `${SICK_POWER}/boon_of_vigor.webp`,
     cost: 0,
     speed: 'fast',
     elements: ['sun', 'water', 'plant'],
@@ -91,6 +98,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Flash Floods',
     deck: 'unique',
     spiritId: 'river',
+    imageUrl: `${SICK_POWER}/flash_floods.webp`,
     cost: 2,
     speed: 'fast',
     elements: ['sun', 'water'],
@@ -107,6 +115,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: "River's Bounty",
     deck: 'unique',
     spiritId: 'river',
+    imageUrl: `${SICK_POWER}/rivers_bounty.webp`,
     cost: 0,
     speed: 'slow',
     elements: ['sun', 'water', 'animal'],
@@ -124,6 +133,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Wash Away',
     deck: 'unique',
     spiritId: 'river',
+    imageUrl: `${SICK_POWER}/wash_away.webp`,
     cost: 1,
     speed: 'slow',
     elements: ['water', 'earth'],
@@ -142,6 +152,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'A Year of Perfect Stillness',
     deck: 'unique',
     spiritId: 'earth',
+    imageUrl: `${SICK_POWER}/a_year_of_perfect_stillness.webp`,
     cost: 3,
     speed: 'fast',
     elements: ['sun', 'earth'],
@@ -159,6 +170,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Draw of the Fruitful Earth',
     deck: 'unique',
     spiritId: 'earth',
+    imageUrl: `${SICK_POWER}/draw_of_the_fruitful_earth.webp`,
     cost: 1,
     speed: 'slow',
     elements: ['earth', 'plant', 'animal'],
@@ -175,6 +187,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Guard the Healing Land',
     deck: 'unique',
     spiritId: 'earth',
+    imageUrl: `${SICK_POWER}/guard_the_healing_land.webp`,
     cost: 3,
     speed: 'fast',
     elements: ['water', 'earth', 'plant'],
@@ -192,6 +205,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Rituals of Destruction',
     deck: 'unique',
     spiritId: 'earth',
+    imageUrl: `${SICK_POWER}/rituals_of_destruction.webp`,
     cost: 3,
     speed: 'slow',
     elements: ['sun', 'moon', 'fire', 'earth', 'plant'],
@@ -212,6 +226,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Concealing Shadows',
     deck: 'unique',
     spiritId: 'shadows',
+    imageUrl: `${SICK_POWER}/concealing_shadows.webp`,
     cost: 0,
     speed: 'fast',
     elements: ['moon', 'air'],
@@ -229,6 +244,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Crops Wither and Fade',
     deck: 'unique',
     spiritId: 'shadows',
+    imageUrl: `${SICK_POWER}/crops_wither_and_fade.webp`,
     cost: 1,
     speed: 'slow',
     elements: ['moon', 'fire', 'plant'],
@@ -246,6 +262,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Favors Called Due',
     deck: 'unique',
     spiritId: 'shadows',
+    imageUrl: `${SICK_POWER}/favors_called_due.webp`,
     cost: 1,
     speed: 'slow',
     elements: ['moon', 'air', 'animal'],
@@ -263,6 +280,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     name: 'Mantle of Dread',
     deck: 'unique',
     spiritId: 'shadows',
+    imageUrl: `${SICK_POWER}/mantle_of_dread.webp`,
     cost: 1,
     speed: 'slow',
     elements: ['moon', 'fire', 'air'],
@@ -273,6 +291,151 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 1, Any Land',
     },
     description: '2 Fear. Push 1 Explorer and 1 Town.',
+  },
+
+  // === THUNDERSPEAKER ===
+  manifestation_of_power_and_glory: {
+    id: 'manifestation_of_power_and_glory',
+    name: 'Manifestation of Power and Glory',
+    deck: 'unique',
+    spiritId: 'thunderspeaker',
+    imageUrl: `${SICK_POWER}/manifestation_of_power_and_glory.webp`,
+    cost: 3,
+    speed: 'slow',
+    elements: ['sun', 'fire', 'air'],
+    target: {
+      targetType: 'land',
+      range: 0,
+      landFilter: 'has_dahan',
+      targetDescription: 'Range 0, Land with Dahan',
+    },
+    description:
+      '1 Fear. Each Dahan deals damage equal to the number of your Presence in target land.',
+  },
+  words_of_warning: {
+    id: 'words_of_warning',
+    name: 'Words of Warning',
+    deck: 'unique',
+    spiritId: 'thunderspeaker',
+    imageUrl: `${SICK_POWER}/words_of_warning.webp`,
+    cost: 1,
+    speed: 'fast',
+    elements: ['sun', 'air', 'animal'],
+    target: {
+      targetType: 'land',
+      range: 1,
+      landFilter: 'has_dahan',
+      targetDescription: 'Range 1, Land with Dahan',
+    },
+    description:
+      'Defend 3. During Ravage, Dahan in target land deal damage simultaneously with Invaders.',
+  },
+  sudden_ambush: {
+    id: 'sudden_ambush',
+    name: 'Sudden Ambush',
+    deck: 'unique',
+    spiritId: 'thunderspeaker',
+    imageUrl: `${SICK_POWER}/sudden_ambush.webp`,
+    cost: 2,
+    speed: 'fast',
+    elements: ['fire', 'air', 'animal'],
+    target: {
+      targetType: 'land',
+      range: 1,
+      landFilter: 'any',
+      targetDescription: 'Range 1, Any Land',
+    },
+    description: 'Gather up to 1 Dahan. Each Dahan destroys 1 Explorer.',
+  },
+  voice_of_thunder: {
+    id: 'voice_of_thunder',
+    name: 'Voice of Thunder',
+    deck: 'unique',
+    spiritId: 'thunderspeaker',
+    imageUrl: `${SICK_POWER}/voice_of_thunder.webp`,
+    cost: 0,
+    speed: 'slow',
+    elements: ['sun', 'air'],
+    target: {
+      targetType: 'land',
+      range: 1,
+      landFilter: 'any',
+      targetDescription: 'Range 1, Any Land',
+    },
+    description: 'Push up to 4 Dahan, OR if Invaders are present, 2 Fear.',
+  },
+
+  // === A SPREAD OF RAMPANT GREEN ===
+  overgrow_in_a_night: {
+    id: 'overgrow_in_a_night',
+    name: 'Overgrow in a Night',
+    deck: 'unique',
+    spiritId: 'green',
+    imageUrl: `${SICK_POWER}/overgrow_in_a_night.webp`,
+    cost: 2,
+    speed: 'fast',
+    elements: ['moon', 'plant'],
+    target: {
+      targetType: 'land',
+      range: 1,
+      landFilter: 'any',
+      targetDescription: 'Range 1, Any Land',
+    },
+    description:
+      'Add 1 Presence to target land, OR if target land has your Presence and Invaders, 3 Fear.',
+  },
+  gift_of_proliferation: {
+    id: 'gift_of_proliferation',
+    name: 'Gift of Proliferation',
+    deck: 'unique',
+    spiritId: 'green',
+    imageUrl: `${SICK_POWER}/gift_of_proliferation.webp`,
+    cost: 1,
+    speed: 'fast',
+    elements: ['moon', 'plant'],
+    target: {
+      targetType: 'another_spirit',
+      range: -1,
+      targetDescription: 'Another Spirit',
+    },
+    description:
+      'Target Spirit adds 1 Presence up to 1 Range from their Presence.',
+  },
+  fields_choked_with_growth: {
+    id: 'fields_choked_with_growth',
+    name: 'Fields Choked with Growth',
+    deck: 'unique',
+    spiritId: 'green',
+    imageUrl: `${SICK_POWER}/fields_choked_with_growth.webp`,
+    cost: 0,
+    speed: 'slow',
+    elements: ['sun', 'water', 'plant'],
+    target: {
+      targetType: 'land',
+      range: 1,
+      landFilter: 'any',
+      targetDescription: 'Range 1, Any Land',
+    },
+    description: 'Push 1 Town, OR Push up to 3 Dahan.',
+  },
+  stem_the_flow_of_fresh_water: {
+    id: 'stem_the_flow_of_fresh_water',
+    name: 'Stem the Flow of Fresh Water',
+    deck: 'unique',
+    spiritId: 'green',
+    imageUrl: `${SICK_POWER}/stem_the_flow_of_fresh_water.webp`,
+    cost: 0,
+    speed: 'slow',
+    elements: ['water', 'plant'],
+    target: {
+      targetType: 'land',
+      range: 1,
+      fromSacredSite: true,
+      landFilter: 'any',
+      targetDescription: 'Range 1 from Sacred Site, Any Land',
+    },
+    description:
+      '1 Damage to 1 Town/City. If target land is Mountain or Sands, instead 1 Damage to each Town/City.',
   },
 };
 
@@ -654,6 +817,195 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
     setupDescription:
       'Start with 2 Presence in highest-numbered Jungle and 1 Presence in Land #5.',
   },
+
+  thunderspeaker: {
+    id: 'thunderspeaker',
+    name: 'Thunderspeaker',
+    subtitle: 'Warrior Voice of the Dahan',
+    color: '#f97316',
+    accentColor: '#facc15',
+    complexity: 'Moderate',
+    stats: { offense: 5, control: 4, fear: 2, defense: 2, utility: 2 },
+    specialRuleName: 'Ally of the Dahan',
+    specialRuleText:
+      'Whenever you Push or Gather Dahan, 1 of your Presence automatically marches with them!',
+    energyTrack: [
+      { value: 1 },
+      { value: 1, element: 'air' },
+      { value: 2 },
+      { value: 2, element: 'sun' },
+      { value: 3 },
+    ],
+    playsTrack: [
+      { value: 1 },
+      { value: 2 },
+      { value: 2 },
+      { value: 3 },
+      { value: 4 },
+    ],
+    growthOptions: [
+      {
+        id: 'thunder_g1',
+        label: 'War Council',
+        description: 'Reclaim Cards • Gain Power Card • Gain Power Card',
+        actions: [
+          { type: 'reclaim_all' },
+          { type: 'gain_power' },
+          { type: 'gain_power' },
+        ],
+      },
+      {
+        id: 'thunder_g2',
+        label: 'March with the Clans',
+        description: 'Add Presence (Range 2) • Add Presence (Range 1)',
+        actions: [
+          { type: 'add_presence', range: 2 },
+          { type: 'add_presence', range: 1 },
+        ],
+      },
+      {
+        id: 'thunder_g3',
+        label: 'Call to Arms',
+        description: 'Add Presence (Range 1) • +4 Energy',
+        actions: [
+          { type: 'add_presence', range: 1 },
+          { type: 'gain_energy', amount: 4 },
+        ],
+      },
+    ],
+    innate: {
+      id: 'innate_lead_furious_assault',
+      name: 'Lead the Furious Assault',
+      speed: 'slow',
+      target: {
+        targetType: 'land',
+        range: 0,
+        landFilter: 'has_dahan',
+        targetDescription: 'Range 0, Land with Dahan',
+      },
+      tiers: [
+        {
+          tierIndex: 0,
+          elements: { sun: 2, fire: 2 },
+          description: 'Destroy 1 Town for every 2 Dahan in target land.',
+        },
+        {
+          tierIndex: 1,
+          elements: { sun: 4, fire: 3 },
+          description: 'Also Destroy 1 City for every 3 Dahan in target land.',
+        },
+        {
+          tierIndex: 2,
+          elements: { sun: 4, fire: 4, air: 2 },
+          description: 'Also Push up to 4 Dahan (with your Presence!).',
+        },
+      ],
+    },
+    uniqueCardIds: [
+      'manifestation_of_power_and_glory',
+      'words_of_warning',
+      'sudden_ambush',
+      'voice_of_thunder',
+    ],
+    setupDescription:
+      'Start with 2 Presence in each land with 2 Dahan on your starting board.',
+  },
+
+  green: {
+    id: 'green',
+    name: 'A Spread of Rampant Green',
+    subtitle: 'Relentless Overgrowth of the Wilds',
+    color: '#10b981',
+    accentColor: '#34d399',
+    complexity: 'Moderate',
+    stats: { offense: 2, control: 3, fear: 1, defense: 5, utility: 4 },
+    specialRuleName: 'Creeping Jungle Growth',
+    specialRuleText:
+      'Defend 2 in every Jungle or Wetlands where you have a Sacred Site. Rapidly spreads Presence across the island!',
+    energyTrack: [
+      { value: 0 },
+      { value: 1 },
+      { value: 1, element: 'plant' },
+      { value: 2 },
+      { value: 2 },
+      { value: 3 },
+    ],
+    playsTrack: [
+      { value: 1 },
+      { value: 1 },
+      { value: 2 },
+      { value: 2, element: 'plant' },
+      { value: 3 },
+      { value: 4 },
+    ],
+    growthOptions: [
+      {
+        id: 'green_g1',
+        label: 'Reclaim & Bloom',
+        description: 'Reclaim Cards • Gain Power Card • +1 Energy',
+        actions: [
+          { type: 'reclaim_all' },
+          { type: 'gain_power' },
+          { type: 'gain_energy', amount: 1 },
+        ],
+      },
+      {
+        id: 'green_g2',
+        label: 'Sprawling Canopy',
+        description: 'Add Presence (Range 1, Jungle/Wetlands) • Gain Power Card',
+        actions: [
+          { type: 'add_presence', range: 1, terrainFilter: ['jungle', 'wetlands'] },
+          { type: 'gain_power' },
+        ],
+      },
+      {
+        id: 'green_g3',
+        label: 'Lush Expansion',
+        description: 'Add Presence (Range 2, Jungle/Wetlands) • +3 Energy',
+        actions: [
+          { type: 'add_presence', range: 2, terrainFilter: ['jungle', 'wetlands'] },
+          { type: 'gain_energy', amount: 3 },
+        ],
+      },
+    ],
+    innate: {
+      id: 'innate_creepers_tear',
+      name: 'Creepers Tear into Mortar',
+      speed: 'slow',
+      target: {
+        targetType: 'land',
+        range: 0,
+        fromSacredSite: true,
+        landFilter: 'any',
+        targetDescription: 'Range 0 from Sacred Site',
+      },
+      tiers: [
+        {
+          tierIndex: 0,
+          elements: { plant: 2 },
+          description: '1 Damage to 1 Town or City.',
+        },
+        {
+          tierIndex: 1,
+          elements: { moon: 1, plant: 3 },
+          description: 'Instead, 2 Damage to Town/City (or 1 Damage to each Town/City).',
+        },
+        {
+          tierIndex: 2,
+          elements: { moon: 2, plant: 4 },
+          description: 'Instead, 4 Damage to Towns/Cities and +1 Fear.',
+        },
+      ],
+    },
+    uniqueCardIds: [
+      'overgrow_in_a_night',
+      'gift_of_proliferation',
+      'fields_choked_with_growth',
+      'stem_the_flow_of_fresh_water',
+    ],
+    setupDescription:
+      'Start with 1 Presence in Jungle and 2 Presence in highest-numbered Wetlands.',
+  },
 };
 
 export const SPIRIT_LIST: SpiritDef[] = [
@@ -661,4 +1013,6 @@ export const SPIRIT_LIST: SpiritDef[] = [
   SPIRITS.river,
   SPIRITS.earth,
   SPIRITS.shadows,
+  SPIRITS.thunderspeaker,
+  SPIRITS.green,
 ];

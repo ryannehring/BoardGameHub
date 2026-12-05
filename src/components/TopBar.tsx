@@ -23,6 +23,8 @@ interface TopBarProps {
   onNewGame: () => void;
   onSaveGame: () => void;
   onShowHelp: () => void;
+  onInspectBlightCard?: () => void;
+  onInspectLastFearCard?: () => void;
   savedToast: boolean;
 }
 
@@ -35,6 +37,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onNewGame,
   onSaveGame,
   onShowHelp,
+  onInspectBlightCard,
+  onInspectLastFearCard,
   savedToast,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
@@ -141,7 +145,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="hud-metrics">
         <div
           className="metric-chip"
-          title={`Terror Level ${state.terrorLevel} Victory: ${terrorGoal}. Fear Deck remaining: ${state.fearDeck.length} cards.`}
+          onClick={
+            state.discardedFearCards.length > 0 && onInspectLastFearCard
+              ? onInspectLastFearCard
+              : undefined
+          }
+          style={
+            state.discardedFearCards.length > 0 && onInspectLastFearCard
+              ? { cursor: 'pointer' }
+              : undefined
+          }
+          title={`Terror Level ${state.terrorLevel} Victory: ${terrorGoal}. Fear Deck remaining: ${state.fearDeck.length} cards.${
+            state.discardedFearCards.length > 0 ? ' Click to inspect last resolved Fear Card.' : ''
+          }`}
         >
           <Skull size={14} color="#c084fc" />
           <div>
@@ -172,9 +188,19 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div
           className={`metric-chip ${state.isBlightedIsland ? 'blighted' : ''}`}
+          onClick={
+            state.isBlightedIsland && state.blightCardId && onInspectBlightCard
+              ? onInspectBlightCard
+              : undefined
+          }
+          style={
+            state.isBlightedIsland && state.blightCardId && onInspectBlightCard
+              ? { cursor: 'pointer' }
+              : undefined
+          }
           title={
             state.isBlightedIsland
-              ? 'The Island is Blighted! Do not let Blight reach 0.'
+              ? 'The Island is Blighted! Click to inspect the active Blighted Island Card.'
               : 'Healthy Island. When this reaches 0, the Blighted Island card flips.'
           }
         >

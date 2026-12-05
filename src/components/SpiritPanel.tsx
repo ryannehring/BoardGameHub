@@ -37,6 +37,7 @@ interface SpiritPanelProps {
     sourceKind: 'card' | 'innate',
     powerId: string
   ) => void;
+  onZoomCard?: (cardId: string) => void;
 }
 
 export const SpiritPanel: React.FC<SpiritPanelProps> = ({
@@ -49,6 +50,7 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
   onTogglePlayCard,
   onToggleReady,
   onBeginUsePower,
+  onZoomCard,
 }) => {
   const [cardTab, setCardTab] = useState<'hand' | 'played' | 'discard'>('hand');
 
@@ -151,7 +153,7 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                   </span>
                 )}
                 <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-                  {sp.name.split(' ')[0]}
+                  {sp.id === 'green' ? 'Green' : sp.name.split(' ')[0]}
                 </span>
                 <span
                   style={{
@@ -249,6 +251,22 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
             </>
           ) : (
             <>
+              {activePlayer.bonusRange > 0 && (
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    color: '#7dd3fc',
+                    background: 'rgba(56, 189, 248, 0.16)',
+                    border: '1px solid rgba(56, 189, 248, 0.4)',
+                    padding: '3px 8px',
+                    borderRadius: 99,
+                    fontWeight: 600,
+                  }}
+                >
+                  +{activePlayer.bonusRange} Range
+                </span>
+              )}
+
               {state.phase === 'fast_powers' && slowAsFastLeft > 0 && (
                 <span
                   style={{
@@ -366,10 +384,17 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                         ? 'next-pick'
                         : ''
                     }`}
-                    title={`Energy/Turn: ${sp.value}`}
+                    title={
+                      sp.element
+                        ? `Energy/Turn: ${sp.value} + ${sp.element.toUpperCase()} Element`
+                        : `Energy/Turn: ${sp.value}`
+                    }
                   >
                     {revealed ? (
-                      <span>{sp.value}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                        <span>{sp.value}</span>
+                        {sp.element && <ElementIcon element={sp.element} size={10} />}
+                      </span>
                     ) : (
                       <span
                         className="track-disc"
@@ -416,13 +441,25 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                     title={
                       sp.reclaimOne
                         ? `Card Plays: ${sp.value} + Reclaim 1`
+                        : sp.element
+                        ? `Card Plays: ${sp.value} + ${sp.element.toUpperCase()} Element`
                         : `Card Plays: ${sp.value}`
                     }
                   >
                     {revealed ? (
-                      <span style={{ fontSize: sp.reclaimOne ? 9.5 : 11.5 }}>
-                        {sp.value}
-                        {sp.reclaimOne ? '+R' : ''}
+                      <span
+                        style={{
+                          fontSize: sp.reclaimOne ? 9.5 : 11.5,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 1,
+                        }}
+                      >
+                        <span>
+                          {sp.value}
+                          {sp.reclaimOne ? '+R' : ''}
+                        </span>
+                        {sp.element && <ElementIcon element={sp.element} size={10} />}
                       </span>
                     ) : (
                       <span
@@ -725,6 +762,7 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                           ? () => onTogglePlayCard(activePlayer.id, cid)
                           : undefined
                       }
+                      onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
                     />
                   );
                 })
@@ -767,6 +805,7 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                             ? () => onTogglePlayCard(activePlayer.id, cid)
                             : undefined
                         }
+                        onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
                       />
                     );
                   }
@@ -811,6 +850,7 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                           ? () => onBeginUsePower(activePlayer.id, 'card', cid)
                           : undefined
                       }
+                      onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
                     />
                   );
                 })
@@ -832,6 +872,7 @@ export const SpiritPanel: React.FC<SpiritPanelProps> = ({
                       isResolved
                       disabled
                       actionLabel="In Discard"
+                      onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
                     />
                   );
                 })

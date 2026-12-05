@@ -98,6 +98,24 @@ function placeInitialSpiritPresence(state: GameState, player: PlayerState): void
       if (land5) addP(land5, 1);
       break;
     }
+    case 'thunderspeaker': {
+      const dahan2Lands = Object.values(state.lands).filter(
+        (l) => l.boardId === b && l.dahan === 2
+      );
+      for (const land of dahan2Lands) {
+        addP(land, 2);
+      }
+      break;
+    }
+    case 'green': {
+      const jungles = Object.values(state.lands)
+        .filter((l) => l.boardId === b && l.terrain === 'jungle')
+        .sort((a, b2) => a.landNumber - b2.landNumber);
+      const wet = findHighestLandOfTerrain(state.lands, b, 'wetlands');
+      if (jungles[0]) addP(jungles[0], 1);
+      if (wet) addP(wet, 2);
+      break;
+    }
   }
 }
 
@@ -140,6 +158,7 @@ export function createGame(
       slowAsFastUsed: 0,
       giftOfConstancyActive: false,
       encompassingWardDefend: 0,
+      bonusRange: 0,
     };
   });
 
@@ -673,6 +692,13 @@ export function getPowerAvailability(
   }
 }
 
+function getPowerExtraRange(player: PlayerState, powerId: string): number {
+  const els = getPlayerElements(player);
+  if (powerId === 'sap_the_strength' && els.air >= 1) return 1;
+  if (powerId === 'talons_of_lightning' && els.fire >= 3 && els.air >= 3) return 2;
+  return 0;
+}
+
 export function beginUsePower(
   state: GameState,
   playerId: string,
@@ -692,9 +718,11 @@ export function beginUsePower(
   const powerName =
     sourceKind === 'card' ? ALL_POWERS[powerId].name : spirit.innate.name;
 
+  const extraRange = sourceKind === 'card' ? getPowerExtraRange(nextPlayer, powerId) : 0;
+
   const validLandIds =
     targetDef.targetType === 'land'
-      ? getValidTargetLands(next, nextPlayer, targetDef, false)
+      ? getValidTargetLands(next, nextPlayer, targetDef, false, extraRange)
       : [];
 
   let validPlayerIds: string[] = [];
@@ -703,9 +731,10 @@ export function beginUsePower(
   } else if (targetDef.targetType === 'self') {
     validPlayerIds = [nextPlayer.id];
   } else if (targetDef.targetType === 'another_spirit') {
-    validPlayerIds = next.players
-      .filter((p) => p.id !== nextPlayer.id)
-      .map((p) => p.id);
+    validPlayerIds =
+      next.players.length === 1
+        ? [nextPlayer.id]
+        : next.players.filter((p) => p.id !== nextPlayer.id).map((p) => p.id);
   }
 
   const canUseShadowsReach =
@@ -741,11 +770,14 @@ export function toggleShadowsReach(state: GameState): GameState {
 
   const player = getPlayer(next, pending.playerId);
   pending.useShadowsReach = !pending.useShadowsReach;
+  const extraRange =
+    pending.sourceKind === 'card' ? getPowerExtraRange(player, pending.powerId) : 0;
   pending.validLandIds = getValidTargetLands(
     next,
     player,
     pending.targetDef,
-    pending.useShadowsReach
+    pending.useShadowsReach,
+    extraRange
   );
   return next;
 }
@@ -859,13 +891,17 @@ export function confirmChooseElements(state: GameState): GameState {
   if (p.type !== 'choose_elements' || p.chosen.length !== p.count) return state;
 
   const target = getPlayer(next, p.targetPlayerId);
+  const caster = getPlayer(next, p.playerId);
   for (const el of p.chosen) {
     target.bonusElements[el] = (target.bonusElements[el] ?? 0) + 1;
+    if (caster.id !== target.id) {
+      caster.bonusElements[el] = (caster.bonusElements[el] ?? 0) + 1;
+    }
   }
   addLog(
     next,
     'power',
-    `${target.name} gained bonus Elements: ${p.chosen.join(', ')}.`
+    `${target.name}${caster.id !== target.id ? ` and ${caster.name}` : ''} gained bonus Elements: ${p.chosen.join(', ')}.`
   );
   advancePending(next);
   return next;
@@ -891,6 +927,18 @@ export function pushOneToken(
     src.dahan -= 1;
     dest.dahan += 1;
     if (dest.invaders.length > 0) p.pushedIntoInvaderLand = true;
+    // Thunderspeaker: Ally of the Dahan
+    const mover = getPlayer(next, p.playerId);
+    if (mover.spiritId === 'thunderspeaker' && (src.presence[mover.id] ?? 0) > 0) {
+      src.presence[mover.id] -= 1;
+      if (src.presence[mover.id] <= 0) delete src.presence[mover.id];
+      dest.presence[mover.id] = (dest.presence[mover.id] ?? 0) + 1;
+      addLog(
+        next,
+        'spirit',
+        `Ally of the Dahan: 1 Presence of ${mover.name} marched from ${src.id} -> ${dest.id}!`
+      );
+    }
   } else {
     const idx = src.invaders.findIndex((u) => u.type === tokenType);
     if (idx === -1) return state;
@@ -957,6 +1005,18 @@ export function gatherOneToken(
     if (src.dahan <= 0) return state;
     src.dahan -= 1;
     dest.dahan += 1;
+    // Thunderspeaker: Ally of the Dahan
+    const mover = getPlayer(next, p.playerId);
+    if (mover.spiritId === 'thunderspeaker' && (src.presence[mover.id] ?? 0) > 0) {
+      src.presence[mover.id] -= 1;
+      if (src.presence[mover.id] <= 0) delete src.presence[mover.id];
+      dest.presence[mover.id] = (dest.presence[mover.id] ?? 0) + 1;
+      addLog(
+        next,
+        'spirit',
+        `Ally of the Dahan: 1 Presence of ${mover.name} marched from ${src.id} -> ${dest.id}!`
+      );
+    }
   } else {
     const idx = src.invaders.findIndex((u) => u.type === tokenType);
     if (idx === -1) return state;
@@ -1099,13 +1159,14 @@ export function chooseDestroyPresenceLand(
       const valid = Object.values(next.lands)
         .filter((l) => (l.presence[nextPid] ?? 0) > 0)
         .map((l) => l.id);
+      const prefix = p.reason.split(':')[0] || 'Blighted Island';
       queuePending(
         next,
         {
           type: 'destroy_presence',
           playerId: nextPid,
           validLandIds: valid,
-          reason: `Tipping Point: ${nextPlayer.name} must destroy 1 Presence.`,
+          reason: `${prefix}: ${nextPlayer.name} must destroy 1 Presence.`,
           remainingPlayerIds: remaining,
         },
         true
@@ -1170,32 +1231,71 @@ export function stepInvaderPhase(state: GameState): GameState {
     case 'blighted_island': {
       if (next.isBlightedIsland && next.blightCardId) {
         const card = BLIGHT_CARDS[next.blightCardId];
-        if (card.id === 'memory_fades_to_dust') {
-          for (const p of next.players) {
-            if (p.energy > 0) p.energy -= 1;
-          }
-          addLog(
-            next,
-            'blight',
-            `Blighted Island (Memory Fades to Dust): Each Spirit lost 1 Energy.`
+        if (card?.id === 'downward_spiral') {
+          const playersWithPresence = next.players.filter(
+            (p) => getPresenceCountForPlayer(next, p.id) > 0
           );
-        } else if (card.id === 'aid_from_lesser_spirits') {
-          for (const p of next.players) p.energy += 1;
-          const blightedLands = Object.values(next.lands)
-            .filter((l) => l.blight > 0)
-            .sort((a, b) => a.landNumber - b.landNumber || a.id.localeCompare(b.id));
-          if (blightedLands.length > 0) {
-            blightedLands[0].invaders.push({
-              id: nextUnitId(next),
-              type: 'explorer',
-              damage: 0,
+          if (playersWithPresence.length > 0) {
+            const [first, ...rest] = playersWithPresence;
+            const validLandIds = Object.values(next.lands)
+              .filter((l) => (l.presence[first.id] ?? 0) > 0)
+              .map((l) => l.id);
+            queuePending(next, {
+              type: 'destroy_presence',
+              playerId: first.id,
+              validLandIds,
+              reason: `Downward Spiral: ${first.name} must destroy 1 Presence.`,
+              remainingPlayerIds: rest.map((p) => p.id),
             });
             addLog(
               next,
               'blight',
-              `Blighted Island (Aid from Lesser Spirits): Spirits gained +1 Energy; 1 Explorer added to ${blightedLands[0].id}.`
+              `Blighted Island (Downward Spiral): Each Spirit must destroy 1 Presence!`
             );
           }
+        } else if (card?.id === 'memory_fades_to_dust') {
+          for (const p of next.players) {
+            const totalCards = p.hand.length + p.discard.length + p.played.length;
+            const hasPresence = getPresenceCountForPlayer(next, p.id) > 0;
+            if (totalCards > 0 && hasPresence) {
+              queuePending(next, {
+                type: 'choose_option',
+                playerId: p.id,
+                title: `Memory Fades to Dust (${p.name})`,
+                description:
+                  'At the start of each Invader Phase, each Spirit must Forget 1 Power Card or destroy 1 Presence.',
+                options: [
+                  {
+                    id: 'forget_card',
+                    label: 'Forget 1 Power Card',
+                    detail: 'Permanently discard 1 Power Card from hand, discard, or play',
+                  },
+                  {
+                    id: 'destroy_presence',
+                    label: 'Destroy 1 Presence',
+                    detail: 'Remove 1 of your Presence from the island',
+                  },
+                ],
+                callbackTag: 'memory_fades_choice',
+              });
+            } else if (hasPresence) {
+              const validLandIds = Object.values(next.lands)
+                .filter((l) => (l.presence[p.id] ?? 0) > 0)
+                .map((l) => l.id);
+              queuePending(next, {
+                type: 'destroy_presence',
+                playerId: p.id,
+                validLandIds,
+                reason: `Memory Fades to Dust: ${p.name} must destroy 1 Presence.`,
+                remainingPlayerIds: [],
+              });
+            }
+          }
+          addLog(
+            next,
+            'blight',
+            `Blighted Island (Memory Fades to Dust): Each Spirit must Forget a Power Card or destroy 1 Presence!`
+          );
         }
       }
       next.invaderSubPhase = 'fear';
@@ -1243,6 +1343,8 @@ export function stepInvaderPhase(state: GameState): GameState {
               `Ravage in ${land.id}: ${rawAttack} Attack - ${defend} Defend = ${netDamage} Net Damage.`
             );
 
+            const preRavageDahan = land.dahan;
+
             // Damage to land -> Blight if >= 2
             if (netDamage >= 2) {
               addBlightToLand(next, land.id, true);
@@ -1264,14 +1366,15 @@ export function stepInvaderPhase(state: GameState): GameState {
               }
             }
 
-            // Dahan Counterattack! (2 damage per surviving Dahan)
-            if (land.dahan > 0 && land.invaders.length > 0) {
-              const counterDmg = land.dahan * 2;
+            // Dahan Counterattack! (2 damage per surviving Dahan, or all pre-ravage Dahan if Words of Warning active)
+            const strikingDahan = land.dahanStrikeSimultaneous ? preRavageDahan : land.dahan;
+            if (strikingDahan > 0 && land.invaders.length > 0) {
+              const counterDmg = strikingDahan * 2;
               const res = autoDistributeDamage(next, land.id, counterDmg);
               addLog(
                 next,
                 'power',
-                `Dahan counterattacked in ${land.id} for ${counterDmg} Damage (${res.destroyed} Invader(s) destroyed)!`
+                `Dahan ${land.dahanStrikeSimultaneous ? 'struck simultaneously' : 'counterattacked'} in ${land.id} for ${counterDmg} Damage (${res.destroyed} Invader(s) destroyed)!`
               );
             }
           }
@@ -1376,6 +1479,8 @@ function runTimePasses(state: GameState): void {
     land.defend = 0;
     land.skipInvaderActions = false;
     land.dahanInvulnerable = false;
+    land.dahanStrikeSimultaneous = false;
+    land.preventBlight = false;
   }
 
   // Discard played cards & reset per-turn Spirit state
@@ -1395,6 +1500,7 @@ function runTimePasses(state: GameState): void {
     player.slowAsFastUsed = 0;
     player.giftOfConstancyActive = false;
     player.encompassingWardDefend = 0;
+    player.bonusRange = 0;
 
     if (hadConstancy) {
       queuePending(state, {

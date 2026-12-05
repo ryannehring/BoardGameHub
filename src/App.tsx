@@ -11,6 +11,51 @@ import { SpiritIslandApp } from './SpiritIslandApp';
 import { TagTeamApp } from './tagteam/TagTeamApp';
 import { ToyBattleApp } from './toybattle/ToyBattleApp';
 
+class GameErrorBoundary extends React.Component<
+  { onReset: () => void; children: React.ReactNode },
+  { error: Error | null }
+> {
+  constructor(props: { onReset: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="setup-screen">
+          <div
+            className="dash-card-panel"
+            style={{ maxWidth: 520, padding: 24, textAlign: 'center', marginTop: 60 }}
+          >
+            <h2 className="font-display" style={{ color: '#fda4af', margin: '0 0 8px' }}>
+              Something Went Wrong
+            </h2>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>
+              {this.state.error.message}
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                this.setState({ error: null });
+                this.props.onReset();
+              }}
+            >
+              Return to Game Hub
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const App: React.FC = () => {
   const [activeGame, setActiveGame] = useState<GameType | null>(() =>
     getGameTypeFromUrl()
@@ -45,34 +90,28 @@ export const App: React.FC = () => {
     setUrlParams(null, null);
   };
 
-  if (activeGame === 'spirit-island') {
-    return (
-      <SpiritIslandApp
-        initialRoomCode={pendingRoomCode}
-        onBackHome={handleBackHome}
-      />
-    );
-  }
-
-  if (activeGame === 'tag-team') {
-    return (
-      <TagTeamApp
-        initialRoomCode={pendingRoomCode}
-        onBackHome={handleBackHome}
-      />
-    );
-  }
-
-  if (activeGame === 'toy-battle') {
-    return (
-      <ToyBattleApp
-        initialRoomCode={pendingRoomCode}
-        onBackHome={handleBackHome}
-      />
-    );
-  }
-
-  return <HomeScreen onSelectGame={handleSelectGame} />;
+  return (
+    <GameErrorBoundary onReset={handleBackHome}>
+      {activeGame === 'spirit-island' ? (
+        <SpiritIslandApp
+          initialRoomCode={pendingRoomCode}
+          onBackHome={handleBackHome}
+        />
+      ) : activeGame === 'tag-team' ? (
+        <TagTeamApp
+          initialRoomCode={pendingRoomCode}
+          onBackHome={handleBackHome}
+        />
+      ) : activeGame === 'toy-battle' ? (
+        <ToyBattleApp
+          initialRoomCode={pendingRoomCode}
+          onBackHome={handleBackHome}
+        />
+      ) : (
+        <HomeScreen onSelectGame={handleSelectGame} />
+      )}
+    </GameErrorBoundary>
+  );
 };
 
 export default App;

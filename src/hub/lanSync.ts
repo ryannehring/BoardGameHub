@@ -1,20 +1,25 @@
-import { BoardId, SpiritId } from './types';
-
-export type GameType = 'spirit-island' | 'tag-team' | 'toy-battle';
+export type GameType = string;
 
 export interface LobbyMember {
   clientId: string;
   name: string;
-  spiritId: SpiritId | null;
-  boardId: BoardId | null;
+  /** Spirit Island seat fields */
+  spiritId: string | null;
+  boardId: string | null;
+  /** Tag Team seat fields */
   fighterIds: string[];
+  /** Extensible per-player lobby selections for any new game */
+  meta?: Record<string, unknown>;
   ready: boolean;
 }
 
 export interface LobbyState {
   hostClientId: string;
+  maxPlayers?: number;
   useBlightedIslandCard: boolean;
   terrainId?: string;
+  /** Extensible game-specific lobby settings for any new game */
+  settings?: Record<string, unknown>;
   members: LobbyMember[];
 }
 
@@ -44,7 +49,7 @@ export interface RoomSyncPayload<TState = unknown> {
 
 export function sanitizeRoomCode(raw: string): string {
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  return cleaned.slice(0, 24) || 'ISLAND';
+  return cleaned.slice(0, 24) || 'ROOM1';
 }
 
 export function getRoomCodeFromUrl(): string | null {
@@ -57,12 +62,13 @@ export function getRoomCodeFromUrl(): string | null {
   }
 }
 
-export function getGameTypeFromUrl(): GameType | null {
+export function getGameTypeFromUrl(validIds?: readonly string[]): GameType | null {
   try {
     const params = new URLSearchParams(window.location.search);
-    const g = params.get('game');
-    if (g === 'spirit-island' || g === 'tag-team' || g === 'toy-battle') return g;
-    return null;
+    const g = params.get('game')?.trim();
+    if (!g) return null;
+    if (validIds && !validIds.includes(g)) return null;
+    return g;
   } catch {
     return null;
   }
@@ -81,27 +87,14 @@ export function setUrlParams(game: GameType | null, roomId: string | null): void
   }
 }
 
-export function setRoomCodeInUrl(roomId: string | null): void {
-  try {
-    const url = new URL(window.location.href);
-    if (roomId) {
-      url.searchParams.set('room', sanitizeRoomCode(roomId));
-    } else {
-      url.searchParams.delete('room');
-    }
-    window.history.replaceState({}, '', url.toString());
-  } catch {
-    // ignore
-  }
-}
-
 export function getClientId(): string {
-  const key = 'spirit_island_client_id';
-  let id = sessionStorage.getItem(key);
+  const key = 'board_game_hub_client_id';
+  const legacyKey = 'spirit_island_client_id';
+  let id = sessionStorage.getItem(key) || sessionStorage.getItem(legacyKey);
   if (!id) {
     id = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    sessionStorage.setItem(key, id);
   }
+  sessionStorage.setItem(key, id);
   return id;
 }
 
@@ -159,21 +152,51 @@ async function postLobbyAction<TState = unknown>(
   }
 }
 
+export interface CreateLobbyOptions {
+  roomId: string;
+  clientId: string;
+  name: string;
+  gameType: GameType;
+  maxPlayers?: number;
+  useBlightedIslandCard?: boolean;
+  terrainId?: string;
+  settings?: Record<string, unknown>;
+}
+
+/** Preferred extensible lobby creation API for new games */
+export function createGameLobby<TState = unknown>(opts: CreateLobbyOptions) {
+  return postLobbyAction<TState>(opts.roomId, {
+    action: 'create',
+    clientId: opts.clientId,
+    name: opts.name,
+    gameType: opts.gameType,
+    maxPlayers: opts.maxPlayers,
+    useBlightedIslandCard: opts.useBlightedIslandCard ?? true,
+    terrainId: opts.terrainId,
+    settings: opts.settings ?? {},
+  });
+}
+
+/** Backwards-compatible lobby helper used by Spirit Island, Tag Team, and Toy Battle */
 export function createLanLobby<TState = unknown>(
   roomId: string,
   clientId: string,
   name: string,
   useBlightedIslandCard: boolean,
   gameType: GameType = 'spirit-island',
-  terrainId?: string
+  terrainId?: string,
+  maxPlayers?: number,
+  settings?: Record<string, unknown>
 ) {
-  return postLobbyAction<TState>(roomId, {
-    action: 'create',
+  return createGameLobby<TState>({
+    roomId,
     clientId,
     name,
     useBlightedIslandCard,
     gameType,
     terrainId,
+    maxPlayers,
+    settings,
   });
 }
 
@@ -194,9 +217,12 @@ export function updateLobbyMember<TState = unknown>(
   clientId: string,
   patch: {
     name?: string;
-    spiritId?: SpiritId | null;
-    boardId?: BoardId | null;
+    spiritId?: string | null;
+    boardId?: string | null;
     fighterIds?: string[];
+    meta?: Record<string, unknown>;
+    /** Optional key inside `meta` that must be unique across lobby members */
+    uniqueMetaKey?: string;
     ready?: boolean;
   }
 ) {
@@ -211,13 +237,15 @@ export function updateLobbySettings<TState = unknown>(
   roomId: string,
   clientId: string,
   useBlightedIslandCard: boolean,
-  terrainId?: string
+  terrainId?: string,
+  settings?: Record<string, unknown>
 ) {
   return postLobbyAction<TState>(roomId, {
     action: 'update_settings',
     clientId,
     useBlightedIslandCard,
     terrainId,
+    settings,
   });
 }
 

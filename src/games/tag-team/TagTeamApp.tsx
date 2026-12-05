@@ -43,7 +43,7 @@ import {
   startLanLobbyGame,
   subscribeToRoom,
   updateLobbyMember,
-} from '../engine/lanSync';
+} from '../../hub/lanSync';
 import { ALL_FIGHT_CARDS, FIGHTER_LIST, FIGHTERS } from './fighters';
 import { FightCardView } from './FightCardView';
 import {

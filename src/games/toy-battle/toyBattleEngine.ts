@@ -1,4 +1,4 @@
-import { shuffleArray } from '../engine/powers';
+import { shuffleArray } from '../../hub/random';
 import { TERRAINS, TROOP_DEFS, TROOP_LIST } from './data';
 import {
   BaseNodeDef,

@@ -12,7 +12,7 @@ import {
   ActiveRoomSummary,
   fetchActiveRooms,
   sanitizeRoomCode,
-} from '../engine/lanSync';
+} from '../../../hub/lanSync';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
 import {
   BoardId,

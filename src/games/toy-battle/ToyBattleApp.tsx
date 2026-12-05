@@ -43,7 +43,7 @@ import {
   subscribeToRoom,
   updateLobbyMember,
   updateLobbySettings,
-} from '../engine/lanSync';
+} from '../../hub/lanSync';
 import { TERRAIN_LIST, TERRAINS, TROOP_DEFS, TROOP_LIST } from './data';
 import {
   canPlayerDraw,

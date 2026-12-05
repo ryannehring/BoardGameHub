@@ -62,7 +62,7 @@ import {
   subscribeToRoom,
   updateLobbyMember,
   updateLobbySettings,
-} from './engine/lanSync';
+} from '../../hub/lanSync';
 import { ALL_POWERS, BLIGHT_CARDS, FEAR_CARDS } from './engine/powers';
 import { SPIRITS } from './engine/spirits';
 import {
@@ -364,8 +364,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     const config: GameConfig = {
       players: members.map((m, idx) => ({
         name: m.name.trim() || `Player ${idx + 1}`,
-        spiritId: m.spiritId!,
-        boardId: m.boardId!,
+        spiritId: m.spiritId as SpiritId,
+        boardId: m.boardId as BoardId,
       })),
       useBlightedIslandCard: lobbyState.useBlightedIslandCard,
     };

@@ -3,31 +3,28 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 
-export type GameType = 'spirit-island' | 'tag-team' | 'toy-battle';
-type SpiritId =
-  | 'lightning'
-  | 'river'
-  | 'earth'
-  | 'shadows'
-  | 'thunderspeaker'
-  | 'green';
-type BoardId = 'A' | 'B' | 'C' | 'D';
+export type GameType = string;
 
 export interface LobbyMember {
   clientId: string;
   name: string;
   // Spirit Island fields
-  spiritId: SpiritId | null;
-  boardId: BoardId | null;
+  spiritId: string | null;
+  boardId: string | null;
   // Tag Team fields (2 fighters per player)
   fighterIds: string[];
+  // Generic extensible per-player lobby selections for any new game
+  meta?: Record<string, unknown>;
   ready: boolean;
 }
 
 export interface LobbyState {
   hostClientId: string;
+  maxPlayers?: number;
   useBlightedIslandCard: boolean;
   terrainId?: string;
+  // Generic extensible room settings for any new game
+  settings?: Record<string, unknown>;
   members: LobbyMember[];
 }
 
@@ -50,11 +47,22 @@ interface SseClient {
 }
 
 const PERSIST_PATH = path.resolve(process.cwd(), '.lan-rooms.json');
-const ALL_BOARDS: BoardId[] = ['A', 'B', 'C', 'D'];
+const ALL_BOARDS = ['A', 'B', 'C', 'D'] as const;
 
 function sanitizeRoomId(raw: string): string {
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  return cleaned.slice(0, 24) || 'ISLAND';
+  return cleaned.slice(0, 24) || 'ROOM1';
+}
+
+function sanitizeGameType(raw: unknown): GameType {
+  if (typeof raw !== 'string') return 'spirit-island';
+  const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  return cleaned.slice(0, 40) || 'spirit-island';
+}
+
+function defaultMaxPlayersFor(gameType: GameType): number {
+  if (gameType === 'tag-team' || gameType === 'toy-battle') return 2;
+  return 4;
 }
 
 function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -101,7 +109,7 @@ function extractSummary(state: unknown): { playersSummary: string[]; turn: numbe
   return { playersSummary: [], turn: 1 };
 }
 
-function firstFreeBoard(members: LobbyMember[]): BoardId | null {
+function firstFreeBoard(members: LobbyMember[]): string | null {
   const taken = new Set(members.map((m) => m.boardId).filter(Boolean));
   return ALL_BOARDS.find((b) => !taken.has(b)) ?? null;
 }
@@ -121,15 +129,23 @@ export function lanSyncPlugin(): Plugin {
             const members = (r.lobby?.members ?? []).map((m) => ({
               ...m,
               fighterIds: Array.isArray(m.fighterIds) ? m.fighterIds : [],
+              meta: m.meta && typeof m.meta === 'object' ? m.meta : {},
             }));
+            const gt = sanitizeGameType(r.gameType);
             rooms.set(r.roomId, {
               ...r,
-              gameType: r.gameType || 'spirit-island',
+              gameType: gt,
               phase: r.phase || (r.state ? 'playing' : 'lobby'),
               seatOwners: r.seatOwners || {},
               lobby: {
                 hostClientId: r.lobby?.hostClientId || '',
+                maxPlayers: r.lobby?.maxPlayers ?? defaultMaxPlayersFor(gt),
                 useBlightedIslandCard: r.lobby?.useBlightedIslandCard ?? true,
+                terrainId: r.lobby?.terrainId,
+                settings:
+                  r.lobby?.settings && typeof r.lobby.settings === 'object'
+                    ? r.lobby.settings
+                    : {},
                 members,
               },
             });
@@ -315,16 +331,20 @@ export function lanSyncPlugin(): Plugin {
 
             if (action === 'create') {
               const name = String(body.name ?? 'Player 1').trim() || 'Player 1';
-              const gameType: GameType =
-                body.gameType === 'tag-team'
-                  ? 'tag-team'
-                  : body.gameType === 'toy-battle'
-                  ? 'toy-battle'
-                  : 'spirit-island';
+              const gameType = sanitizeGameType(body.gameType);
+              const rawMax =
+                typeof body.maxPlayers === 'number'
+                  ? Math.round(body.maxPlayers)
+                  : defaultMaxPlayersFor(gameType);
+              const maxPlayers = Math.max(1, Math.min(16, rawMax));
               const useBlightedIslandCard =
                 body.useBlightedIslandCard !== false;
               const terrainId =
                 typeof body.terrainId === 'string' ? body.terrainId : 'castle';
+              const settings =
+                body.settings && typeof body.settings === 'object'
+                  ? (body.settings as Record<string, unknown>)
+                  : {};
               const existing = rooms.get(roomId);
               const nextVersion = (existing?.version ?? 0) + 1;
               const record: RoomRecord = {
@@ -334,8 +354,10 @@ export function lanSyncPlugin(): Plugin {
                 version: nextVersion,
                 lobby: {
                   hostClientId: clientId,
+                  maxPlayers,
                   useBlightedIslandCard,
                   terrainId,
+                  settings,
                   members: [
                     {
                       clientId,
@@ -343,6 +365,7 @@ export function lanSyncPlugin(): Plugin {
                       spiritId: null,
                       boardId: gameType === 'spirit-island' ? 'A' : null,
                       fighterIds: [],
+                      meta: {},
                       ready: false,
                     },
                   ],
@@ -368,9 +391,7 @@ export function lanSyncPlugin(): Plugin {
             }
 
             const maxPlayers =
-              room.gameType === 'tag-team' || room.gameType === 'toy-battle'
-                ? 2
-                : 4;
+              room.lobby.maxPlayers ?? defaultMaxPlayersFor(room.gameType);
 
             if (action === 'join') {
               if (room.phase === 'lobby') {
@@ -396,6 +417,7 @@ export function lanSyncPlugin(): Plugin {
                         ? firstFreeBoard(room.lobby.members)
                         : null,
                     fighterIds: [],
+                    meta: {},
                     ready: false,
                   });
                   room.version += 1;
@@ -425,7 +447,7 @@ export function lanSyncPlugin(): Plugin {
               }
 
               if ('spiritId' in body) {
-                const desired = body.spiritId as SpiritId | null;
+                const desired = (body.spiritId as string | null) ?? null;
                 if (desired !== null) {
                   const takenByOther = room.lobby.members.some(
                     (m) => m.clientId !== clientId && m.spiritId === desired
@@ -442,7 +464,7 @@ export function lanSyncPlugin(): Plugin {
               }
 
               if ('boardId' in body) {
-                const desiredBoard = body.boardId as BoardId | null;
+                const desiredBoard = (body.boardId as string | null) ?? null;
                 if (desiredBoard !== null) {
                   const takenByOther = room.lobby.members.some(
                     (m) => m.clientId !== clientId && m.boardId === desiredBoard
@@ -459,7 +481,6 @@ export function lanSyncPlugin(): Plugin {
 
               if ('fighterIds' in body && Array.isArray(body.fighterIds)) {
                 const desiredFighters = (body.fighterIds as string[]).slice(0, 2);
-                // Ensure unique within own team and not claimed by opponent in Tag Team
                 const uniqueDesired = Array.from(new Set(desiredFighters));
                 for (const fid of uniqueDesired) {
                   const takenByOther = room.lobby.members.some(
@@ -476,13 +497,33 @@ export function lanSyncPlugin(): Plugin {
                 if (member.fighterIds.length < 2) member.ready = false;
               }
 
+              if (body.meta && typeof body.meta === 'object') {
+                const incoming = body.meta as Record<string, unknown>;
+                const uniqueKey =
+                  typeof body.uniqueMetaKey === 'string' ? body.uniqueMetaKey : null;
+                if (uniqueKey && incoming[uniqueKey] != null) {
+                  const desiredVal = incoming[uniqueKey];
+                  const taken = room.lobby.members.some(
+                    (m) =>
+                      m.clientId !== clientId && m.meta?.[uniqueKey] === desiredVal
+                  );
+                  if (taken) {
+                    sendJson(res, 409, {
+                      error: 'That selection is already claimed by another player.',
+                    });
+                    return;
+                  }
+                }
+                member.meta = { ...(member.meta ?? {}), ...incoming };
+              }
+
               if (typeof body.ready === 'boolean') {
                 const validReady =
-                  room.gameType === 'tag-team'
+                  room.gameType === 'spirit-island'
+                    ? Boolean(member.spiritId && member.boardId)
+                    : room.gameType === 'tag-team'
                     ? member.fighterIds.length === 2
-                    : room.gameType === 'toy-battle'
-                    ? true
-                    : Boolean(member.spiritId && member.boardId);
+                    : true;
                 member.ready = Boolean(body.ready && validReady);
               }
 
@@ -505,6 +546,12 @@ export function lanSyncPlugin(): Plugin {
               }
               if (typeof body.terrainId === 'string') {
                 room.lobby.terrainId = body.terrainId;
+              }
+              if (body.settings && typeof body.settings === 'object') {
+                room.lobby.settings = {
+                  ...(room.lobby.settings ?? {}),
+                  ...(body.settings as Record<string, unknown>),
+                };
               }
               room.version += 1;
               room.updatedAt = Date.now();
@@ -618,6 +665,7 @@ export function lanSyncPlugin(): Plugin {
               lobby: existing?.lobby ?? {
                 hostClientId: body.clientId ?? '',
                 useBlightedIslandCard: true,
+                settings: {},
                 members: [],
               },
               state: body.state,
@@ -649,7 +697,7 @@ export function lanSyncPlugin(): Plugin {
   }
 
   return {
-    name: 'spirit-island-lan-sync',
+    name: 'board-game-hub-lan-sync',
     configureServer(server) {
       attachMiddleware(server);
     },

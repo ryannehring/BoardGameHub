@@ -1,3 +1,4 @@
+import { shuffleArray } from '../../../hub/random';
 import { UNIQUE_POWERS } from './spirits';
 import {
   BlightCardDef,
@@ -1246,14 +1247,7 @@ export const BLIGHT_CARDS: Record<string, BlightCardDef> = {
   },
 };
 
-export function shuffleArray<T>(items: T[], rng: () => number = Math.random): T[] {
-  const arr = [...items];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
-}
+export { shuffleArray };
 
 export function buildInvaderDeck(rng: () => number = Math.random): InvaderCard[] {
   const stage1Pool: InvaderCard[] = [

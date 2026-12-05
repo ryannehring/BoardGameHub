@@ -10,7 +10,7 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
-import { LobbyState } from '../engine/lanSync';
+import { LobbyState } from '../../../hub/lanSync';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
 import { BoardId, SpiritId } from '../engine/types';
 
@@ -196,7 +196,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
             {lobby.members.map((m) => {
               const isMe = m.clientId === clientId;
-              const sp = m.spiritId ? SPIRITS[m.spiritId] : null;
+              const sp = m.spiritId ? SPIRITS[m.spiritId as SpiritId] : null;
               return (
                 <div
                   key={m.clientId}

@@ -1,4 +1,4 @@
-import { shuffleArray } from '../engine/powers';
+import { shuffleArray } from '../../hub/random';
 import {
   ALL_FIGHT_CARDS,
   FIGHTERS,

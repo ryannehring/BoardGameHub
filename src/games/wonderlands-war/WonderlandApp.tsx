@@ -163,6 +163,7 @@ export const WonderlandApp: React.FC<{
                 <li>The first draw in a battle is required. After that you may halt. Busting sets you to 0.</li>
                 <li>Forge rings sit on 2, 5, 9, 13, 17, and 21. Forging here uses three short tracks.</li>
                 <li>Ally chips are set A. Quests and the four unlocks are written for this table.</li>
+                <li>This sitting uses sixteen cups, a chosen starting bag, and forge marks after 2 and 5 that belong to this table.</li>
                 <li>With fewer than five players, the Meadow stays quiet.</li>
               </ul>
             </details>
@@ -438,7 +439,7 @@ function cupHint(card: TeaCard): string {
   return rewardLabel(first);
 }
 
-function WarTable({ game, onRegion }: { game: WonderState; onRegion: (region: RegionId) => void }) {
+function WarTable({ game }: { game: WonderState }) {
   const battle = game.battle;
   const region = battle?.region;
   const tile = region ? game.tiles[region] : null;
@@ -575,12 +576,18 @@ function Dock({
   const pending = game.pending;
   const card = picked != null ? game.plates[picked]?.card : null;
   const active = game.players[game.active];
+  const actor = actorSeat(game);
+  const aiTurn = actor != null && !!game.players[actor]?.ai;
   const [armRefill, setArmRefill] = useState(false);
   return (
     <div className="ww-dock">
       <p>{promptLine(game)}</p>
       {note ? <p className="ww-note">{note}</p> : null}
       <div className="ww-actions">
+        {aiTurn ? (
+          <span>The AI is choosing.</span>
+        ) : (
+          <>
         {pending?.kind === 'supporters' && pending.split ? (
           <label className="ww-step">
             Place
@@ -737,6 +744,8 @@ function Dock({
         {pending?.kind === 'poison' ? <span>Choose a poisoned cup on the table.</span> : null}
         {(pending?.kind === 'supporters' || pending?.kind === 'figure' || pending?.kind === 'castle') && (
           <span>Choose a region below.</span>
+        )}
+          </>
         )}
       </div>
       {picked != null && card ? <p>{card.label}. {describe(card)}</p> : null}

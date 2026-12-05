@@ -86,6 +86,7 @@ import {
   type Side,
   type StepResult,
 } from './hothEngine';
+import './hothTheme.css';
 
 interface HothAppProps {
   initialRoomCode: string | null;
@@ -887,53 +888,81 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                           ? `${acting.name} discards one order. The ridge changed hands.`
                           : 'Attack, or end the turn.';
 
+  const hothStepIndex =
+    state.phase === 'play' || state.phase === 'choose-section' || state.phase === 'fleet' || state.phase === 'pick-discard'
+      ? 0
+      : state.phase === 'order'
+      ? 1
+      : state.phase === 'move' || state.phase === 'relocate' || state.phase === 'deploy'
+      ? 2
+      : 3;
+
   return (
-    <div className="setup-screen">
-      <div className="setup-container" style={{ maxWidth: 1180 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="btn" onClick={lanRoomId ? handleLeave : onBackHome}>
+    <div className="hoth-shell">
+      <header className="hoth-topbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={lanRoomId ? handleLeave : onBackHome}>
             <ArrowLeft size={14} /> {lanRoomId ? 'Leave' : 'Hub'}
           </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {lanRoomId && (lanConnected ? <Wifi size={14} color="#34d399" /> : <WifiOff size={14} />)}
-            {lanRoomId && (
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{lanClientsCount} connected</span>
-            )}
-            <button type="button" className="btn" onClick={() => setShowHelp((value) => !value)}>
-              <HelpCircle size={14} /> Rules
-            </button>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginTop: 8 }}>
           <div>
-            <div style={{ color: '#7dd3fc', fontSize: 12, letterSpacing: '0.08em', fontWeight: 800 }}>
-              {state.scenarioName.toUpperCase()} · TURN {state.turn}
+            <div style={{ color: '#7dd3fc', fontSize: 10.5, letterSpacing: '0.09em', fontWeight: 800 }}>
+              BATTLE OF HOTH · {state.scenarioName.toUpperCase()} · TURN {state.turn}
             </div>
-            <h1 style={{ margin: '4px 0 0', fontSize: 28 }}>{acting.name}</h1>
-          </div>
-          <div style={{ display: 'flex', gap: 10 }}>
-            {state.players.map((player) => (
-              <div
-                key={player.id}
-                style={{
-                  ...panelStyle,
-                  minWidth: 140,
-                  borderColor: player.id === actor.id ? 'rgba(247, 217, 140, 0.7)' : undefined,
-                }}
-              >
-                <div style={{ fontSize: 12, color: player.side === 'rebel' ? '#fdba74' : '#7dd3fc' }}>
-                  {player.side === 'rebel' ? 'REBELLION' : 'EMPIRE'} · {leaderName(player.leader)}
-                </div>
-                <strong>{player.name}</strong>
-                <div style={{ fontSize: 20, color: 'var(--gold-bright)' }}>
-                  {player.medals}/{player.medalGoal}
-                </div>
-              </div>
-            ))}
+            <div className="font-display" style={{ fontSize: 18, fontWeight: 800, color: '#f0f9ff' }}>
+              {acting.name}
+            </div>
           </div>
         </div>
 
+        <div className="hoth-phase-strip">
+          {['1. Command', '2. Orders', '3. Move', '4. Battle'].map((lbl, idx) => (
+            <span
+              key={lbl}
+              className={`hoth-phase-pill${hothStepIndex === idx && state.phase !== 'over' ? ' is-active' : ''}`}
+            >
+              {lbl}
+            </span>
+          ))}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {state.players.map((player) => (
+            <div
+              key={player.id}
+              className="metric-chip"
+              style={{
+                padding: '4px 10px',
+                borderColor:
+                  player.id === actor.id
+                    ? 'rgba(247, 217, 140, 0.82)'
+                    : player.side === 'rebel'
+                    ? 'rgba(251,146,60,0.4)'
+                    : 'rgba(125,211,252,0.4)',
+                background:
+                  player.id === actor.id ? 'rgba(30, 58, 138, 0.42)' : 'rgba(9, 18, 30, 0.78)',
+              }}
+            >
+              <span style={{ fontSize: 11, fontWeight: 800, color: player.side === 'rebel' ? '#fdba74' : '#7dd3fc' }}>
+                {player.side === 'rebel' ? 'REB' : 'IMP'}
+              </span>
+              <strong style={{ fontSize: 12 }}>{player.name}</strong>
+              <span style={{ fontSize: 11, color: '#94a3b8' }}>({leaderName(player.leader)})</span>
+              <strong style={{ fontSize: 13.5, color: 'var(--gold-bright)' }}>
+                {player.medals}/{player.medalGoal}
+              </strong>
+            </div>
+          ))}
+          {lanRoomId && (lanConnected ? <Wifi size={14} color="#34d399" /> : <WifiOff size={14} />)}
+          {lanRoomId && (
+            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{lanClientsCount} online</span>
+          )}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp((value) => !value)}>
+            <HelpCircle size={14} /> Rules
+          </button>
+        </div>
+      </header>
+
+      <div style={{ width: '100%', maxWidth: 1520, margin: '0 auto', padding: '0 16px' }}>
         {showHelp && (
           <div style={{ ...panelStyle, marginTop: 12 }}>
             {RULE_LINES.map((line) => (
@@ -944,40 +973,38 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 12.5 }}>{state.briefing}</p>
           </div>
         )}
+      </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-            gap: 14,
-            marginTop: 12,
-          }}
-        >
-          <div style={panelStyle}>
-            <BattleMap state={state} selectedId={selectedUnitId} onHex={onHex} />
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
-              <span>ST snowtroopers 4</span>
-              <span>PD probes</span>
-              <span>AT walker</span>
-              <span>ET echo troopers 3</span>
-              <span>SS speeders</span>
-              <span>RA artillery</span>
-              <span>Gold ring = ordered</span>
-              {SCENARIO_BY_ID[state.setup.scenarioId].ion && (
-                <span>
-                  Ion {state.ionCharge}/{SCENARIO_BY_ID[state.setup.scenarioId].ion?.need}
-                </span>
-              )}
-              {(state.airTokens > 0 || (state.setup.scenarioId === 'outpost-attack' && !state.airUsed)) && (
-                <span>Air reserve {state.airTokens}</span>
-              )}
-              {state.respawnNow + state.respawnNext > 0 && (
-                <span>Replacements {state.respawnNow + state.respawnNext}</span>
-              )}
-            </div>
+      <div className="hoth-workspace">
+        <div className="hoth-board-card">
+          <BattleMap state={state} selectedId={selectedUnitId} onHex={onHex} />
+          <div className="hoth-legend-row">
+            <span className="hoth-legend-chip is-empire">ST Snowtroopers (4)</span>
+            <span className="hoth-legend-chip is-empire">PD Probes</span>
+            <span className="hoth-legend-chip is-empire">AT AT-AT Walker</span>
+            <span className="hoth-legend-chip is-rebel">ET Echo Troopers (3)</span>
+            <span className="hoth-legend-chip is-rebel">SS Snowspeeders</span>
+            <span className="hoth-legend-chip is-rebel">RA Artillery</span>
+            <span className="hoth-legend-chip" style={{ borderColor: 'rgba(250,204,21,0.55)', color: '#fde047' }}>
+              ● Gold Ring = Ordered
+            </span>
+            {SCENARIO_BY_ID[state.setup.scenarioId].ion && (
+              <span className="hoth-legend-chip is-rebel">
+                ⚡ Ion {state.ionCharge}/{SCENARIO_BY_ID[state.setup.scenarioId].ion?.need}
+              </span>
+            )}
+            {(state.airTokens > 0 || (state.setup.scenarioId === 'outpost-attack' && !state.airUsed)) && (
+              <span className="hoth-legend-chip is-rebel">✈ Air Reserve {state.airTokens}</span>
+            )}
+            {state.respawnNow + state.respawnNext > 0 && (
+              <span className="hoth-legend-chip is-empire">
+                ↺ Replacements {state.respawnNow + state.respawnNext}
+              </span>
+            )}
           </div>
+        </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={panelStyle}>
               <strong>
                 {state.phase === 'over' ? state.winReason : covered ? `Pass the device to ${acting.name}.` : phasePrompt}
@@ -1217,7 +1244,6 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                 </div>
               ))}
             </div>
-          </div>
         </div>
       </div>
     </div>

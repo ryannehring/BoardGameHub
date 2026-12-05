@@ -11,6 +11,9 @@ export const drillersModule: GameModule = {
   name: 'Drillers',
   shortBadge: 'DRILL',
   category: 'MECH MINING DECKBUILDER',
+  genreGroup: 'deckbuilder',
+  coverImage: '/assets/hub/cover_drillers.webp',
+  architectureSummary: 'SVG Mine Shaft + Custom Mech Art + Solo MAYDAY Bot + useLanRoom',
   playersLabel: '1–4 Players / Solo Bot',
   description:
     'Pilot industrial mining mechs through a 6-floor subterranean shaft. Plan turns with Future Sight card stands, burn cards for Fuel or play Effects, smash Barriers, deploy Drones, and haul rare minerals back to the Surface before the collapse.',

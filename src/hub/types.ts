@@ -5,12 +5,20 @@ export interface GameAppProps {
   onBackHome: () => void;
 }
 
+export type GameGenreGroup = 'euro' | 'deckbuilder' | 'tactical' | 'coop';
+
 export interface GameModule {
   /** URL & LAN room identifier, e.g. "spirit-island", "tag-team", "toy-battle" */
   id: string;
   name: string;
   shortBadge: string;
   category: string;
+  /** Optional grouping for Home Screen filter tabs */
+  genreGroup?: GameGenreGroup;
+  /** Optional local WebP artwork banner displayed on the Home Screen shelf */
+  coverImage?: string;
+  /** Concise note on how the game is built (engine/art/shared hub usage) */
+  architectureSummary?: string;
   playersLabel: string;
   description: string;
   features: string[];

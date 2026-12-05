@@ -11,6 +11,9 @@ export const toyBattleModule: GameModule = {
   name: 'Toy Battle',
   shortBadge: 'TOY BATTLE',
   category: 'AREA CONTROL DUEL',
+  genreGroup: 'tactical',
+  coverImage: '/assets/toy-battle/board_castle.webp',
+  architectureSummary: 'Graph Supply-Line Engine + 8 Terrain Boards (32 WebP) + Tactical AI',
   playersLabel: '2 Players / vs AI',
   description:
     'Command a 24-tile army of living toys across connected supply lines! Deploy Skully, Cap’n, Jumbo, Hook, XB-42, Star, Roxy, and Kwak the Viking Ducky to surround Medal Regions or storm the enemy HQ.',

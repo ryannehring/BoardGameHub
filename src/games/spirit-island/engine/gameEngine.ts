@@ -1,4 +1,4 @@
-import { buildInitialLands } from './boards';
+import { BOARD_TEMPLATES, buildInitialLands, getBoardNeighbors } from './boards';
 import { PRUSSIA, prussiaInvaderDeck, readPrussiaLevel } from './prussia';
 import {
   addBlightToLand,
@@ -192,6 +192,7 @@ export function createGame(
   const invaderDeck = prussiaInvaderDeck(buildInvaderDeck(rng), prussiaLevel);
 
   const state: GameState = {
+    boardMapVersion: 1,
     useBranchAndClawPowers: config.useBranchAndClawPowers ?? false,
     prussiaLevel,
     turn: 1,
@@ -334,15 +335,7 @@ function processNextGrowthAction(state: GameState, player: PlayerState): void {
         addLog(state, 'spirit', `${player.name} has no more Presence on tracks to place.`);
         continue;
       }
-      const origins = Object.values(state.lands)
-        .filter((l) => (l.presence[player.id] ?? 0) > 0)
-        .map((l) => l.id);
-      let validLandIds = getLandsWithinRange(state, origins, action.range);
-      if (action.terrainFilter && action.terrainFilter.length > 0) {
-        validLandIds = validLandIds.filter((id) =>
-          action.terrainFilter!.includes(state.lands[id].terrain)
-        );
-      }
+      const validLandIds = presenceTargets(state, player.id, action.range, action.terrainFilter);
       if (validLandIds.length === 0) continue;
 
       queuePending(state, {
@@ -1569,6 +1562,44 @@ function runTimePasses(state: GameState): void {
 // === SAVE / LOAD ===
 const SAVE_KEY = 'spirit_island_sim_save_v1';
 
+function presenceTargets(state: GameState, playerId: string, range: number, terrains?: TerrainType[]) {
+  const origins = Object.values(state.lands).filter(land => land.presence[playerId] > 0).map(land => land.id);
+  const inRange = getLandsWithinRange(state, origins, range);
+  return terrains?.length ? inRange.filter(id => terrains.includes(state.lands[id].terrain)) : inRange;
+}
+
+// Older saves include their old map graph and cached targets. Restore the board
+// underneath the existing position without running setup or moving any pieces.
+export function restoreBoardMap(state: GameState): GameState {
+  if (state.boardMapVersion === 1) return state;
+  const restored = cloneState(state);
+  const neighbors = getBoardNeighbors(restored.boards);
+  for (const land of Object.values(restored.lands)) {
+    const printed = BOARD_TEMPLATES[land.boardId].lands[land.landNumber - 1];
+    land.terrain = printed.terrain;
+    land.isCoastal = printed.isCoastal;
+    land.adjacentLandIds = neighbors[land.id];
+  }
+  restored.boardMapVersion = 1;
+  for (const action of [restored.pending, ...restored.pendingQueue]) {
+    if (action?.type === 'place_presence') {
+      action.validLandIds = presenceTargets(restored, action.playerId, action.range, action.terrainFilter);
+    } else if (action?.type === 'target_power' && action.targetDef.targetType === 'land') {
+      const player = getPlayer(restored, action.playerId);
+      const extraRange = action.sourceKind === 'card' ? getPowerExtraRange(player, action.powerId) : 0;
+      action.validLandIds = getValidTargetLands(restored, player, action.targetDef, action.useShadowsReach, extraRange);
+    } else if (action?.type === 'blight_cascade') {
+      action.validLandIds = [...neighbors[action.sourceLandId]];
+    }
+  }
+  if (restored.pending?.type === 'place_presence' && restored.pending.validLandIds.length === 0) {
+    const player = getPlayer(restored, restored.pending.playerId);
+    advancePending(restored);
+    if (!player.growthDone) processNextGrowthAction(restored, player);
+  }
+  return restored;
+}
+
 export function saveGameToStorage(state: GameState): void {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(state));
@@ -1581,7 +1612,7 @@ export function loadGameFromStorage(): GameState | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as GameState;
+    return restoreBoardMap(JSON.parse(raw) as GameState);
   } catch {
     return null;
   }

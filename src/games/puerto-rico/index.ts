@@ -13,6 +13,9 @@ export const puertoRicoModule: GameModule = {
   name: 'Puerto Rico',
   shortBadge: 'SPECIAL EDITION',
   category: 'CLASSIC ROLE-SELECTION EURO',
+  genreGroup: 'euro',
+  coverImage: '/assets/puerto-rico/se_harbor_bg.webp',
+  architectureSummary: '2–5P Pure Engine + 53 SE WebP Assets + Hub BattleEffects + AI',
   playersLabel: '2–5 Players / vs AI',
   description:
     'Lead 1897 San Juan in this Special Edition classic! Draft Roles, cultivate Plantations & Quarries, construct all 23 Buildings, trade at the Market, and ship cargo for Victory Points.',

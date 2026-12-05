@@ -13,6 +13,9 @@ export const castlesOfBurgundyModule: GameModule = {
   name: 'Castles of Burgundy',
   shortBadge: 'BURGUNDY',
   category: 'DICE EURO STRATEGY',
+  genreGroup: 'euro',
+  coverImage: '/assets/hub/cover_cob.webp',
+  architectureSummary: 'SVG 37-Hex Estate + 76 SE WebP Tiles + Hub RollingDie + Inspector',
   playersLabel: '1–4 Players / vs AI',
   description:
     'Roll dice to draft hex tiles, trade goods, and construct a thriving medieval French estate! Features 4 37-hex estates, all 8 Buildings, all 26 Knowledge tiles, custom deluxe piece icons, and an interactive Icon Guide.',

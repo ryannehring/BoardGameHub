@@ -40,6 +40,7 @@ import {
   loadGameFromStorage,
   placePresenceOnLand,
   pushOneToken,
+  restoreBoardMap,
   saveGameToStorage,
   selectChooseOption,
   selectPresenceTrack,
@@ -125,28 +126,29 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       setSeatOwners(payload.seatOwners || {});
 
       if (payload.phase === 'playing' && payload.state) {
+        const state = restoreBoardMap(payload.state);
         const myPid =
           Object.entries(payload.seatOwners || {}).find(
             ([, cid]) => cid === clientId
           )?.[0] ?? null;
         const myIdx = myPid
-          ? payload.state.players.findIndex((p) => p.id === myPid)
+          ? state.players.findIndex((p) => p.id === myPid)
           : -1;
 
         setGameState((prev) => {
           if (!prev || jumpToOwnSeat) {
             return {
-              ...payload.state!,
+              ...state,
               activePlayerIndex: myIdx >= 0 ? myIdx : 0,
               selectedLandId: prev?.selectedLandId ?? null,
             };
           }
           const clampedIdx = Math.min(
             prev.activePlayerIndex,
-            Math.max(0, payload.state!.players.length - 1)
+            Math.max(0, state.players.length - 1)
           );
           return {
-            ...payload.state!,
+            ...state,
             activePlayerIndex: clampedIdx,
             selectedLandId: prev.selectedLandId,
           };
@@ -158,9 +160,14 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     [clientId]
   );
 
-  const { applySnapshot: applyRoomSnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves<GameState>(
+  const { applySnapshot: applyRoomSnapshot, enterRoom, mutateShared: commitMove, roomInstanceId } = useRoomMoves<GameState>(
     lanRoomId, 'spirit-island', clientId, showRoomSnapshot, setLobbyError, setGameState
   );
+  const mutateShared: typeof commitMove = (move, canReplay) => commitMove(incoming => {
+    const state = restoreBoardMap(incoming);
+    const next = move(state);
+    return next === state ? incoming : next;
+  }, canReplay);
 
   // Auto-join if launched with an initial room code
   useEffect(() => {

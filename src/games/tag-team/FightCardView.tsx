@@ -140,6 +140,8 @@ export const FightCardView: React.FC<FightCardViewProps> = ({
             <img
               src={card.imageUrl}
               alt={`${fighter.name} - ${card.name}`}
+              loading="lazy"
+              decoding="async"
               onError={() => setImgFailed(true)}
               style={{
                 width: '100%',

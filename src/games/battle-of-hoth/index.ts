@@ -9,6 +9,9 @@ export const hothModule: GameModule = {
   name: 'Star Wars: Battle of Hoth',
   shortBadge: 'HOTH',
   category: 'COMMAND-CARD BATTLE',
+  genreGroup: 'tactical',
+  coverImage: '/assets/hub/cover_hoth.webp',
+  architectureSummary: '18-Scenario Hex Wargame + SVG Battlefield + Glacial HUD Theme',
   playersLabel: '2 Players / vs AI',
   description:
     'Fight across the snow with orders, hex movement, and typed attack dice. Eighteen missions use the setups from the local workshop table. Each side brings a leader and five one-shot campaign cards.',

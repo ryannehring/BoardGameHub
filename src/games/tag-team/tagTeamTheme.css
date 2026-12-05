@@ -1,0 +1,21 @@
+/* === TAG TEAM — SUNLIT COLOSSEUM FIGHTING ARENA THEME === */
+
+.app-shell.tt-arena-shell {
+  background-color: #100c14;
+  background-image:
+    linear-gradient(180deg, rgba(16, 11, 18, 0.84) 0%, rgba(18, 13, 22, 0.92) 55%, rgba(11, 9, 16, 0.97) 100%),
+    url('/assets/hub/cover_tagteam.webp');
+  background-size: cover;
+  background-position: center top;
+  background-attachment: fixed;
+}
+
+.tt-arena-shell .top-bar {
+  background: linear-gradient(90deg, rgba(24, 15, 22, 0.96) 0%, rgba(44, 22, 24, 0.94) 50%, rgba(24, 15, 22, 0.96) 100%);
+  border-bottom: 1.5px solid rgba(251, 146, 60, 0.45);
+}
+
+.tt-arena-shell .dash-card-panel {
+  border-color: rgba(251, 146, 60, 0.28);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(254, 215, 170, 0.08);
+}

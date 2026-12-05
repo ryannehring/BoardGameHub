@@ -4,11 +4,15 @@
   isolation: isolate;
   container-type: size;
   overflow: hidden;
-  background: radial-gradient(ellipse at 47% 45%, #436054 0%, #2a463d 48%, #172f2e 100%);
+  background-color: #18667a;
+  background-image: url('./mapTerrain/sea-surface.webp'),
+    radial-gradient(ellipse at 41% 45%, #45abb1 0%, #258790 35%, #1a6779 63%, #104153 100%);
+  background-blend-mode: soft-light, normal;
+  background-size: 460px 316px, cover;
   font-family: 'Barlow', 'Segoe UI', sans-serif;
 }
 .si-island-table.si-plain-terrain {
-  background: #203a34;
+  background: radial-gradient(ellipse at 48% 50%, #276275, #153e4e);
 }
 .si-island-table > .si-island-drawing {
   display: block;
@@ -25,29 +29,22 @@
 .si-miniature { filter: drop-shadow(.45px .75px .55px #18231e99); }
 .si-mini-shadow { filter: blur(.55px); }
 .si-island-table .si-reef-shadow {
-  fill: #152d29;
-  stroke: #17332f;
+  fill: #14464e;
+  stroke: #15515b;
   stroke-width: 10;
   opacity: .48;
   filter: blur(3px);
 }
-.si-ocean-shore { stroke: #fff1cc; stroke-width: 5px; }
-.si-ocean-breakers { stroke: #c4ffff; stroke-width: 1.65px; }
-.si-ocean-label {
-  fill: #fff9dd; stroke: #0e4356; stroke-width: 2; stroke-linejoin: round;
-  paint-order: stroke fill; font: 700 15px Georgia, serif; letter-spacing: 1.45px; text-transform: uppercase;
+.si-printed-ocean { fill: #69c7da; fill-opacity: .19; }
+.si-plain-terrain .si-printed-ocean { fill: #4599af; fill-opacity: .5; }
+.si-ocean-shore { stroke: #f1deb7; stroke-width: 3.2px; }
+.si-ocean-breakers { stroke: #e7ffea; stroke-width: 1.15px; opacity: .85; }
+.si-ocean-emblem path {
+  fill: #e1f3ef; stroke: #2a7182; stroke-width: 1; paint-order: stroke fill;
 }
-.si-ocean-lands { font: 650 11px 'Barlow', 'Segoe UI', sans-serif; letter-spacing: .5px; fill: #f2ffef; }
-.si-island-table[data-overview="stacked"] .si-ocean-label { font-size: 22px; }
-.si-island-table[data-overview="stacked"] .si-ocean-lands { font-size: 16px; }
-@container (max-width: 440px) or (max-height: 310px) {
-  .si-ocean-label { font-size: 20px; }
-  .si-ocean-lands { font-size: 15px; }
-}
-@container (max-width: 640px) or (max-height: 400px) {
-  .si-island-table[data-overview] .si-ocean-label { font-size: 31px; letter-spacing: 1.7px; }
-  .si-island-table[data-overview] .si-ocean-lands { font-size: 28px; }
-}
+.si-ocean-emblem text { font: bold 12px Georgia, serif; fill: #175a70; }
+.si-board-edge { stroke: #604b32; stroke-width: 2.4px; }
+.si-plain-terrain .si-board-edge { stroke: #112f34; }
 .si-island-table .si-map-land { cursor: pointer; outline: 0; }
 .si-island-table .si-terrain-hover { fill: #fff9ce; opacity: 0; }
 @media (hover: hover) {
@@ -72,6 +69,15 @@
 .si-coastal-glyph { font: 900 12px/1 Georgia, serif; fill: #124f60; }
 .si-plain-terrain .si-land-lettering { fill: #fffcef; stroke: #182c35; }
 .si-plain-terrain .si-coastal-glyph { fill: #a7ecfc; }
+.si-island-table[data-overview] .si-land-board-letter { font-size: 10.5px; }
+.si-island-table[data-overview] .si-land-number { font-size: 19px; }
+.si-island-table[data-overview] .si-land-terrain-name { font-size: 10px; }
+@container (max-width: 540px) {
+  .si-island-table[data-overview] .si-land-terrain-name { display: none; }
+  .si-island-table[data-overview] .si-land-board-letter { font-size: 16px; }
+  .si-island-table[data-overview] .si-land-number { font-size: 25px; }
+  .si-island-table[data-overview] .si-ocean-emblem > :is(path,text) { transform: scale(1.14); }
+}
 .si-piece-count, .si-mark-value {
   fill: #fffcef;
   stroke: #31322b;

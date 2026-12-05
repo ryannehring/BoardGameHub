@@ -11,6 +11,9 @@ export const spiritIslandModule: GameModule = {
   name: 'Spirit Island',
   shortBadge: 'SPIRIT ISLAND',
   category: 'CO-OP STRATEGY',
+  genreGroup: 'coop',
+  coverImage: '/assets/spirit-island/portraits/river.webp',
+  architectureSummary: 'Modular Engine + SVG Island Map + Local WebP Art + Workshop Catalog',
   playersLabel: '1–4 Players',
   description:
     'Defend the island as one of seven spirits. Gather the Dahan with Eyes Watch from the Trees or face Brandenburg-Prussia across four modular boards.',

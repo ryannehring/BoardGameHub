@@ -75,6 +75,7 @@ import {
   TagTeamPlayerState,
   TagTeamState,
 } from './types';
+import './tagTeamTheme.css';
 
 interface TagTeamAppProps {
   initialRoomCode: string | null;
@@ -638,7 +639,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     const { fighter, showBearBack } = zoomTarget;
     const imgSrc =
       fighter.id === 'bodvar' && showBearBack
-        ? 'https://ryanascherr.github.io/tag-team/img/bodvar/other/bodvar_board-back.jpg'
+        ? '/assets/tag-team/boards/bodvar_board-back.webp'
         : fighter.boardUrl;
 
     return (
@@ -1825,7 +1826,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const fightFinished = isFightRoundFinished(state);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell tt-arena-shell">
       <header className="top-bar">
         <div className="top-bar-brand">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>

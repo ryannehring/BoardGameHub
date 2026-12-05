@@ -11,6 +11,9 @@ export const starWarsDeckbuildingModule: GameModule = {
   name: 'Star Wars: The Deckbuilding Game',
   shortBadge: 'SWDBG',
   category: 'HEAD-TO-HEAD DECKBUILDER',
+  genreGroup: 'deckbuilder',
+  coverImage: '/assets/hub/cover_starwars.webp',
+  architectureSummary: '90-Card Galaxy Engine + Custom Vector CardView + useLanRoom Sync',
   playersLabel: '2 Players / vs AI',
   description:
     'Command the Galactic Empire or Rebel Alliance across the 90-card Core Set Galaxy Deck and all 20 planetary Bases. Contest the Balance of the Force, deploy Capital Ships, sabotage enemy row reinforcements, and destroy 3 enemy Bases to win.',

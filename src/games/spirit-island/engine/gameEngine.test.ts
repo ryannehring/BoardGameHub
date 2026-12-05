@@ -70,9 +70,10 @@ describe('Spirit Island Game Engine', () => {
     expect(state.lands['B-6'].presence['p_2']).toBe(1);
     // River's Domain makes B-6 (Wetlands) a Sacred Site even with 1 presence!
     expect(isSacredSite(state.players[1], state.lands['B-6'])).toBe(true);
-    // Inter-board adjacency A-6 <-> B-4
-    expect(state.lands['A-6'].adjacentLandIds).toContain('B-4');
-    expect(state.lands['B-4'].adjacentLandIds).toContain('A-6');
+    // The two-board layout joins the Jungle A-3 to the Mountain B-7.
+    expect(state.lands['A-3'].adjacentLandIds).toContain('B-7');
+    expect(state.lands['B-7'].adjacentLandIds).toContain('A-3');
+    expect(state.lands['A-6'].adjacentLandIds).not.toContain('B-4');
   });
 
   it('completes Spirit Phase growth, presence track uncovering, card play, and advances to Fast Powers', () => {
@@ -253,9 +254,9 @@ describe('Spirit Island Game Engine', () => {
       makeRng(11)
     );
 
-    // On Board A, lands A-1 and A-7 start with 2 Dahan -> Thunderspeaker gets 2 Presence in each
+    // A-3 and A-7 each start with 2 Dahan and receive 2 Thunderspeaker Presence.
     const dahan2Lands = Object.values(state.lands).filter((l) => l.dahan === 2);
-    expect(dahan2Lands.length).toBeGreaterThan(0);
+    expect(dahan2Lands.map((land) => land.id).sort()).toEqual(['A-3', 'A-7']);
     for (const l of dahan2Lands) {
       expect(l.presence['p_1']).toBe(2);
     }
@@ -307,10 +308,11 @@ describe('Spirit Island Game Engine', () => {
       makeRng(12)
     );
 
-    // Green starts with 2 Presence in highest Wetlands on Board A (A-3) -> Sacred Site -> +2 Defend!
+    // Green's starting sacred site is the highest-numbered Wetlands on Board A.
     const highestWetland = Object.values(state.lands)
       .filter((l) => l.terrain === 'wetlands')
       .sort((a, b) => b.landNumber - a.landNumber)[0];
+    expect(highestWetland.id).toBe('A-5');
     expect(highestWetland.presence['p_1']).toBe(2);
     expect(getEffectiveDefend(state, highestWetland)).toBe(2);
 

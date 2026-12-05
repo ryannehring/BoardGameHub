@@ -93,6 +93,33 @@ import {
 } from './types';
 import './puertoRico.css';
 
+/** Tactile wooden/brass Caribbean trade-good barrel icon (Special Edition style) */
+const GoodBarrelIcon: React.FC<{ good: GoodType; size?: number }> = ({
+  good,
+  size = 16,
+}) => {
+  const info = GOOD_INFO[good];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0 }}
+    >
+      <path
+        d="M6 3 C3.5 7, 3.5 17, 6 21 L18 21 C20.5 17, 20.5 7, 18 3 Z"
+        fill={info.color}
+        stroke={info.border}
+        strokeWidth="1.6"
+      />
+      <path d="M4.6 8.2 L19.4 8.2" stroke="#1e1208" strokeWidth="1.8" opacity="0.7" />
+      <path d="M4.6 15.8 L19.4 15.8" stroke="#1e1208" strokeWidth="1.8" opacity="0.7" />
+      <ellipse cx="12" cy="3.5" rx="6" ry="1.6" fill={info.border} opacity="0.75" />
+    </svg>
+  );
+};
+
 export const PuertoRicoApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
@@ -1382,8 +1409,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                           color: count > 0 ? info.text : '#64748b',
                           fontSize: 11.5,
                           fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
                         }}
                       >
+                        <GoodBarrelIcon good={g} size={14} />
                         {info.name}: {count}
                       </span>
                     );
@@ -1620,39 +1651,82 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                           className={`pr-market-card${buyable ? ' is-buyable' : stock <= 0 ? ' is-soldout' : ''}`}
                           title={`${def.name} (Cost ${def.cost}, ${def.vp} VP): ${def.effect}`}
                         >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                            <strong style={{ fontSize: 11, color: ownedByViewed ? '#86efac' : '#f8fafc' }}>
-                              {def.name}
-                              {ownedByViewed ? ' ✓' : ''}
-                            </strong>
-                            <span
-                              role="button"
-                              tabIndex={-1}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setZoomTarget({ kind: 'building', def });
-                              }}
-                              style={{ color: '#fde68a', cursor: 'zoom-in', display: 'inline-flex' }}
-                            >
-                              <ZoomIn size={12} />
-                            </span>
+                          <div className="pr-market-art">
+                            <img src={def.imageUrl} alt={def.name} loading="lazy" decoding="async" />
+                            <div className="pr-market-art-scrim">
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                                <span
+                                  style={{
+                                    padding: '1px 6px',
+                                    borderRadius: 99,
+                                    background: 'rgba(14, 18, 26, 0.88)',
+                                    border: '1px solid #facc15',
+                                    color: '#fde047',
+                                    fontSize: 10.5,
+                                    fontWeight: 900,
+                                  }}
+                                >
+                                  {liveCost !== def.cost ? (
+                                    <>
+                                      <s style={{ color: '#94a3b8', marginRight: 3 }}>{def.cost}</s>
+                                      {liveCost}💰
+                                    </>
+                                  ) : (
+                                    `${def.cost}💰`
+                                  )}
+                                </span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  <span
+                                    style={{
+                                      padding: '1px 5px',
+                                      borderRadius: 5,
+                                      background: 'rgba(14, 18, 26, 0.88)',
+                                      border: '1px solid rgba(253, 230, 138, 0.65)',
+                                      color: '#fde68a',
+                                      fontSize: 10,
+                                      fontWeight: 800,
+                                    }}
+                                  >
+                                    {def.vp} VP
+                                  </span>
+                                  <span
+                                    role="button"
+                                    tabIndex={-1}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setZoomTarget({ kind: 'building', def });
+                                    }}
+                                    style={{
+                                      width: 19,
+                                      height: 19,
+                                      borderRadius: '50%',
+                                      background: 'rgba(10, 16, 24, 0.9)',
+                                      color: '#fde68a',
+                                      cursor: 'zoom-in',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    }}
+                                  >
+                                    <ZoomIn size={11} />
+                                  </span>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <strong style={{ fontSize: 11, color: ownedByViewed ? '#86efac' : '#fff', textShadow: '0 1px 4px #000' }}>
+                                  {def.name}
+                                  {ownedByViewed ? ' ✓' : ''}
+                                </strong>
+                                <span style={{ fontSize: 9.5, fontWeight: 800, color: '#e2e8f0', textShadow: '0 1px 3px #000' }}>
+                                  ×{stock}
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5 }}>
-                            <span style={{ color: '#facc15', fontWeight: 800 }}>
-                              {liveCost !== def.cost ? (
-                                <>
-                                  <s style={{ color: '#64748b', marginRight: 3 }}>{def.cost}</s>
-                                  {liveCost}💰
-                                </>
-                              ) : (
-                                `${def.cost}💰`
-                              )}
-                            </span>
-                            <span style={{ color: '#fde68a', fontWeight: 700 }}>{def.vp} VP</span>
-                            <span style={{ color: '#94a3b8' }}>Left: {stock}</span>
-                          </div>
-                          <div style={{ fontSize: 9.5, color: '#cbd5e1', lineHeight: 1.25 }}>
-                            {def.effect}
+                          <div className="pr-market-body">
+                            <div style={{ fontSize: 9.8, color: '#cbd5e1', lineHeight: 1.28 }}>
+                              {def.effect}
+                            </div>
                           </div>
                         </button>
                       );
@@ -1802,7 +1876,14 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                         color: info ? info.text : '#475569',
                       }}
                     >
-                      {info ? info.name : `Slot ${slotIdx + 1}`}
+                      {info ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <GoodBarrelIcon good={g} size={15} />
+                          {info.name}
+                        </span>
+                      ) : (
+                        `Slot ${slotIdx + 1}`
+                      )}
                     </div>
                   );
                 })}
@@ -1885,8 +1966,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                       color: GOOD_INFO[g].text,
                       fontSize: 11,
                       fontWeight: 800,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
                     }}
                   >
+                    <GoodBarrelIcon good={g} size={13} />
                     {GOOD_INFO[g].name}: {state.goodsSupply[g]}
                   </span>
                 ))}

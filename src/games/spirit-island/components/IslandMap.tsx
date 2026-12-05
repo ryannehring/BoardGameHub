@@ -107,49 +107,37 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
   const prefix = useId();
   const { illustrated, toggle } = useTerrainArt();
   const feedback = useMapFeedback(state);
-  const drawing = useMemo(() => drawIsland(getIslandLayout(state.boards)), [state.boards]);
   const [boardView, setBoardView] = useState<BoardId | ''>('');
+  const focusBoard = boardView && state.boards.includes(boardView) ? boardView : '';
+  const drawing = useMemo(() => drawIsland(getIslandLayout(state.boards), focusBoard || undefined), [state.boards, focusBoard]);
   const [inspected, setInspected] = useState<string | null>(null);
   const targets = useMemo(() => targetsFor(state, suppressTargetHighlight), [state, suppressTargetHighlight]);
   const pieces = useMemo(() => Object.fromEntries(Object.entries(drawing.lands)
     .filter(([id]) => state.lands[id]).map(([id, geom]) => [id, arrangePieces(state, state.lands[id], geom)])), [state, drawing]);
-  const focusBoard = boardView && drawing.boards[boardView] ? boardView : '';
-  const overview = !focusBoard && state.boards.length > 1;
-  const view = (focusBoard && drawing.boards[focusBoard]) || drawing.bounds;
+  const view = drawing.bounds;
   const activeLand = inspected ?? state.selectedLandId;
   const ink = illustrated ? '#443d2c' : '#142e33';
 
   return <div className={'si-island-table' + (illustrated ? '' : ' si-plain-terrain')} data-multi-board={state.boards.length > 1 || undefined}
-    data-overview={overview ? (state.boards.length > 2 ? 'stacked' : 'side-by-side') : undefined}>
+    data-overview={!focusBoard && state.boards.length > 1 || undefined}>
     <MapTools illustrated={illustrated} toggle={toggle} boards={state.boards} tokenPowers={Boolean(state.useBranchAndClawPowers)} boardView={focusBoard} onBoardView={setBoardView} />
     <svg className="island-svg si-island-drawing" role="group" aria-label="Island map"
       viewBox={[view.x, view.y, view.width, view.height].join(' ')} preserveAspectRatio="xMidYMid meet">
-      <defs>
-        {illustrated && <TerrainPaint prefix={prefix} />}
-        <linearGradient id={prefix + '-water'} x2="0" y2="1">
-          <stop stopColor="#61bcba" /><stop offset=".52" stopColor="#2d8e9c" /><stop offset="1" stopColor="#175974" />
-        </linearGradient>
-        <linearGradient id={prefix + '-water-top'} href={'#' + prefix + '-water'} y1="1" y2="0" />
-      </defs>
+      <defs>{illustrated && <TerrainPaint prefix={prefix} />}</defs>
       <g aria-hidden="true" pointerEvents="none" strokeLinejoin="round" strokeLinecap="round">
-        {drawing.oceans.map(ocean => {
-          const gradient = prefix + (ocean.flipY ? '-water-top' : '-water');
-          return <g key={ocean.boardId} data-ocean-surface={ocean.boardId}>
-            <path d={ocean.path} fill={illustrated ? 'url(#' + gradient + ')' : '#236f87'} />
-            {illustrated && <path d={ocean.path} fill={'url(#' + prefix + '-sea-surface)'} />}
-          </g>;
-        })}
+        {drawing.oceans.map(ocean => <path key={ocean.boardId} className="si-printed-ocean"
+          data-ocean-surface={ocean.boardId} d={ocean.path} />)}
         {illustrated && <>
           <path d={drawing.silhouette} className="si-reef-shadow" transform="translate(1 5)" />
-          <path d={drawing.shoreline} fill="none" stroke="#78d3ca" strokeWidth="16" opacity=".18" />
+          <path d={drawing.shoreline} fill="none" stroke="#78d3ca" strokeWidth="13" opacity=".18" />
           <path d={drawing.shoreline} fill="none" stroke="#a3d5bf" strokeWidth="9.5" opacity=".33" />
           <path d={drawing.shoreline} fill="none" stroke={'url(#' + prefix + '-ocean)'} strokeWidth="6" opacity=".65" />
         </>}
-        <path d={drawing.breakers} className="si-ocean-breakers" fill="none" vectorEffect="non-scaling-stroke" />
+        <path d={drawing.breakers} className="si-ocean-breakers" fill="none" strokeDasharray="6 4 13 5" />
         <path d={drawing.silhouette} fill="#494332" stroke="#253c3b" strokeWidth="2.7" transform="translate(.7 2.3)" />
         <path d={drawing.silhouette} fill={ink} stroke="#bfa679" strokeWidth="2.2" transform="translate(0 .9)" />
         <path d={drawing.silhouette} fill="none" stroke={ink} strokeWidth="1.6" />
-        <path d={drawing.shoreline} className="si-ocean-shore" fill="none" vectorEffect="non-scaling-stroke" />
+        <path d={drawing.shoreline} className="si-ocean-shore" fill="none" />
       </g>
       {Object.entries(drawing.lands).map(([id, geom]) => {
         const land = state.lands[id];
@@ -160,10 +148,11 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
         const source = targets?.source === id;
         const selected = state.selectedLandId === id;
         const marks = marksFor(state, land);
+        const fullLabel = geom.labelWidth >= (land.isCoastal ? 57 : 47);
         const name = land.boardId + land.landNumber + ', ' + terrain.label + ', ' + (land.isCoastal ? 'coastal' : 'inland') +
           (available ? ', available target' : '') + (source ? ', source land' : '');
         const description = describeLand(land, state, marks);
-        return <g key={id} className="si-map-land" data-land-id={id} role="button" tabIndex={!focusBoard || land.boardId === focusBoard ? 0 : -1}
+        return <g key={id} className="si-map-land" data-land-id={id} role="button" tabIndex={0}
           aria-label={name} aria-description={description} aria-pressed={selected} onClick={() => onLandClick(id)}
           onFocus={() => setInspected(id)} onBlur={() => setInspected(null)}
           onMouseEnter={() => setInspected(id)} onMouseLeave={() => setInspected(null)}
@@ -182,7 +171,7 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
           <g transform={'translate(' + cx + ' ' + cy + ')'} pointerEvents="none" aria-hidden="true">
             <text className="si-land-lettering" textAnchor="middle" y={pieces[id].scale < .8 ? -18 : -16}>
               <tspan className="si-land-board-letter">{land.boardId}</tspan><tspan className="si-land-number">{land.landNumber}</tspan>
-              <tspan dx="3.3" className="si-land-terrain-name">{terrain.label}</tspan>
+              {fullLabel && <tspan dx="3.3" className="si-land-terrain-name">{terrain.label}</tspan>}
               {land.isCoastal && <tspan className="si-coastal-glyph" dx="2">≈</tspan>}
             </text>
             <BoardPieces layout={pieces[id]} />
@@ -192,8 +181,9 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
         </g>;
       })}
       <g fill="none" pointerEvents="none" aria-hidden="true" strokeLinejoin="round" strokeLinecap="round">
-        {drawing.boundaries.filter(edge => edge.lands[0][0] !== edge.lands[1][0] && edge.lands.includes(activeLand ?? '')).map(edge =>
-          <path key={edge.lands.join('/')} d={edge.path} stroke="#f7ecc1" strokeWidth="2" strokeDasharray="3 2.5" />)}
+        <path d={drawing.boardEdges} className="si-board-edge" />
+        {activeLand && state.lands[activeLand]?.adjacentLandIds.filter(id => id[0] !== activeLand[0] && drawing.lands[id]).map(id =>
+          <path key={id} d={drawing.lands[id].path} stroke="#f7ecc1" strokeWidth="1.8" strokeDasharray="4 3" />)}
         {Object.entries(drawing.lands).map(([id, geom]) => {
           const source = targets?.source === id, available = targets?.ids.has(id), selected = state.selectedLandId === id;
           if (!source && !available && !selected) return null;
@@ -205,15 +195,13 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
           </g>;
         })}
       </g>
-      {drawing.oceans.filter(ocean => !focusBoard || ocean.boardId === focusBoard).map(ocean => {
-        const lands = ocean.landIds.map(id => id.replace('-', ''));
-        return <g key={ocean.boardId} data-ocean-label={ocean.boardId} role="img" pointerEvents="none"
-          aria-label={`Ocean on the ${ocean.flipY ? 'upper' : 'lower'} edge of board ${ocean.boardId}. Coastal lands ${lands.join(', ')}.`}>
-          <text className="si-ocean-label" x={ocean.label[0]} y={ocean.label[1]} textAnchor="middle" dominantBaseline="central" aria-hidden="true">
-            Ocean<tspan className="si-ocean-lands">{' · ' + lands[0] + '–' + lands[lands.length - 1]}</tspan>
-          </text>
-        </g>;
-      })}
+      {drawing.oceans.map(({ boardId, label }) => <g key={boardId} data-ocean-label={boardId}
+        className="si-ocean-emblem" transform={'translate(' + label.join(' ') + ')'} role="img" pointerEvents="none"
+        aria-label={`Board ${boardId} Ocean. Coastal lands ${boardId}1, ${boardId}2 and ${boardId}3.`}>
+        <title>Ocean · Board {boardId}</title>
+        <path d="M-16,3 C-9,4 -10,-8 -2,-10 C5,-13 12,-8 13,-2 C10,-5 7,-5 5,-3 C3,0 7,3 12,3 C9,8 4,10 -2,10 C-8,10 -12,8 -15,7 C-12,7 -10,6 -9,5 C-12,6 -15,5 -16,3 Z" />
+        <text x="-.5" y="4.6" textAnchor="middle" aria-hidden="true">{boardId}</text>
+      </g>)}
       <MapFeedbackLayer batches={feedback} geometry={drawing.lands} pieces={pieces} />
     </svg>
     <MapAnnouncement batches={feedback} />

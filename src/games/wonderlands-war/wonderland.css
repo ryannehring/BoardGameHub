@@ -160,11 +160,12 @@
 }
 
 .ww-btn:disabled,
-.ww-plate:disabled,
-.ww-region:disabled {
+.ww-plate:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.ww-region:disabled { cursor: default; }
 
 .ww-seat {
   display: grid;

@@ -403,6 +403,7 @@ export interface GameConfig {
 }
 
 export interface GameState {
+  boardMapVersion?: 1;
   useBranchAndClawPowers?: boolean;
   prussiaLevel?: PrussiaLevel | null;
   turn: number;

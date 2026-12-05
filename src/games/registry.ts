@@ -2,11 +2,13 @@ import type { GameModule } from '../hub/types';
 import { hothModule } from './battle-of-hoth';
 import { castlesOfBurgundyModule } from './castles-of-burgundy';
 import { drillersModule } from './drillers';
+import { lostRuinsOfArnakModule } from './lost-ruins-of-arnak';
 import { puertoRicoModule } from './puerto-rico';
 import { spiritIslandModule } from './spirit-island';
 import { starWarsDeckbuildingModule } from './star-wars-deckbuilding';
 import { tagTeamModule } from './tag-team';
 import { toyBattleModule } from './toy-battle';
+import { wonderlandModule } from './wonderlands-war';
 
 /**
  * Central BoardGameHub registry.
@@ -18,6 +20,7 @@ import { toyBattleModule } from './toy-battle';
  */
 export const GAME_REGISTRY: readonly GameModule[] = [
   spiritIslandModule,
+  lostRuinsOfArnakModule,
   castlesOfBurgundyModule,
   puertoRicoModule,
   tagTeamModule,
@@ -25,6 +28,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   hothModule,
   starWarsDeckbuildingModule,
   drillersModule,
+  wonderlandModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

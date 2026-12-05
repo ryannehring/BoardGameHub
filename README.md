@@ -7,6 +7,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | Game | Players | Highlights |
 | --- | --- | --- |
 | **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | Seven playable spirits including Eyes Watch from the Trees, Brandenburg-Prussia levels 0–6, six optional Branch & Claw Minor Powers, four modular boards and animated land actions |
+| **Lost Ruins of Arnak** (`src/games/lost-ruins-of-arnak`) | 1–4 / Solo Rival / AI | Bird Temple board, all 40 Items & 35 Artifacts, 16 Site tiles, 15 Guardians, 12 Assistants, official Solo Rival stack, AI bots, LAN 2–4P & Rulebook PDF |
 | **Castles of Burgundy** (`src/games/castles-of-burgundy`) | 1–4 / vs AI | 4 37-hex estates, all 8 Buildings & 26 Knowledge tiles, deluxe custom SVG hex pieces, interactive Icon Guide & Tile Inspector, LAN 2–4P / Local / AI |
 | **Tag Team** (`src/games/tag-team`) | 2P / vs AI | Official 12-Fighter / 120-card Base Set with official card art, hidden opponent Build! deck, click-to-enlarge cards & fighter boards |
 | **Toy Battle** (`src/games/toy-battle`) | 2P / vs AI | 3 SVG terrains, 8 authentic toy troops (1–7 & ★), Medal Region capture, AI bot & LAN 2P |
@@ -48,6 +49,7 @@ In Spirit Island, select an adversary or enable the Branch & Claw token powers d
     └── games/
         ├── registry.ts         # Single source of truth for all registered games
         ├── spirit-island/      # Self-contained Spirit Island module + engine + tests
+        ├── lost-ruins-of-arnak/ # Lost Ruins of Arnak module + engine + Solo Rival + AI + tests
         ├── castles-of-burgundy/ # Castles of Burgundy module + engine + tests
         ├── tag-team/           # Self-contained Tag Team module + engine + tests
         ├── toy-battle/         # Self-contained Toy Battle module + engine + tests

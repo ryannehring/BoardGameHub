@@ -35,7 +35,7 @@ import {
   scoreRival,
   templeTileCost,
 } from '../engine/arnakEngine';
-import type { AnswerValue, ArnakAction, ArnakState, Pending, PlayerState } from '../types';
+import type { AnswerValue, ArnakState, Pending, PlayerState, TravelIcon } from '../types';
 import { TravelChip } from './ArnakPieces';
 
 // ---------------------------------------------------------------- Pending Decision Panel
@@ -44,7 +44,7 @@ export const PendingDecisionPanel: React.FC<{
   state: ArnakState;
   player: PlayerState;
   onAnswer: (val: AnswerValue) => void;
-  onOpenPayModal: (icons: typeof state.turn.pool) => void;
+  onOpenPayModal: (icons: TravelIcon[]) => void;
   onHover: (img: string | null, caption?: string) => void;
 }> = ({ state, player, onAnswer, onOpenPayModal, onHover }) => {
   const pend = state.pending;

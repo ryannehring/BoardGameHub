@@ -52,10 +52,6 @@ export function TerrainPaint({ prefix }: { prefix: string }) {
       <rect width="35" height="25" fill="#458f9c" />
       <image href={textures.ocean} width="35" height="25" preserveAspectRatio="none" opacity=".6" />
     </pattern>
-    <pattern id={prefix + '-sea-surface'} patternUnits="userSpaceOnUse" width="148" height="100">
-      <image href={new URL('./mapTerrain/sea-surface.webp', import.meta.url).href}
-        width="148" height="100" preserveAspectRatio="none" opacity=".24" />
-    </pattern>
   </>;
 }
 
@@ -96,7 +92,7 @@ export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, 
           </li>)}
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2,12 Q6,8 10,12 T18,12 M5,16 Q9,12 13,16 T21,16" fill="none" stroke="#96e4e2" strokeWidth="1.8" /></svg>Coastal land</li>
         </ul>
-        <p className="si-key-ocean">Lands 1, 2, and 3 on each board face the blue Ocean strip.</p>
+        <p className="si-key-ocean">The letter inside the wave marks each board’s Ocean. Lands 1, 2, and 3 touch it.</p>
         <div className="si-map-mark-key">
           <span><b className="si-key-ravage">R</b>Ravage</span>
           <span><b className="si-key-build">B</b>Build</span>

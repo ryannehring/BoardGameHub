@@ -1,17 +1,21 @@
 import { FightCardDef, FighterDef, FighterId, SchemeKind } from './types';
 
-const IMG_BASE = 'https://ryanascherr.github.io/tag-team/img';
+const IMG_BASE = '/assets/tag-team';
+
+function slugSafe(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+}
 
 function cardImg(fighterSlug: FighterId, cardSlug: string): string {
-  return `${IMG_BASE}/${fighterSlug}/cards/${fighterSlug}_card_${cardSlug}.jpg`;
+  return `${IMG_BASE}/cards/${fighterSlug}_${slugSafe(cardSlug)}.webp`;
 }
 
 function profileImg(fighterSlug: FighterId): string {
-  return `${IMG_BASE}/${fighterSlug}/other/${fighterSlug}_profile.png`;
+  return `${IMG_BASE}/portraits/${fighterSlug}.webp`;
 }
 
 function boardImg(fighterSlug: FighterId): string {
-  return `${IMG_BASE}/${fighterSlug}/other/${fighterSlug}_board.jpg`;
+  return `${IMG_BASE}/boards/${fighterSlug}.webp`;
 }
 
 export const MILADY_INITIAL_SCHEMES: SchemeKind[] = [

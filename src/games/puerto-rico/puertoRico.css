@@ -248,16 +248,49 @@
 .pr-market-card {
   position: relative;
   width: 100%;
-  border-radius: 9px;
+  border-radius: 10px;
   overflow: hidden;
-  border: 1.5px solid rgba(212, 166, 74, 0.32);
+  border: 1.5px solid rgba(212, 166, 74, 0.34);
   background: linear-gradient(180deg, rgba(24, 34, 48, 0.96) 0%, rgba(14, 22, 33, 0.98) 100%);
-  padding: 6px 7px;
+  padding: 0;
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 4px;
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pr-market-art {
+  position: relative;
+  width: 100%;
+  height: 54px;
+  overflow: hidden;
+  background: #141a22;
+  border-bottom: 1px solid rgba(212, 166, 74, 0.32);
+}
+
+.pr-market-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: brightness(0.92) contrast(1.04);
+}
+
+.pr-market-art-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 16, 24, 0.55) 0%, rgba(10, 16, 24, 0.12) 45%, rgba(10, 16, 24, 0.78) 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 4px 6px;
+}
+
+.pr-market-body {
+  padding: 5px 7px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .pr-market-card.is-buyable {

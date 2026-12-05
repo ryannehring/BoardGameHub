@@ -1,0 +1,107 @@
+/* === BATTLE OF HOTH — GLACIAL TACTICAL TABLETOP THEME === */
+
+.hoth-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: #0b1623;
+  background-image:
+    linear-gradient(180deg, rgba(8, 19, 32, 0.84) 0%, rgba(11, 24, 39, 0.92) 55%, rgba(7, 15, 25, 0.96) 100%),
+    url('/assets/hub/cover_hoth.webp');
+  background-size: cover;
+  background-position: center top;
+  background-attachment: fixed;
+  color: #e8f1fa;
+}
+
+.hoth-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: linear-gradient(90deg, rgba(12, 26, 42, 0.96) 0%, rgba(20, 41, 64, 0.94) 50%, rgba(12, 26, 42, 0.96) 100%);
+  border-bottom: 1.5px solid rgba(125, 211, 252, 0.38);
+  backdrop-filter: blur(8px);
+}
+
+.hoth-phase-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hoth-phase-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 29, 46, 0.8);
+  border: 1px solid rgba(148, 179, 209, 0.25);
+  color: #94a3b8;
+}
+
+.hoth-phase-pill.is-active {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.85), rgba(37, 99, 235, 0.82));
+  border-color: #7dd3fc;
+  color: #f0f9ff;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+}
+
+.hoth-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 385px);
+  gap: 14px;
+  align-items: start;
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 12px 16px 24px;
+}
+
+@media (max-width: 980px) {
+  .hoth-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.hoth-board-card {
+  border-radius: 14px;
+  border: 1.5px solid rgba(125, 211, 252, 0.35);
+  background: linear-gradient(180deg, rgba(15, 31, 49, 0.94) 0%, rgba(10, 21, 35, 0.96) 100%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(186, 230, 253, 0.14);
+  padding: 12px 14px;
+}
+
+.hoth-legend-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.hoth-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(9, 18, 30, 0.78);
+  border: 1px solid rgba(148, 179, 209, 0.28);
+  color: #cbd5e1;
+}
+
+.hoth-legend-chip.is-empire {
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #bae6fd;
+}
+
+.hoth-legend-chip.is-rebel {
+  border-color: rgba(251, 146, 60, 0.5);
+  color: #fed7aa;
+}

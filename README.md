@@ -6,28 +6,54 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 
 | Game | Players | Highlights |
 | --- | --- | --- |
-| **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | 6 official Basegame Spirits, all 36 Minor / 22 Major / 15 Fear / 2 Blighted Island cards with official SICK artwork & click-to-enlarge viewer, modular boards A–D |
+| **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | Seven playable spirits including Eyes Watch from the Trees, Brandenburg-Prussia levels 0–6, six optional Branch & Claw Minor Powers, four modular boards and animated land actions |
+| **Castles of Burgundy** (`src/games/castles-of-burgundy`) | 1–4 / vs AI | 4 37-hex estates, all 8 Buildings & 26 Knowledge tiles, deluxe custom SVG hex pieces, interactive Icon Guide & Tile Inspector, LAN 2–4P / Local / AI |
 | **Tag Team** (`src/games/tag-team`) | 2P / vs AI | Official 12-Fighter / 120-card Base Set with official card art, hidden opponent Build! deck, click-to-enlarge cards & fighter boards |
 | **Toy Battle** (`src/games/toy-battle`) | 2P / vs AI | 3 SVG terrains, 8 authentic toy troops (1–7 & ★), Medal Region capture, AI bot & LAN 2P |
+| **Star Wars: Battle of Hoth** (`src/games/battle-of-hoth`) | 2P / vs AI | Two original scenarios with command cards, leaders, and hex movement. Play by LAN, pass-and-play, or against the AI. |
+| **Star Wars: The Deckbuilding Game** (`src/games/star-wars-deckbuilding`) | 2P / vs AI | Official 90-card Galaxy Deck, 20 Bases, Balance of the Force track, Capital Ships, Bounty/Sabotage rewards, AI bot, Pass-and-Play & LAN 2P |
+| **Drillers** (`src/games/drillers`) | 1–4 / Solo Bot | 6-floor subterranean mine, Future Sight card stands, multi-use Fuel/Action cards, Barriers, Drones, Solo MAYDAY Bot (1★–4★) & LAN 2–4P |
+
+## Managing LAN Rooms
+
+On the hub, **LAN rooms on your network** lists saved lobbies and matches for all games. Select **Join Lobby** or **Join Match** to return to a room. If the room shows **0 online**, you can choose **Delete room**. Check the room code in the confirmation before permanently removing its saved match from the LAN server.
+
+The server checks the room again when you confirm. If anyone is online, the saved match has changed, or another room now uses that code, the server cancels the deletion.
+
+LAN moves are saved on the host. Spirit Island saves solo and local hot-seat games in the browser. To continue one, choose **Solo / Local Hot-Seat (One Screen)** and then **Resume Local Save** in the same browser.
+
+In Spirit Island, select an adversary or enable the Branch & Claw token powers during setup. A Wilds token prevents the next Explore that would add an Explorer to its land. A Disease token prevents the next Build there. Open **Workshop collection** from setup or the table to browse the local card art, panels, models and six rulebooks. The collection includes reference material for expansions beyond the playable options.
 
 ## Project Structure
 
 ```text
+├── public/assets/              # Game artwork served by the hub
 ├── server/
-│   └── lanSyncPlugin.ts        # Game-agnostic Vite SSE + REST LAN room & lobby server
+│   ├── lanSyncPlugin.ts        # Vite SSE + REST LAN room and lobby server
+│   └── lanSyncPlugin.test.ts   # Room persistence and multiplayer regression tests
 └── src/
     ├── App.tsx                 # Thin shell: reads GAME_REGISTRY & lazy-loads active game
-    ├── hub/                    # Shared platform layer (100% game-agnostic)
+    ├── main.tsx                # React entry point
+    ├── styles/                 # Shared theme
+    ├── hub/                    # Shared platform layer
     │   ├── types.ts            # GameModule & GameAppProps contracts
     │   ├── lanSync.ts          # REST + SSE LAN room client
     │   ├── useLanRoom.ts       # Reusable React hook for LAN lobbies & synced state
+    │   ├── useRoomMoves.ts     # Applies player moves to the current saved board
+    │   ├── roomMoves.test.ts
+    │   ├── random.ts           # Shared shuffle helper
     │   ├── GameErrorBoundary.tsx
-    │   └── HomeScreen.tsx      # Registry-driven arcade launcher + live LAN rooms list
+    │   ├── HomeScreen.css
+    │   └── HomeScreen.tsx      # Arcade launcher, LAN room discovery and cleanup
     └── games/
         ├── registry.ts         # Single source of truth for all registered games
         ├── spirit-island/      # Self-contained Spirit Island module + engine + tests
+        ├── castles-of-burgundy/ # Castles of Burgundy module + engine + tests
         ├── tag-team/           # Self-contained Tag Team module + engine + tests
-        └── toy-battle/         # Self-contained Toy Battle module + engine + tests
+        ├── toy-battle/         # Self-contained Toy Battle module + engine + tests
+        ├── battle-of-hoth/     # Battle of Hoth module + engine + tests
+        ├── star-wars-deckbuilding/ # Star Wars: The Deckbuilding Game module + engine + AI + tests
+        └── drillers/               # Drillers (CGE) module + engine + MAYDAY solo bot + tests
 ```
 
 ## Adding a New Board Game
@@ -46,5 +72,5 @@ The Home Screen card, `?game=<id>&room=<code>` deep-linking, live LAN room disco
 npm install
 npm run dev        # Starts dev server + LAN sync on http://0.0.0.0:5173
 npm run build      # TypeScript check + production build
-npm test           # Run all game engine unit tests (Vitest)
+npm test           # Run game engine and LAN room tests (Vitest)
 ```

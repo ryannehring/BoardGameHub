@@ -1,3 +1,5 @@
+import type { BattleStep } from '../../hub/animations';
+
 export type FighterId =
   | 'bodvar'
   | 'ching-shih'
@@ -122,6 +124,16 @@ export interface TagTeamPlayerState {
   wongSupplyConcentration: number; // remaining Concentration tokens (starts 2)
 }
 
+export interface ClashStep extends BattleStep {
+  actorFighterId?: FighterId;
+  targetFighterId?: FighterId;
+  /** Optional incremental visual stat preview as this step plays */
+  hpChange?: { side: 0 | 1; fighterIdx: 0 | 1; delta: number };
+  powerChange?: { side: 0 | 1; fighterIdx: 0 | 1; delta: number };
+  /** True when the step hits all fighters on targetSide or all 4 fighters */
+  hitsAll?: boolean;
+}
+
 export interface ClashSummary {
   round: number;
   turnNumber: number;
@@ -132,6 +144,11 @@ export interface ClashSummary {
   p1FighterId: FighterId;
   p2FighterId: FighterId;
   notes: string[];
+  /** Start-of-turn HP & Power snapshots for animated step-by-step playback */
+  preHp?: [[number, number], [number, number]];
+  prePower?: [[number, number], [number, number]];
+  /** Chronological animated battle steps for step-by-step & auto-fight playback */
+  steps?: ClashStep[];
 }
 
 export interface TagTeamLogEntry {

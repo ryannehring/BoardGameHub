@@ -6,6 +6,7 @@ import {
   SCHEME_LABELS,
 } from './fighters';
 import {
+  ClashStep,
   ClashSummary,
   DeckSlot,
   FighterId,
@@ -62,7 +63,7 @@ function makeFighterRuntime(
   } else if (fighterId === 'joan') {
     base.divineVoice = 0;
   } else if (fighterId === 'mephisto') {
-    base.serpentSide = 'white';
+    base.serpentSide = rng() < 0.5 ? 'white' : 'black';
   } else if (fighterId === 'milady') {
     base.schemeBag = shuffleArray(MILADY_INITIAL_SCHEMES, rng);
     base.plantedSchemes = [];
@@ -96,11 +97,13 @@ export function createTagTeamGame(
     const f0 = makeFighterRuntime(cfg.fighterIds[0], rng);
     const f1 = makeFighterRuntime(cfg.fighterIds[1], rng);
 
-    // Apply Partner starting Power bonus (e.g. The Wild Bunch gives Partner +1 Power at setup!)
+    // Apply Partner starting Power bonus (Wild Bunch +1 Partner Power; Fey Folk Sprite #1 [3 HP] starts with +1 Partner Power!)
     const d0 = FIGHTERS[f0.fighterId];
     const d1 = FIGHTERS[f1.fighterId];
     if (d0.partnerStartingPowerBonus) f1.power += d0.partnerStartingPowerBonus;
     if (d1.partnerStartingPowerBonus) f0.power += d1.partnerStartingPowerBonus;
+    if (f0.fighterId === 'the-fey-folk') f1.power += 1;
+    if (f1.fighterId === 'the-fey-folk') f0.power += 1;
 
     // Build Starting Cards (1 copy of each fighter's starting card) + 18-card Build Deck
     const buildPool: string[] = [];
@@ -250,33 +253,46 @@ function applyHpChangeWithTrack(
   const def = FIGHTERS[fighter.fighterId];
 
   // Special case: The Fey Folk (3 separate sprites: [3, 4, 5] HP, no spill!)
+  // Official Guide p.6: Sprite 1 (3 HP) & Sprite 2 (4 HP) top space = Partner +1 Power; Sprite 3 (5 HP) top space = Fey Folk +1 Power!
   if (fighter.fighterId === 'the-fey-folk' && fighter.feySprites) {
-    if (delta < 0) {
+    const maxes = [3, 4, 5];
+    const aliveIdx = fighter.feySprites.findIndex((hp) => hp > 0);
+    if (delta < 0 && aliveIdx !== -1) {
       const dmg = -delta;
-      // Hit first living sprite (index 0 -> 1 -> 2); excess damage does NOT spill!
-      const aliveIdx = fighter.feySprites.findIndex((hp) => hp > 0);
-      if (aliveIdx !== -1) {
-        const before = fighter.feySprites[aliveIdx];
-        const after = Math.max(0, before - dmg);
-        fighter.feySprites[aliveIdx] = after;
-        if (after === 0 && before > 0) {
-          fighter.feySpirits = Math.min(4, (fighter.feySpirits ?? 1) + 1);
+      const before = fighter.feySprites[aliveIdx];
+      const after = Math.max(0, before - dmg);
+      fighter.feySprites[aliveIdx] = after;
+      if (after === 0 && before > 0) {
+        fighter.feySpirits = Math.min(4, (fighter.feySpirits ?? 1) + 1);
+        const nextIdx = aliveIdx + 1;
+        if (nextIdx === 1) {
           partner.power += 1;
           notes.push(
-            `A Fey Folk sprite became a Spirit (${fighter.feySpirits}/4 Spirits)! Partner gained +1 Power!`
+            `Fey Sprite #1 became a Spirit (${fighter.feySpirits}/4)! Sprite #2 (4 HP) enters — Partner +1 Power!`
+          );
+        } else if (nextIdx === 2) {
+          fighter.power += 1;
+          notes.push(
+            `Fey Sprite #2 became a Spirit (${fighter.feySpirits}/4)! Sprite #3 (5 HP) enters — Fey Folk +1 Power!`
+          );
+        } else {
+          notes.push(
+            `Final Fey Sprite became a Spirit (${fighter.feySpirits}/4 Spirits)!`
           );
         }
       }
-    } else if (delta > 0) {
-      // Heal the highest-max damaged living sprite
-      const maxes = [3, 4, 5];
-      for (let i = 2; i >= 0; i--) {
-        if (fighter.feySprites[i] > 0 && fighter.feySprites[i] < maxes[i]) {
-          fighter.feySprites[i] = Math.min(
-            maxes[i],
-            fighter.feySprites[i] + delta
-          );
-          break;
+    } else if (delta > 0 && aliveIdx !== -1) {
+      // Heal ONLY the currently active living sprite (official rule: only active sprite can gain/lose HP)
+      const before = fighter.feySprites[aliveIdx];
+      const after = Math.min(maxes[aliveIdx], before + delta);
+      fighter.feySprites[aliveIdx] = after;
+      if (before < maxes[aliveIdx] && after === maxes[aliveIdx]) {
+        if (aliveIdx <= 1) {
+          partner.power += 1;
+          notes.push(`Fey Sprite #${aliveIdx + 1} healed to full HP — Partner +1 Power!`);
+        } else {
+          fighter.power += 1;
+          notes.push(`Fey Sprite #3 healed to full HP — Fey Folk +1 Power!`);
         }
       }
     }
@@ -378,7 +394,7 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
     p1.fighters[partIdx[1]],
   ];
 
-  // Snapshot start-of-turn Power, HP, Spirits, Reanimation flags
+  // Snapshot start-of-turn Power, HP, Spirits, Golem Token shield, Reanimation flags
   const startPower: [number, number] = [activeF[0].power, activeF[1].power];
   const startPartnerPower: [number, number] = [
     partnerF[0].power,
@@ -388,6 +404,10 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
     activeF[0].feySpirits ?? 0,
     activeF[1].feySpirits ?? 0,
   ];
+  const hadGolemAtStart: [[boolean, boolean], [boolean, boolean]] = [
+    [Boolean(p0.fighters[0].hasGolemToken), Boolean(p0.fighters[1].hasGolemToken)],
+    [Boolean(p1.fighters[0].hasGolemToken), Boolean(p1.fighters[1].hasGolemToken)],
+  ];
   const timesToApply: [number, number] = [
     p0.doubleNextTurn ? 2 : 1,
     p1.doubleNextTurn ? 2 : 1,
@@ -395,10 +415,62 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
   p0.doubleNextTurn = false;
   p1.doubleNextTurn = false;
 
-  const notes: string[] = [];
+  const preHp: [[number, number], [number, number]] = [
+    [p0.fighters[0].hp, p0.fighters[1].hp],
+    [p1.fighters[0].hp, p1.fighters[1].hp],
+  ];
+  const prePower: [[number, number], [number, number]] = [
+    [p0.fighters[0].power, p0.fighters[1].power],
+    [p1.fighters[0].power, p1.fighters[1].power],
+  ];
 
-  if (timesToApply[0] === 2) notes.push(`${p0.name}’s Reanimation doubles ${c0.name}!`);
-  if (timesToApply[1] === 2) notes.push(`${p1.name}’s Reanimation doubles ${c1.name}!`);
+  const notes: string[] = [];
+  const steps: ClashStep[] = [];
+  let stepCounter = 0;
+  const pushStep = (step: Omit<ClashStep, 'id'>) => {
+    stepCounter += 1;
+    steps.push({
+      id: `r${next.round}_t${idx + 1}_s${stepCounter}`,
+      ...step,
+    });
+  };
+
+  // Step 0: Simultaneous card reveal
+  pushStep({
+    kind: 'reveal',
+    actorSide: 'both',
+    targetSide: 'both',
+    badge: `TURN #${idx + 1}`,
+    label: `${FIGHTERS[c0.fighterId].name} reveals ${c0.name} vs ${FIGHTERS[c1.fighterId].name}’s ${c1.name}!`,
+    durationMs: 780,
+  });
+
+  if (timesToApply[0] === 2) {
+    const msg = `${p0.name}’s Reanimation doubles ${c0.name}!`;
+    notes.push(msg);
+    pushStep({
+      kind: 'special',
+      actorSide: 0,
+      targetSide: 0,
+      actorFighterId: c0.fighterId,
+      targetFighterId: c0.fighterId,
+      badge: '×2 DOUBLE!',
+      label: msg,
+    });
+  }
+  if (timesToApply[1] === 2) {
+    const msg = `${p1.name}’s Reanimation doubles ${c1.name}!`;
+    notes.push(msg);
+    pushStep({
+      kind: 'special',
+      actorSide: 1,
+      targetSide: 1,
+      actorFighterId: c1.fighterId,
+      targetFighterId: c1.fighterId,
+      badge: '×2 DOUBLE!',
+      label: msg,
+    });
+  }
 
   // Step 1: Check Cancel cards (The Black Rooster / Entanglement)
   const cancelled: [boolean, boolean] = [false, false];
@@ -406,11 +478,31 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
   const c1Cancels = cardIsCancel(c1.id);
   if (c0Cancels) {
     cancelled[1] = true;
-    notes.push(`${FIGHTERS[c0.fighterId].name}’s ${c0.name} CANCELLED ${c1.name}!`);
+    const msg = `${FIGHTERS[c0.fighterId].name}’s ${c0.name} CANCELLED ${c1.name}!`;
+    notes.push(msg);
+    pushStep({
+      kind: 'cancel',
+      actorSide: 0,
+      targetSide: 1,
+      actorFighterId: c0.fighterId,
+      targetFighterId: c1.fighterId,
+      badge: 'CANCELLED!',
+      label: msg,
+    });
   }
   if (c1Cancels) {
     cancelled[0] = true;
-    notes.push(`${FIGHTERS[c1.fighterId].name}’s ${c1.name} CANCELLED ${c0.name}!`);
+    const msg = `${FIGHTERS[c1.fighterId].name}’s ${c1.name} CANCELLED ${c0.name}!`;
+    notes.push(msg);
+    pushStep({
+      kind: 'cancel',
+      actorSide: 1,
+      targetSide: 0,
+      actorFighterId: c1.fighterId,
+      targetFighterId: c0.fighterId,
+      badge: 'CANCELLED!',
+      label: msg,
+    });
   }
 
   // Track Fey Folk instant KO condition (All Legends Must Pass at 4 Spirits at start of turn)
@@ -453,17 +545,30 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
   };
 
   // Helper to place Aflame! token from Shango's supply
+  // Official Guide p.4: If target has 0 Aflame!, return all Aflame! tokens from target's Partner back to Shango first!
   const applyAflame = (shangoSide: 0 | 1, targetSide: 0 | 1, targetFIdx: 0 | 1) => {
     const shangoPlayer = next.players[shangoSide];
+    const tgt = next.players[targetSide].fighters[targetFIdx];
+    const tgtPartner = next.players[targetSide].fighters[targetFIdx === 0 ? 1 : 0];
+    if (tgt.aflameTokens === 0 && tgtPartner.aflameTokens > 0) {
+      shangoPlayer.shangoSupplyAflame += tgtPartner.aflameTokens;
+      notes.push(
+        `Shango extinguished ${tgtPartner.aflameTokens} Aflame! token(s) on ${FIGHTERS[tgtPartner.fighterId].name} to ignite ${FIGHTERS[tgt.fighterId].name}!`
+      );
+      tgtPartner.aflameTokens = 0;
+    }
     if (shangoPlayer.shangoSupplyAflame > 0) {
       shangoPlayer.shangoSupplyAflame -= 1;
-      const tgt = next.players[targetSide].fighters[targetFIdx];
       tgt.aflameTokens += 1;
       notes.push(
         `Shango placed an Aflame! token on ${FIGHTERS[tgt.fighterId].name} (${tgt.aflameTokens}/5)!`
       );
     }
   };
+
+  // Poison tokens unleashed by Milady resolve AFTER all other HP changes (Official Guide p.9!)
+  const pendingPoisons: [number, number] = [0, 0];
+  const postStep6Schemes: [number, number] = [0, 0];
 
   // Helper for Milady Plant & Unleash Scheme
   const plantScheme = (side: 0 | 1) => {
@@ -480,7 +585,7 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
     }
   };
 
-  const unleashScheme = (side: 0 | 1, depth = 0) => {
+  const unleashScheme = (side: 0 | 1, depth = 0, attackSink: PendingAttack[] = attacks) => {
     if (depth > 5) return;
     const opp: 0 | 1 = side === 0 ? 1 : 0;
     const miladyIdx = getFighterIdx(next.players[side], 'milady');
@@ -495,7 +600,7 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
 
     switch (scheme) {
       case 'attack_both':
-        attacks.push(
+        attackSink.push(
           {
             attackerSide: side,
             attackerFighter: milady,
@@ -516,7 +621,7 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
         break;
       case 'partner_power_unleash':
         powerDelta[side][mPartnerIdx] += 1;
-        unleashScheme(side, depth + 1);
+        unleashScheme(side, depth + 1, attackSink);
         break;
       case 'partner_heal_6':
         healAmt[side][mPartnerIdx] += 6;
@@ -527,24 +632,24 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
       case 'partner_power_2':
         powerDelta[side][mPartnerIdx] += 2;
         break;
-      case 'poison_halve': {
-        const oppActive = activeF[opp];
-        const halveDmg = Math.max(1, Math.floor(oppActive.hp / 2));
-        directDmg[opp][aIdx[opp]] += halveDmg;
-        notes.push(
-          `Milady’s POISON halves ${FIGHTERS[oppActive.fighterId].name}’s HP (-${halveDmg} Direct Dmg)!`
-        );
+      case 'poison_halve':
+        // Official Guide p.9: Poison resolves AFTER all other HP changes, rounded down (cannot KO at 1 HP!)
+        pendingPoisons[side] += 1;
         break;
-      }
       case 'direct_4':
-        directDmg[opp][aIdx[opp]] += 4;
+        // Official Guide p.9: ALL 4 Fighters take 1 Direct Damage!
+        directDmg[0][0] += 1;
+        directDmg[0][1] += 1;
+        directDmg[1][0] += 1;
+        directDmg[1][1] += 1;
+        notes.push(`Milady’s Scheme dealt 1 Direct Damage to ALL 4 Fighters!`);
         break;
       case 'both_power_1':
         powerDelta[side][0] += 1;
         powerDelta[side][1] += 1;
         break;
       case 'attack_unleash':
-        attacks.push({
+        attackSink.push({
           attackerSide: side,
           attackerFighter: milady,
           targetSide: opp,
@@ -552,7 +657,7 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
           power: milady.power,
           sourceCardId: 'scheme',
         });
-        unleashScheme(side, depth + 1);
+        unleashScheme(side, depth + 1, attackSink);
         break;
     }
   };
@@ -1052,12 +1157,15 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
           const holder = findSheriffHolder(next);
           if (holder) {
             powerDelta[holder.side][holder.fIdx] += 2;
+            const holderName = FIGHTERS[next.players[holder.side].fighters[holder.fIdx].fighterId].name;
+            const passToSide: 0 | 1 = holder.side === 0 ? 1 : 0;
+            giveSheriffToken(next, passToSide, aIdx[passToSide]);
             notes.push(
-              `Keys to the Armory: ${FIGHTERS[next.players[holder.side].fighters[holder.fIdx].fighterId].name} (Sheriff) gains +2 Power!`
+              `Keys to the Armory: ${holderName} (Sheriff) gains +2 Power! Sheriff token passed to ${FIGHTERS[activeF[passToSide].fighterId].name}.`
             );
+          } else {
+            giveSheriffToken(next, opp, oppAi);
           }
-          giveSheriffToken(next, opp, oppAi);
-          notes.push(`Sheriff token passed to Opponent.`);
           break;
         }
         case 'wild_outlaw_doc':
@@ -1152,8 +1260,175 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
     }
   };
 
-  evaluatePrimarySide(0);
-  evaluatePrimarySide(1);
+  // Helper that runs a side's primary effects and converts every resulting delta/note into animated ClashSteps
+  const runPrimarySideWithSteps = (side: 0 | 1) => {
+    const opp: 0 | 1 = side === 0 ? 1 : 0;
+    const notesStart = notes.length;
+    const snapD = structuredClone(directDmg);
+    const snapH = structuredClone(healAmt);
+    const snapP = structuredClone(powerDelta);
+    const snapAtkCount = attacks.length;
+
+    evaluatePrimarySide(side);
+
+    const addedNotes = notes.slice(notesStart);
+    const cardName = cards[side].name;
+    const actorFid = activeF[side].fighterId;
+    const actorName = FIGHTERS[actorFid].name;
+
+    // Collect numeric deltas produced by this side's primary card effect
+    const directEntries: { s: 0 | 1; fi: 0 | 1; amt: number }[] = [];
+    const healEntries: { s: 0 | 1; fi: 0 | 1; amt: number }[] = [];
+    const powerEntries: { s: 0 | 1; fi: 0 | 1; amt: number }[] = [];
+
+    for (const s of [0, 1] as const) {
+      for (const fi of [0, 1] as const) {
+        const dd = directDmg[s][fi] - snapD[s][fi];
+        if (dd > 0) directEntries.push({ s, fi, amt: dd });
+        const dh = healAmt[s][fi] - snapH[s][fi];
+        if (dh > 0) healEntries.push({ s, fi, amt: dh });
+        const dp = powerDelta[s][fi] - snapP[s][fi];
+        if (dp !== 0) powerEntries.push({ s, fi, amt: dp });
+      }
+    }
+
+    // Track which notes we already used as labels so special notes aren't lost
+    const usedNoteIdx = new Set<number>();
+    const claimNote = (pred: (n: string) => boolean): string | null => {
+      for (let i = 0; i < addedNotes.length; i++) {
+        if (!usedNoteIdx.has(i) && pred(addedNotes[i])) {
+          usedNoteIdx.add(i);
+          return addedNotes[i];
+        }
+      }
+      return null;
+    };
+
+    // Emit Direct Damage steps (collapse all-4-fighter scheme blast into one unified step)
+    if (
+      directEntries.length === 4 &&
+      directEntries.every((e) => e.amt === directEntries[0].amt)
+    ) {
+      const lbl =
+        claimNote((n) => n.toLowerCase().includes('direct')) ||
+        `${actorName}’s ${cardName} dealt ${directEntries[0].amt} Direct Damage to ALL Fighters!`;
+      pushStep({
+        kind: 'direct',
+        actorSide: side,
+        targetSide: 'both',
+        actorFighterId: actorFid,
+        badge: `-${directEntries[0].amt} ALL`,
+        value: directEntries[0].amt,
+        hitsAll: true,
+        label: lbl,
+      });
+    } else {
+      for (const e of directEntries) {
+        const tgtFid = next.players[e.s].fighters[e.fi].fighterId;
+        const tgtName = FIGHTERS[tgtFid].name;
+        const lbl =
+          claimNote(
+            (n) =>
+              n.toLowerCase().includes('direct') ||
+              n.toLowerCase().includes('dmg') ||
+              n.includes(tgtName)
+          ) || `${actorName}’s ${cardName} dealt ${e.amt} Direct Damage to ${tgtName}!`;
+        pushStep({
+          kind: 'direct',
+          actorSide: side,
+          targetSide: e.s,
+          actorFighterId: actorFid,
+          targetFighterId: tgtFid,
+          badge: `-${e.amt} DIRECT`,
+          value: e.amt,
+          hpChange: { side: e.s, fighterIdx: e.fi, delta: -e.amt },
+          label: lbl,
+        });
+      }
+    }
+
+    // Emit Heal steps
+    for (const e of healEntries) {
+      const tgtFid = next.players[e.s].fighters[e.fi].fighterId;
+      const tgtName = FIGHTERS[tgtFid].name;
+      const lbl =
+        claimNote((n) => n.toLowerCase().includes('heal') || n.includes(tgtName)) ||
+        `${actorName}’s ${cardName} healed ${tgtName} for +${e.amt} HP!`;
+      pushStep({
+        kind: 'heal',
+        actorSide: side,
+        targetSide: e.s,
+        actorFighterId: actorFid,
+        targetFighterId: tgtFid,
+        badge: `+${e.amt} HP`,
+        value: e.amt,
+        hpChange: { side: e.s, fighterIdx: e.fi, delta: e.amt },
+        label: lbl,
+      });
+    }
+
+    // Emit Power steps
+    for (const e of powerEntries) {
+      const tgtFid = next.players[e.s].fighters[e.fi].fighterId;
+      const tgtName = FIGHTERS[tgtFid].name;
+      const lbl =
+        claimNote((n) => n.toLowerCase().includes('power') || n.includes(tgtName)) ||
+        `${actorName}’s ${cardName}: ${tgtName} ${e.amt > 0 ? `+${e.amt}` : e.amt} Power!`;
+      pushStep({
+        kind: 'power',
+        actorSide: side,
+        targetSide: e.s,
+        actorFighterId: actorFid,
+        targetFighterId: tgtFid,
+        badge: e.amt > 0 ? `+${e.amt} PWR` : `${e.amt} PWR`,
+        value: e.amt,
+        powerChange: { side: e.s, fighterIdx: e.fi, delta: e.amt },
+        label: lbl,
+      });
+    }
+
+    // Emit remaining special notes (Rage, Ships, Aflame!, Schemes, Concentration, Sheriff, Golem Token, etc.)
+    for (let i = 0; i < addedNotes.length; i++) {
+      if (usedNoteIdx.has(i)) continue;
+      const msg = addedNotes[i];
+      const lower = msg.toLowerCase();
+      const targetsOpp =
+        lower.includes('aflame') ||
+        lower.includes('concentration') ||
+        lower.includes('terror of the seas') ||
+        lower.includes('opponent') ||
+        msg.includes(FIGHTERS[activeF[opp].fighterId].name);
+      const tgtSide = targetsOpp ? opp : side;
+      const tgtFid = targetsOpp ? activeF[opp].fighterId : actorFid;
+      let badge = 'EFFECT';
+      if (lower.includes('rage')) badge = '🐾 RAGE';
+      else if (lower.includes('ship')) badge = '⛵ SHIPS';
+      else if (lower.includes('aflame')) badge = '🔥 AFLAME!';
+      else if (lower.includes('scheme')) badge = '🗡️ SCHEME';
+      else if (lower.includes('divine voice')) badge = '✨ VOICE';
+      else if (lower.includes('golem token')) badge = '🛡️ GOLEM';
+      else if (lower.includes('sheriff')) badge = '⭐ SHERIFF';
+      else if (lower.includes('concentration')) badge = '🌀 CONC.';
+      else if (lower.includes('reanimation')) badge = '×2 NEXT';
+      else if (lower.includes('serpent')) badge = '🐍 SERPENT';
+      else if (lower.includes('spirits')) badge = '👻 SPIRITS';
+      pushStep({
+        kind: 'special',
+        actorSide: side,
+        targetSide: tgtSide,
+        actorFighterId: actorFid,
+        targetFighterId: tgtFid,
+        badge,
+        label: msg,
+      });
+    }
+
+    // If a Block card was played with no attacks incoming yet, we'll let Attack/Block resolution show it!
+    void snapAtkCount;
+  };
+
+  runPrimarySideWithSteps(0);
+  runPrimarySideWithSteps(1);
 
   // Step 3: Conditional Attacks that depend on whether opponent Attacked (Hidden Dagger)
   for (const side of [0, 1] as const) {
@@ -1172,7 +1447,17 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
           sourceCardId: cards[side].id,
         });
       }
-      notes.push(`Hidden Dagger struck an unattacking foe!`);
+      const msg = `Hidden Dagger struck an unattacking foe!`;
+      notes.push(msg);
+      pushStep({
+        kind: 'special',
+        actorSide: side,
+        targetSide: opp,
+        actorFighterId: activeF[side].fighterId,
+        targetFighterId: activeF[opp].fighterId,
+        badge: '🗡️ AMBUSH!',
+        label: msg,
+      });
     }
   }
 
@@ -1185,67 +1470,176 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
   ];
   const sideWasAttacked: [boolean, boolean] = [false, false];
 
-  // Check if opponent's attacks hit each side
-  for (const atk of attacks) {
-    const defSide = atk.targetSide;
-    const isEnemyAttack = atk.attackerSide !== defSide;
-    if (isEnemyAttack) sideWasAttacked[defSide] = true;
+  const resolveAttackList = (
+    list: PendingAttack[],
+    dmgTarget: [[number, number], [number, number]] = finalAttackDmg
+  ) => {
+    for (const atk of list) {
+      const defSide = atk.targetSide;
+      const isEnemyAttack = atk.attackerSide !== defSide;
+      if (isEnemyAttack) sideWasAttacked[defSide] = true;
 
-    if (isEnemyAttack && hasBlock[defSide]) {
-      blockSucceeded[defSide] = true;
-      blockedTotalPower[defSide] += atk.power;
+      if (isEnemyAttack && hasBlock[defSide]) {
+        blockSucceeded[defSide] = true;
+        blockedTotalPower[defSide] += atk.power;
 
-      // Maman Brijit's You Are Mine deflects blocked attacks onto Opponent's Partner!
-      if (cards[defSide].id === 'brijit_you_are_mine') {
-        const oppSide = atk.attackerSide;
-        finalAttackDmg[oppSide][partIdx[oppSide]] += atk.power;
-        notes.push(
-          `You Are Mine deflected ${atk.power} Attack damage onto ${FIGHTERS[partnerF[oppSide].fighterId].name}!`
-        );
+        // Maman Brijit's You Are Mine deflects blocked attacks onto Opponent's Partner!
+        if (cards[defSide].id === 'brijit_you_are_mine') {
+          const oppSide = atk.attackerSide;
+          dmgTarget[oppSide][partIdx[oppSide]] += atk.power;
+          const msg = `You Are Mine deflected ${atk.power} Attack damage onto ${FIGHTERS[partnerF[oppSide].fighterId].name}!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'block',
+            actorSide: defSide,
+            targetSide: defSide,
+            actorFighterId: activeF[defSide].fighterId,
+            targetFighterId: activeF[defSide].fighterId,
+            badge: '🛡️ DEFLECT!',
+            value: atk.power,
+            label: `${FIGHTERS[activeF[defSide].fighterId].name} blocked ${FIGHTERS[atk.attackerFighter.fighterId].name}’s Attack with You Are Mine!`,
+          });
+          pushStep({
+            kind: 'attack',
+            actorSide: defSide,
+            targetSide: oppSide,
+            actorFighterId: activeF[defSide].fighterId,
+            targetFighterId: partnerF[oppSide].fighterId,
+            badge: `-${atk.power} DEFLECT`,
+            value: atk.power,
+            hpChange: { side: oppSide, fighterIdx: partIdx[oppSide], delta: -atk.power },
+            label: msg,
+          });
+        } else {
+          const msg = `${FIGHTERS[activeF[defSide].fighterId].name} BLOCKED ${FIGHTERS[atk.attackerFighter.fighterId].name}’s ${atk.power}-dmg Attack!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'block',
+            actorSide: defSide,
+            targetSide: defSide,
+            actorFighterId: activeF[defSide].fighterId,
+            targetFighterId: activeF[defSide].fighterId,
+            badge: `🛡️ BLOCKED ${atk.power}!`,
+            value: atk.power,
+            label: msg,
+          });
+        }
       } else {
-        notes.push(
-          `${FIGHTERS[activeF[defSide].fighterId].name} BLOCKED ${FIGHTERS[atk.attackerFighter.fighterId].name}’s ${atk.power}-dmg Attack!`
-        );
-      }
-    } else {
-      // Attack connects! Check Golem Presence token redirection if targeting Partner
-      let actualTargetFIdx = atk.targetFIdx;
-      const tgtFighter = next.players[defSide].fighters[actualTargetFIdx];
-      if (
-        tgtFighter.hasGolemToken &&
-        tgtFighter.fighterId !== 'the-golem'
-      ) {
-        const golemIdx = getFighterIdx(next.players[defSide], 'the-golem');
-        actualTargetFIdx = golemIdx;
-        notes.push(`The Golem intercepted the ${atk.power}-dmg Attack for its Partner!`);
-      }
+        // Attack connects!
+        // Official Golem Guide p.10: If Partner had Golem Token at start of turn, Partner takes 0 Attack dmg and token returns to Golem!
+        const actualTargetFIdx = atk.targetFIdx;
+        const tgtFighter = next.players[defSide].fighters[actualTargetFIdx];
+        const shieldedByGolem =
+          hadGolemAtStart[defSide][actualTargetFIdx] &&
+          tgtFighter.hasGolemToken &&
+          tgtFighter.fighterId !== 'the-golem';
 
-      finalAttackDmg[defSide][actualTargetFIdx] += atk.power;
-      notes.push(
-        `${FIGHTERS[atk.attackerFighter.fighterId].name} hit ${FIGHTERS[next.players[defSide].fighters[actualTargetFIdx].fighterId].name} for ${atk.power} Attack damage!`
-      );
+        if (shieldedByGolem) {
+          const golemIdx = getFighterIdx(next.players[defSide], 'the-golem');
+          tgtFighter.hasGolemToken = false;
+          next.players[defSide].fighters[golemIdx].hasGolemToken = true;
+          const msg = `The Golem Token protected ${FIGHTERS[tgtFighter.fighterId].name} from ${atk.power} Attack damage and returned to The Golem!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'block',
+            actorSide: atk.attackerSide,
+            targetSide: defSide,
+            actorFighterId: atk.attackerFighter.fighterId,
+            targetFighterId: tgtFighter.fighterId,
+            badge: '🛡️ GOLEM SHIELD!',
+            value: atk.power,
+            label: msg,
+          });
+        } else {
+          dmgTarget[defSide][actualTargetFIdx] += atk.power;
+          const msg = `${FIGHTERS[atk.attackerFighter.fighterId].name} hit ${FIGHTERS[tgtFighter.fighterId].name} for ${atk.power} Attack damage!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'attack',
+            actorSide: atk.attackerSide,
+            targetSide: defSide,
+            actorFighterId: atk.attackerFighter.fighterId,
+            targetFighterId: tgtFighter.fighterId,
+            badge: `-${atk.power} ATK`,
+            value: atk.power,
+            hpChange: { side: defSide, fighterIdx: actualTargetFIdx, delta: -atk.power },
+            label: msg,
+          });
+        }
 
-      // Attack Success bonuses (when NOT Blocked!)
-      const s = atk.attackerSide;
-      if (atk.sourceCardId === 'joan_sword_michael') {
-        healAmt[s][aIdx[s]] += startPower[s];
-        notes.push(`Sword of St. Michael healed Joan for ${startPower[s]} HP!`);
-      } else if (atk.sourceCardId === 'shango_breath_fire') {
-        applyAflame(s, defSide, actualTargetFIdx);
-      } else if (atk.sourceCardId === 'wild_gatling') {
-        directDmg[s][aIdx[s]] += 1;
-      } else if (atk.sourceCardId === 'wong_tiger_fist') {
-        const xfer = Math.min(1, startPower[s]);
-        if (xfer > 0) {
-          powerDelta[s][aIdx[s]] -= xfer;
-          powerDelta[s][partIdx[s]] += xfer;
-          notes.push(`Tiger Fist transferred 1 Power to Partner!`);
+        // Attack Success bonuses still trigger even when Golem Token absorbed the HP loss (Official Guide p.10 FAQ!)
+        const s = atk.attackerSide;
+        if (atk.sourceCardId === 'joan_sword_michael') {
+          healAmt[s][aIdx[s]] += startPower[s];
+          const msg = `Sword of St. Michael healed Joan for ${startPower[s]} HP!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'heal',
+            actorSide: s,
+            targetSide: s,
+            actorFighterId: activeF[s].fighterId,
+            targetFighterId: activeF[s].fighterId,
+            badge: `+${startPower[s]} HP`,
+            value: startPower[s],
+            hpChange: { side: s, fighterIdx: aIdx[s], delta: startPower[s] },
+            label: msg,
+          });
+        } else if (atk.sourceCardId === 'shango_breath_fire') {
+          const prevLen = notes.length;
+          applyAflame(s, defSide, actualTargetFIdx);
+          const msg =
+            notes.slice(prevLen).join(' ') ||
+            `Shango ignited ${FIGHTERS[tgtFighter.fighterId].name}!`;
+          pushStep({
+            kind: 'special',
+            actorSide: s,
+            targetSide: defSide,
+            actorFighterId: activeF[s].fighterId,
+            targetFighterId: tgtFighter.fighterId,
+            badge: '🔥 AFLAME!',
+            label: msg,
+          });
+        } else if (atk.sourceCardId === 'wild_gatling') {
+          directDmg[s][aIdx[s]] += 1;
+          pushStep({
+            kind: 'direct',
+            actorSide: s,
+            targetSide: s,
+            actorFighterId: activeF[s].fighterId,
+            targetFighterId: activeF[s].fighterId,
+            badge: '-1 RECOIL',
+            value: 1,
+            hpChange: { side: s, fighterIdx: aIdx[s], delta: -1 },
+            label: `Gatling Gun recoil dealt 1 Direct Damage to The Wild Bunch!`,
+          });
+        } else if (atk.sourceCardId === 'wong_tiger_fist') {
+          const xfer = Math.min(1, startPower[s]);
+          if (xfer > 0) {
+            powerDelta[s][aIdx[s]] -= xfer;
+            powerDelta[s][partIdx[s]] += xfer;
+            const msg = `Tiger Fist transferred 1 Power to Partner!`;
+            notes.push(msg);
+            pushStep({
+              kind: 'power',
+              actorSide: s,
+              targetSide: s,
+              actorFighterId: activeF[s].fighterId,
+              targetFighterId: partnerF[s].fighterId,
+              badge: '+1 PWR PARTNER',
+              value: 1,
+              powerChange: { side: s, fighterIdx: partIdx[s], delta: 1 },
+              label: msg,
+            });
+          }
         }
       }
     }
-  }
+  };
 
-  // Trigger Block Success bonuses (max once per turn per official rule p.12!) & "If Attacked / If Blocked" effects
+  resolveAttackList(attacks);
+
+  // Trigger Block Success bonuses (max once per turn per official rule p.15!) & "If Attacked / If Blocked" effects
+  const step4ExtraAttacks: PendingAttack[] = [];
   for (const side of [0, 1] as const) {
     if (cancelled[side]) continue;
     const opp: 0 | 1 = side === 0 ? 1 : 0;
@@ -1253,77 +1647,275 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
     const slot = slots[side];
     const myAi = aIdx[side];
     const myPi = partIdx[side];
+    const actorFid = activeF[side].fighterId;
 
     if (blockSucceeded[side]) {
       switch (card.id) {
-        case 'bodvar_rune_strength':
+        case 'bodvar_rune_strength': {
           powerDelta[side][myAi] += 1;
-          notes.push(`Rune of Strength Success: Bödvar +1 Power!`);
+          const msg = `Rune of Strength Success: Bödvar +1 Power!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'power',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '+1 PWR',
+            value: 1,
+            powerChange: { side, fighterIdx: myAi, delta: 1 },
+            label: msg,
+          });
           break;
-        case 'bodvar_rune_transformation':
+        }
+        case 'bodvar_rune_transformation': {
           activeF[side].rage = (activeF[side].rage ?? 0) + 1;
-          notes.push(`Rune of Transformation Success: Bödvar +1 Rage (${activeF[side].rage}/8)!`);
+          const msg = `Rune of Transformation Success: Bödvar +1 Rage (${activeF[side].rage}/8)!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'special',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '🐾 +1 RAGE',
+            label: msg,
+          });
           break;
-        case 'ching_secret_harbor':
+        }
+        case 'ching_secret_harbor': {
           activeF[side].ships = Math.min(20, (activeF[side].ships ?? 0) + 3);
-          notes.push(`Secret Harbor Success: +3 Ships (${activeF[side].ships}/20)!`);
+          const msg = `Secret Harbor Success: +3 Ships (${activeF[side].ships}/20)!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'special',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '⛵ +3 SHIPS',
+            label: msg,
+          });
           break;
-        case 'ching_spirited_defense':
+        }
+        case 'ching_spirited_defense': {
           powerDelta[side][myAi] += 1;
-          notes.push(`Spirited Defense Success: Ching Shih +1 Power!`);
+          const msg = `Spirited Defense Success: Ching Shih +1 Power!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'power',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '+1 PWR',
+            value: 1,
+            powerChange: { side, fighterIdx: myAi, delta: 1 },
+            label: msg,
+          });
           break;
-        case 'joan_holy_shield':
+        }
+        case 'joan_holy_shield': {
+          const prevLen = notes.length;
           gainDivineVoice(side);
+          const msg = notes.slice(prevLen).join(' ') || `Joan advanced Divine Voice!`;
+          pushStep({
+            kind: 'special',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '✨ VOICE',
+            label: msg,
+          });
           break;
-        case 'mephisto_soul_siphon':
+        }
+        case 'mephisto_soul_siphon': {
           healAmt[side][myAi] += blockedTotalPower[side];
-          notes.push(`Soul Siphon healed Mephisto for ${blockedTotalPower[side]} HP!`);
+          const msg = `Soul Siphon healed Mephisto for ${blockedTotalPower[side]} HP!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'heal',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: `+${blockedTotalPower[side]} HP`,
+            value: blockedTotalPower[side],
+            hpChange: { side, fighterIdx: myAi, delta: blockedTotalPower[side] },
+            label: msg,
+          });
           break;
-        case 'milady_so_predictable':
-          unleashScheme(side);
+        }
+        case 'milady_so_predictable': {
+          const prevLen = notes.length;
+          unleashScheme(side, 0, step4ExtraAttacks);
+          const msg = notes.slice(prevLen).join(' ') || `Milady unleashed a Scheme!`;
+          pushStep({
+            kind: 'special',
+            actorSide: side,
+            targetSide: opp,
+            actorFighterId: actorFid,
+            targetFighterId: activeF[opp].fighterId,
+            badge: '🗡️ SCHEME!',
+            label: msg,
+          });
           break;
-        case 'mordred_cloak':
+        }
+        case 'mordred_cloak': {
           healAmt[side][myAi] += 3;
-          notes.push(`Cloak of Shadow Success: Mordred heals 3 HP!`);
+          const msg = `Cloak of Shadow Success: Mordred heals 3 HP!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'heal',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '+3 HP',
+            value: 3,
+            hpChange: { side, fighterIdx: myAi, delta: 3 },
+            label: msg,
+          });
           break;
-        case 'mordred_vicious_riposte':
+        }
+        case 'mordred_vicious_riposte': {
           finalAttackDmg[opp][aIdx[opp]] += startPower[side];
-          notes.push(`Vicious Riposte counter-attacked for ${startPower[side]} damage!`);
+          const msg = `Vicious Riposte counter-attacked for ${startPower[side]} damage!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'attack',
+            actorSide: side,
+            targetSide: opp,
+            actorFighterId: actorFid,
+            targetFighterId: activeF[opp].fighterId,
+            badge: `-${startPower[side]} RIPOSTE`,
+            value: startPower[side],
+            hpChange: { side: opp, fighterIdx: aIdx[opp], delta: -startPower[side] },
+            label: msg,
+          });
           break;
-        case 'shango_wall_flame':
+        }
+        case 'shango_wall_flame': {
           powerDelta[side][myAi] += 1;
           powerDelta[side][myPi] += 1;
-          notes.push(`Wall of Flame Success: Shango & Partner +1 Power!`);
+          const msg = `Wall of Flame Success: Shango & Partner +1 Power!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'power',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '+1 TEAM PWR',
+            value: 1,
+            hitsAll: true,
+            label: msg,
+          });
           break;
+        }
         case 'fey_leshi':
         case 'fey_redcap':
-        case 'fey_green_man':
+        case 'fey_green_man': {
           slot.flipped = true;
-          notes.push(`${card.name} succeeded and FLIPPED permanently for the rest of the Fight!`);
+          const msg = `${card.name} succeeded and FLIPPED permanently for the rest of the Fight!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'special',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '🔄 FLIPPED!',
+            label: msg,
+          });
           break;
-        case 'wild_bribe':
+        }
+        case 'wild_bribe': {
           giveSheriffToken(next, side, myAi);
-          notes.push(`Bribe Success: Wild Bunch took the Sheriff token!`);
+          const msg = `Bribe Success: Wild Bunch took the Sheriff token!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'special',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: '⭐ SHERIFF!',
+            label: msg,
+          });
           break;
-        case 'wong_ging_balance':
+        }
+        case 'wong_ging_balance': {
           activeF[side].power = startPartnerPower[side];
-          notes.push(`Ging Balance set Wong’s Power equal to Partner’s (${startPartnerPower[side]})!`);
+          const msg = `Ging Balance set Wong’s Power equal to Partner’s (${startPartnerPower[side]})!`;
+          notes.push(msg);
+          pushStep({
+            kind: 'power',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: actorFid,
+            targetFighterId: actorFid,
+            badge: `PWR = ${startPartnerPower[side]}`,
+            label: msg,
+          });
           break;
+        }
       }
     }
 
     // "If you are Attacked" / "If Blocked" cards
     if (card.id === 'bodvar_spirit_trance' && sideWasAttacked[side]) {
       directDmg[side][myAi] += 2;
-      notes.push(`Spirit Trance vulnerability: Bödvar takes 2 extra Direct Dmg!`);
+      const msg = `Spirit Trance vulnerability: Bödvar takes 2 extra Direct Dmg!`;
+      notes.push(msg);
+      pushStep({
+        kind: 'direct',
+        actorSide: opp,
+        targetSide: side,
+        actorFighterId: activeF[opp].fighterId,
+        targetFighterId: actorFid,
+        badge: '-2 DIRECT',
+        value: 2,
+        hpChange: { side, fighterIdx: myAi, delta: -2 },
+        label: msg,
+      });
     }
     if (card.id === 'milady_stab_smile' && sideWasAttacked[side]) {
-      unleashScheme(side);
+      const prevLen = notes.length;
+      unleashScheme(side, 0, step4ExtraAttacks);
+      const msg = notes.slice(prevLen).join(' ') || `Milady unleashed a Scheme!`;
+      pushStep({
+        kind: 'special',
+        actorSide: side,
+        targetSide: opp,
+        actorFighterId: actorFid,
+        targetFighterId: activeF[opp].fighterId,
+        badge: '🗡️ SCHEME!',
+        label: msg,
+      });
     }
     if (card.id === 'milady_stronger' && blockSucceeded[opp]) {
       powerDelta[side][myAi] += 1;
-      notes.push(`What Doesn’t Kill You: Attack was blocked -> Milady +1 Power!`);
+      const msg = `What Doesn’t Kill You: Attack was blocked -> Milady +1 Power!`;
+      notes.push(msg);
+      pushStep({
+        kind: 'power',
+        actorSide: side,
+        targetSide: side,
+        actorFighterId: actorFid,
+        targetFighterId: actorFid,
+        badge: '+1 PWR',
+        value: 1,
+        powerChange: { side, fighterIdx: myAi, delta: 1 },
+        label: msg,
+      });
     }
+  }
+
+  // Resolve any Attacks triggered by Milady Schemes unleashed during Step 4!
+  if (step4ExtraAttacks.length > 0) {
+    resolveAttackList(step4ExtraAttacks);
   }
 
   // Step 5: Eternal Youth (Maman Brijit) steals enemy Heals!
@@ -1337,9 +1929,34 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
         healAmt[opp][1] = 0;
         healAmt[side][aIdx[side]] += oppTotalHeal;
         powerDelta[side][aIdx[side]] += 2;
-        notes.push(
-          `Eternal Youth STOLE ${oppTotalHeal} Healing and gave Maman Brijit +2 Power!`
-        );
+        const msg = `Eternal Youth STOLE ${oppTotalHeal} Healing and gave Maman Brijit +2 Power!`;
+        notes.push(msg);
+        pushStep({
+          kind: 'heal',
+          actorSide: side,
+          targetSide: side,
+          actorFighterId: activeF[side].fighterId,
+          targetFighterId: activeF[side].fighterId,
+          badge: `STOLE +${oppTotalHeal} HP & +2 PWR`,
+          value: oppTotalHeal,
+          hpChange: { side, fighterIdx: aIdx[side], delta: oppTotalHeal },
+          powerChange: { side, fighterIdx: aIdx[side], delta: 2 },
+          label: msg,
+        });
+      }
+    }
+  }
+
+  // Check Bödvar -> Berserker Bear transformation (Official Guide p.3: ignores HP changes on transform turn, +3 Power, Bear HP = min(15, Power)!)
+  const bodvarTransformedThisTurn: [[boolean, boolean], [boolean, boolean]] = [
+    [false, false],
+    [false, false],
+  ];
+  for (const side of [0, 1] as const) {
+    for (const fi of [0, 1] as const) {
+      const f = next.players[side].fighters[fi];
+      if (f.fighterId === 'bodvar' && !f.isBear && (f.rage ?? 0) >= 8) {
+        bodvarTransformedThisTurn[side][fi] = true;
       }
     }
   }
@@ -1351,15 +1968,176 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
       const p = next.players[side].fighters[fi === 0 ? 1 : 0];
       f.power = Math.max(0, f.power + powerDelta[side][fi]);
 
+      // Bödvar transforming this turn ignores all HP losses/heals, gains +3 Power, and enters Bear with HP = min(15, Power)!
+      if (bodvarTransformedThisTurn[side][fi]) {
+        f.isBear = true;
+        f.maxHp = 15;
+        f.power += 3;
+        f.hp = Math.min(15, f.power);
+        const msg = `BÖDVAR TRANSFORMED INTO THE BERSERKER BEAR! (+3 Power -> ${f.power} Power, Bear HP = ${f.hp}/15, immune to HP changes this turn!)`;
+        notes.push(msg);
+        pushStep({
+          kind: 'special',
+          actorSide: side,
+          targetSide: side,
+          actorFighterId: f.fighterId,
+          targetFighterId: f.fighterId,
+          badge: '🐻 BERSERKER BEAR!',
+          label: msg,
+          durationMs: 1250,
+        });
+        continue;
+      }
+
       if (ching20Override[side]) {
-        if (f.hp > 1) f.hp = 1;
+        // Official Ching Shih Guide p.12: Direct Damage equal to remaining HP - 1 (triggers Health Track icons; on Fey Folk only active sprite -> 1 HP!)
+        const hpBefore = f.hp;
+        if (f.fighterId === 'the-fey-folk' && f.feySprites) {
+          const aliveIdx = f.feySprites.findIndex((hp) => hp > 0);
+          if (aliveIdx !== -1 && f.feySprites[aliveIdx] > 1) {
+            f.feySprites[aliveIdx] = 1;
+            f.hp = f.feySprites[0] + f.feySprites[1] + f.feySprites[2];
+          }
+        } else if (f.hp > 1) {
+          applyHpChangeWithTrack(f, p, -(f.hp - 1), notes, () => {
+            postStep6Schemes[side] += 1;
+          });
+        }
+        const dealt = hpBefore - f.hp;
+        if (dealt > 0) {
+          pushStep({
+            kind: 'direct',
+            actorSide: side === 0 ? 1 : 0,
+            targetSide: side,
+            actorFighterId: 'ching-shih',
+            targetFighterId: f.fighterId,
+            badge: `⛵ -${dealt} (TO 1 HP!)`,
+            value: dealt,
+            hpChange: { side, fighterIdx: fi, delta: -dealt },
+            label: `Terror of the Seas blasted ${FIGHTERS[f.fighterId].name} down to 1 HP!`,
+          });
+        }
         continue;
       }
 
       const netDelta =
         healAmt[side][fi] - finalAttackDmg[side][fi] - directDmg[side][fi];
       if (netDelta !== 0) {
-        applyHpChangeWithTrack(f, p, netDelta, notes, () => unleashScheme(side));
+        const prevNoteLen = notes.length;
+        applyHpChangeWithTrack(f, p, netDelta, notes, () => {
+          postStep6Schemes[side] += 1;
+        });
+        for (const tn of notes.slice(prevNoteLen)) {
+          const isPowerTrack = tn.toLowerCase().includes('power');
+          const isStop = tn.toLowerCase().includes('stop');
+          const isRes = tn.toLowerCase().includes('resurrect');
+          pushStep({
+            kind: isPowerTrack ? 'power' : isRes ? 'heal' : 'special',
+            actorSide: side,
+            targetSide: side,
+            actorFighterId: f.fighterId,
+            targetFighterId: f.fighterId,
+            badge: isStop
+              ? '✋ STOP!'
+              : isRes
+              ? '✨ RESURRECT!'
+              : isPowerTrack
+              ? '+1 TRACK PWR'
+              : 'TRACK TRIGGER',
+            label: tn,
+          });
+        }
+      }
+    }
+  }
+
+  // Step 6b: Resolve any Schemes unleashed by Milady's Health Track (HP 12, 8, 2) after card effects!
+  for (let pass = 0; pass < 3; pass++) {
+    if (postStep6Schemes[0] === 0 && postStep6Schemes[1] === 0) break;
+    // Reset temporary accumulators for this Health-Track Scheme wave
+    const waveDirect: [[number, number], [number, number]] = [[0, 0], [0, 0]];
+    const waveHeal: [[number, number], [number, number]] = [[0, 0], [0, 0]];
+    const wavePower: [[number, number], [number, number]] = [[0, 0], [0, 0]];
+    const waveAtkDmg: [[number, number], [number, number]] = [[0, 0], [0, 0]];
+    const waveAttacks: PendingAttack[] = [];
+
+    // Temporarily snapshot accumulators, run unleashScheme, and diff!
+    const snapD = structuredClone(directDmg);
+    const snapH = structuredClone(healAmt);
+    const snapP = structuredClone(powerDelta);
+    const waveNoteStart = notes.length;
+
+    for (const side of [0, 1] as const) {
+      const count = postStep6Schemes[side];
+      postStep6Schemes[side] = 0;
+      for (let k = 0; k < count; k++) {
+        unleashScheme(side, 0, waveAttacks);
+      }
+    }
+
+    for (const wn of notes.slice(waveNoteStart)) {
+      pushStep({
+        kind: 'special',
+        actorSide: 'both',
+        targetSide: 'both',
+        badge: '🗡️ SCHEME!',
+        label: wn,
+      });
+    }
+
+    for (const s of [0, 1] as const) {
+      for (const fi of [0, 1] as const) {
+        waveDirect[s][fi] = directDmg[s][fi] - snapD[s][fi];
+        waveHeal[s][fi] = healAmt[s][fi] - snapH[s][fi];
+        wavePower[s][fi] = powerDelta[s][fi] - snapP[s][fi];
+      }
+    }
+
+    if (waveAttacks.length > 0) {
+      resolveAttackList(waveAttacks, waveAtkDmg);
+    }
+
+    for (const s of [0, 1] as const) {
+      for (const fi of [0, 1] as const) {
+        const f = next.players[s].fighters[fi];
+        const p = next.players[s].fighters[fi === 0 ? 1 : 0];
+        if (wavePower[s][fi] !== 0) {
+          f.power = Math.max(0, f.power + wavePower[s][fi]);
+        }
+        const net = waveHeal[s][fi] - waveAtkDmg[s][fi] - waveDirect[s][fi];
+        if (net !== 0 && !bodvarTransformedThisTurn[s][fi] && !ching20Override[s]) {
+          applyHpChangeWithTrack(f, p, net, notes, () => {
+            postStep6Schemes[s] += 1;
+          });
+        }
+      }
+    }
+  }
+
+  // Step 6c: Resolve Milady's Poison Tokens AFTER all other HP changes (rounded down, cannot KO!)
+  for (const side of [0, 1] as const) {
+    const opp: 0 | 1 = side === 0 ? 1 : 0;
+    for (let k = 0; k < pendingPoisons[side]; k++) {
+      const oppActive = activeF[opp];
+      if (oppActive.hp <= 1 || bodvarTransformedThisTurn[opp][aIdx[opp]]) continue;
+      const halveDmg = Math.floor(oppActive.hp / 2);
+      if (halveDmg > 0) {
+        const msg = `Milady’s POISON halves ${FIGHTERS[oppActive.fighterId].name}’s HP (-${halveDmg} Direct Dmg)!`;
+        notes.push(msg);
+        pushStep({
+          kind: 'direct',
+          actorSide: side,
+          targetSide: opp,
+          actorFighterId: 'milady',
+          targetFighterId: oppActive.fighterId,
+          badge: `☠️ -${halveDmg} POISON`,
+          value: halveDmg,
+          hpChange: { side: opp, fighterIdx: aIdx[opp], delta: -halveDmg },
+          label: msg,
+        });
+        applyHpChangeWithTrack(oppActive, partnerF[opp], -halveDmg, notes, () => {
+          postStep6Schemes[opp] += 1;
+        });
       }
     }
   }
@@ -1376,10 +2154,31 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
 
     if (card.id === 'mephisto_twin_serpents') {
       myF.serpentSide = myF.serpentSide === 'white' ? 'black' : 'white';
-      notes.push(`Twin Serpents flipped Serpent Token to ${myF.serpentSide.toUpperCase()}.`);
+      const msg = `Twin Serpents flipped Serpent Token to ${myF.serpentSide.toUpperCase()}.`;
+      notes.push(msg);
+      pushStep({
+        kind: 'special',
+        actorSide: side,
+        targetSide: side,
+        actorFighterId: myF.fighterId,
+        targetFighterId: myF.fighterId,
+        badge: '🐍 FLIP',
+        label: msg,
+      });
     }
     if (card.id === 'milady_licking_wounds' && myF.hp >= 16) {
+      const prevLen = notes.length;
       plantScheme(side);
+      const msg = notes.slice(prevLen).join(' ') || `Milady planted a secret Scheme!`;
+      pushStep({
+        kind: 'special',
+        actorSide: side,
+        targetSide: side,
+        actorFighterId: myF.fighterId,
+        targetFighterId: myF.fighterId,
+        badge: '🗡️ PLANTED',
+        label: msg,
+      });
     }
     if (card.id === 'mordred_execution' && oppF.hp > 0 && oppF.hp <= 4) {
       const killDmg = oppF.hp;
@@ -1388,33 +2187,36 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
         partnerF[opp],
         -killDmg,
         notes,
-        () => unleashScheme(opp)
+        () => {}
       );
-      notes.push(
-        `EXECUTION! Mordred dealt ${killDmg} Direct Damage to finish ${FIGHTERS[oppF.fighterId].name}!`
-      );
+      const msg = `EXECUTION! Mordred dealt ${killDmg} Direct Damage to finish ${FIGHTERS[oppF.fighterId].name}!`;
+      notes.push(msg);
+      pushStep({
+        kind: 'direct',
+        actorSide: side,
+        targetSide: opp,
+        actorFighterId: myF.fighterId,
+        targetFighterId: oppF.fighterId,
+        badge: `⚔️ EXECUTE -${killDmg}`,
+        value: killDmg,
+        hpChange: { side: opp, fighterIdx: aIdx[opp], delta: -killDmg },
+        label: msg,
+      });
     }
     if (card.id === 'wong_crippling_touch') {
       removeSlotSide[0] = true;
       removeSlotSide[1] = true;
-      notes.push(
-        `Crippling Touch permanently REMOVED ${cards[opp].name} and Crippling Touch from play!`
-      );
-    }
-  }
-
-  // Check Bödvar -> Berserker Bear transformation (at 8 Rage!)
-  for (const side of [0, 1] as const) {
-    for (const f of next.players[side].fighters) {
-      if (f.fighterId === 'bodvar' && !f.isBear && (f.rage ?? 0) >= 8) {
-        f.isBear = true;
-        f.maxHp = 15;
-        f.hp = 15;
-        f.power += 3;
-        notes.push(
-          `BÖDVAR TRANSFORMED INTO THE BERSERKER BEAR! (15 HP, +3 Power -> ${f.power} Power!)`
-        );
-      }
+      const msg = `Crippling Touch permanently REMOVED ${cards[opp].name} and Crippling Touch from play!`;
+      notes.push(msg);
+      pushStep({
+        kind: 'cancel',
+        actorSide: side,
+        targetSide: 'both',
+        actorFighterId: myF.fighterId,
+        targetFighterId: oppF.fighterId,
+        badge: 'REMOVED!',
+        label: msg,
+      });
     }
   }
 
@@ -1426,27 +2228,6 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
   } else {
     next.fightTurnIndex += 1;
   }
-
-  const summary: ClashSummary = {
-    round: next.round,
-    turnNumber: idx + 1,
-    p1CardId: c0.id,
-    p2CardId: c1.id,
-    p1CardFlipped: slot0.flipped,
-    p2CardFlipped: slot1.flipped,
-    p1FighterId: c0.fighterId,
-    p2FighterId: c1.fighterId,
-    notes: notes.length > 0 ? notes : ['No effect this turn.'],
-  };
-
-  next.lastClash = summary;
-  next.roundClashes.push(summary);
-
-  addTagLog(
-    next,
-    'clash',
-    `R${next.round} T${idx + 1}: ${FIGHTERS[c0.fighterId].name} (${c0.name}) vs ${FIGHTERS[c1.fighterId].name} (${c1.name}) — ${summary.notes.join(' ')}`
-  );
 
   // Step 8: KO / Win Check (including Mephisto's Drag You to Hell!)
   const checkSideLost = (side: 0 | 1): string | null => {
@@ -1474,27 +2255,99 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
     next.phase = 'game_over';
     next.winReason = `DRAG YOU TO HELL! ${p0.name} would have lost (${p0Loss}), reversing defeat into an INSTANT VICTORY!`;
     addTagLog(next, 'ko', next.winReason);
+    pushStep({
+      kind: 'ko',
+      actorSide: 0,
+      targetSide: 1,
+      badge: '🔥 DRAG TO HELL!',
+      label: next.winReason,
+    });
   } else if (p1Loss && p1DragHell) {
     next.winnerIndex = 1;
     next.phase = 'game_over';
     next.winReason = `DRAG YOU TO HELL! ${p1.name} would have lost (${p1Loss}), reversing defeat into an INSTANT VICTORY!`;
     addTagLog(next, 'ko', next.winReason);
+    pushStep({
+      kind: 'ko',
+      actorSide: 1,
+      targetSide: 0,
+      badge: '🔥 DRAG TO HELL!',
+      label: next.winReason,
+    });
   } else if (p0Loss && p1Loss) {
     next.winnerIndex = 'draw';
     next.phase = 'game_over';
     next.winReason = `DOUBLE KO! ${p0Loss} AND ${p1Loss} on the exact same turn!`;
     addTagLog(next, 'ko', next.winReason);
+    pushStep({
+      kind: 'ko',
+      actorSide: 'both',
+      targetSide: 'both',
+      badge: '💀 DOUBLE KO!',
+      hitsAll: true,
+      label: next.winReason,
+    });
   } else if (p0Loss) {
     next.winnerIndex = 1;
     next.phase = 'game_over';
     next.winReason = `KNOCKOUT! ${p0Loss} — ${p1.name} wins the Fight!`;
     addTagLog(next, 'ko', next.winReason);
+    pushStep({
+      kind: 'ko',
+      actorSide: 1,
+      targetSide: 0,
+      badge: '💀 KNOCKOUT!',
+      label: next.winReason,
+    });
   } else if (p1Loss) {
     next.winnerIndex = 0;
     next.phase = 'game_over';
     next.winReason = `KNOCKOUT! ${p1Loss} — ${p0.name} wins the Fight!`;
     addTagLog(next, 'ko', next.winReason);
+    pushStep({
+      kind: 'ko',
+      actorSide: 0,
+      targetSide: 1,
+      badge: '💀 KNOCKOUT!',
+      label: next.winReason,
+    });
   }
+
+  // If no combat effects happened after reveal (e.g. Block vs Block), add a clear conclusion step
+  if (steps.length === 1) {
+    pushStep({
+      kind: 'special',
+      actorSide: 'both',
+      targetSide: 'both',
+      badge: 'STANDOFF',
+      label: 'Both fighters hold their guard — no effects triggered this turn.',
+      durationMs: 720,
+    });
+  }
+
+  const summary: ClashSummary = {
+    round: next.round,
+    turnNumber: idx + 1,
+    p1CardId: c0.id,
+    p2CardId: c1.id,
+    p1CardFlipped: slot0.flipped,
+    p2CardFlipped: slot1.flipped,
+    p1FighterId: c0.fighterId,
+    p2FighterId: c1.fighterId,
+    notes: notes.length > 0 ? notes : ['No effect this turn.'],
+    preHp,
+    prePower,
+    steps,
+  };
+
+  next.lastClash = summary;
+  next.roundClashes.push(summary);
+
+  addTagLog(
+    next,
+    'clash',
+    `R${next.round} T${idx + 1}: ${FIGHTERS[c0.fighterId].name} (${c0.name}) vs ${FIGHTERS[c1.fighterId].name} (${c1.name}) — ${summary.notes.join(' ')}`
+  );
 
   return next;
 }

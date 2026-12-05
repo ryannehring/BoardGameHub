@@ -1,6 +1,7 @@
 import {
   addBlightToLand,
   addFear,
+  addLandToken,
   addLog,
   applyDamageOrPrompt,
   checkVictoryDefeat,
@@ -10,6 +11,8 @@ import {
   getLandsWithinRange,
   getPlayer,
   getPlayerElements,
+  hasMovableInAdjacent,
+  hasMovableInLand,
   invaderMaxHp,
   isSacredSite,
   meetsElementThreshold,
@@ -26,22 +29,6 @@ import {
   MovableTokenType,
   PlayerState,
 } from './types';
-
-function hasMovableInLand(land: LandState, types: MovableTokenType[]): boolean {
-  if (types.includes('dahan') && land.dahan > 0) return true;
-  return land.invaders.some((u) => types.includes(u.type));
-}
-
-function hasMovableInAdjacent(
-  state: GameState,
-  land: LandState,
-  types: MovableTokenType[]
-): boolean {
-  return land.adjacentLandIds.some((adjId) => {
-    const adj = state.lands[adjId];
-    return adj && hasMovableInLand(adj, types);
-  });
-}
 
 function maybeQueuePush(
   state: GameState,
@@ -77,11 +64,12 @@ function maybeQueueGather(
   allowedTypes: MovableTokenType[],
   maxCount: number,
   title: string,
-  onCompleteTag?: string
+  onCompleteTag?: string,
+  afterPendingEffects = false
 ): boolean {
   const land = state.lands[targetLandId];
   if (!land || maxCount <= 0) return false;
-  if (!hasMovableInAdjacent(state, land, allowedTypes)) return false;
+  if (!(afterPendingEffects && state.pending) && !hasMovableInAdjacent(state, land, allowedTypes)) return false;
 
   queuePending(state, {
     type: 'gather_tokens',
@@ -116,6 +104,37 @@ function queueMinorDraftForPlayer(state: GameState, playerId: string): void {
   }
 }
 
+function offerWatchersGather(state: GameState, caster: PlayerState, land: LandState): void {
+  if (caster.spiritId !== 'eyes' || state.winner) return;
+  maybeQueueGather(state, caster.id, land.id, ['dahan'], 1, 'Dahan Trust the Watchers', undefined, true);
+}
+
+function applyWatchfulGuarding(state: GameState, caster: PlayerState, land: LandState, amount: number): void {
+  land.defend += amount;
+  addLog(state, 'power', `Boon of Watchful Guarding added Defend ${amount} in ${land.id}.`);
+  offerWatchersGather(state, caster, land);
+}
+
+function chooseWatchfulGuardingStrength(state: GameState, caster: PlayerState, target: PlayerState, land: LandState): void {
+  if (target.energy < 1) {
+    applyWatchfulGuarding(state, caster, land, 4);
+    return;
+  }
+  queuePending(state, {
+    type: 'choose_option',
+    playerId: target.id,
+    relatedPlayerId: caster.id,
+    landId: land.id,
+    title: 'Boon of Watchful Guarding',
+    description: `${target.name}, choose how strongly to defend ${land.id}.`,
+    options: [
+      { id: 'free', label: 'Defend 4', detail: 'Keep your Energy.' },
+      { id: 'pay', label: 'Defend 8', detail: 'Spend 1 Energy.' },
+    ],
+    callbackTag: 'watchful_guarding_strength',
+  });
+}
+
 function addOnePresenceFromTrackOrFree(
   state: GameState,
   player: PlayerState,
@@ -148,6 +167,27 @@ function downgradeTopInvader(state: GameState, landId: string): void {
   }
 }
 
+function chooseBuildingDowngrade(state: GameState, player: PlayerState, land: LandState, title: string): void {
+  const hasCity = land.invaders.some(unit => unit.type === 'city');
+  const hasTown = land.invaders.some(unit => unit.type === 'town');
+  if (!hasCity || !hasTown) {
+    downgradeTopInvader(state, land.id);
+    return;
+  }
+  queuePending(state, {
+    type: 'choose_option',
+    playerId: player.id,
+    landId: land.id,
+    title,
+    description: `Choose a building to downgrade in ${land.id}.`,
+    options: [
+      { id: 'city_to_town', label: 'Downgrade a City', detail: 'Replace 1 City with 1 Town.' },
+      { id: 'town_to_explorer', label: 'Downgrade a Town', detail: 'Replace 1 Town with 1 Explorer.' },
+    ],
+    callbackTag: 'downgrade_building',
+  });
+}
+
 export function resolvePowerCardOnLand(
   state: GameState,
   player: PlayerState,
@@ -157,6 +197,7 @@ export function resolvePowerCardOnLand(
   const card = ALL_POWERS[cardId];
   const land = state.lands[landId];
   if (!card || !land) return;
+  const previousDefend = land.defend;
 
   const elements = getPlayerElements(player);
   const thresholdMet = card.threshold
@@ -171,7 +212,91 @@ export function resolvePowerCardOnLand(
   state.stats.powersUsed += 1;
 
   switch (cardId) {
+    case 'animated_wrackroot': {
+      queuePending(state, {
+        type: 'choose_option',
+        playerId: player.id,
+        landId,
+        title: card.name,
+        description: `Choose an effect in ${landId}.`,
+        options: [
+          { id: 'fear', label: 'Generate 1 Fear', detail: 'Also destroy 1 Explorer if present.' },
+          { id: 'wilds', label: 'Add 1 Wilds', detail: 'Prevent the next Explore here.' },
+        ],
+        callbackTag: cardId,
+      });
+      break;
+    }
+    case 'fleshrot_fever':
+      addFear(state, 1);
+      addLandToken(state, land, 'disease');
+      break;
+    case 'infested_aquifers': {
+      const hasDisease = (land.disease ?? 0) > 0;
+      const canSpread = land.terrain === 'mountain' || land.terrain === 'wetlands';
+      if (hasDisease || canSpread) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          landId,
+          title: card.name,
+          description: `Choose an effect in ${landId}.`,
+          options: [
+            { id: 'damage', label: 'Damage each Invader', detail: hasDisease ? 'Deal 1 Damage to each Invader.' : 'This land has no Disease. This choice has no effect.' },
+            { id: 'disease', label: 'Generate Fear and add Disease', detail: canSpread ? 'Generate 1 Fear and add 1 Disease.' : 'This land is outside Mountain and Wetlands. This choice has no effect.' },
+          ],
+          callbackTag: cardId,
+        });
+      }
+      break;
+    }
+    case 'poisoned_dew': {
+      const all = land.terrain === 'jungle' || land.terrain === 'wetlands';
+      const count = all ? land.invaders.filter(unit => unit.type === 'explorer').length : 1;
+      for (let i = 0; i < count; i++) destroyInvaderOfType(state, landId, 'explorer');
+      break;
+    }
+    case 'razor_sharp_undergrowth': {
+      destroyInvaderOfType(state, landId, 'explorer');
+      if (land.dahan > 1 && land.dahanDamage > 0) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: player.id,
+          landId,
+          title: card.name,
+          description: `Choose a Dahan to destroy in ${landId}.`,
+          options: [
+            { id: 'wounded', label: 'Wounded Dahan', detail: 'The healthy Dahan survive.' },
+            { id: 'healthy', label: 'Healthy Dahan', detail: 'The wounded Dahan survives.' },
+          ],
+          callbackTag: cardId,
+        });
+      } else {
+        land.dahan = Math.max(0, land.dahan - 1);
+        land.dahanDamage = 0;
+        addLandToken(state, land, 'wilds');
+        land.defend += 2;
+      }
+      break;
+    }
+    case 'renewing_rain':
+      if (land.terrain === 'jungle' || land.terrain === 'sands') removeBlightFromLand(state, landId);
+      if (thresholdMet) addLandToken(state, land, 'wilds');
+      break;
     // === UNIQUE POWERS ===
+    case 'mysterious_abductions':
+      addFear(state, 1);
+      applyDamageOrPrompt(state, player.id, landId, 1, card.name);
+      break;
+    case 'eerie_noises_and_moving_trees':
+      addFear(state, 2);
+      maybeQueuePush(state, player.id, landId, ['explorer', 'town'], 2, card.name);
+      break;
+    case 'whispered_guidance_through_the_night':
+      if (!maybeQueueGather(state, player.id, landId, ['dahan'], 3, card.name, 'whispered_guidance_fear')) {
+        runPostCallback(state, 'whispered_guidance_fear', player.id, landId);
+      }
+      break;
     case 'harbingers_of_the_lightning': {
       maybeQueuePush(
         state,
@@ -280,26 +405,7 @@ export function resolvePowerCardOnLand(
     }
     case 'crops_wither_and_fade': {
       addFear(state, 2);
-      const hasCity = land.invaders.some((u) => u.type === 'city');
-      const hasTown = land.invaders.some((u) => u.type === 'town');
-      if (hasCity && hasTown) {
-        queuePending(state, {
-          type: 'choose_option',
-          playerId: player.id,
-          title: 'Crops Wither and Fade',
-          description: `Choose which downgrade to perform in ${landId}:`,
-          landId,
-          options: [
-            { id: 'city_to_town', label: 'City -> Town', detail: 'Replace 1 City with 1 Town' },
-            { id: 'town_to_explorer', label: 'Town -> Explorer', detail: 'Replace 1 Town with 1 Explorer' },
-          ],
-          callbackTag: 'crops_wither',
-        });
-      } else if (hasCity) {
-        replaceUnit(state, landId, 'city', 'town');
-      } else if (hasTown) {
-        replaceUnit(state, landId, 'town', 'explorer');
-      }
+      chooseBuildingDowngrade(state, player, land, card.name);
       break;
     }
     case 'favors_called_due': {
@@ -1150,17 +1256,10 @@ export function resolvePowerCardOnLand(
       break;
     }
     case 'winds_of_rust_and_atrophy': {
-      const reps = thresholdMet ? 2 : 1;
-      for (let r = 0; r < reps; r++) {
-        addFear(state, 1);
-        land.defend += 6;
-        downgradeTopInvader(state, landId);
-      }
-      addLog(
-        state,
-        'power',
-        `Winds of Rust and Atrophy granted ${reps} Fear & Defend ${6 * reps} in ${landId}.`
-      );
+      addFear(state, 1);
+      land.defend += 6;
+      chooseBuildingDowngrade(state, player, land, card.name);
+      addLog(state, 'power', `Winds of Rust and Atrophy generated 1 Fear and added Defend 6 in ${landId}.`);
       break;
     }
     case 'indomitable_claim': {
@@ -1236,6 +1335,7 @@ export function resolvePowerCardOnLand(
   }
 
   checkVictoryDefeat(state);
+  if (land.defend > previousDefend) offerWatchersGather(state, player, land);
 }
 
 export function resolvePowerCardOnSpirit(
@@ -1261,6 +1361,27 @@ export function resolvePowerCardOnSpirit(
   state.stats.powersUsed += 1;
 
   switch (cardId) {
+    case 'boon_of_watchful_guarding': {
+      const lands = Object.values(state.lands).filter(land => (land.presence[target.id] ?? 0) > 0);
+      if (lands.length === 1) {
+        chooseWatchfulGuardingStrength(state, caster, target, lands[0]);
+      } else if (lands.length > 1) {
+        queuePending(state, {
+          type: 'choose_option',
+          playerId: caster.id,
+          relatedPlayerId: target.id,
+          title: 'Boon of Watchful Guarding',
+          description: `Choose a land where ${target.name} has Presence.`,
+          options: lands.map(land => ({
+            id: land.id,
+            label: `${land.id} · ${land.terrain}`,
+            detail: `${land.dahan} Dahan · ${land.invaders.length} Invaders`,
+          })),
+          callbackTag: 'watchful_guarding_land',
+        });
+      }
+      break;
+    }
     case 'lightnings_boon': {
       target.slowAsFastAllowed += 2;
       addLog(state, 'power', `${target.name} may use up to 2 Slow Powers as Fast this turn.`);
@@ -1394,7 +1515,16 @@ export function resolveInnatePower(
   const maxTier = unlockedTiers[unlockedTiers.length - 1].tierIndex;
   state.stats.powersUsed += 1;
 
-  if (spirit.innate.id === 'innate_thundering_destruction') {
+  if (spirit.innate.id === 'innate_mischief_and_sabotage') {
+    const land = state.lands[targetId];
+    if (!land) return;
+    const fear = [1, 1, 3, 5][maxTier];
+    const defend = [2, 4, 6, 12][maxTier];
+    addFear(state, fear);
+    land.defend += defend;
+    addLog(state, 'power', `Mischief and Sabotage generated ${fear} Fear and added Defend ${defend} in ${targetId}.`);
+    offerWatchersGather(state, player, land);
+  } else if (spirit.innate.id === 'innate_thundering_destruction') {
     const land = state.lands[targetId];
     if (!land) return;
     addLog(
@@ -1563,6 +1693,13 @@ export function runPostCallback(
   if (!land) return;
 
   switch (tag) {
+    case 'whispered_guidance_fear': {
+      if (land.dahan > 0 && land.invaders.length > 0) {
+        addFear(state, 1);
+        addLog(state, 'power', `Whispered Guidance generated 1 Fear in ${landId}.`);
+      }
+      break;
+    }
     case 'harbingers_fear': {
       if (extra?.pushedIntoInvaderLand) {
         addFear(state, 1);
@@ -1671,12 +1808,43 @@ export function resolveChooseOption(
   callbackTag: string,
   optionId: string,
   playerId: string,
-  landId?: string
+  landId?: string,
+  relatedPlayerId?: string
 ): void {
   const player = getPlayer(state, playerId);
   const land = landId ? state.lands[landId] : undefined;
 
-  if (callbackTag === 'crops_wither' && landId) {
+  if (callbackTag === 'animated_wrackroot' && land) {
+    if (optionId === 'wilds') {
+      addLandToken(state, land, 'wilds');
+    } else {
+      addFear(state, 1);
+      destroyInvaderOfType(state, land.id, 'explorer');
+    }
+  } else if (callbackTag === 'infested_aquifers' && land) {
+    if (optionId === 'damage' && (land.disease ?? 0) > 0) {
+      dealDamageToEachInvader(state, land.id, 1);
+    } else if (optionId === 'disease' && (land.terrain === 'mountain' || land.terrain === 'wetlands')) {
+      addFear(state, 1);
+      addLandToken(state, land, 'disease');
+    }
+  } else if (callbackTag === 'razor_sharp_undergrowth' && land) {
+    land.dahan -= 1;
+    if (optionId === 'wounded') land.dahanDamage = 0;
+    addLandToken(state, land, 'wilds');
+    land.defend += 2;
+    offerWatchersGather(state, player, land);
+  } else if (callbackTag === 'watchful_guarding_land' && relatedPlayerId) {
+    const chosen = state.lands[optionId];
+    const target = getPlayer(state, relatedPlayerId);
+    if (chosen && (chosen.presence[target.id] ?? 0) > 0) {
+      chooseWatchfulGuardingStrength(state, player, target, chosen);
+    }
+  } else if (callbackTag === 'watchful_guarding_strength' && relatedPlayerId && land) {
+    const paid = optionId === 'pay' && player.energy >= 1;
+    if (paid) player.energy -= 1;
+    applyWatchfulGuarding(state, getPlayer(state, relatedPlayerId), land, paid ? 8 : 4);
+  } else if ((callbackTag === 'downgrade_building' || callbackTag === 'crops_wither') && landId) {
     if (optionId === 'city_to_town') replaceUnit(state, landId, 'city', 'town');
     else replaceUnit(state, landId, 'town', 'explorer');
   } else if (callbackTag === 'call_to_tend' && landId) {
@@ -1751,6 +1919,7 @@ export function resolveChooseOption(
     } else {
       land.defend += 6;
       addLog(state, 'power', `Nature's Resilience added Defend 6 in ${landId}.`);
+      offerWatchersGather(state, player, land);
     }
   } else if (callbackTag === 'call_to_bloodshed' && landId && land) {
     if (optionId === 'damage') {
@@ -1775,6 +1944,7 @@ export function resolveChooseOption(
     if (optionId === 'defend_10') {
       land.defend += 10;
       addLog(state, 'power', `Quicken the Earth's Struggles added Defend 10 in ${landId}.`);
+      offerWatchersGather(state, player, land);
     } else {
       const kills = dealDamageToEachInvader(state, landId, 1, ['town', 'city']);
       addLog(

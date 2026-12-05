@@ -1,0 +1,439 @@
+.si-turn-bar, .si-island-rail {
+  --si-hud-ink: #102724;
+  --si-hud-rule: #38514a;
+  --si-hud-text: #eee9d6;
+  --si-hud-muted: #b6c8b9;
+  --si-hud-gold: #e9c981;
+  --si-hud-serif: 'Cinzel', Georgia, serif;
+  color: var(--si-hud-text);
+  font-family: 'Inter', system-ui, sans-serif;
+}
+.si-hud-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.si-turn-bar {
+  position: relative;
+  z-index: 30;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+  min-height: 51px;
+  padding: 5px clamp(12px, 2vw, 30px);
+  background: linear-gradient(105deg, #173a34, #102925 55%, #10231f);
+  border-bottom: 1px solid #7e7650;
+  box-shadow: 0 2px 8px #081d2038;
+}
+.si-turn-brand, .si-turn-progress, .si-turn-tools,
+.si-turn-adversary, .si-room-badge, .si-turn-number,
+.si-menu-room > strong, .si-menu-info, .si-room-link,
+.si-slot-title, .si-deck-count, .si-island-health, .si-fear-earned,
+.si-land-build, .si-land-content h3, .si-land-forecast strong {
+  display: flex;
+  align-items: center;
+}
+.si-turn-brand { gap: 10px; white-space: nowrap; }
+.si-game-emblem {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #a79d6a;
+  border-radius: 50%;
+  background: #203f34;
+  box-shadow: inset 0 0 0 2px #20342a, inset 0 0 0 3px #697956;
+  color: #e7cc8a;
+}
+.si-turn-brand h1 {
+  margin: 0;
+  color: #f5e4b8;
+  font: 700 clamp(19px, 1.75vw, 25px)/1.12 var(--si-hud-serif);
+  letter-spacing: -.035em;
+}
+.si-turn-progress { gap: 13px; min-width: 0; }
+.si-turn-number {
+  gap: 5px;
+  padding-inline-end: 13px;
+  border-inline-end: 1px solid #53685a;
+  color: #dfddc6;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.si-turn-number b { color: var(--si-hud-gold); font-size: 15px; font-variant-numeric: tabular-nums; }
+.si-phase-track {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.si-phase-track li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #a4b7a9;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.si-phase-track [aria-current="step"] {
+  background: #314a38;
+  border-color: #687852;
+  color: #f1da9b;
+  font-weight: 700;
+}
+.si-turn-result { color: var(--si-hud-gold); font-weight: 650; font-size: 13px; }
+.si-turn-tools { justify-self: end; gap: 12px; }
+.si-room-badge, .si-turn-adversary { gap: 5px; font-size: 12px; color: #d9cfaa; white-space: nowrap; }
+.si-room-badge { color: #b8dfc9; }
+.si-room-badge.disconnected { color: #efb2a4; }
+.si-turn-menu { position: relative; }
+.si-turn-menu > summary, .si-rail-fold > summary { list-style: none; cursor: pointer; }
+.si-turn-menu > summary::-webkit-details-marker, .si-rail-fold > summary::-webkit-details-marker { display: none; }
+.si-turn-menu > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border: 1px solid #5b7362;
+  border-radius: 4px;
+  color: var(--si-hud-text);
+  background: #1e382f;
+  font-weight: 600;
+  font-size: 12px;
+}
+.si-turn-menu[open] > summary, .si-turn-menu > summary:hover { background: #2b483a; border-color: #a59c70; }
+.si-menu-chevron, .si-fold-chevron { transition: transform .14s; }
+.si-turn-menu[open] .si-menu-chevron, .si-rail-fold[open] > summary .si-fold-chevron { transform: rotate(180deg); }
+.si-turn-bar :is(summary, button, input):focus-visible,
+.si-island-rail :is(summary, button):focus-visible { outline: 2px solid #ffe6a4; outline-offset: 2px; }
+.si-menu-sheet {
+  position: absolute;
+  inset-block-start: calc(100% + 7px);
+  inset-inline-end: 0;
+  z-index: 5;
+  width: min(244px, calc(100vw - 20px));
+  max-height: calc(100dvh - 62px);
+  overflow-y: auto;
+  padding: 5px;
+  border: 1px solid #738369;
+  border-radius: 6px;
+  background: #17312b;
+  box-shadow: 0 12px 30px #061411b8;
+}
+.si-menu-action, .si-menu-sheet .si-workshop-button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--si-hud-text);
+  font: 550 13px/1.25 'Inter', system-ui, sans-serif;
+  text-align: left;
+  white-space: normal;
+}
+.si-menu-action:hover, .si-menu-sheet .si-workshop-button:hover { background: #304b39; border-color: #576c50; }
+.si-menu-action > svg, .si-menu-sheet .si-workshop-button > svg, .si-menu-info > svg { flex: none; color: #d4c192; }
+.si-menu-divider { margin: 4px 6px; border-top: 1px solid #435b4e; }
+.si-menu-info { gap: 8px; padding: 8px 9px; font-size: 12px; color: var(--si-hud-muted); }
+.si-menu-room { margin: 1px 3px 5px; padding: 4px 3px 9px; border-bottom: 1px solid var(--si-hud-rule); }
+.si-menu-room > strong { display: inline-flex; gap: 5px; color: #e7dcb5; font-size: 13px; }
+.si-menu-room > span { float: right; color: var(--si-hud-muted); font-size: 11px; }
+.si-room-link { margin-top: 6px; gap: 3px; }
+.si-room-link input {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #4e695a;
+  border-radius: 3px;
+  padding: 6px;
+  color: #e4e5d9;
+  background: #112721;
+  font-size: 12px;
+}
+.si-room-link .si-menu-action { width: auto; padding: 5px; }
+.si-menu-room small { display: block; margin-top: 4px; color: #c7d7c3; }
+.si-menu-room small:empty { display: none; }
+
+.si-game .si-island-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  border: 0;
+  border-inline-start: 1px solid #516050;
+  background: linear-gradient(115deg, #1a3630, #112822 85%);
+  scrollbar-color: #586b55 #132a25;
+}
+.si-island-rail > * { flex: none; min-width: 0; }
+.si-island-status { padding: 11px 12px 9px; }
+.si-rail-heading, .si-guide-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+.si-rail-heading h2, .si-guide-heading h2 {
+  margin: 0;
+  font: 650 15px/1.16 var(--si-hud-serif);
+  letter-spacing: -.022em;
+  color: #f3e8c8;
+}
+.si-island-health, .si-deck-count, .si-fear-earned { gap: 4px; font-size: 11px; line-height: 1.2; }
+.si-island-health { color: #c1dfb7; }
+.si-island-health.blighted { color: #f4bca6; }
+.si-resource-strip {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.si-resource {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 0;
+  border-radius: 3px;
+  color: #f1eddb;
+}
+.si-resource + .si-resource { border-inline-start: 1px solid #465748; }
+.si-resource:is(:hover, [aria-expanded="true"]) { background: #304738; }
+.si-resource-amount, .si-resource-mark { display: inline-flex; align-items: center; justify-content: center; }
+.si-resource-amount { gap: 5px; }
+.si-resource-mark {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--mark-line);
+  border-radius: 50%;
+  background: var(--mark-bg);
+  color: var(--mark-fg);
+  box-shadow: inset 0 0 0 2px #10221d55;
+}
+.si-blight-sigil { object-fit: contain; filter: brightness(0) invert(90%) sepia(28%) saturate(600%) hue-rotate(325deg); }
+.si-resource-fear { --mark-line: #c1a6c6; --mark-fg: #ecd3ee; --mark-bg: #5d4864; }
+.si-resource-blight { --mark-line: #d2a67c; --mark-fg: #ffdcaf; --mark-bg: #694d39; }
+.si-resource-terror { --mark-line: #bdaca1; --mark-fg: #ece1cb; --mark-bg: #524b44; }
+.si-resource-amount > strong { font: 700 17px/1 Georgia, serif; font-variant-numeric: tabular-nums; }
+.si-resource-amount small { color: #c7ceba; font: 500 11px/1 'Inter', system-ui, sans-serif; }
+.si-resource-name { color: #d0d7c5; font-size: 11px; line-height: 1.15; white-space: nowrap; }
+.si-fear-earned { width: fit-content; margin: 7px auto 0; color: #e2c4e4; }
+.si-resource-detail { margin-top: 6px; padding: 8px; border-radius: 3px; background: #102820; }
+.si-resource-detail p, .si-phase-controller > p, .si-empty-land {
+  margin: 0;
+  color: var(--si-hud-muted);
+  font-size: 12px;
+  line-height: 1.38;
+}
+.si-rail-link { display: inline-flex; align-items: center; gap: 5px; padding: 8px 0 0; color: #f1d797; font: 600 12px/1.3 'Inter', system-ui, sans-serif; }
+.si-rail-link:hover { text-decoration: underline; }
+
+.si-invader-board {
+  margin-inline: 10px;
+  padding: 9px 7px 7px;
+  border: 1px solid #a49467;
+  border-radius: 5px;
+  background: linear-gradient(119deg, #eadcb6, #e1cfa6 67%, #d0bd93);
+  color: #403a2d;
+  box-shadow: inset 0 0 0 2px #ebddb742, 0 2px 5px #07171142;
+}
+.si-invader-board .si-rail-heading { margin-inline: 2px; }
+.si-invader-board h2 { color: #352f24; }
+.si-deck-count { color: #544a34; white-space: nowrap; }
+.si-invader-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 7px; }
+.si-invader-slot {
+  display: grid;
+  grid-template-rows: auto 48px auto;
+  align-content: start;
+  align-items: start;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 1px;
+  border-radius: 3px;
+  text-align: center;
+}
+.si-invader-slot.current { background: #fff1c872; box-shadow: 0 0 0 1px var(--si-slot-color); }
+.si-slot-ravage { --si-slot-color: #843c2d; }
+.si-slot-build { --si-slot-color: #6c4b1e; }
+.si-slot-explore { --si-slot-color: #285a53; }
+.si-slot-title { justify-content: center; gap: 3px; min-height: 14px; color: var(--si-slot-color); font-size: 11px; font-weight: 750; line-height: 1.15; }
+.si-slot-print {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  width: 32px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #cbb98f;
+  box-shadow: 0 1px 3px #332d2473;
+  animation: si-slot-enter .18s ease-out;
+}
+.si-slot-print img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.si-slot-empty {
+  border: 1px dashed #96855e;
+  background: #ad9c733b;
+  color: #8c7952;
+  box-shadow: inset 0 1px 3px #5f52301f;
+}
+.si-slot-caption { color: #3f392b; font-weight: 650; font-size: 11px; line-height: 1.17; overflow-wrap: anywhere; }
+@keyframes si-slot-enter { from { opacity: .55; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+
+.si-phase-controller { margin: 9px 10px 7px; padding: 8px 9px; border: 1px solid #53624c; border-inline-start: 3px solid #c9b275; border-radius: 3px; background: #253d30; }
+.si-guide-heading { justify-content: flex-start; gap: 6px; }
+.si-guide-icon { display: flex; color: var(--si-hud-gold); }
+.si-guide-heading h2 { overflow-wrap: anywhere; }
+.si-step-count { margin-inline-start: auto; flex: none; color: #d8cda7; font-size: 11px; }
+.si-phase-controller > p { margin-top: 4px; color: #d4ddc9; overflow-wrap: anywhere; }
+.si-advance-action, .si-auto-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid #c9ad75;
+  border-radius: 4px;
+  padding: 4px 7px;
+  text-align: center;
+  font: 700 12px/1.25 'Inter', system-ui, sans-serif;
+}
+.si-advance-action { flex: 1; background: linear-gradient(#ead296, #d9ba7a); color: #2b2b21; }
+.si-advance-action:hover:not(:disabled) { background: #f0dda7; border-color: #ffe8b4; }
+.si-phase-controller > .si-advance-action { width: 100%; margin-top: 7px; }
+.si-invader-actions { display: flex; gap: 5px; margin-top: 7px; }
+.si-auto-action { background: transparent; border-color: #84906d; color: #e9dfba; }
+.si-auto-action:hover:not(:disabled) { background: #354f3a; }
+.si-rail-details { min-width: 0; padding: 0 12px 6px; }
+.si-rail-fold { border-block-start: 1px solid #435647; }
+.si-rail-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 5px 1px;
+  color: #dce3ce;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.si-rail-fold > summary strong { font-weight: 650; }
+.si-rail-fold > summary > svg:first-child { flex: none; color: #c8bc90; }
+.si-rail-fold > summary small { margin-inline-start: auto; color: #b8c6b5; font-size: 11px; }
+.si-fold-chevron { flex: none; margin-inline-start: auto; opacity: .8; }
+.si-rail-fold > summary small + .si-fold-chevron { margin-inline-start: 0; }
+.si-rail-fold > summary:hover { color: #ffe9b2; }
+.si-empty-land { padding: 0 0 9px; }
+.si-land-content { padding: 1px 1px 9px; color: #dae3d2; font-size: 12px; line-height: 1.35; }
+.si-land-facts { display: flex; flex-wrap: wrap; gap: 4px; }
+.si-land-facts > span { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; border: 1px solid #54705d; border-radius: 3px; color: #dae6d5; }
+.si-land-facts .si-wilds { color: #c5edb8; }
+.si-land-facts .si-disease { color: #f7d899; }
+.si-land-forecast { margin-top: 7px; padding: 5px 6px; background: #3e352a; border-inline-start: 2px solid #bd9165; }
+.si-land-forecast strong, .si-land-build { gap: 5px; color: #edc49d; }
+.si-land-forecast p, .si-land-build { margin: 3px 0 0; }
+.si-land-build { margin-top: 7px; color: #e3d29e; }
+.si-land-build svg { flex: none; }
+.si-land-content h3 { margin: 7px 0 2px; gap: 4px; color: #e6ddc1; font: 650 12px/1.4 'Inter', system-ui, sans-serif; letter-spacing: 0; }
+.si-land-content h3 span { color: #e7c887; }
+.si-land-units, .si-turn-log { margin: 0; padding: 0; list-style: none; }
+.si-land-units li, .si-land-presence { display: flex; align-items: center; gap: 4px; padding: 2px 0; }
+.si-land-units li { justify-content: space-between; }
+.si-land-units li span:first-child { text-transform: capitalize; }
+.si-land-units li span:last-child { color: #bdcbbb; font-variant-numeric: tabular-nums; }
+.si-land-units li .damaged:last-child { color: #efb39e; }
+.si-land-presence > svg, .si-sacred { flex: none; }
+.si-land-presence > span { overflow-wrap: anywhere; }
+.si-land-presence b { margin-inline-start: auto; }
+.si-sacred { display: inline-flex; align-items: center; gap: 2px; color: #ebce8c; font-size: 10px; }
+.si-land-neighbors { margin: 7px 0 0; color: var(--si-hud-muted); }
+.si-land-neighbors strong { display: block; color: #d6d9bc; font-weight: 600; }
+.si-turn-log { max-height: 230px; overflow-y: auto; padding-bottom: 4px; }
+.si-turn-log li { margin-bottom: 4px; padding: 4px 6px; border-inline-start: 2px solid #86967a; background: #102922; color: #d4e0cf; font: 400 12px/1.4 'Inter', system-ui, sans-serif; overflow-wrap: anywhere; }
+.si-turn-log li span { color: #c6bd92; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.si-turn-log .si-log-power { border-color: #7baeb6; }
+.si-turn-log .si-log-spirit { border-color: #96bc84; }
+.si-turn-log .si-log-fear { border-color: #be98c5; }
+.si-turn-log .si-log-blight { border-color: #d89182; }
+.si-turn-log .si-log-invader { border-color: #d7ab75; }
+
+@media (max-width: 1020px) {
+  .si-turn-bar { grid-template-columns: auto 1fr auto; gap: 12px; }
+  .si-turn-progress { justify-self: center; gap: 5px; }
+  .si-turn-tools { gap: 7px; }
+  .si-turn-number { padding-inline-end: 8px; }
+  .si-phase-track { gap: 0; }
+}
+@media (max-width: 839px) {
+  .si-game .si-island-rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 10px;
+    padding: 9px 12px;
+    overflow: visible;
+    border: 1px solid #516050;
+    border-inline: 0;
+  }
+  .si-phase-controller { grid-column: 1 / -1; order: -1; margin: 0; }
+  .si-island-status, .si-rail-details { padding: 0; }
+  .si-invader-board { margin: 0; }
+  .si-rail-details { grid-column: 1 / -1; }
+  .si-resource { min-height: 46px; }
+  .si-rail-fold > summary, .si-advance-action, .si-auto-action { min-height: 42px; }
+  .si-turn-menu > summary, .si-menu-action, .si-menu-sheet .si-workshop-button { min-height: 40px; }
+  .si-turn-tools > .si-turn-adversary { display: none; }
+}
+@media (max-width: 660px) {
+  .si-turn-bar { min-height: 45px; gap: 7px; padding: 3px 9px; }
+  .si-turn-brand { gap: 6px; }
+  .si-game-emblem { width: 27px; height: 27px; }
+  .si-game-emblem svg { width: 17px; height: 17px; }
+  .si-turn-progress { justify-self: end; gap: 5px; }
+  .si-turn-number { border: 0; padding: 0; font-size: 11px; }
+  .si-turn-number b { font-size: 13px; }
+  .si-phase-track li { display: none; }
+  .si-phase-track [aria-current="step"] { display: flex; padding: 5px 6px; }
+  .si-turn-tools > .si-room-badge, .si-turn-menu .si-menu-name, .si-menu-chevron { display: none; }
+  .si-turn-menu > summary { width: 39px; padding: 4px; }
+}
+@media (max-width: 540px) {
+  .si-game .si-island-rail { display: flex; align-items: stretch; padding: 10px 12px; gap: 9px; }
+  .si-island-status { padding: 0 3px; }
+  .si-resource-strip { margin-top: 4px; }
+  .si-invader-slot { grid-template-rows: auto 54px auto; }
+  .si-slot-print { height: 54px; width: 36px; }
+  .si-slot-caption, .si-slot-title, .si-resource-name { font-size: 12px; }
+}
+@media (min-width: 840px) and (max-height: 670px) {
+  .si-phase-controller { order: -1; margin-bottom: 0; }
+  .si-invader-board { margin-bottom: 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-slot-print { animation: none; }
+  .si-menu-chevron, .si-fold-chevron { transition: none; }
+}

@@ -28,6 +28,14 @@
   box-sizing: border-box;
 }
 
+.room-action-error {
+  margin: 0;
+  padding: 8px 16px;
+  background: #492426;
+  color: #ffdad6;
+  font-size: 14px;
+}
+
 html,
 body,
 #root {

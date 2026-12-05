@@ -1,28 +1,104 @@
-import React, { useEffect, useState } from 'react';
-import { Compass, Play, Radio, Users, Wifi } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Compass, Play, Radio, Trash2, Users, Wifi } from 'lucide-react';
 import { GAME_REGISTRY, getGameById } from '../games/registry';
-import { ActiveRoomSummary, fetchActiveRooms, GameType } from './lanSync';
+import {
+  type ActiveRoomSummary,
+  deleteOfflineRoom,
+  fetchActiveRoomsOrThrow,
+  type GameType,
+} from './lanSync';
+import './HomeScreen.css';
 
 interface HomeScreenProps {
   onSelectGame: (game: GameType, roomId?: string | null) => void;
 }
 
+function sameRoomSnapshot(a: ActiveRoomSummary, b: ActiveRoomSummary): boolean {
+  return a.roomId === b.roomId && a.instanceId === b.instanceId && a.version === b.version;
+}
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
+  const [listUnavailable, setListUnavailable] = useState(false);
+  const [roomToDelete, setRoomToDelete] = useState<ActiveRoomSummary | null>(null);
+  const [deleting, setDeleting] = useState<ActiveRoomSummary | null>(null);
+  const [notice, setNotice] = useState('');
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const deleteRequest = useRef<ActiveRoomSummary | null>(null);
+  const listRequest = useRef(0);
+  const pollTimer = useRef<number | undefined>(undefined);
+
+  const refreshRooms = useCallback(async function refresh() {
+    window.clearTimeout(pollTimer.current);
+    const request = ++listRequest.current;
+    const list = await fetchActiveRoomsOrThrow().catch(() => null);
+    if (request !== listRequest.current) return;
+    if (list !== null) setRooms(list);
+    setListUnavailable(list === null);
+    pollTimer.current = window.setTimeout(refresh, 3500);
+  }, []);
 
   useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      const list = await fetchActiveRooms();
-      if (alive) setRooms(list);
-    };
-    load();
-    const timer = setInterval(load, 3500);
+    void refreshRooms();
     return () => {
-      alive = false;
-      clearInterval(timer);
+      listRequest.current++;
+      window.clearTimeout(pollTimer.current);
+      deleteRequest.current = null;
     };
-  }, []);
+  }, [refreshRooms]);
+
+  const listedRoom = roomToDelete && rooms.find((r) => r.roomId === roomToDelete.roomId);
+  const canConfirm = Boolean(
+    roomToDelete && listedRoom &&
+    listedRoom.connectedClients === 0 && sameRoomSnapshot(roomToDelete, listedRoom)
+  );
+
+  useEffect(() => {
+    if (!roomToDelete || canConfirm) return;
+    const code = roomToDelete.roomId;
+    if (!listedRoom) {
+      setNotice(`Room ${code} is no longer listed.`);
+    } else if (listedRoom.connectedClients > 0) {
+      setNotice(`A device is now online in room ${code}. Deletion canceled.`);
+    } else {
+      setNotice(`Room ${code} changed. Review the room before deleting it.`);
+    }
+    setRoomToDelete(null);
+  }, [roomToDelete, listedRoom, canConfirm]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!roomToDelete || !dialog) return;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLButtonElement && (!opener.isConnected || opener.disabled)) {
+        noticeRef.current?.focus();
+      }
+    };
+  }, [roomToDelete]);
+
+  const confirmDelete = async () => {
+    if (!roomToDelete || !canConfirm || deleteRequest.current) return;
+    const room = roomToDelete;
+    deleteRequest.current = room;
+    setDeleting(room);
+    setRoomToDelete(null);
+    setNotice(`Deleting room ${room.roomId}…`);
+    const { error } = await deleteOfflineRoom(room);
+    if (deleteRequest.current !== room) return;
+    deleteRequest.current = null;
+    setDeleting(null);
+    if (error) {
+      setNotice(`Room ${room.roomId} — ${error}`);
+    } else {
+      setRooms((current) => current.filter((r) => !sameRoomSnapshot(r, room)));
+      setNotice(`Deleted room ${room.roomId} and its saved match.`);
+    }
+    void refreshRooms();
+  };
 
   return (
     <div className="setup-screen">
@@ -52,9 +128,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
           </p>
         </div>
 
-        {/* Live LAN Rooms across ALL registered games */}
         {rooms.length > 0 && (
-          <div
+          <section
+            aria-labelledby="lan-rooms-title"
             className="dash-card-panel"
             style={{
               marginBottom: 22,
@@ -63,7 +139,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
               background: 'rgba(6, 78, 59, 0.24)',
             }}
           >
-            <div
+            <h2
+              id="lan-rooms-title"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -72,11 +149,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                 fontWeight: 700,
                 color: '#6ee7b7',
                 letterSpacing: '0.07em',
-                marginBottom: 10,
+                margin: '0 0 10px',
+                fontFamily: 'inherit',
               }}
             >
-              <Radio size={15} /> LIVE LAN ROOMS ON YOUR NETWORK
-            </div>
+              <Radio size={15} aria-hidden="true" /> LAN ROOMS ON YOUR NETWORK
+            </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {rooms.map((r) => {
                 const mod = getGameById(r.gameType);
@@ -85,10 +163,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                 const badgeColor = mod?.badgeColor ?? '#cbd5e1';
                 const turnLabel = mod?.turnLabel ?? 'Turn';
                 const sep = mod?.playersSeparator ?? ', ';
+                const isDeleting = deleting !== null && sameRoomSnapshot(r, deleting);
 
                 return (
                   <div
-                    key={r.roomId}
+                    key={`${r.roomId}/${r.instanceId}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -123,24 +202,76 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                           : `${turnLabel} ${r.turn}`}{' '}
                         • {r.playersSummary.join(sep)}
                       </span>
-                      <span style={{ fontSize: 11, color: '#6ee7b7', fontWeight: 700 }}>
+                      <span style={{
+                        fontSize: 11,
+                        color: r.connectedClients ? '#6ee7b7' : 'var(--text-secondary)',
+                        fontWeight: 700,
+                      }}>
                         ({r.connectedClients} online)
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-success btn-sm"
-                      onClick={() => onSelectGame(r.gameType, r.roomId)}
-                    >
-                      <Wifi size={13} />{' '}
-                      {r.phase === 'lobby' ? 'Join Lobby' : 'Join Match'}
-                    </button>
+                    <div className="lan-room-actions">
+                      <button
+                        type="button"
+                        className="btn btn-success btn-sm"
+                        disabled={isDeleting && r.connectedClients === 0}
+                        onClick={() => onSelectGame(r.gameType, r.roomId)}
+                      >
+                        <Wifi size={13} aria-hidden="true" />
+                        {r.phase === 'lobby' ? 'Join Lobby' : 'Join Match'}
+                      </button>
+                      {r.connectedClients === 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          aria-label={`Delete room ${r.roomId}`}
+                          aria-haspopup="dialog"
+                          disabled={!!deleting}
+                          onClick={() => {
+                            setNotice('');
+                            setRoomToDelete(r);
+                          }}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          {isDeleting ? 'Deleting…' : 'Delete room'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
+
+        <div className="lan-room-notice" role="status" aria-atomic="true" tabIndex={-1} ref={noticeRef}>
+          {notice && <p>{notice}</p>}
+          {listUnavailable && <p>Could not refresh LAN rooms. Retrying…</p>}
+        </div>
+
+        <dialog
+          ref={dialogRef}
+          className="modal-card room-delete-dialog"
+          aria-labelledby="room-delete-title"
+          aria-describedby="room-delete-description"
+          onCancel={(event) => {
+            event.preventDefault();
+            setRoomToDelete(null);
+          }}
+        >
+          <h2 id="room-delete-title" className="modal-title">Delete room {roomToDelete?.roomId}?</h2>
+          <p id="room-delete-description" className="modal-subtitle">
+            This permanently removes the LAN room and its saved match for everyone.
+          </p>
+          <div className="lan-room-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setRoomToDelete(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-danger" disabled={!canConfirm} onClick={confirmDelete}>
+              Delete room
+            </button>
+          </div>
+        </dialog>
 
         {/* Registry-Driven Game Cards Grid */}
         <div

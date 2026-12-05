@@ -13,12 +13,12 @@ export const spiritIslandModule: GameModule = {
   category: 'CO-OP STRATEGY',
   playersLabel: '1–4 Players',
   description:
-    'Defend your island from colonial Invaders as elemental Spirits! Grow your Presence across modular boards A–D, draft Minor & Major Powers, unleash Elemental Innates, and drive the Invaders out in terror.',
+    'Defend the island as one of seven spirits. Gather the Dahan with Eyes Watch from the Trees or face Brandenburg-Prussia across four modular boards.',
   features: [
-    '6 Official Spirits',
-    '36 Minor • 22 Major • 15 Fear',
-    'Official Card Art',
-    'LAN Lobby & Seat Lock',
+    '7 Playable Spirits',
+    'Brandenburg-Prussia Levels 0–6',
+    'Branch & Claw Token Powers',
+    'Workshop Collection',
   ],
   ctaLabel: 'Play Spirit Island',
   turnLabel: 'Turn',

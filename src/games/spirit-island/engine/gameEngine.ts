@@ -1,4 +1,5 @@
 import { buildInitialLands } from './boards';
+import { PRUSSIA, prussiaInvaderDeck, readPrussiaLevel } from './prussia';
 import {
   addBlightToLand,
   addFear,
@@ -23,6 +24,7 @@ import {
   landMatchesInvaderCard,
   meetsElementThreshold,
   nextUnitId,
+  preventInvaderAction,
   queuePending,
 } from './coreOps';
 import {
@@ -44,12 +46,14 @@ import {
   shuffleArray,
 } from './powers';
 import { SPIRITS } from './spirits';
+import { BRANCH_AND_CLAW_POWERS } from './branchAndClaw';
 import {
   BoardId,
   ElementType,
   GameConfig,
   GameState,
   GrowthActionDef,
+  InvaderCard,
   LandState,
   MovableTokenType,
   PlayerState,
@@ -74,6 +78,10 @@ function placeInitialSpiritPresence(state: GameState, player: PlayerState): void
   };
 
   switch (player.spiritId) {
+    case 'eyes': {
+      addP(findHighestLandOfTerrain(state.lands, b, 'jungle'), 2);
+      break;
+    }
     case 'lightning': {
       const sands = findHighestLandOfTerrain(state.lands, b, 'sands');
       addP(sands, 2);
@@ -131,6 +139,12 @@ export function createGame(
   };
 
   const lands = buildInitialLands(boardIds, genId);
+  const prussiaLevel = readPrussiaLevel(config.prussiaLevel);
+  if (prussiaLevel !== null && prussiaLevel >= 1) {
+    for (const boardId of boardIds) {
+      lands[`${boardId}-3`].invaders.push({ id: genId(), type: 'town', damage: 0 });
+    }
+  }
 
   const players: PlayerState[] = config.players.map((cfg, idx) => {
     const spirit = SPIRITS[cfg.spiritId];
@@ -169,12 +183,17 @@ export function createGame(
     : numPlayers * 5;
 
   const blightIds = shuffleArray(Object.keys(BLIGHT_CARDS), rng);
-  const fearDeck = shuffleArray(Object.keys(FEAR_CARDS), rng).slice(0, 9);
-  const minorDeck = shuffleArray(Object.keys(MINOR_POWERS), rng);
+  const fearCount = PRUSSIA[prussiaLevel ?? 0].fear.reduce<number>((total, count) => total + count, 0);
+  const fearDeck = shuffleArray(Object.keys(FEAR_CARDS), rng).slice(0, fearCount);
+  const minorIds = Object.keys(MINOR_POWERS);
+  if (config.useBranchAndClawPowers) minorIds.push(...Object.keys(BRANCH_AND_CLAW_POWERS));
+  const minorDeck = shuffleArray(minorIds, rng);
   const majorDeck = shuffleArray(Object.keys(MAJOR_POWERS), rng);
-  const invaderDeck = buildInvaderDeck(rng);
+  const invaderDeck = prussiaInvaderDeck(buildInvaderDeck(rng), prussiaLevel);
 
   const state: GameState = {
+    useBranchAndClawPowers: config.useBranchAndClawPowers ?? false,
+    prussiaLevel,
     turn: 1,
     phase: 'spirit_phase',
     invaderSubPhase: null,
@@ -224,13 +243,7 @@ export function createGame(
   // Official Initial Explore before Turn 1
   const firstCard = state.invaderDeck.shift() ?? null;
   if (firstCard) {
-    let exploredCount = 0;
-    for (const land of Object.values(state.lands)) {
-      if (landMatchesInvaderCard(land, firstCard) && canExploreInto(state, land)) {
-        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
-        exploredCount += 1;
-      }
-    }
+    const exploredCount = exploreMatchingLands(state, firstCard);
     state.buildCard = firstCard;
     addLog(
       state,
@@ -810,13 +823,11 @@ export function confirmPowerTarget(state: GameState, targetId: string): GameStat
     );
   }
 
-  if (pending.isRepeat) {
+  if (pending.isRepeat && !pending.isThresholdRepeat) {
     const idx = player.repeatableCards.findIndex((r) => r.cardId === pending.powerId);
     if (idx !== -1) player.repeatableCards.splice(idx, 1);
-  } else {
-    if (!player.resolvedPowers.includes(pending.powerId)) {
-      player.resolvedPowers.push(pending.powerId);
-    }
+  } else if (!pending.isRepeat && !player.resolvedPowers.includes(pending.powerId)) {
+    player.resolvedPowers.push(pending.powerId);
   }
 
   if (pending.markSlowAsFast) {
@@ -828,6 +839,20 @@ export function confirmPowerTarget(state: GameState, targetId: string): GameStat
   if (pending.sourceKind === 'card') {
     if (isLandTarget) {
       resolvePowerCardOnLand(next, player, pending.powerId, targetId);
+      const threshold = ALL_POWERS[pending.powerId].threshold;
+      if (!next.winner && !pending.isRepeat && threshold?.repeatPower &&
+          meetsElementThreshold(getPlayerElements(player), threshold.elements)) {
+        queuePending(next, {
+          ...pending,
+          powerName: `Repeat ${ALL_POWERS[pending.powerId].name}`,
+          validLandIds: getValidTargetLands(next, player, pending.targetDef, false),
+          useShadowsReach: false,
+          canUseShadowsReach: player.spiritId === 'shadows' && player.energy >= 1,
+          isRepeat: true,
+          isThresholdRepeat: true,
+          markSlowAsFast: false,
+        });
+      }
     } else {
       resolvePowerCardOnSpirit(next, player, pending.powerId, targetId);
     }
@@ -863,9 +888,10 @@ export function selectChooseOption(state: GameState, optionId: string): GameStat
   const next = cloneState(state);
   const p = next.pending!;
   if (p.type !== 'choose_option') return state;
+  if (!p.options.some(option => option.id === optionId)) return state;
 
   advancePending(next);
-  resolveChooseOption(next, p.callbackTag, optionId, p.playerId, p.landId);
+  resolveChooseOption(next, p.callbackTag, optionId, p.playerId, p.landId, p.relatedPlayerId);
   return next;
 }
 
@@ -1222,6 +1248,35 @@ export function skipRepeatPower(state: GameState): GameState {
   return next;
 }
 
+function exploreMatchingLands(state: GameState, card: InvaderCard): number {
+  let count = 0;
+  for (const land of Object.values(state.lands)) {
+    if (!landMatchesInvaderCard(land, card) || !canExploreInto(state, land)) continue;
+    if (preventInvaderAction(state, land, 'wilds')) continue;
+    land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
+    count++;
+  }
+  return count;
+}
+
+function finishExplore(state: GameState): void {
+  const card = state.exploreCard!;
+  const count = exploreMatchingLands(state, card);
+  addLog(state, 'invader', `Explore (${card.label}, Stage ${card.stage}): ${count} Explorer(s) arrived.`);
+  state.invaderSubPhase = 'advance';
+}
+
+export function chooseLandRushLand(state: GameState, landId: string): GameState {
+  const pending = state.pending;
+  if (pending?.type !== 'prussia_land_rush' || !pending.validLandIds.includes(landId)) return state;
+  const next = cloneState(state);
+  next.lands[landId].invaders.push({ id: nextUnitId(next), type: 'town', damage: 0 });
+  addLog(next, 'invader', `Land Rush added a Town to ${landId}.`);
+  advancePending(next);
+  if (!next.pending) finishExplore(next);
+  return next;
+}
+
 // === INVADER PHASE STEP-BY-STEP ===
 export function stepInvaderPhase(state: GameState): GameState {
   if (state.phase !== 'invader_phase' || state.pending || state.winner) return state;
@@ -1398,6 +1453,7 @@ export function stepInvaderPhase(state: GameState): GameState {
             !land.skipInvaderActions &&
             land.invaders.length > 0
           ) {
+            if (preventInvaderAction(next, land, 'disease')) continue;
             const towns = land.invaders.filter((u) => u.type === 'town').length;
             const cities = land.invaders.filter((u) => u.type === 'city').length;
             const buildType = towns > cities ? 'city' : 'town';
@@ -1432,23 +1488,16 @@ export function stepInvaderPhase(state: GameState): GameState {
 
       const card = next.invaderDeck.shift()!;
       next.exploreCard = card;
-      let explored = 0;
-      for (const land of Object.values(next.lands)) {
-        if (landMatchesInvaderCard(land, card) && canExploreInto(next, land)) {
-          land.invaders.push({
-            id: nextUnitId(next),
-            type: 'explorer',
-            damage: 0,
-          });
-          explored += 1;
+      if (next.prussiaLevel != null && card.hasEscalation) {
+        const lands = Object.values(next.lands);
+        for (const boardId of next.boards) {
+          const board = lands.filter(land => land.boardId === boardId);
+          if (!board.some(land => land.invaders.some(unit => unit.type === 'town' || unit.type === 'city'))) continue;
+          const validLandIds = board.filter(land => !land.invaders.some(unit => unit.type === 'town')).map(land => land.id);
+          if (validLandIds.length) queuePending(next, { type: 'prussia_land_rush', boardId, validLandIds });
         }
       }
-      addLog(
-        next,
-        'invader',
-        `Explore (${card.label}, Stage ${card.stage}): ${explored} Explorer(s) arrived.`
-      );
-      next.invaderSubPhase = 'advance';
+      if (!next.pending) finishExplore(next);
       return next;
     }
 

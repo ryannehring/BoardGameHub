@@ -34,8 +34,8 @@ export const SCHEME_LABELS: Record<SchemeKind, string> = {
   partner_heal_6: 'Partner Heals 6 HP',
   self_power_2: 'Milady +2 Power',
   partner_power_2: 'Partner +2 Power',
-  poison_halve: 'Poison! Halve Opponent’s HP (Direct Damage)',
-  direct_4: '4 Direct Damage to Opponent',
+  poison_halve: 'Poison! Halve Opponent’s HP (rounded down; cannot KO)',
+  direct_4: 'ALL 4 Fighters take 1 Direct Damage',
   both_power_1: 'Milady & Partner each gain +1 Power',
   attack_unleash: 'Attack & Unleash another Scheme',
 };
@@ -50,9 +50,9 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     color: '#ef4444',
     maxHp: 11,
     startingPower: 3,
-    bio: 'Fuelled by fury, Bödvar transforms into the unstoppable 15-HP Berserker Bear at 8 Rage (+3 Power)!',
+    bio: 'Fuelled by fury, Bödvar transforms into the Berserker Bear at 8 Rage (+3 Power, ignores HP changes that turn, Bear starts with HP = Power up to 15)!',
     specialSummary:
-      'HP 6: +1 Power. Rage Track (0–8): At 8 Rage, transforms into Berserker Bear (15 HP, +3 Power)!',
+      'HP 6: +1 Power. Rage Track (0–8): At 8 Rage, +3 Power & transform into Berserker Bear (max 15 HP; starts at HP = Power, ignores HP changes that turn)!',
     portraitUrl: profileImg('bodvar'),
     boardUrl: boardImg('bodvar'),
     healthTrackIcons: { 6: 'power_1' },
@@ -364,7 +364,7 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     startingPower: 1,
     bio: 'Controls the double-sided Serpent Token (White = Power/Heal, Black = Attack) and can even reverse a loss into an instant win with Drag You to Hell!',
     specialSummary:
-      'Starts on White Serpent. HP 8 flips the Serpent Token. Drag You to Hell turns defeat into instant victory!',
+      'Serpent Token starts on a random side (White or Black). HP 8 flips the Serpent Token. Drag You to Hell turns defeat into instant victory!',
     portraitUrl: profileImg('mephisto'),
     boardUrl: boardImg('mephisto'),
     healthTrackIcons: { 8: 'flip_serpent' },
@@ -599,7 +599,7 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     startingPower: 0,
     bio: 'Stacks Aflame! tokens onto Opponents to fuel Flamepower Attacks—and if an Opponent ever reaches 5 Aflame! tokens, they are incinerated instantly!',
     specialSummary:
-      '5 Aflame! tokens: Flamepower = Power + Aflame! tokens on target. 5 Aflame! on one Opponent = Instant KO!',
+      '5 Aflame! tokens (only 1 Opponent on fire at a time — lighting the other returns Partner’s tokens!). Flamepower = Power + Aflame! on target. 5 Aflame! = Instant KO!',
     portraitUrl: profileImg('shango'),
     boardUrl: boardImg('shango'),
     healthTrackIcons: {},
@@ -676,7 +676,7 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     startingPower: 0,
     bio: 'Three forest sprites (3, 4, and 5 HP) who become Spirits when felled, powering up Fairy Ring & Spirit Storm—and their 3 Summonings flip permanently once triggered!',
     specialSummary:
-      '3 Sprites (3/4/5 HP; excess dmg doesn’t spill!). Starts with 1 Spirit; each fallen Sprite gives +1 Spirit & +1 Partner Power. KO only if 4 Spirits at start of All Legends Must Pass!',
+      '3 Sprites (3/4/5 HP; excess dmg doesn’t spill!). Sprites 1 & 2 grant Partner +1 Power at full HP; Sprite 3 grants Fey Folk +1 Power. KO only if 4 Spirits at start of All Legends Must Pass!',
     portraitUrl: profileImg('the-fey-folk'),
     boardUrl: boardImg('the-fey-folk'),
     healthTrackIcons: {},
@@ -765,9 +765,9 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
     color: '#d97706',
     maxHp: 25,
     startingPower: 1,
-    bio: 'Massive 25-HP clay tank! Gains Power whenever HP crosses 20, 15, or 10 (up OR down!), shields its Partner with the Golem Token, and doubles your next card with Reanimation!',
+    bio: 'Massive 25-HP clay tank! Gains Power whenever HP crosses 20, 15, or 10 (up OR down!), shields its Partner from 1 Attack with the Golem Token, and doubles your next card with Reanimation!',
     specialSummary:
-      '25 HP! HP 20, 15, 10 -> +1 Power (triggers passing up OR down!). Golem Token redirects Attacks on Partner to The Golem.',
+      '25 HP! HP 20, 15, 10 -> +1 Power (up OR down!). Golem Token on Partner negates 1 unblocked Attack (0 dmg) then returns to Golem.',
     portraitUrl: profileImg('the-golem'),
     boardUrl: boardImg('the-golem'),
     healthTrackIcons: { 20: 'power_1', 15: 'power_1', 10: 'power_1' },
@@ -886,7 +886,7 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
         imageUrl: cardImg('the-wild-bunch', 'keys-to-the-armory'),
         tags: ['power', 'special'],
         description:
-          'The Fighter who has the Sheriff token gains 2 Power. THEN give the token to your Opponent.',
+          'The Fighter who has the Sheriff token gains 2 Power. THEN the Sheriff token passes to their active Opponent.',
       },
       {
         id: 'wild_outlaw_doc',

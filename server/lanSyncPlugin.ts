@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -30,6 +31,7 @@ export interface LobbyState {
 
 interface RoomRecord {
   roomId: string;
+  instanceId: string;
   gameType: GameType;
   phase: 'lobby' | 'playing';
   version: number;
@@ -46,7 +48,6 @@ interface SseClient {
   res: ServerResponse;
 }
 
-const PERSIST_PATH = path.resolve(process.cwd(), '.lan-rooms.json');
 const ALL_BOARDS = ['A', 'B', 'C', 'D'] as const;
 
 function sanitizeRoomId(raw: string): string {
@@ -61,7 +62,14 @@ function sanitizeGameType(raw: unknown): GameType {
 }
 
 function defaultMaxPlayersFor(gameType: GameType): number {
-  if (gameType === 'tag-team' || gameType === 'toy-battle') return 2;
+  if (
+    gameType === 'tag-team' ||
+    gameType === 'toy-battle' ||
+    gameType === 'battle-of-hoth' ||
+    gameType === 'star-wars-deckbuilding'
+  ) {
+    return 2;
+  }
   return 4;
 }
 
@@ -114,15 +122,13 @@ function firstFreeBoard(members: LobbyMember[]): string | null {
   return ALL_BOARDS.find((b) => !taken.has(b)) ?? null;
 }
 
-export function lanSyncPlugin(): Plugin {
-  const rooms = new Map<string, RoomRecord>();
+export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugin {
+  let rooms = new Map<string, RoomRecord>();
   const subscribers = new Map<string, Set<SseClient>>();
 
   try {
-    if (fs.existsSync(PERSIST_PATH)) {
-      const parsed = JSON.parse(
-        fs.readFileSync(PERSIST_PATH, 'utf-8')
-      ) as RoomRecord[];
+    if (fs.existsSync(saveFile)) {
+      const parsed = JSON.parse(fs.readFileSync(saveFile, 'utf-8')) as RoomRecord[];
       if (Array.isArray(parsed)) {
         for (const r of parsed) {
           if (r && r.roomId && (r.lobby || r.state)) {
@@ -134,6 +140,10 @@ export function lanSyncPlugin(): Plugin {
             const gt = sanitizeGameType(r.gameType);
             rooms.set(r.roomId, {
               ...r,
+              // A legacy room keeps this identity across restarts until the next save records it.
+              instanceId: typeof r.instanceId === 'string' && r.instanceId
+                ? r.instanceId
+                : `legacy-${r.roomId}-${r.updatedAt ?? 0}`,
               gameType: gt,
               phase: r.phase || (r.state ? 'playing' : 'lobby'),
               seatOwners: r.seatOwners || {},
@@ -157,16 +167,24 @@ export function lanSyncPlugin(): Plugin {
     // ignore corrupt cache
   }
 
-  function persistRooms(): void {
+  function persistRooms(nextRooms: Map<string, RoomRecord>, res: ServerResponse): boolean {
+    const temporaryFile = `${saveFile}.${randomUUID()}.tmp`;
     try {
-      fs.writeFileSync(
-        PERSIST_PATH,
-        JSON.stringify(Array.from(rooms.values())),
-        'utf-8'
-      );
+      const mode = fs.statSync(saveFile, { throwIfNoEntry: false })?.mode;
+      fs.writeFileSync(temporaryFile, JSON.stringify(Array.from(nextRooms.values())), { mode: 0o600 });
+      if (mode !== undefined) fs.chmodSync(temporaryFile, mode & 0o777);
+      fs.renameSync(temporaryFile, saveFile);
     } catch {
-      // ignore disk write errors
+      try {
+        fs.rmSync(temporaryFile, { force: true });
+      } catch {
+        // Storage may be unavailable. Keep serving the last saved rooms.
+      }
+      sendJson(res, 500, { error: 'Could not save the room changes. Please try again.' });
+      return false;
     }
+    rooms = nextRooms;
+    return true;
   }
 
   function getClientCount(roomId: string): number {
@@ -176,6 +194,7 @@ export function lanSyncPlugin(): Plugin {
   function buildSyncPayload(room: RoomRecord, clientId?: string | null) {
     return {
       roomId: room.roomId,
+      instanceId: room.instanceId,
       gameType: room.gameType,
       phase: room.phase,
       version: room.version,
@@ -198,6 +217,26 @@ export function lanSyncPlugin(): Plugin {
         clients.delete(client);
       }
     }
+  }
+
+  function saveRoom(room: RoomRecord, clientId: string, res: ServerResponse): void {
+    if (!persistRooms(new Map(rooms).set(room.roomId, room), res)) return;
+    const payload = buildSyncPayload(room, clientId);
+    broadcast(room.roomId, 'sync', payload);
+    sendJson(res, 200, payload);
+  }
+
+  function removeRoom(roomId: string, res: ServerResponse): void {
+    const remaining = new Map(rooms);
+    remaining.delete(roomId);
+    if (!persistRooms(remaining, res)) return;
+    // The last lobby member can leave while their event stream is still open.
+    const clients = subscribers.get(roomId);
+    subscribers.delete(roomId);
+    if (clients) {
+      for (const client of clients) client.res.end();
+    }
+    sendJson(res, 200, { deleted: true });
   }
 
   const heartbeat = setInterval(() => {
@@ -232,6 +271,7 @@ export function lanSyncPlugin(): Plugin {
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .map((r) => ({
             roomId: r.roomId,
+            instanceId: r.instanceId,
             gameType: r.gameType,
             phase: r.phase,
             version: r.version,
@@ -264,6 +304,15 @@ export function lanSyncPlugin(): Plugin {
 
         // GET /api/rooms/:roomId/events -> SSE stream
         if (req.method === 'GET' && parts.length === 4 && parts[3] === 'events') {
+          const room = rooms.get(roomId);
+          const instanceId = parsedUrl.searchParams.get('instanceId');
+          if (!room || (instanceId !== null && instanceId !== room.instanceId)) {
+            // HTTP 204 tells EventSource to stop reconnecting to this room.
+            res.statusCode = 204;
+            res.setHeader('Cache-Control', 'no-store');
+            res.end();
+            return;
+          }
           res.writeHead(200, {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache, no-transform',
@@ -281,33 +330,14 @@ export function lanSyncPlugin(): Plugin {
           }
           subscribers.get(roomId)!.add(client);
 
-          const room = rooms.get(roomId);
           const connectedClients = getClientCount(roomId);
-          if (room) {
-            res.write(
-              `event: sync\ndata: ${JSON.stringify(buildSyncPayload(room))}\n\n`
-            );
-          } else {
-            res.write(
-              `event: sync\ndata: ${JSON.stringify({
-                roomId,
-                gameType: 'spirit-island',
-                phase: 'lobby',
-                version: 0,
-                lobby: null,
-                state: null,
-                seatOwners: {},
-                connectedClients,
-              })}\n\n`
-            );
-          }
-
+          res.write(`event: sync\ndata: ${JSON.stringify(buildSyncPayload(room))}\n\n`);
           broadcast(roomId, 'presence', { roomId, connectedClients });
 
-          req.on('close', () => {
+          res.on('close', () => {
             const set = subscribers.get(roomId);
-            if (set) {
-              set.delete(client);
+            if (set?.delete(client)) {
+              if (set.size === 0) subscribers.delete(roomId);
               broadcast(roomId, 'presence', {
                 roomId,
                 connectedClients: set.size,
@@ -330,6 +360,12 @@ export function lanSyncPlugin(): Plugin {
             }
 
             if (action === 'create') {
+              if (rooms.has(roomId)) {
+                sendJson(res, 409, {
+                  error: `Room ${roomId} already exists. Join it or choose a different room code.`,
+                });
+                return;
+              }
               const name = String(body.name ?? 'Player 1').trim() || 'Player 1';
               const gameType = sanitizeGameType(body.gameType);
               const rawMax =
@@ -345,13 +381,12 @@ export function lanSyncPlugin(): Plugin {
                 body.settings && typeof body.settings === 'object'
                   ? (body.settings as Record<string, unknown>)
                   : {};
-              const existing = rooms.get(roomId);
-              const nextVersion = (existing?.version ?? 0) + 1;
               const record: RoomRecord = {
                 roomId,
+                instanceId: randomUUID(),
                 gameType,
                 phase: 'lobby',
-                version: nextVersion,
+                version: 1,
                 lobby: {
                   hostClientId: clientId,
                   maxPlayers,
@@ -376,20 +411,22 @@ export function lanSyncPlugin(): Plugin {
                 playersSummary: [name],
                 turn: 1,
               };
-              rooms.set(roomId, record);
-              persistRooms();
-              const payload = buildSyncPayload(record, clientId);
-              broadcast(roomId, 'sync', payload);
-              sendJson(res, 200, payload);
+              saveRoom(record, clientId, res);
               return;
             }
 
-            const room = rooms.get(roomId);
-            if (!room) {
+            const current = rooms.get(roomId);
+            if (!current) {
               sendJson(res, 404, { error: 'Room not found' });
               return;
             }
 
+            // Stage lobby and seat changes until the updated record has been saved.
+            const room = {
+              ...current,
+              lobby: structuredClone(current.lobby),
+              seatOwners: { ...current.seatOwners },
+            };
             const maxPlayers =
               room.lobby.maxPlayers ?? defaultMaxPlayersFor(room.gameType);
 
@@ -422,10 +459,7 @@ export function lanSyncPlugin(): Plugin {
                   });
                   room.version += 1;
                   room.updatedAt = Date.now();
-                  persistRooms();
-                  const payload = buildSyncPayload(room, clientId);
-                  broadcast(roomId, 'sync', payload);
-                  sendJson(res, 200, payload);
+                  saveRoom(room, clientId, res);
                   return;
                 }
               }
@@ -529,10 +563,7 @@ export function lanSyncPlugin(): Plugin {
 
               room.version += 1;
               room.updatedAt = Date.now();
-              persistRooms();
-              const payload = buildSyncPayload(room, clientId);
-              broadcast(roomId, 'sync', payload);
-              sendJson(res, 200, payload);
+              saveRoom(room, clientId, res);
               return;
             }
 
@@ -555,10 +586,7 @@ export function lanSyncPlugin(): Plugin {
               }
               room.version += 1;
               room.updatedAt = Date.now();
-              persistRooms();
-              const payload = buildSyncPayload(room, clientId);
-              broadcast(roomId, 'sync', payload);
-              sendJson(res, 200, payload);
+              saveRoom(room, clientId, res);
               return;
             }
 
@@ -567,9 +595,7 @@ export function lanSyncPlugin(): Plugin {
                 (m) => m.clientId !== clientId
               );
               if (room.lobby.members.length === 0) {
-                rooms.delete(roomId);
-                persistRooms();
-                sendJson(res, 200, { deleted: true });
+                removeRoom(roomId, res);
                 return;
               }
               if (room.lobby.hostClientId === clientId) {
@@ -577,10 +603,7 @@ export function lanSyncPlugin(): Plugin {
               }
               room.version += 1;
               room.updatedAt = Date.now();
-              persistRooms();
-              const payload = buildSyncPayload(room, clientId);
-              broadcast(roomId, 'sync', payload);
-              sendJson(res, 200, payload);
+              saveRoom(room, clientId, res);
               return;
             }
 
@@ -601,10 +624,7 @@ export function lanSyncPlugin(): Plugin {
               room.turn = summary.turn;
               room.version += 1;
               room.updatedAt = Date.now();
-              persistRooms();
-              const payload = buildSyncPayload(room, clientId);
-              broadcast(roomId, 'sync', payload);
-              sendJson(res, 200, payload);
+              saveRoom(room, clientId, res);
               return;
             }
 
@@ -628,10 +648,7 @@ export function lanSyncPlugin(): Plugin {
               room.seatOwners[playerId] = clientId;
               room.version += 1;
               room.updatedAt = Date.now();
-              persistRooms();
-              const payload = buildSyncPayload(room, clientId);
-              broadcast(roomId, 'sync', payload);
-              sendJson(res, 200, payload);
+              saveRoom(room, clientId, res);
               return;
             }
 
@@ -642,49 +659,73 @@ export function lanSyncPlugin(): Plugin {
           return;
         }
 
-        // POST /api/rooms/:roomId/state -> update active game state
-        if (req.method === 'POST' && parts.length === 4 && parts[3] === 'state') {
+        const updatingState = req.method === 'POST' && parts.length === 4 && parts[3] === 'state';
+        const deletingRoom = req.method === 'DELETE' && parts.length === 3;
+        if (updatingState || deletingRoom) {
           try {
-            const body = (await readJsonBody(req)) as {
-              state?: unknown;
-              clientId?: string;
-            };
-            if (!body || !body.state) {
-              sendJson(res, 400, { error: 'Missing state' });
+            const body = (await readJsonBody(req)) as Record<string, unknown> | null;
+            if (
+              typeof body?.instanceId !== 'string' || !body.instanceId ||
+              typeof body.baseVersion !== 'number' || !Number.isSafeInteger(body.baseVersion) ||
+              body.baseVersion < 0
+            ) {
+              sendJson(res, 400, {
+                error: 'A room identity and version are required. Refresh and try again.',
+              });
               return;
             }
 
-            const existing = rooms.get(roomId);
-            const nextVersion = (existing?.version ?? 0) + 1;
-            const summary = extractSummary(body.state);
-            const record: RoomRecord = {
-              roomId,
-              gameType: existing?.gameType ?? 'spirit-island',
-              phase: 'playing',
-              version: nextVersion,
-              lobby: existing?.lobby ?? {
-                hostClientId: body.clientId ?? '',
-                useBlightedIslandCard: true,
-                settings: {},
-                members: [],
-              },
+            const room = rooms.get(roomId);
+            if (!room) {
+              sendJson(res, 404, { error: 'Room not found. Return to the room list.' });
+              return;
+            }
+            if (room.instanceId !== body.instanceId) {
+              sendJson(res, 409, {
+                error: 'This code now belongs to a different room. Refresh the room list.',
+              });
+              return;
+            }
+            if (updatingState && room.phase !== 'playing') {
+              sendJson(res, 409, { error: 'Start the game before saving moves.' });
+              return;
+            }
+            if (room.version !== body.baseVersion) {
+              sendJson(res, 409, {
+                error: updatingState
+                  ? 'The game has changed. Use the latest game state.'
+                  : 'This room has changed. Refresh the room list before deleting it.',
+                snapshot: updatingState ? buildSyncPayload(room) : undefined,
+              });
+              return;
+            }
+
+            if (deletingRoom) {
+              if (getClientCount(roomId) > 0) {
+                sendJson(res, 409, {
+                  error: 'Someone is connected to this room. Try again after everyone disconnects.',
+                });
+                return;
+              }
+              removeRoom(roomId, res);
+              return;
+            }
+
+            if (!body.state || typeof body.clientId !== 'string' || !body.clientId) {
+              sendJson(res, 400, { error: 'A game state and player ID are required to save a move.' });
+              return;
+            }
+            if (!Object.values(room.seatOwners).includes(body.clientId)) {
+              sendJson(res, 403, { error: 'Claim a seat in this game before saving moves.' });
+              return;
+            }
+            saveRoom({
+              ...room,
+              ...extractSummary(body.state),
               state: body.state,
-              seatOwners: existing?.seatOwners ?? {},
+              version: room.version + 1,
               updatedAt: Date.now(),
-              playersSummary: summary.playersSummary,
-              turn: summary.turn,
-            };
-            rooms.set(roomId, record);
-            persistRooms();
-
-            const payload = buildSyncPayload(record, body.clientId ?? null);
-            broadcast(roomId, 'sync', payload);
-
-            sendJson(res, 200, {
-              roomId,
-              version: nextVersion,
-              connectedClients: payload.connectedClients,
-            });
+            }, body.clientId, res);
           } catch {
             sendJson(res, 400, { error: 'Invalid JSON payload' });
           }

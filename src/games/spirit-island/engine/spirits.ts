@@ -1,8 +1,10 @@
 import { PowerCardDef, SpiritDef, SpiritId } from './types';
+import { eyes, eyesPowers } from './eyes';
 
 const SICK_POWER = 'https://sick.oberien.de/imgs/powers';
 
 export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
+  ...eyesPowers,
   // === LIGHTNING'S SWIFT STRIKE ===
   harbingers_of_the_lightning: {
     id: 'harbingers_of_the_lightning',
@@ -440,6 +442,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
 };
 
 export const SPIRITS: Record<SpiritId, SpiritDef> = {
+  eyes,
   lightning: {
     id: 'lightning',
     name: "Lightning's Swift Strike",
@@ -1015,4 +1018,5 @@ export const SPIRIT_LIST: SpiritDef[] = [
   SPIRITS.shadows,
   SPIRITS.thunderspeaker,
   SPIRITS.green,
+  SPIRITS.eyes,
 ];

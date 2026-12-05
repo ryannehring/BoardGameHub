@@ -1,5 +1,6 @@
 import { shuffleArray } from '../../../hub/random';
 import { UNIQUE_POWERS } from './spirits';
+import { BRANCH_AND_CLAW_POWERS } from './branchAndClaw';
 import {
   BlightCardDef,
   FearCardDef,
@@ -1005,7 +1006,8 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       '1 Fear and Defend 6. Replace 1 City with 1 Town, or 1 Town with 1 Explorer.',
     threshold: {
       elements: { air: 3, water: 3, animal: 2 },
-      description: 'Repeat this Power on the same land.',
+      description: 'Repeat this Power. Choose a legal land again.',
+      repeatPower: true,
     },
   },
   indomitable_claim: {
@@ -1096,6 +1098,7 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
 };
 
 export const ALL_POWERS: Record<string, PowerCardDef> = {
+  ...BRANCH_AND_CLAW_POWERS,
   ...UNIQUE_POWERS,
   ...MINOR_POWERS,
   ...MAJOR_POWERS,

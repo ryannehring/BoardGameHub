@@ -1,0 +1,191 @@
+.si-island-table {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  container-type: size;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 47% 45%, #436054 0%, #2a463d 48%, #172f2e 100%);
+  font-family: 'Barlow', 'Segoe UI', sans-serif;
+}
+.si-island-table.si-plain-terrain {
+  background: #203a34;
+}
+.si-island-table > .si-island-drawing {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  filter: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.si-island-table[data-multi-board] > .si-island-drawing { top: 48px; height: calc(100% - 49px); }
+.si-miniature { filter: drop-shadow(.45px .75px .55px #18231e99); }
+.si-mini-shadow { filter: blur(.55px); }
+.si-island-table .si-reef-shadow {
+  fill: #152d29;
+  stroke: #17332f;
+  stroke-width: 10;
+  opacity: .48;
+  filter: blur(3px);
+}
+.si-ocean-shore { stroke: #fff1cc; stroke-width: 5px; }
+.si-ocean-breakers { stroke: #c4ffff; stroke-width: 1.65px; }
+.si-ocean-label {
+  fill: #fff9dd; stroke: #0e4356; stroke-width: 2; stroke-linejoin: round;
+  paint-order: stroke fill; font: 700 15px Georgia, serif; letter-spacing: 1.45px; text-transform: uppercase;
+}
+.si-ocean-lands { font: 650 11px 'Barlow', 'Segoe UI', sans-serif; letter-spacing: .5px; fill: #f2ffef; }
+.si-island-table[data-overview="stacked"] .si-ocean-label { font-size: 22px; }
+.si-island-table[data-overview="stacked"] .si-ocean-lands { font-size: 16px; }
+@container (max-width: 440px) or (max-height: 310px) {
+  .si-ocean-label { font-size: 20px; }
+  .si-ocean-lands { font-size: 15px; }
+}
+@container (max-width: 640px) or (max-height: 400px) {
+  .si-island-table[data-overview] .si-ocean-label { font-size: 31px; letter-spacing: 1.7px; }
+  .si-island-table[data-overview] .si-ocean-lands { font-size: 28px; }
+}
+.si-island-table .si-map-land { cursor: pointer; outline: 0; }
+.si-island-table .si-terrain-hover { fill: #fff9ce; opacity: 0; }
+@media (hover: hover) {
+  .si-island-table .si-map-land:hover > .si-terrain-hover { opacity: .18; }
+}
+.si-island-table .si-land-unavailable { fill: #172729; opacity: .49; }
+.si-island-table .si-land-focus { fill: none; stroke: #fffdea; stroke-width: 3.5; stroke-dasharray: 2 2; opacity: 0; }
+.si-island-table .si-map-land:focus-visible > .si-land-focus { opacity: 1; }
+.si-island-table .land-valid-target { animation: si-available-land 1.8s ease-in-out infinite; }
+@keyframes si-available-land { 0%, 100% { stroke-opacity: 1; } 50% { stroke-opacity: .68; } }
+.si-land-lettering {
+  fill: #292d24;
+  stroke: #f4ebcc;
+  stroke-width: 1.8px;
+  stroke-opacity: .92;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+.si-land-board-letter { font: 700 7px Georgia, serif; }
+.si-land-number { font: 700 15.5px/1 Georgia, serif; }
+.si-land-terrain-name { font: 700 8.4px/1 'Barlow', 'Segoe UI', sans-serif; }
+.si-coastal-glyph { font: 900 12px/1 Georgia, serif; fill: #124f60; }
+.si-plain-terrain .si-land-lettering { fill: #fffcef; stroke: #182c35; }
+.si-plain-terrain .si-coastal-glyph { fill: #a7ecfc; }
+.si-piece-count, .si-mark-value {
+  fill: #fffcef;
+  stroke: #31322b;
+  stroke-width: 2.45;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+  font: 800 9.6px/1 'Barlow', 'Segoe UI', sans-serif;
+}
+.si-land-mark { --mark: #31587b; color: #fff5cf; }
+.si-mark-ravage { --mark: #913d38; }
+.si-mark-build { --mark: #83531f; }
+.si-mark-blocked, .si-mark-skip { --mark: #655077; }
+.si-mark-defend { --mark: #1e6672; }
+.si-mark-wilds { --mark: #44673b; }
+.si-mark-disease { --mark: #6a4165; }
+.si-land-mark > .si-mark-face { fill: var(--mark); stroke: #dfd2a8; stroke-width: .75; }
+.si-land-mark .si-mark-glyph { fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; }
+.si-land-mark .si-mark-spores { fill: currentColor; }
+.si-land-mark .si-mark-letter { text-anchor: middle; fill: currentColor; font: 800 7.7px/1 'Barlow', 'Segoe UI', sans-serif; }
+.si-land-mark .si-mark-value { font-size: 8.4px; stroke-width: 2.25; }
+.si-map-tools {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  color: #f5edce;
+}
+.si-map-key { position: relative; }
+.si-map-key > summary, .si-map-view > select, .si-map-key-sheet {
+  color: #f5edce;
+  background: linear-gradient(160deg, #2b4949f5, #163336fa);
+  border: 1px solid #a79f78;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px #093e4970, inset 0 0 0 2px #233d3d;
+}
+.si-map-key > summary, .si-map-view > select {
+  min-height: 32px;
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font: 650 12px/1 'Barlow', 'Segoe UI', sans-serif;
+}
+.si-map-key > summary { list-style: none; }
+.si-map-key > summary::marker, .si-map-key > summary::-webkit-details-marker { content: ''; display: none; }
+.si-map-key[open] > summary svg:last-child { transform: rotate(180deg); }
+.si-map-tools :is(summary, button, select):focus-visible { outline: 2px solid #fff3b1; outline-offset: 2px; }
+.si-map-view { position: relative; }
+.si-map-view > select { appearance: none; display: block; padding-right: 25px; }
+.si-map-view > select option { background: #213d3d; color: #fff3d9; }
+.si-map-view > svg { position: absolute; top: 50%; right: 7px; transform: translateY(-50%); pointer-events: none; }
+.si-map-key-sheet {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(222px, calc(100vw - 40px));
+  max-height: calc(100cqh - 52px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 11px 6px;
+  text-align: left;
+}
+.si-map-figure-key, .si-map-mark-key {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+}
+.si-map-figure-key { list-style: none; padding: 0; margin: 0; }
+.si-map-figure-key li, .si-map-mark-key span { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.1; }
+.si-map-figure-key svg { width: 23px; height: 24px; flex: none; }
+.si-key-ocean { margin: 6px 0 0; font-size: 12px; line-height: 1.35; color: #d6eeea; }
+.si-map-mark-key { border-block: 1px solid #a79f7855; margin-top: 6px; padding-block: 8px; row-gap: 5px; }
+.si-map-mark-key b {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid #d4c59f;
+  border-radius: 50%;
+  font-size: 10px;
+}
+.si-key-ravage { background: #913d38; }
+.si-key-build { background: #83531f; }
+.si-key-defend { background: #1e6672; }
+.si-key-skip { background: #655077; }
+.si-key-wilds { background: #44673b; }
+.si-key-disease { background: #6a4165; }
+.si-map-mark-key b svg { width: 11px; height: 11px; }
+.si-map-key-sheet .si-terrain-switch {
+  width: 100%; min-height: 32px; display: flex; align-items: center; gap: 5px;
+  padding: 5px 0; color: #ecebd6; background: none; border: 0;
+  font: 600 12px/1 'Barlow', 'Segoe UI', sans-serif; cursor: pointer;
+}
+.si-map-key-sheet .si-switch-track {
+  display: flex; align-items: center; width: 23px; height: 13px; margin-left: auto; padding: 2px;
+  border: 1px solid #aeb5a4; border-radius: 8px; background: #172e33;
+}
+.si-map-key-sheet .si-switch-track span { width: 7px; height: 7px; border-radius: 50%; background: #c8d4c8; }
+.si-map-key-sheet [aria-pressed="true"] .si-switch-track { justify-content: flex-end; border-color: #b9c694; background: #608566; }
+.si-map-key-sheet [aria-pressed="true"] .si-switch-track span { background: #f8f2d8; }
+@media (max-width: 700px) {
+  .si-map-tools { top: 7px; left: 7px; }
+  .si-island-table[data-multi-board] > .si-island-drawing { top: 44px; height: calc(100% - 45px); }
+  .si-map-key > summary, .si-map-view > select { min-height: 34px; }
+}
+@container (min-width: 600px) and (max-height: 280px) {
+  .si-map-tools { flex-direction: column; }
+  .si-island-table[data-multi-board] > .si-island-drawing {
+    top: 0; left: 134px; width: calc(100% - 134px); height: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) { .si-island-table .land-valid-target { animation: none; } }

@@ -1,5 +1,10 @@
 import type { GameModule } from '../hub/types';
+import { hothModule } from './battle-of-hoth';
+import { castlesOfBurgundyModule } from './castles-of-burgundy';
+import { drillersModule } from './drillers';
+import { puertoRicoModule } from './puerto-rico';
 import { spiritIslandModule } from './spirit-island';
+import { starWarsDeckbuildingModule } from './star-wars-deckbuilding';
 import { tagTeamModule } from './tag-team';
 import { toyBattleModule } from './toy-battle';
 
@@ -13,8 +18,13 @@ import { toyBattleModule } from './toy-battle';
  */
 export const GAME_REGISTRY: readonly GameModule[] = [
   spiritIslandModule,
+  castlesOfBurgundyModule,
+  puertoRicoModule,
   tagTeamModule,
   toyBattleModule,
+  hothModule,
+  starWarsDeckbuildingModule,
+  drillersModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

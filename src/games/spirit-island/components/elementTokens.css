@@ -1,0 +1,19 @@
+.si-element {
+  display: inline-flex;
+  gap: .25em;
+  align-items: center;
+  max-width: 100%;
+  color: inherit;
+  font-size: .76rem;
+  font-weight: 650;
+  line-height: 1.15;
+  vertical-align: middle;
+}
+.si-element__token {
+  display: inline-block;
+  flex: 0 0 var(--si-element-size);
+  width: var(--si-element-size);
+  height: var(--si-element-size);
+  background: url('./elementTokens.webp') var(--si-element-face) center / 800% 100% no-repeat;
+  filter: drop-shadow(0 1px 1px #1423225c);
+}

@@ -1,0 +1,131 @@
+/* Spirit Island uses the Workshop's painted spirit panels at the table and in setup. */
+.si-setup-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid #53675d;
+  border-radius: 14px;
+  background: #142b2a;
+  margin-bottom: 1.2rem;
+  min-height: 194px;
+  padding: clamp(1.35rem, 3.4vw, 2.4rem);
+}
+.si-hero-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 39%;
+  display: flex;
+  mask-image: linear-gradient(to right, transparent, black 20%);
+}
+.si-hero-art .si-portrait {
+  width: 38%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: center 43%;
+  margin-left: -3%;
+  clip-path: polygon(8% 0,100% 0,92% 100%,0 100%);
+}
+.si-hero-art .si-portrait:last-child { clip-path: polygon(8% 0,100% 0,100% 100%,0 100%); }
+.si-hero-title { max-width: 52%; }
+.si-hero-title h1 { margin: 0; font: 700 clamp(2.15rem,5vw,3.65rem)/1.08 'Cinzel',Georgia,serif; letter-spacing: -.025em; color: #f7e8c3; }
+.si-hero-title p { margin: .56rem 0 1rem; font-size: .92rem; line-height: 1.4; color: #d5e4dc; max-width: 24rem; }
+.si-hero-title .si-workshop-button { background: #173b36; border-color: #66867a; color: #f4edce; }
+.si-match-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem 2.5rem;
+  margin: .65rem 0 1rem;
+  padding: .85rem 1rem;
+  background: #132623;
+  border-left: 3px solid #719c82;
+}
+.si-match-options > div { min-width: 12rem; max-width: 27rem; }
+.si-match-options label { display: block; margin-bottom: .3rem; color: #e0eddf; font-size: .84rem; font-weight: 650; }
+.si-match-options select { width: 100%; background: #0c1d1b; color: #e3eee1; padding: .45rem .55rem; border: 1px solid #587568; border-radius: 5px; font: inherit; font-size: .84rem; }
+.si-match-options select:disabled { opacity: 1; }
+.si-match-options .si-token-option { display: flex; gap: .5rem; align-items: flex-start; margin: .2rem 0 0; }
+.si-token-option input { margin-top: .15rem; accent-color: #78b498; }
+.si-token-option small { display: block; color: #bdcec4; font-size: .77rem; font-weight: 400; margin-top: .25rem; }
+.si-adversary-rules { color: #bbcebf; font-size: .76rem; margin-top: .45rem; }
+.si-adversary-rules summary { cursor: pointer; }
+.si-adversary-rules ul { padding-left: 1.1rem; margin: .5rem 0 0; line-height: 1.5; }
+.si-adversary-badge, .si-token-label { font-size: .73rem; font-weight: 650; padding: 3px 7px; border-radius: 4px; }
+.si-adversary-badge { background: #382f28; color: #f3d9a5; border: 1px solid #725642; white-space: nowrap; }
+.si-wilds { background: #214237; color: #b5e8a6; }
+.si-disease { background: #493b21; color: #f7db86; }
+.si-land-rush { border-color: #e4b35d; }
+.si-selected-spirit, .si-spirit-heading { display: flex; align-items: flex-start; gap: .7rem; }
+.si-selected-spirit .si-portrait, .si-spirit-heading .si-portrait { width: 52px; height: 64px; object-fit: cover; object-position: center 38%; border-radius: 5px; flex-shrink: 0; }
+.si-game .si-spirit-heading .si-portrait { width: 44px; height: 50px; }
+.si-preparation {
+  --text-primary: #f5f0dc;
+  --text-secondary: #d1ded0;
+  --text-muted: #adc5b7;
+  --border-subtle: #425e54;
+  --gold-bright: #f4d598;
+  background: radial-gradient(ellipse at 50% 12%,#254d45,#112e2d 65%,#0b2426);
+}
+.si-preparation .setup-player-card, .si-preparation .dash-card-panel {
+  background: #1a352e; border-color: #4b6253;
+}
+.si-preparation .setup-input { background: #102a27; border-color: #586f60; }
+.si-preparation .btn-primary { background: #73552e; color: #fff3d1; border-color: #ad915d; }
+.si-preparation .btn-primary:hover:not(:disabled) { background: #87673b; }
+.si-preparation :is(button,input,select,summary):focus-visible { outline: 2px solid #e5ca89; outline-offset: 2px; }
+.si-spirit-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(82px,100%),1fr));
+  gap: 5px; margin-block: 4px;
+}
+.si-roster-choice {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+  padding: 8px 3px 7px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: #e3eada; font: 600 12px/1.25 Georgia,serif;
+}
+.si-roster-image { display: inline-block; position: relative; }
+.si-roster-image .si-portrait, .si-network-lobby .si-spirit-heading .si-portrait {
+  display: block; width: 52px; height: 52px; object-fit: cover; object-position: 50% 35%;
+  border-radius: 50%; border: 2px solid #829480; box-shadow: 0 2px 6px #071d1c70;
+}
+.si-roster-choice:hover { background: #274438; }
+.si-roster-choice[aria-pressed=true] { background: #364735; border-color: #ab9765; color: #fff0c7; }
+.si-roster-choice[aria-pressed=true] img { border-color: #e2c178; }
+.si-roster-image svg {
+  position: absolute; right: -2px; bottom: -1px; color: #23392d; background: #eed191;
+  border-radius: 50%; padding: 1px; stroke-width: 3;
+}
+.si-network-lobby .setup-hero { color: #f3dfb0; }
+@media (max-width: 480px) {
+  .si-preparation { padding: 12px 10px 30px; }
+  .si-spirit-roster { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 2px; }
+  .si-roster-choice { font-size: 11px; }
+  .si-roster-image .si-portrait { width: 43px; height: 43px; }
+}
+.si-game .power-card { transition: transform .18s ease-out, border-color .18s, box-shadow .18s; }
+.si-game .power-card.played { transform: translateY(-3px); }
+.si-game .phase-pill { transition: background-color .25s, color .25s; }
+.si-invader-card { display: inline-block; animation: si-invader-reveal .32s ease-out both; }
+@keyframes si-invader-reveal { from { opacity: .3; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (max-width: 720px) {
+  .si-hero-title { max-width: 68%; }
+  .si-hero-art { inset-inline-start: 46%; mask-image: linear-gradient(to right,transparent,black 63%); }
+  .si-hero-art .si-portrait { width: 68%; }
+  .si-hero-art .si-portrait:first-child { display: none; }
+  .si-match-options { row-gap: .75rem; }
+  .si-game { height: auto; min-height: 100dvh; overflow: visible; }
+  .si-game .main-workspace { display: flex; flex-direction: column; overflow: visible; }
+  .si-game .map-viewport { min-height: clamp(270px, 75vw, 430px); }
+  .si-game .map-viewport > svg { height: clamp(270px, 75vw, 430px); }
+  .si-game .right-sidebar, .si-game .spirit-dock { height: auto; max-height: none; }
+  .si-game .spirit-dashboard { overflow: visible; }
+  .si-game .hud-metrics { flex-wrap: wrap; min-width: 0; }
+  .si-game .top-bar { padding-inline: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-game .power-card, .si-game .phase-pill { transition: none; }
+  .si-game .power-card.played { transform: none; }
+  .si-invader-card { animation: none; }
+}
+

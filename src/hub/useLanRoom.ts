@@ -8,7 +8,6 @@ import {
   joinLanLobby,
   leaveLanLobby,
   LobbyState,
-  pushRoomState,
   RoomSyncPayload,
   sanitizeRoomCode,
   setUrlParams,
@@ -17,11 +16,13 @@ import {
   updateLobbyMember,
   updateLobbySettings,
 } from './lanSync';
+import { useRoomMoves, type GameStateSetter } from './useRoomMoves';
 
 export interface UseLanRoomOptions<TState> {
   gameType: GameType;
   initialRoomCode: string | null;
   maxPlayers?: number;
+  setLocalState?: GameStateSetter<TState>;
   onStateSync: (state: TState | null, payload: RoomSyncPayload<TState>, isInitialOrStart: boolean) => void;
 }
 
@@ -34,10 +35,10 @@ export function useLanRoom<TState>({
   gameType,
   initialRoomCode,
   maxPlayers,
+  setLocalState,
   onStateSync,
 }: UseLanRoomOptions<TState>) {
   const clientIdRef = useRef<string>(getClientId());
-  const lastVersionRef = useRef<number>(0);
   const onStateSyncRef = useRef(onStateSync);
   onStateSyncRef.current = onStateSync;
 
@@ -59,7 +60,7 @@ export function useLanRoom<TState>({
     return null;
   }, [roomId, seatOwners, clientId]);
 
-  const applySnapshot = useCallback(
+  const showSnapshot = useCallback(
     (payload: RoomSyncPayload<TState>, isInitialOrStart = false) => {
       setClientsCount(payload.connectedClients || 1);
       setPhase(payload.phase);
@@ -74,6 +75,10 @@ export function useLanRoom<TState>({
     []
   );
 
+  const { applySnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves(
+    roomId, gameType, clientId, showSnapshot, setError, setLocalState
+  );
+
   // Auto-join when launched with ?room=CODE
   useEffect(() => {
     if (!initialRoomCode) return;
@@ -83,25 +88,23 @@ export function useLanRoom<TState>({
       if (existing.phase === 'lobby') {
         const res = await joinLanLobby<TState>(initialRoomCode, clientId);
         if (!alive || !res.data) return;
-        lastVersionRef.current = res.data.version;
         setRoomId(res.data.roomId);
         setUrlParams(gameType, res.data.roomId);
-        applySnapshot(res.data, true);
+        enterRoom(res.data, true);
       } else if (existing.phase === 'playing' && existing.state) {
-        lastVersionRef.current = existing.version;
         setRoomId(existing.roomId);
         setUrlParams(gameType, existing.roomId);
-        applySnapshot(existing, true);
+        enterRoom(existing, true);
       }
     });
     return () => {
       alive = false;
     };
-  }, [initialRoomCode, gameType, clientId, applySnapshot]);
+  }, [initialRoomCode, gameType, clientId, enterRoom]);
 
   // SSE subscription while in a room
   useEffect(() => {
-    if (!roomId) {
+    if (!roomId || !roomInstanceId) {
       setConnected(false);
       setClientsCount(1);
       return;
@@ -109,17 +112,12 @@ export function useLanRoom<TState>({
     return subscribeToRoom<TState>(roomId, {
       onSync: (payload) => {
         setClientsCount(payload.connectedClients || 1);
-        if (payload.clientId === clientId && payload.version <= lastVersionRef.current) {
-          return;
-        }
-        const enteringPlay = phase === 'lobby' && payload.phase === 'playing';
-        lastVersionRef.current = payload.version;
-        applySnapshot(payload, enteringPlay);
+        applySnapshot(payload);
       },
       onPresence: (count) => setClientsCount(count || 1),
       onStatusChange: (isConn) => setConnected(isConn),
-    });
-  }, [roomId, clientId, phase, applySnapshot]);
+    }, roomInstanceId);
+  }, [roomId, roomInstanceId, applySnapshot]);
 
   const createLobby = useCallback(
     async (
@@ -144,13 +142,12 @@ export function useLanRoom<TState>({
         setError(res.error || 'Failed to create lobby');
         return false;
       }
-      lastVersionRef.current = res.data.version;
       setRoomId(code);
       setUrlParams(gameType, code);
-      applySnapshot(res.data, true);
+      enterRoom(res.data, true);
       return true;
     },
-    [clientId, gameType, maxPlayers, applySnapshot]
+    [clientId, gameType, maxPlayers, enterRoom]
   );
 
   const joinRoom = useCallback(
@@ -172,19 +169,17 @@ export function useLanRoom<TState>({
           setError(res.error || 'Could not join lobby');
           return false;
         }
-        lastVersionRef.current = res.data.version;
         setRoomId(code);
         setUrlParams(gameType, code);
-        applySnapshot(res.data, true);
+        enterRoom(res.data, true);
       } else {
-        lastVersionRef.current = existing.version;
         setRoomId(code);
         setUrlParams(gameType, code);
-        applySnapshot(existing, true);
+        enterRoom(existing, true);
       }
       return true;
     },
-    [clientId, gameType, applySnapshot]
+    [clientId, gameType, enterRoom]
   );
 
   const updateMember = useCallback(
@@ -194,7 +189,6 @@ export function useLanRoom<TState>({
       const res = await updateLobbyMember<TState>(roomId, clientId, patch);
       if (res.error) setError(res.error);
       else if (res.data) {
-        lastVersionRef.current = res.data.version;
         applySnapshot(res.data);
       }
     },
@@ -215,7 +209,6 @@ export function useLanRoom<TState>({
         settings
       );
       if (res.data) {
-        lastVersionRef.current = res.data.version;
         applySnapshot(res.data);
       }
     },
@@ -230,7 +223,6 @@ export function useLanRoom<TState>({
         setError(res.error || 'Could not start game');
         return false;
       }
-      lastVersionRef.current = res.data.version;
       applySnapshot(res.data, true);
       return true;
     },
@@ -242,7 +234,6 @@ export function useLanRoom<TState>({
       if (!roomId) return;
       const res = await claimSeatInGame<TState>(roomId, clientId, playerId, force);
       if (res.data) {
-        lastVersionRef.current = res.data.version;
         applySnapshot(res.data, true);
       }
     },
@@ -261,18 +252,9 @@ export function useLanRoom<TState>({
     setUrlParams(gameType, null);
   }, [roomId, phase, clientId, gameType]);
 
-  const pushState = useCallback(
-    (nextState: TState) => {
-      if (!roomId) return;
-      pushRoomState(roomId, nextState, clientId).then((res) => {
-        if (res) {
-          lastVersionRef.current = Math.max(lastVersionRef.current, res.version);
-          setClientsCount(res.connectedClients || 1);
-        }
-      });
-    },
-    [roomId, clientId]
-  );
+  const pushState = useCallback((nextState: TState) => {
+    if (roomId) mutateShared(() => nextState);
+  }, [roomId, mutateShared]);
 
   return {
     clientId,
@@ -293,5 +275,6 @@ export function useLanRoom<TState>({
     claimSeat,
     leaveRoom,
     pushState,
+    mutateShared,
   };
 }

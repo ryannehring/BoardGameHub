@@ -36,7 +36,6 @@ import {
   joinLanLobby,
   leaveLanLobby,
   LobbyState,
-  pushRoomState,
   RoomSyncPayload,
   sanitizeRoomCode,
   setUrlParams,
@@ -44,6 +43,18 @@ import {
   subscribeToRoom,
   updateLobbyMember,
 } from '../../hub/lanSync';
+import { useRoomMoves } from '../../hub/useRoomMoves';
+import {
+  AnimatedActionCard,
+  AnimatedBattleTarget,
+  BATTLE_ACTION_THEME,
+  BattleProjectileLane,
+  BattleStepBanner,
+  CardAnimState,
+  renderActionIcon,
+  TargetVfxState,
+  useBattleStepPlayer,
+} from '../../hub/animations';
 import { ALL_FIGHT_CARDS, FIGHTER_LIST, FIGHTERS } from './fighters';
 import { FightCardView } from './FightCardView';
 import {
@@ -55,6 +66,7 @@ import {
   swapStartingOrder,
 } from './tagTeamEngine';
 import {
+  ClashStep,
   FightCardDef,
   FighterDef,
   FighterId,
@@ -75,7 +87,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 }) => {
   const clientIdRef = useRef<string>(getClientId());
   const clientId = clientIdRef.current;
-  const lastVersionRef = useRef<number>(0);
 
   const [state, setState] = useState<TagTeamState | null>(null);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
@@ -142,7 +153,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     return null;
   }, [lanRoomId, state, seatOwners, clientId]);
 
-  const applyRoomSnapshot = useCallback(
+  const showRoomSnapshot = useCallback(
     (payload: RoomSyncPayload<TagTeamState>) => {
       setLanClientsCount(payload.connectedClients || 1);
       setLanPhase(payload.phase);
@@ -155,6 +166,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       }
     },
     []
+  );
+
+  const { applySnapshot: applyRoomSnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves<TagTeamState>(
+    lanRoomId, 'tag-team', clientId, showRoomSnapshot, setErrorMsg, setState
   );
 
   useEffect(() => {
@@ -180,25 +195,23 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       if (existing.phase === 'lobby') {
         const res = await joinLanLobby<TagTeamState>(initialRoomCode, clientId);
         if (alive && res.data) {
-          lastVersionRef.current = res.data.version;
           setLanRoomId(res.data.roomId);
           setUrlParams('tag-team', res.data.roomId);
-          applyRoomSnapshot(res.data);
+          enterRoom(res.data);
         }
       } else if (existing.phase === 'playing' && existing.state) {
-        lastVersionRef.current = existing.version;
         setLanRoomId(existing.roomId);
         setUrlParams('tag-team', existing.roomId);
-        applyRoomSnapshot(existing);
+        enterRoom(existing);
       }
     });
     return () => {
       alive = false;
     };
-  }, [initialRoomCode, clientId, applyRoomSnapshot]);
+  }, [initialRoomCode, clientId, enterRoom]);
 
   useEffect(() => {
-    if (!lanRoomId) {
+    if (!lanRoomId || !roomInstanceId) {
       setLanConnected(false);
       setLanClientsCount(1);
       return;
@@ -206,19 +219,12 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     return subscribeToRoom<TagTeamState>(lanRoomId, {
       onSync: (payload) => {
         setLanClientsCount(payload.connectedClients || 1);
-        if (
-          payload.clientId === clientId &&
-          payload.version <= lastVersionRef.current
-        ) {
-          return;
-        }
-        lastVersionRef.current = payload.version;
         applyRoomSnapshot(payload);
       },
       onPresence: (cnt) => setLanClientsCount(cnt || 1),
       onStatusChange: (ok) => setLanConnected(ok),
-    });
-  }, [lanRoomId, clientId, applyRoomSnapshot]);
+    }, roomInstanceId);
+  }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
 
   useEffect(() => {
     setSelectedBuildOptIdx(null);
@@ -227,28 +233,79 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     if (state?.phase !== 'fight') setAutoFighting(false);
   }, [state?.round, state?.phase]);
 
-  const mutateShared = useCallback(
-    (updater: (prev: TagTeamState) => TagTeamState) => {
-      setState((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        if (next !== prev && lanRoomId) {
-          pushRoomState(lanRoomId, next, clientId).then((res) => {
-            if (res) {
-              lastVersionRef.current = Math.max(
-                lastVersionRef.current,
-                res.version
-              );
-              setLanClientsCount(res.connectedClients || 1);
-            }
-          });
-        }
-        return next;
-      });
-    },
-    [lanRoomId, clientId]
-  );
+  // Step-by-step animated clash player (powered by reusable Hub animations!)
+  const activeClash = useMemo(() => {
+    if (!state?.lastClash) return null;
+    if (state.phase === 'fight' && state.lastClash.round === state.round) {
+      return state.lastClash;
+    }
+    if (state.phase === 'game_over' && state.lastClash.round === state.round) {
+      return state.lastClash;
+    }
+    return null;
+  }, [state]);
 
+  const clashSequenceKey = useMemo(() => {
+    if (!activeClash || !state) return null;
+    return `${activeClash.round}_${activeClash.turnNumber}_${activeClash.p1CardId}_${activeClash.p2CardId}_${state.roundClashes.length}`;
+  }, [activeClash, state]);
+
+  const clashSteps = useMemo<ClashStep[]>(() => {
+    if (!activeClash) return [];
+    if (activeClash.steps && activeClash.steps.length > 0) {
+      return activeClash.steps;
+    }
+    // Backwards-compatible fallback for older saved/synced clashes without structured steps
+    return activeClash.notes.map((n, i) => ({
+      id: `fallback_${activeClash.round}_${activeClash.turnNumber}_${i}`,
+      kind: 'special',
+      actorSide: 'both',
+      targetSide: 'both',
+      label: n,
+    }));
+  }, [activeClash]);
+
+  const clashPlayer = useBattleStepPlayer<ClashStep>({
+    sequenceKey: clashSequenceKey,
+    steps: clashSteps,
+    initialSpeed: 1,
+  });
+
+  // Progressive visual HP & Power preview while stepping through a clash's actions
+  const visualStats = useMemo(() => {
+    if (
+      !state ||
+      !activeClash ||
+      !clashPlayer.isPlaying ||
+      !activeClash.preHp ||
+      !activeClash.prePower
+    ) {
+      return null;
+    }
+    const hp: [[number, number], [number, number]] = [
+      [activeClash.preHp[0][0], activeClash.preHp[0][1]],
+      [activeClash.preHp[1][0], activeClash.preHp[1][1]],
+    ];
+    const power: [[number, number], [number, number]] = [
+      [activeClash.prePower[0][0], activeClash.prePower[0][1]],
+      [activeClash.prePower[1][0], activeClash.prePower[1][1]],
+    ];
+    for (let i = 0; i <= clashPlayer.activeIndex && i < clashSteps.length; i++) {
+      const st = clashSteps[i];
+      if (st.hpChange) {
+        const { side, fighterIdx, delta } = st.hpChange;
+        const maxHp = state.players[side].fighters[fighterIdx].maxHp;
+        hp[side][fighterIdx] = Math.max(0, Math.min(maxHp, hp[side][fighterIdx] + delta));
+      }
+      if (st.powerChange) {
+        const { side, fighterIdx, delta } = st.powerChange;
+        power[side][fighterIdx] = Math.max(0, power[side][fighterIdx] + delta);
+      }
+    }
+    return { hp, power };
+  }, [state, activeClash, clashPlayer.isPlaying, clashPlayer.activeIndex, clashSteps]);
+
+  // Auto-Fight waits for EVERY animated step in the current clash to finish before advancing to the next turn!
   useEffect(() => {
     if (!autoFighting || !state) return;
     if (
@@ -259,11 +316,19 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       setAutoFighting(false);
       return;
     }
+    // Wait while the current clash is still stepping through its effects (or user paused it)
+    if (clashPlayer.isPlaying) return;
+
+    const pauseBetweenTurnsMs =
+      state.fightTurnIndex === 0
+        ? 220
+        : Math.max(260, Math.round(580 / clashPlayer.speed));
+
     const t = setTimeout(() => {
       mutateShared((s) => resolveNextClash(s));
-    }, 950);
+    }, pauseBetweenTurnsMs);
     return () => clearTimeout(t);
-  }, [autoFighting, state, mutateShared]);
+  }, [autoFighting, state, mutateShared, clashPlayer.isPlaying, clashPlayer.speed]);
 
   // === LOBBY HANDLERS ===
   const handleCreateLobby = async () => {
@@ -280,10 +345,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       setErrorMsg(res.error || 'Could not create Tag Team lobby');
       return;
     }
-    lastVersionRef.current = res.data.version;
+
     setLanRoomId(code);
     setUrlParams('tag-team', code);
-    applyRoomSnapshot(res.data);
+    enterRoom(res.data);
   };
 
   const handleJoinRoom = async (roomId: string) => {
@@ -292,6 +357,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     const existing = await fetchRoomState<TagTeamState>(code);
     if (!existing) {
       setErrorMsg('Room not found.');
+      return;
+    }
+    if (existing.gameType !== 'tag-team') {
+      setErrorMsg('That room is for a different game. Choose it from the hub.');
       return;
     }
     if (existing.phase === 'lobby') {
@@ -304,15 +373,14 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         setErrorMsg(res.error || 'Could not join lobby');
         return;
       }
-      lastVersionRef.current = res.data.version;
+
       setLanRoomId(code);
       setUrlParams('tag-team', code);
-      applyRoomSnapshot(res.data);
+      enterRoom(res.data);
     } else {
-      lastVersionRef.current = existing.version;
       setLanRoomId(code);
       setUrlParams('tag-team', code);
-      applyRoomSnapshot(existing);
+      enterRoom(existing);
     }
   };
 
@@ -337,7 +405,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     });
     if (res.error) setErrorMsg(res.error);
     else if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data);
     }
   };
@@ -348,7 +415,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     const res = await updateLobbyMember<TagTeamState>(lanRoomId, clientId, patch);
     if (res.error) setErrorMsg(res.error);
     else if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data);
     }
   };
@@ -393,7 +459,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     const res = await startLanLobbyGame(lanRoomId, clientId, fresh, owners);
     if (res.error) setErrorMsg(res.error);
     else if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data);
     }
   };
@@ -1212,18 +1277,211 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     ? hotSeatRevealedIndex
     : null;
 
-  const renderFighterPanel = (
+  const currentAnimStep = clashPlayer.isPlaying ? clashPlayer.activeStep : null;
+  const currentAnimKey = currentAnimStep
+    ? `${clashSequenceKey}_${clashPlayer.activeIndex}_${currentAnimStep.id}`
+    : 'idle';
+
+  const getCardAnimation = (
+    side: 0 | 1
+  ): {
+    animState: CardAnimState;
+    accentColor: string;
+    glowColor: string;
+    activeBadge: string | null;
+    dimmed: boolean;
+  } => {
+    if (!currentAnimStep) {
+      return {
+        animState: 'idle',
+        accentColor: '#facc15',
+        glowColor: 'rgba(250,204,21,0.55)',
+        activeBadge: null,
+        dimmed: false,
+      };
+    }
+    const theme = BATTLE_ACTION_THEME[currentAnimStep.kind];
+    const lungeDir: CardAnimState = side === 0 ? 'lunge-right' : 'lunge-left';
+
+    if (currentAnimStep.kind === 'reveal') {
+      return {
+        animState: 'reveal',
+        accentColor: theme.accent,
+        glowColor: theme.glow,
+        activeBadge: null,
+        dimmed: false,
+      };
+    }
+
+    if (currentAnimStep.kind === 'block') {
+      const isCardBlock = currentAnimStep.actorSide === currentAnimStep.targetSide;
+      if (isCardBlock) {
+        if (currentAnimStep.actorSide === side) {
+          return {
+            animState: 'blocking',
+            accentColor: '#38bdf8',
+            glowColor: 'rgba(56,189,248,0.75)',
+            activeBadge: currentAnimStep.badge || '🛡️ BLOCK!',
+            dimmed: false,
+          };
+        }
+        return {
+          animState: lungeDir,
+          accentColor: '#fb7185',
+          glowColor: 'rgba(244,63,94,0.65)',
+          activeBadge: '⚔️ ATTACK',
+          dimmed: false,
+        };
+      }
+      // Golem Shield token
+      if (currentAnimStep.actorSide === side) {
+        return {
+          animState: lungeDir,
+          accentColor: '#fb7185',
+          glowColor: 'rgba(244,63,94,0.65)',
+          activeBadge: '⚔️ ATTACK',
+          dimmed: false,
+        };
+      }
+      return {
+        animState: 'blocking',
+        accentColor: '#fbbf24',
+        glowColor: 'rgba(251,191,36,0.7)',
+        activeBadge: currentAnimStep.badge || '🛡️ SHIELDED!',
+        dimmed: false,
+      };
+    }
+
+    if (currentAnimStep.kind === 'attack') {
+      if (currentAnimStep.actorSide === side) {
+        return {
+          animState: lungeDir,
+          accentColor: theme.accent,
+          glowColor: theme.glow,
+          activeBadge: currentAnimStep.badge || '⚔️ ATTACK!',
+          dimmed: false,
+        };
+      }
+      return {
+        animState: 'idle',
+        accentColor: theme.accent,
+        glowColor: theme.glow,
+        activeBadge: null,
+        dimmed: true,
+      };
+    }
+
+    if (currentAnimStep.kind === 'cancel') {
+      if (currentAnimStep.actorSide === side) {
+        return {
+          animState: 'acting',
+          accentColor: '#f43f5e',
+          glowColor: 'rgba(244,63,94,0.75)',
+          activeBadge: '🚫 CANCEL!',
+          dimmed: false,
+        };
+      }
+      if (
+        currentAnimStep.targetSide === side ||
+        currentAnimStep.targetSide === 'both'
+      ) {
+        return {
+          animState: 'cancelled',
+          accentColor: '#f43f5e',
+          glowColor: 'rgba(244,63,94,0.65)',
+          activeBadge: currentAnimStep.badge || '✕ CANCELLED',
+          dimmed: false,
+        };
+      }
+    }
+
+    const isActor =
+      currentAnimStep.actorSide === side || currentAnimStep.actorSide === 'both';
+    if (isActor) {
+      const stateKind: CardAnimState =
+        currentAnimStep.kind === 'heal' || currentAnimStep.kind === 'power'
+          ? 'buff'
+          : 'acting';
+      return {
+        animState: stateKind,
+        accentColor: theme.accent,
+        glowColor: theme.glow,
+        activeBadge: currentAnimStep.badge || theme.label,
+        dimmed: false,
+      };
+    }
+
+    return {
+      animState: 'idle',
+      accentColor: theme.accent,
+      glowColor: theme.glow,
+      activeBadge: null,
+      dimmed: true,
+    };
+  };
+
+  const getFighterVfx = (
+    side: 0 | 1,
     fighter: FighterRuntimeState,
     isActive: boolean
+  ): { effect: TargetVfxState; floatingText: string | null } => {
+    if (!currentAnimStep || currentAnimStep.kind === 'reveal') {
+      return { effect: 'idle', floatingText: null };
+    }
+    const st = currentAnimStep;
+    const matchesSide =
+      st.targetSide === side || (st.targetSide === 'both' && Boolean(st.hitsAll));
+    if (!matchesSide) return { effect: 'idle', floatingText: null };
+
+    const matchesFighter =
+      Boolean(st.hitsAll) ||
+      st.targetFighterId === fighter.fighterId ||
+      (!st.targetFighterId &&
+        (st.kind === 'ko'
+          ? fighter.hp <= 0 || fighter.aflameTokens >= 5 || isActive
+          : isActive));
+
+    if (!matchesFighter) return { effect: 'idle', floatingText: null };
+
+    const mapKind: Record<string, TargetVfxState> = {
+      attack: 'hit',
+      block: 'blocked',
+      direct: 'direct',
+      heal: 'heal',
+      power: 'power',
+      special: 'special',
+      ko: 'ko',
+    };
+    const effect = mapKind[st.kind] ?? 'idle';
+    if (effect === 'idle') return { effect: 'idle', floatingText: null };
+    return {
+      effect,
+      floatingText: st.badge ?? null,
+    };
+  };
+
+  const renderFighterPanel = (
+    fighter: FighterRuntimeState,
+    isActive: boolean,
+    sideIdx: 0 | 1,
+    fighterIdx: 0 | 1
   ) => {
     const def = FIGHTERS[fighter.fighterId];
     const isFey = fighter.fighterId === 'the-fey-folk' && fighter.feySprites;
-    const isKo = !isFey && fighter.hp <= 0;
-    const hpPct = Math.max(0, Math.min(100, (fighter.hp / fighter.maxHp) * 100));
+    const shownHp = visualStats ? visualStats.hp[sideIdx][fighterIdx] : fighter.hp;
+    const shownPower = visualStats
+      ? visualStats.power[sideIdx][fighterIdx]
+      : fighter.power;
+    const isKo = !isFey && shownHp <= 0;
+    const hpPct = Math.max(0, Math.min(100, (shownHp / fighter.maxHp) * 100));
+    const vfx = getFighterVfx(sideIdx, fighter, isActive);
 
     return (
-      <div
+      <AnimatedBattleTarget
         key={fighter.fighterId}
+        effect={vfx.effect}
+        effectKey={currentAnimKey}
+        floatingText={vfx.floatingText}
         title={def.specialSummary}
         style={{
           flex: 1,
@@ -1233,9 +1491,32 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             ? `linear-gradient(135deg, ${def.color}28 0%, rgba(16,28,42,0.95) 100%)`
             : 'rgba(13, 23, 36, 0.85)',
           border: `1.5px solid ${
-            isKo ? '#f43f5e' : isActive ? def.color : 'var(--border-subtle)'
+            vfx.effect === 'hit' || vfx.effect === 'ko'
+              ? '#fb7185'
+              : vfx.effect === 'blocked'
+              ? '#38bdf8'
+              : vfx.effect === 'heal'
+              ? '#4ade80'
+              : vfx.effect === 'power'
+              ? '#c084fc'
+              : isKo
+              ? '#f43f5e'
+              : isActive
+              ? def.color
+              : 'var(--border-subtle)'
           }`,
-          boxShadow: isActive ? `0 0 14px ${def.color}33` : undefined,
+          boxShadow:
+            vfx.effect === 'hit' || vfx.effect === 'ko'
+              ? '0 0 22px rgba(244,63,94,0.65)'
+              : vfx.effect === 'blocked'
+              ? '0 0 22px rgba(56,189,248,0.65)'
+              : vfx.effect === 'heal'
+              ? '0 0 20px rgba(74,222,128,0.55)'
+              : vfx.effect === 'power'
+              ? '0 0 20px rgba(192,132,252,0.6)'
+              : isActive
+              ? `0 0 14px ${def.color}33`
+              : undefined,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 5 }}>
@@ -1352,7 +1633,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               />
             </div>
             <span style={{ fontSize: 11.5, fontWeight: 800, minWidth: 42, textAlign: 'right' }}>
-              {fighter.hp}/{fighter.maxHp}
+              {shownHp}/{fighter.maxHp}
             </span>
           </div>
         )}
@@ -1361,7 +1642,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, marginBottom: 4 }}>
           <span style={{ color: 'var(--text-muted)' }}>Power</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-            {Array.from({ length: Math.min(8, Math.max(3, fighter.power)) }).map((_, ci) => (
+            {Array.from({ length: Math.min(8, Math.max(3, shownPower)) }).map((_, ci) => (
               <span
                 key={ci}
                 style={{
@@ -1369,17 +1650,17 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   height: 9,
                   borderRadius: 2,
                   background:
-                    ci < fighter.power
+                    ci < shownPower
                       ? 'linear-gradient(135deg, #d8b4fe, #9333ea)'
                       : 'rgba(255,255,255,0.08)',
                   border:
-                    ci < fighter.power
+                    ci < shownPower
                       ? '1px solid #f3e8ff'
                       : '1px solid rgba(255,255,255,0.12)',
                 }}
               />
             ))}
-            <strong style={{ color: '#d8b4fe', marginLeft: 3 }}>{fighter.power}</strong>
+            <strong style={{ color: '#d8b4fe', marginLeft: 3 }}>{shownPower}</strong>
           </div>
         </div>
 
@@ -1441,7 +1722,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             </span>
           )}
         </div>
-      </div>
+      </AnimatedBattleTarget>
     );
   };
 
@@ -1591,6 +1872,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           </button>
         </div>
       </header>
+      {lanRoomId && errorMsg && <p role="alert" className="room-action-error">{errorMsg}</p>}
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* Fighter Teams Row */}
@@ -1625,16 +1907,16 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   )}
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  {renderFighterPanel(p.fighters[0], p.activeFighterIndex === 0)}
-                  {renderFighterPanel(p.fighters[1], p.activeFighterIndex === 1)}
+                  {renderFighterPanel(p.fighters[0], p.activeFighterIndex === 0, idx, 0)}
+                  {renderFighterPanel(p.fighters[1], p.activeFighterIndex === 1, idx, 1)}
                 </div>
               </div>
             );
           })}
         </div>
 
-        {/* Center Stage: FIGHT! */}
-        {state.phase === 'fight' && (
+        {/* Center Stage: FIGHT! (also stays visible while final KO clash finishes animating!) */}
+        {(state.phase === 'fight' || (state.phase === 'game_over' && clashPlayer.isPlaying)) && (
           <div
             className="dash-card-panel"
             style={{
@@ -1649,18 +1931,21 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   ROUND {state.round} — FIGHT! STEP (Turn {Math.min(state.fightTurnIndex, state.players[0].fightDeck.length)} / {Math.min(state.players[0].fightDeck.length, state.players[1].fightDeck.length)})
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Both players flip simultaneously. All Actions resolve at once using start-of-turn Power Cubes!
+                  Both players flip simultaneously. Watch each card shake &amp; trigger its effects step-by-step!
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8 }}>
-                {!fightFinished ? (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                {state.phase === 'fight' && !fightFinished ? (
                   <>
                     <button
                       type="button"
                       className="btn btn-primary"
                       disabled={needsSeatClaim}
-                      onClick={() => mutateShared((s) => resolveNextClash(s))}
+                      onClick={() => {
+                        if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
+                        mutateShared((s) => resolveNextClash(s));
+                      }}
                     >
                       <Swords size={15} /> Reveal Turn #{state.fightTurnIndex + 1}
                     </button>
@@ -1670,85 +1955,177 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                       disabled={needsSeatClaim}
                       onClick={() => setAutoFighting((v) => !v)}
                     >
-                      <FastForward size={14} /> {autoFighting ? 'Pause' : 'Auto-Fight'}
+                      <FastForward size={14} /> {autoFighting ? 'Stop Auto-Fight' : 'Auto-Fight'}
                     </button>
                   </>
-                ) : (
+                ) : state.phase === 'fight' && fightFinished ? (
                   <button
                     type="button"
                     className="btn btn-success"
                     style={{ padding: '9px 22px', fontSize: 14 }}
-                    disabled={needsSeatClaim}
+                    disabled={needsSeatClaim || clashPlayer.isPlaying}
                     onClick={() => mutateShared((s) => enterBuildPhase(s))}
                   >
-                    <Sparkles size={15} /> Round Complete — Start BUILD! Step
+                    <Sparkles size={15} />{' '}
+                    {clashPlayer.isPlaying
+                      ? 'Resolving Final Clash...'
+                      : 'Round Complete — Start BUILD! Step'}
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
 
-            {state.lastClash && state.lastClash.round === state.round ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 22, flexWrap: 'wrap' }}>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-                    {state.players[0].name}
-                  </div>
-                  <FightCardView
-                    card={ALL_FIGHT_CARDS[state.lastClash.p1CardId]}
-                    flipped={state.lastClash.p1CardFlipped}
-                    badgeText={`Turn #${state.lastClash.turnNumber}`}
-                    onZoom={() =>
-                      setZoomTarget({
-                        kind: 'card',
-                        card: ALL_FIGHT_CARDS[state.lastClash!.p1CardId],
-                        flipped: state.lastClash!.p1CardFlipped,
-                      })
-                    }
-                  />
-                </div>
+            {activeClash ? (
+              (() => {
+                const p1Anim = getCardAnimation(0);
+                const p2Anim = getCardAnimation(1);
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 22, flexWrap: 'wrap', paddingTop: 10 }}>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
+                        {state.players[0].name} •{' '}
+                        <strong style={{ color: FIGHTERS[activeClash.p1FighterId].color }}>
+                          {FIGHTERS[activeClash.p1FighterId].name}
+                        </strong>
+                      </div>
+                      <AnimatedActionCard
+                        animState={p1Anim.animState}
+                        animKey={currentAnimKey}
+                        accentColor={p1Anim.accentColor}
+                        glowColor={p1Anim.glowColor}
+                        activeBadge={p1Anim.activeBadge}
+                        dimmed={p1Anim.dimmed}
+                      >
+                        <FightCardView
+                          card={ALL_FIGHT_CARDS[activeClash.p1CardId]}
+                          flipped={activeClash.p1CardFlipped}
+                          badgeText={`Turn #${activeClash.turnNumber}`}
+                          onZoom={() =>
+                            setZoomTarget({
+                              kind: 'card',
+                              card: ALL_FIGHT_CARDS[activeClash.p1CardId],
+                              flipped: activeClash.p1CardFlipped,
+                            })
+                          }
+                        />
+                      </AnimatedActionCard>
+                    </div>
 
-                <div style={{ maxWidth: 340, minWidth: 230, textAlign: 'center' }}>
-                  <div className="font-display" style={{ fontSize: 26, fontWeight: 800, color: '#facc15', marginBottom: 8 }}>
-                    VS
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 5,
-                      textAlign: 'left',
-                      background: 'rgba(8, 15, 24, 0.72)',
-                      padding: '10px 12px',
-                      borderRadius: 9,
-                      border: '1px solid var(--border-subtle)',
-                      fontSize: 12,
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {state.lastClash.notes.map((n, i) => (
-                      <div key={i}>• {n}</div>
-                    ))}
-                  </div>
-                </div>
+                    <div
+                      style={{
+                        maxWidth: 390,
+                        minWidth: 270,
+                        flex: '1 1 300px',
+                        textAlign: 'center',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      {/* Flying Attack / Block Clang / Cancel Center Arena Lane */}
+                      <BattleProjectileLane
+                        activeStep={currentAnimStep}
+                        stepKey={currentAnimKey}
+                      />
 
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-                    {state.players[1].name}
+                      {/* Interactive Step-by-Step Banner + Play/Pause/Step/Replay/Speed */}
+                      <BattleStepBanner player={clashPlayer} />
+
+                      {/* Chronological Step Checklist (highlights active step & reveals progressively) */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                          textAlign: 'left',
+                          background: 'rgba(8, 15, 24, 0.72)',
+                          padding: '8px 10px',
+                          borderRadius: 9,
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 11.5,
+                          maxHeight: 155,
+                          overflowY: 'auto',
+                        }}
+                      >
+                        {clashSteps.map((st, i) => {
+                          const isCurrentStep =
+                            clashPlayer.isPlaying && i === clashPlayer.activeIndex;
+                          const isRevealed =
+                            clashPlayer.isFinished || i <= clashPlayer.activeIndex;
+                          const theme = BATTLE_ACTION_THEME[st.kind];
+                          return (
+                            <div
+                              key={st.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: 6,
+                                padding: '3px 6px',
+                                borderRadius: 6,
+                                background: isCurrentStep
+                                  ? `${theme.bg}`
+                                  : 'transparent',
+                                border: isCurrentStep
+                                  ? `1px solid ${theme.border}`
+                                  : '1px solid transparent',
+                                color: isCurrentStep
+                                  ? '#fff'
+                                  : isRevealed
+                                  ? 'var(--text-primary)'
+                                  : 'var(--text-muted)',
+                                opacity: isRevealed ? 1 : 0.34,
+                                fontWeight: isCurrentStep ? 700 : 500,
+                                transition: 'opacity 0.2s ease, background 0.2s ease',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  color: theme.accent,
+                                  marginTop: 1,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {renderActionIcon(st.kind, 12)}
+                              </span>
+                              <span>{isRevealed ? st.label : 'Upcoming effect...'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
+                        {state.players[1].name} •{' '}
+                        <strong style={{ color: FIGHTERS[activeClash.p2FighterId].color }}>
+                          {FIGHTERS[activeClash.p2FighterId].name}
+                        </strong>
+                      </div>
+                      <AnimatedActionCard
+                        animState={p2Anim.animState}
+                        animKey={currentAnimKey}
+                        accentColor={p2Anim.accentColor}
+                        glowColor={p2Anim.glowColor}
+                        activeBadge={p2Anim.activeBadge}
+                        dimmed={p2Anim.dimmed}
+                      >
+                        <FightCardView
+                          card={ALL_FIGHT_CARDS[activeClash.p2CardId]}
+                          flipped={activeClash.p2CardFlipped}
+                          badgeText={`Turn #${activeClash.turnNumber}`}
+                          onZoom={() =>
+                            setZoomTarget({
+                              kind: 'card',
+                              card: ALL_FIGHT_CARDS[activeClash.p2CardId],
+                              flipped: activeClash.p2CardFlipped,
+                            })
+                          }
+                        />
+                      </AnimatedActionCard>
+                    </div>
                   </div>
-                  <FightCardView
-                    card={ALL_FIGHT_CARDS[state.lastClash.p2CardId]}
-                    flipped={state.lastClash.p2CardFlipped}
-                    badgeText={`Turn #${state.lastClash.turnNumber}`}
-                    onZoom={() =>
-                      setZoomTarget({
-                        kind: 'card',
-                        card: ALL_FIGHT_CARDS[state.lastClash!.p2CardId],
-                        flipped: state.lastClash!.p2CardFlipped,
-                      })
-                    }
-                  />
-                </div>
-              </div>
+                );
+              })()
             ) : (
               <div style={{ textAlign: 'center', padding: '20px 0', color: 'var(--text-muted)', fontSize: 13.5 }}>
                 {state.round === 1 && state.fightTurnIndex === 0
@@ -1827,7 +2204,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                             setSelectedBuildOptIdx(null);
                             setSelectedInsertIndex(null);
                             setHotSeatRevealedIndex(null);
-                            mutateShared((s) => commitBuildChoice(s, pidx, cid, ins));
+                            mutateShared(
+                              (s) => commitBuildChoice(s, pidx, cid, ins),
+                              (shown, current) => current.phase === 'build' && current.round === shown.round
+                            );
                           }
                         }}
                       >
@@ -1990,7 +2370,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                           taken
                         );
                         if (res.data) {
-                          lastVersionRef.current = res.data.version;
                           applyRoomSnapshot(res.data);
                         }
                       }}
@@ -2005,8 +2384,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         </div>
       )}
 
-      {/* KO / Match Over Modal */}
-      {state.winnerIndex !== null && (
+      {/* KO / Match Over Modal (waits until final clash animation finishes playing!) */}
+      {state.winnerIndex !== null && !clashPlayer.isPlaying && (
         <div className="modal-backdrop">
           <div className="modal-card" style={{ maxWidth: 480, textAlign: 'center', borderColor: '#facc15' }}>
             <div style={{ marginBottom: 10 }}>

@@ -15,8 +15,8 @@ export const toyBattleModule: GameModule = {
   description:
     'Command a 24-tile army of living toys across connected supply lines! Deploy Skully, Cap’n, Jumbo, Hook, XB-42, Star, Roxy, and Kwak the Viking Ducky to surround Medal Regions or storm the enemy HQ.',
   features: [
-    '3 Terrains',
-    '8 Toy Troops (1–7 & ★)',
+    '8 Official Terrains',
+    'Official Art & Special Bases',
     'LAN 2P / Local / AI',
   ],
   ctaLabel: 'Play Toy Battle',

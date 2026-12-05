@@ -1,5 +1,6 @@
 import { ALL_POWERS, BLIGHT_CARDS } from './powers';
 import { SPIRITS } from './spirits';
+import { PRUSSIA } from './prussia';
 import {
   ALL_ELEMENTS,
   ElementType,
@@ -9,6 +10,7 @@ import {
   LandFilterType,
   LandState,
   LogEntry,
+  MovableTokenType,
   PendingInteraction,
   PlayerState,
   PowerTargetDef,
@@ -268,6 +270,7 @@ export function getValidTargetLands(
 
   const origins = Object.values(state.lands)
     .filter((l) => {
+      if (targetDef.fromTerrain && l.terrain !== targetDef.fromTerrain) return false;
       if (targetDef.fromSacredSite) return isSacredSite(player, l);
       return (l.presence[player.id] ?? 0) > 0;
     })
@@ -290,6 +293,14 @@ export function getPresenceCountForPlayer(
   return total;
 }
 
+export function hasMovableInLand(land: LandState, types: MovableTokenType[]): boolean {
+  return (types.includes('dahan') && land.dahan > 0) || land.invaders.some(unit => types.includes(unit.type));
+}
+
+export function hasMovableInAdjacent(state: GameState, land: LandState, types: MovableTokenType[]): boolean {
+  return land.adjacentLandIds.some(id => state.lands[id] && hasMovableInLand(state.lands[id], types));
+}
+
 export function queuePending(
   state: GameState,
   interaction: PendingInteraction,
@@ -306,6 +317,13 @@ export function queuePending(
 
 export function advancePending(state: GameState): void {
   state.pending = state.pendingQueue.shift() ?? null;
+  // Earlier effects can move the last eligible piece before an optional Gather begins.
+  while (
+    state.pending?.type === 'gather_tokens' && !state.pending.onCompleteTag &&
+    !hasMovableInAdjacent(state, state.lands[state.pending.targetLandId], state.pending.allowedTypes)
+  ) {
+    state.pending = state.pendingQueue.shift() ?? null;
+  }
 }
 
 export function addFear(state: GameState, amount: number): void {
@@ -323,11 +341,10 @@ export function addFear(state: GameState, amount: number): void {
       if (state.fearDeck.length > 0) {
         const earned = state.fearDeck.shift()!;
         state.earnedFearCards.push(earned);
-        const totalEarned =
-          state.earnedFearCards.length + state.discardedFearCards.length;
+        const [, middle, last] = PRUSSIA[state.prussiaLevel ?? 0].fear;
         const prevTerror = state.terrorLevel;
-        if (totalEarned >= 6) state.terrorLevel = 3;
-        else if (totalEarned >= 3) state.terrorLevel = 2;
+        if (state.fearDeck.length <= last) state.terrorLevel = 3;
+        else if (state.fearDeck.length <= middle + last) state.terrorLevel = 2;
 
         addLog(
           state,
@@ -637,6 +654,21 @@ export function removeBlightFromLand(state: GameState, landId: string): boolean 
   land.blight -= 1;
   state.blightPool += 1;
   addLog(state, 'power', `Removed 1 Blight from ${landId} (Blight Pool: ${state.blightPool}).`);
+  return true;
+}
+
+export function addLandToken(state: GameState, land: LandState, token: 'wilds' | 'disease'): void {
+  land[token] = (land[token] ?? 0) + 1;
+  const name = token === 'wilds' ? 'Wilds' : 'Disease';
+  addLog(state, 'power', `Added 1 ${name} to ${land.id}.`);
+}
+
+export function preventInvaderAction(state: GameState, land: LandState, token: 'wilds' | 'disease'): boolean {
+  const count = land[token] ?? 0;
+  if (count === 0) return false;
+  land[token] = count - 1;
+  const effect = token === 'wilds' ? 'Wilds prevented an Explore' : 'Disease prevented a Build';
+  addLog(state, 'invader', `${effect} in ${land.id}.`);
   return true;
 }
 

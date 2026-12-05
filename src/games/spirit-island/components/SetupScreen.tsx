@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   Play,
   Radio,
   RotateCcw,
@@ -14,6 +15,9 @@ import {
   sanitizeRoomCode,
 } from '../../../hub/lanSync';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
+import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
+import { WorkshopButton } from './WorkshopButton';
+import { SpiritPortrait } from './SpiritPortrait';
 import {
   BoardId,
   GameConfig,
@@ -23,12 +27,14 @@ import {
 
 interface SetupScreenProps {
   hasSavedGame: boolean;
+  errorMsg: string | null;
   initialRoomCode: string | null;
   onBackHome: () => void;
   onCreateLanLobby: (
     roomId: string,
     hostName: string,
-    useBlightedIslandCard: boolean
+    useBlightedIslandCard: boolean,
+    options: SpiritMatchOptions
   ) => void;
   onJoinLanRoom: (roomId: string, playerName: string) => void;
   onStartLocalGame: (config: GameConfig) => void;
@@ -46,6 +52,7 @@ const ALL_BOARDS: BoardId[] = ['A', 'B', 'C', 'D'];
 
 export const SetupScreen: React.FC<SetupScreenProps> = ({
   hasSavedGame,
+  errorMsg,
   initialRoomCode,
   onBackHome,
   onCreateLanLobby,
@@ -57,6 +64,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [myName, setMyName] = useState<string>('Player 1');
   const [roomCode, setRoomCode] = useState<string>(initialRoomCode || 'ISLAND');
   const [lanBlighted, setLanBlighted] = useState<boolean>(true);
+  const [options, setOptions] = useState(() => readMatchOptions());
+  const updateOptions = (patch: Partial<SpiritMatchOptions>) => setOptions(previous => ({ ...previous, ...patch }));
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
 
   // Local hot-seat state
@@ -117,25 +126,30 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   return (
-    <div className="setup-screen">
+    <div className="setup-screen si-preparation">
       <div className="setup-container">
         <div style={{ marginBottom: 10 }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
             <ArrowLeft size={14} /> Back to Game Hub
           </button>
         </div>
-        <div className="setup-hero">
-          <h1>SPIRIT ISLAND</h1>
-          <p>
-            Interactive Tabletop Simulator • LAN Multiplayer &amp; Local Solo / Hot-Seat
-          </p>
-        </div>
+        <header className="si-setup-hero">
+          <div className="si-hero-art" aria-hidden="true">
+            <SpiritPortrait id="eyes" /><SpiritPortrait id="river" /><SpiritPortrait id="lightning" />
+          </div>
+          <div className="si-hero-title">
+            <h1>Spirit Island</h1>
+            <p>Defend the island together. Choose your spirits and decide who you’ll face.</p>
+            <WorkshopButton />
+          </div>
+        </header>
 
         {/* Mode Switcher */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginBottom: 18 }}>
           <button
             type="button"
             className={`btn ${mode === 'lan' ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={mode === 'lan'}
             onClick={() => setMode('lan')}
           >
             <Wifi size={15} /> LAN Multiplayer (Separate Screens)
@@ -143,6 +157,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           <button
             type="button"
             className={`btn ${mode === 'local' ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={mode === 'local'}
             onClick={() => setMode('local')}
           >
             <Users size={15} /> Solo / Local Hot-Seat (One Screen)
@@ -151,6 +166,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
         {mode === 'lan' ? (
           <div style={{ maxWidth: 740, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {errorMsg && (
+              <div role="alert" className="dash-card-panel" style={{ padding: '10px 14px', color: '#fecaca', borderColor: '#f87171' }}>
+                {errorMsg}
+              </div>
+            )}
             {/* Active LAN Lobbies & Games */}
             <div
               className="dash-card-panel"
@@ -333,13 +353,15 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                     onCreateLanLobby(
                       sanitizeRoomCode(roomCode),
                       myName.trim() || 'Player 1',
-                      lanBlighted
+                      lanBlighted,
+                      options
                     )
                   }
                 >
                   <Play size={15} /> Create Lobby ({sanitizeRoomCode(roomCode)})
                 </button>
               </div>
+              <MatchOptions value={options} onChange={updateOptions} />
             </div>
           </div>
         ) : (
@@ -363,6 +385,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   <button
                     key={n}
                     type="button"
+                    aria-pressed={playerCount === n}
                     className={`btn btn-sm ${
                       playerCount === n ? 'btn-primary' : 'btn-ghost'
                     }`}
@@ -395,6 +418,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </label>
             </div>
 
+            <MatchOptions value={options} onChange={updateOptions} />
             {/* Player & Spirit Grid */}
             <div className="setup-grid">
               {activePlayers.map((cfg, idx) => {
@@ -408,6 +432,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <input
                         className="setup-input"
+                        aria-label={`Player ${idx + 1} name`}
                         value={cfg.name}
                         onChange={(e) => updatePlayerName(idx, e.target.value)}
                         placeholder={`Player ${idx + 1}`}
@@ -415,6 +440,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                       />
                       <select
                         className="setup-input"
+                        aria-label={`Player ${idx + 1} starting board`}
                         style={{ width: 92, flexShrink: 0 }}
                         value={cfg.boardId}
                         onChange={(e) =>
@@ -429,43 +455,30 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                       </select>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                    <div className="si-spirit-roster" role="group" aria-label={`Choose a spirit for ${cfg.name || 'Player ' + (idx + 1)}`}>
                       {SPIRIT_LIST.map((sp) => {
                         const selected = cfg.spiritId === sp.id;
                         return (
                           <button
                             key={sp.id}
                             type="button"
-                            className="btn btn-sm"
-                            style={{
-                              background: selected
-                                ? `${sp.color}2a`
-                                : 'rgba(8, 15, 24, 0.6)',
-                              border: `1px solid ${
-                                selected ? sp.color : 'rgba(148,179,209,0.16)'
-                              }`,
-                              color: selected ? '#fff' : 'var(--text-secondary)',
-                              fontSize: 11,
-                              padding: '5px 6px',
-                            }}
+                            aria-label={sp.name}
+                            aria-pressed={selected}
+                            className="si-roster-choice"
                             onClick={() => updatePlayerSpirit(idx, sp.id)}
                           >
-                            <span
-                              className="spirit-dot"
-                              style={{
-                                width: 7,
-                                height: 7,
-                                background: sp.color,
-                                color: sp.color,
-                              }}
-                            />
-                            {sp.id === 'green' ? 'Rampant Green' : sp.id === 'earth' ? 'Vital Earth' : sp.name.split(' ')[0]}
+                            <span className="si-roster-image"><SpiritPortrait id={sp.id} />
+                              {selected && <Check size={15} aria-hidden="true" />}
+                            </span>
+                            <span>{sp.name}</span>
                           </button>
                         );
                       })}
                     </div>
 
-                    <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                    <div className="si-selected-spirit" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8 }}>
+                      <SpiritPortrait id={spirit.id} />
+                      <div>
                       <div
                         className="font-display"
                         style={{ fontSize: 15, fontWeight: 700, color: spirit.color }}
@@ -480,6 +493,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                           {spirit.specialRuleName}:
                         </strong>{' '}
                         {spirit.specialRuleText}
+                      </div>
                       </div>
                     </div>
                   </div>
@@ -505,6 +519,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                   onStartLocalGame({
                     players: activePlayers,
                     useBlightedIslandCard: localBlighted,
+                    ...options,
                   })
                 }
               >

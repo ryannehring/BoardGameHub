@@ -1,0 +1,124 @@
+.app-shell.si-game {
+  --si-display: Georgia, 'Times New Roman', serif;
+  --si-ui: Inter, system-ui, sans-serif;
+  --bg-deep: #0b211f;
+  --bg-panel: #162f2d;
+  --bg-panel-alt: #223b35;
+  --bg-card: #253e38;
+  --text-primary: #f6efd9;
+  --text-secondary: #d2decf;
+  --text-muted: #a5b7aa;
+  --border-subtle: #47605a;
+  --gold-bright: #f2d598;
+  height: 100dvh;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  background: #143e3f;
+  color: var(--text-primary);
+  font-family: var(--si-ui);
+  isolation: isolate;
+}
+.si-game .main-workspace {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) clamp(236px,19vw,282px);
+  grid-template-rows: minmax(0,1fr);
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.si-game .map-column {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  background: #215458;
+}
+.si-game .map-viewport {
+  flex: 1 1 auto; min-height: 0; min-width: 0; padding: 0;
+  isolation: isolate; background: #24636a;
+}
+.si-game .si-turn-area { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; background: #173631; }
+.si-game .si-hand-area { position: relative; z-index: 3; flex: 0 0 auto; min-width: 0; }
+.si-game :is(.map-column,.si-hand-area,.si-turn-area):focus { outline: none; }
+.si-game .si-map-prompt:empty { display: none; }
+.si-game .si-map-prompt { flex: 0 0 auto; }
+.si-map-prompt .map-action-banner {
+  position: static; transform: none; justify-content: space-between;
+  width: 100%; max-width: none; border: 0; border-bottom: 1px solid #ad9568;
+  border-radius: 0; padding: 7px clamp(12px,2vw,26px); gap: 6px 16px;
+  background: #243d35; color: #f5edd3; box-shadow: inset 4px 0 #cfb476;
+}
+.si-map-prompt .map-action-banner-title { color: #f7dba5; }
+.si-map-prompt .map-action-banner-sub { color: #e2e6d7; line-height: 1.4; }
+.si-map-prompt .map-action-banner .btn { min-height: 31px; }
+.si-map-prompt .btn-accent { background: #34635a; border-color: #a5b9a5; }
+.si-game .si-table-nav, .si-game .si-map-detail-link { display: none; }
+.si-game .modal-backdrop { background: #071c20bf; }
+.si-game .modal-card { background: linear-gradient(150deg,#253e36,#192f2b 76%); border-color: #9b8359; border-radius: 10px; }
+.si-game .modal-card .modal-title { color: #f2d69b; font-family: var(--si-display); }
+.si-game .modal-card .btn-primary, .si-game .map-action-banner .btn-primary {
+  background: #ac783f; color: #fff9e9; border: 1px solid #c79859;
+}
+.si-game .modal-card .btn-primary:hover:not(:disabled) { background: #906332; }
+.si-game dialog.si-choice-dialog {
+  width: min(850px, calc(100% - 24px)); max-height: calc(100dvh - 24px); margin: auto;
+  padding: clamp(16px,2.25vw,27px); color: var(--text-primary); overflow: auto;
+}
+.si-choice-dialog::backdrop { background: #061e22cf; backdrop-filter: blur(3px); }
+.si-choice-dialog .modal-subtitle { margin-top: .4rem; line-height: 1.45; }
+.si-deck-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.si-deck-choices button {
+  display: grid; justify-items: center; align-content: start; gap: 7px; padding: 12px 8px; border: 1px solid #8b8060;
+  border-radius: 7px; background: #23372f; color: #f3e7c8; text-align: center;
+}
+.si-deck-choices button:hover { background: #344c3e; border-color: #dec795; }
+.si-deck-choices img { height: clamp(70px,15dvh,105px); width: auto; border-radius: 4px; box-shadow: 1px 3px 5px #061a1a80; }
+.si-deck-choices strong { font: 700 1.05rem var(--si-display); }
+.si-deck-choices span { font-size: .8rem; line-height: 1.4; }
+.si-rules-heading, .si-rules-heading h2, .si-guide-elements { display: flex; align-items: center; gap: 8px; }
+.si-rules-heading { justify-content: space-between; }
+.si-table-guide { display: grid; gap: 14px; margin-top: .7rem; font-size: .88rem; line-height: 1.5; color: #e6e8d8; }
+.si-table-guide h3 { margin: 0; color: #f5dba5; font: 700 1.05rem var(--si-display); }
+.si-table-guide p, .si-table-guide ol, .si-table-guide ul { margin: .4rem 0 0; }
+.si-table-guide ol, .si-table-guide ul { padding-left: 1.2rem; }
+.si-table-guide li + li { margin-top: .35rem; }
+.si-table-guide details { border-top: 1px solid #5f7060; padding-top: .55rem; }
+.si-table-guide summary { width: fit-content; font-weight: 650; color: #f5dba5; cursor: pointer; }
+.si-guide-elements { flex-wrap: wrap; gap: .4rem .8rem; margin-top: .6rem; }
+.si-game :is(button,summary,a):focus-visible { outline: 2px solid #efca7d; outline-offset: 2px; }
+.si-game .room-action-error { flex: none; }
+@media (min-width: 841px) and (max-height: 660px) {
+  .app-shell.si-game { height: auto; min-height: 100dvh; overflow: visible; }
+  .si-game .main-workspace { flex-basis: auto; min-height: 330px; height: 54dvh; }
+}
+@media (max-width: 840px) {
+  .app-shell.si-game { height: auto; min-height: 100dvh; overflow: visible; }
+  .si-game .si-table-nav {
+    display: flex; justify-content: center; align-items: stretch; flex: none;
+    position: sticky; top: 0; z-index: 9;
+    background: #1e413c; color: #f5eacb; border-bottom: 1px solid #7d795e;
+  }
+  .si-table-nav button {
+    display: inline-flex; justify-content: center; align-items: center; gap: .4rem;
+    min-height: 36px; flex: 1 1 0; max-width: 210px; font-size: .79rem; font-weight: 650;
+  }
+  .si-table-nav button + button { border-left: 1px solid #587168; }
+  .si-game .main-workspace { display: contents; }
+  .si-game .map-column { order: 1; overflow: visible; flex: none; }
+  .si-game .map-viewport { height: clamp(255px,65vw,415px); min-height: 0; flex: none; }
+  .si-game .map-viewport > svg { height: 100%; }
+  .si-game .si-hand-area { order: 2; }
+  .si-game .si-turn-area { order: 3; overflow: visible; }
+  .si-game :is(.map-column,.si-hand-area,.si-turn-area,#si-land-details) { scroll-margin-top: 40px; }
+  .si-game .si-map-detail-link {
+    display: flex; align-items: center; justify-content: center; gap: .35rem;
+    min-height: 38px; padding: 4px 9px; border-top: 1px solid #718c7e;
+    background: #183e3a; color: #fff4d2; font-size: .8rem;
+  }
+  .si-map-prompt .map-action-banner { padding: 7px 12px; }
+  .si-map-prompt .map-action-banner .btn { min-height: 34px; }
+  .si-game .modal-backdrop { padding: 8px; }
+  .si-game .modal-card { max-height: calc(100dvh - 16px); padding: 15px; }
+}
+@media (max-width: 840px) and (orientation: landscape) and (max-height: 500px) {
+  .si-game .map-viewport { height: clamp(200px,65dvh,310px); }
+}

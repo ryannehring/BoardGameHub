@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MapPin } from 'lucide-react';
 import { MapActionBanner, PendingActionModal } from './components/ActionModal';
-import { ElementIcon } from './components/ElementIcon';
+import { CardReader, type CardInspection } from './components/CardReader';
+import { TableDialog } from './components/TableDialog';
+import { TableNavigation, openLandDetails, useMapPrompt } from './components/TableNavigation';
+import { cardZone, type HandCardAction } from './powerPresentation';
 import { EndGameOverlay, RulesHelpModal } from './components/EndGameOverlay';
 import { IslandMap } from './components/IslandMap';
 import { LandInspector } from './components/LandInspector';
@@ -9,6 +12,9 @@ import { LobbyScreen } from './components/LobbyScreen';
 import { SetupScreen } from './components/SetupScreen';
 import { SpiritPanel } from './components/SpiritPanel';
 import { TopBar } from './components/TopBar';
+import { readMatchOptions, type SpiritMatchOptions } from './components/MatchOptions';
+import './spiritIsland.css';
+import './tableLayout.css';
 import {
   advanceFromPowersPhase,
   assignDamageToUnit,
@@ -20,6 +26,7 @@ import {
   chooseDestroyPresenceLand,
   chooseFearLand,
   chooseGrowthOption,
+  chooseLandRushLand,
   choosePowerDeck,
   chooseRepeatPowerCard,
   confirmChooseElements,
@@ -54,7 +61,6 @@ import {
   joinLanLobby,
   leaveLanLobby,
   LobbyState,
-  pushRoomState,
   RoomSyncPayload,
   sanitizeRoomCode,
   setUrlParams,
@@ -63,11 +69,10 @@ import {
   updateLobbyMember,
   updateLobbySettings,
 } from '../../hub/lanSync';
-import { ALL_POWERS, BLIGHT_CARDS, FEAR_CARDS } from './engine/powers';
+import { useRoomMoves } from '../../hub/useRoomMoves';
 import { SPIRITS } from './engine/spirits';
 import {
   BoardId,
-  ElementType,
   GameConfig,
   GameState,
   MovableTokenType,
@@ -91,24 +96,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [savedToast, setSavedToast] = useState(false);
   const [selectedPushType, setSelectedPushType] =
     useState<MovableTokenType>('explorer');
-  const [zoomItem, setZoomItem] = useState<
-    | { kind: 'power'; id: string }
-    | { kind: 'fear'; id: string }
-    | { kind: 'blight'; id: string }
-    | null
-  >(null);
-
-  useEffect(() => {
-    if (!zoomItem) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomItem(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zoomItem]);
+  const [zoomItem, setZoomItem] = useState<CardInspection | null>(null);
 
   const clientIdRef = useRef<string>(getClientId());
-  const lastVersionRef = useRef<number>(0);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
@@ -127,7 +117,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     return null;
   }, [lanRoomId, seatOwners, clientId]);
 
-  const applyRoomSnapshot = useCallback(
+  const showRoomSnapshot = useCallback(
     (payload: RoomSyncPayload<GameState>, jumpToOwnSeat = false) => {
       setLanClientsCount(payload.connectedClients || 1);
       setLanPhase(payload.phase);
@@ -168,36 +158,49 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     [clientId]
   );
 
+  const { applySnapshot: applyRoomSnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves<GameState>(
+    lanRoomId, 'spirit-island', clientId, showRoomSnapshot, setLobbyError, setGameState
+  );
+
   // Auto-join if launched with an initial room code
   useEffect(() => {
     if (!initialRoomCode) return;
     let alive = true;
+    setLobbyError(null);
     fetchRoomState<GameState>(initialRoomCode).then(async (existing) => {
-      if (!alive || !existing || existing.gameType !== 'spirit-island') return;
+      if (!alive) return;
+      if (!existing) {
+        setLobbyError('Room not found. Check the room code and your connection.');
+        return;
+      }
+      if (existing.gameType !== 'spirit-island') {
+        setLobbyError('That room is for a different game. Choose a Spirit Island room.');
+        return;
+      }
       if (existing.phase === 'lobby') {
         const res = await joinLanLobby<GameState>(initialRoomCode, clientId);
         if (!alive) return;
-        if (res.data) {
-          lastVersionRef.current = res.data.version;
-          setLanRoomId(res.data.roomId);
-          setUrlParams('spirit-island', res.data.roomId);
-          applyRoomSnapshot(res.data, true);
+        if (res.error || !res.data) {
+          setLobbyError(res.error || 'Could not join lobby');
+          return;
         }
+        setLanRoomId(res.data.roomId);
+        setUrlParams('spirit-island', res.data.roomId);
+        enterRoom(res.data, true);
       } else if (existing.phase === 'playing' && existing.state) {
-        lastVersionRef.current = existing.version;
         setLanRoomId(existing.roomId);
         setUrlParams('spirit-island', existing.roomId);
-        applyRoomSnapshot(existing, true);
+        enterRoom(existing, true);
       }
     });
     return () => {
       alive = false;
     };
-  }, [initialRoomCode, clientId, applyRoomSnapshot]);
+  }, [initialRoomCode, clientId, enterRoom]);
 
   // Subscribe to SSE updates
   useEffect(() => {
-    if (!lanRoomId) {
+    if (!lanRoomId || !roomInstanceId) {
       setLanConnected(false);
       setLanClientsCount(1);
       return;
@@ -206,30 +209,22 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     const unsubscribe = subscribeToRoom<GameState>(lanRoomId, {
       onSync: (payload) => {
         setLanClientsCount(payload.connectedClients || 1);
-        if (
-          payload.clientId === clientId &&
-          payload.version <= lastVersionRef.current
-        ) {
-          return;
-        }
-        const transitioningIntoPlay =
-          lanPhase === 'lobby' && payload.phase === 'playing';
-        lastVersionRef.current = payload.version;
-        applyRoomSnapshot(payload, transitioningIntoPlay);
+        applyRoomSnapshot(payload);
       },
       onPresence: (count) => setLanClientsCount(count || 1),
       onStatusChange: (connected) => setLanConnected(connected),
-    });
+    }, roomInstanceId);
 
     return unsubscribe;
-  }, [lanRoomId, clientId, lanPhase, applyRoomSnapshot]);
+  }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
 
+  const localGameState = lanRoomId === null && lanPhase === null ? gameState : null;
   useEffect(() => {
-    if (gameState) {
-      saveGameToStorage(gameState);
+    if (localGameState) {
+      saveGameToStorage(localGameState);
       setHasSaved(true);
     }
-  }, [gameState]);
+  }, [localGameState]);
 
   useEffect(() => {
     if (gameState?.pending?.type === 'push_tokens') {
@@ -256,32 +251,21 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     [lanRoomId, controlledPlayerId]
   );
 
-  const mutateShared = useCallback(
-    (updater: (prev: GameState) => GameState) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        if (next !== prev && lanRoomId) {
-          pushRoomState(lanRoomId, next, clientId).then((res) => {
-            if (res) {
-              lastVersionRef.current = Math.max(
-                lastVersionRef.current,
-                res.version
-              );
-              setLanClientsCount(res.connectedClients || 1);
-            }
-          });
-        }
-        return next;
-      });
-    },
-    [lanRoomId, clientId]
-  );
+  // Spirits plan independently. Retry a choice only while its owner and phase are unchanged.
+  const updateSpiritPlan = (playerId: string, update: (state: GameState) => GameState) => {
+    mutateShared(update, (original, current) => {
+      if (current.turn !== original.turn || current.phase !== 'spirit_phase' || current.pending) return false;
+      const before = original.players.find(player => player.id === playerId);
+      const after = current.players.find(player => player.id === playerId);
+      return !!before && !!after && JSON.stringify(before) === JSON.stringify(after);
+    });
+  };
 
   const handleCreateLanLobby = async (
     roomId: string,
     hostName: string,
-    useBlightedIslandCard: boolean
+    useBlightedIslandCard: boolean,
+    options: SpiritMatchOptions
   ) => {
     setLobbyError(null);
     const code = sanitizeRoomCode(roomId);
@@ -290,16 +274,18 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       clientId,
       hostName,
       useBlightedIslandCard,
-      'spirit-island'
+      'spirit-island',
+      undefined,
+      undefined,
+      { ...options }
     );
     if (res.error || !res.data) {
       setLobbyError(res.error || 'Failed to create lobby');
       return;
     }
-    lastVersionRef.current = res.data.version;
     setLanRoomId(code);
     setUrlParams('spirit-island', code);
-    applyRoomSnapshot(res.data, true);
+    enterRoom(res.data, true);
   };
 
   const handleJoinLanRoom = async (roomId: string, playerName: string) => {
@@ -310,21 +296,23 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       setLobbyError('Room not found.');
       return;
     }
+    if (existing.gameType !== 'spirit-island') {
+      setLobbyError('That room is for a different game. Choose it from the hub.');
+      return;
+    }
     if (existing.phase === 'lobby') {
       const res = await joinLanLobby<GameState>(code, clientId, playerName);
       if (res.error || !res.data) {
         setLobbyError(res.error || 'Could not join lobby');
         return;
       }
-      lastVersionRef.current = res.data.version;
       setLanRoomId(code);
       setUrlParams('spirit-island', code);
-      applyRoomSnapshot(res.data, true);
+      enterRoom(res.data, true);
     } else {
-      lastVersionRef.current = existing.version;
       setLanRoomId(code);
       setUrlParams('spirit-island', code);
-      applyRoomSnapshot(existing, true);
+      enterRoom(existing, true);
     }
   };
 
@@ -339,7 +327,6 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     const res = await updateLobbyMember<GameState>(lanRoomId, clientId, patch);
     if (res.error) setLobbyError(res.error);
     else if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data);
     }
   };
@@ -347,10 +334,17 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const handleToggleLobbyBlighted = async (enabled: boolean) => {
     if (!lanRoomId) return;
     const res = await updateLobbySettings<GameState>(lanRoomId, clientId, enabled);
+    if (res.error) setLobbyError(res.error);
     if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data);
     }
+  };
+
+  const handleMatchOptions = async (patch: Partial<SpiritMatchOptions>) => {
+    if (!lanRoomId) return;
+    const res = await updateLobbySettings<GameState>(lanRoomId, clientId, undefined, undefined, patch);
+    if (res.error) setLobbyError(res.error);
+    if (res.data) applyRoomSnapshot(res.data);
   };
 
   const handleStartLobbyGame = async () => {
@@ -368,6 +362,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         boardId: m.boardId as BoardId,
       })),
       useBlightedIslandCard: lobbyState.useBlightedIslandCard,
+      ...readMatchOptions(lobbyState.settings),
     };
 
     const fresh = createGame(config);
@@ -379,7 +374,6 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     const res = await startLanLobbyGame(lanRoomId, clientId, fresh, owners);
     if (res.error) setLobbyError(res.error);
     else if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data, true);
     }
   };
@@ -388,6 +382,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     if (lanRoomId && lanPhase === 'lobby') {
       await leaveLanLobby(lanRoomId, clientId);
     }
+    setLobbyError(null);
     setLanRoomId(null);
     setLanPhase(null);
     setLobbyState(null);
@@ -400,7 +395,6 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     if (!lanRoomId) return;
     const res = await claimSeatInGame<GameState>(lanRoomId, clientId, playerId, force);
     if (res.data) {
-      lastVersionRef.current = res.data.version;
       applyRoomSnapshot(res.data, true);
     }
   };
@@ -427,8 +421,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   };
 
   const handleManualSave = () => {
-    if (!gameState) return;
-    saveGameToStorage(gameState);
+    if (!localGameState) return;
+    saveGameToStorage(localGameState);
     setSavedToast(true);
     setTimeout(() => setSavedToast(false), 1600);
   };
@@ -467,6 +461,33 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     lanRoomId && lanPhase === 'playing' && gameState && !controlledPlayerId
   );
 
+  const atTable = Boolean(gameState) && lanPhase !== 'lobby';
+  useLayoutEffect(() => {
+    if (atTable) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [atTable]);
+
+  useMapPrompt(gameState?.pending, !isWaitingForOtherLanPlayer && !needsToClaimSeat);
+
+  const inspectHandCard = (id: string) => {
+    if (!gameState) return;
+    const player = gameState.players[gameState.activePlayerIndex];
+    const zone = player && cardZone(player, id);
+    if (zone) setZoomItem({ kind: 'power', id, playerId: player.id, zone });
+  };
+
+  const handleHandCardAction = (playerId: string, id: string, action: HandCardAction) => {
+    if (!canControlPlayer(playerId)) return;
+    setZoomItem(null);
+    if (action === 'resolve') {
+      mutateShared(s => s.players.find(p => p.id === playerId)?.played.includes(id)
+        ? beginUsePower(s, playerId, 'card', id) : s);
+    } else {
+      const zone = action === 'play' ? 'hand' : 'played';
+      updateSpiritPlan(playerId, s => s.players.find(p => p.id === playerId)?.[zone].includes(id)
+        ? togglePlayCard(s, playerId, id) : s);
+    }
+  };
+
   const handleLandClick = (landId: string) => {
     if (!gameState) return;
     const p = gameState.pending;
@@ -494,6 +515,10 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       }
       if (p.type === 'choose_fear_land' && p.validLandIds.includes(landId)) {
         mutateShared((s) => chooseFearLand(s, landId));
+        return;
+      }
+      if (p.type === 'prussia_land_rush' && p.validLandIds.includes(landId)) {
+        mutateShared(s => chooseLandRushLand(s, landId));
         return;
       }
       if (p.type === 'push_tokens') {
@@ -543,6 +568,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         errorMsg={lobbyError}
         onUpdateMe={handleUpdateLobbyMe}
         onToggleBlightedCard={handleToggleLobbyBlighted}
+        onMatchOptions={handleMatchOptions}
         onStartGame={handleStartLobbyGame}
         onLeaveLobby={handleLeaveLobby}
       />
@@ -553,6 +579,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     return (
       <SetupScreen
         hasSavedGame={hasSaved}
+        errorMsg={lobbyError}
         initialRoomCode={initialRoomCode}
         onBackHome={onBackHome}
         onCreateLanLobby={handleCreateLanLobby}
@@ -564,7 +591,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell si-game">
       <TopBar
         state={gameState}
         lanRoomId={lanRoomId}
@@ -572,24 +599,16 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         lanClientsCount={lanClientsCount}
         onBackHome={onBackHome}
         onNewGame={handleLeaveLobby}
-        onSaveGame={handleManualSave}
+        onSaveGame={localGameState ? handleManualSave : undefined}
         onShowHelp={() => setShowHelp(true)}
-        onInspectBlightCard={() => {
-          if (gameState.blightCardId) {
-            setZoomItem({ kind: 'blight', id: gameState.blightCardId });
-          }
-        }}
-        onInspectLastFearCard={() => {
-          const lastFear =
-            gameState.discardedFearCards[gameState.discardedFearCards.length - 1];
-          if (lastFear) setZoomItem({ kind: 'fear', id: lastFear });
-        }}
         savedToast={savedToast}
       />
 
+      <TableNavigation />
+      {lanRoomId && lobbyError && <p role="alert" className="room-action-error">{lobbyError}</p>}
       <div className="main-workspace">
-        <div className="map-column">
-          <div className="map-viewport">
+        <section id="si-table-island" className="map-column" aria-label="Island board" tabIndex={-1}>
+          <div className="si-map-prompt" aria-live="polite">
             {isWaitingForOtherLanPlayer && pendingOwnerPlayer ? (
               <div
                 className="map-action-banner"
@@ -635,6 +654,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
                 />
               )
             )}
+          </div>
+          <div className="map-viewport">
             <IslandMap
               state={gameState}
               suppressTargetHighlight={
@@ -643,110 +664,126 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
               onLandClick={handleLandClick}
             />
           </div>
-        </div>
+          {gameState.selectedLandId && !gameState.pending && <button type="button" className="si-map-detail-link" onClick={openLandDetails}>
+            <MapPin size={14} /> Land {gameState.selectedLandId} details
+          </button>}
+        </section>
 
-        <LandInspector
-          state={gameState}
-          onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
-          onAutoRunInvader={handleAutoRunInvader}
-          onAdvancePowers={() =>
-            mutateShared((s) => advanceFromPowersPhase(s))
-          }
-        />
+        <div className="si-turn-area" id="si-table-turn" role="region" aria-label="Turn and land details" tabIndex={-1}>
+          <LandInspector
+            state={gameState}
+            controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
+            onInspectBlightCard={() => {
+              if (gameState.blightCardId) {
+                setZoomItem({ kind: 'blight', id: gameState.blightCardId });
+              }
+            }}
+            onInspectLastFearCard={() => {
+              const lastFear =
+                gameState.discardedFearCards[gameState.discardedFearCards.length - 1];
+              if (lastFear) setZoomItem({ kind: 'fear', id: lastFear });
+            }}
+            onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
+            onAutoRunInvader={handleAutoRunInvader}
+            onAdvancePowers={() =>
+              mutateShared((s) => advanceFromPowersPhase(s))
+            }
+          />
+        </div>
       </div>
 
-      <SpiritPanel
-        state={gameState}
-        controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
-        onSelectPlayer={(idx) =>
-          setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s))
-        }
-        onChooseGrowth={(pid, gid) => {
-          if (!canControlPlayer(pid)) return;
-          mutateShared((s) => chooseGrowthOption(s, pid, gid));
-        }}
-        onSelectPresenceTrack={(track) => {
-          if (pendingOwnerId && !canControlPlayer(pendingOwnerId)) return;
-          mutateShared((s) => selectPresenceTrack(s, track));
-        }}
-        onReclaimOne={(pid) => {
-          if (!canControlPlayer(pid)) return;
-          mutateShared((s) => beginReclaimOne(s, pid));
-        }}
-        onTogglePlayCard={(pid, cid) => {
-          if (!canControlPlayer(pid)) return;
-          mutateShared((s) => togglePlayCard(s, pid, cid));
-        }}
-        onToggleReady={(pid) => {
-          if (!canControlPlayer(pid)) return;
-          mutateShared((s) => togglePlayerReady(s, pid));
-        }}
-        onBeginUsePower={(pid, kind, powerId) => {
-          if (!canControlPlayer(pid)) return;
-          mutateShared((s) => beginUsePower(s, pid, kind, powerId));
-        }}
-        onZoomCard={(cid) => setZoomItem({ kind: 'power', id: cid })}
-      />
+      <section className="si-hand-area" id="si-table-hand" aria-label="Spirit hand and growth" tabIndex={-1}>
+        <SpiritPanel
+          state={gameState}
+          controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
+          onSelectPlayer={(idx) =>
+            setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s))
+          }
+          onChooseGrowth={(pid, gid) => {
+            if (!canControlPlayer(pid)) return;
+            updateSpiritPlan(pid, (s) => chooseGrowthOption(s, pid, gid));
+          }}
+          onSelectPresenceTrack={(track) => {
+            if (pendingOwnerId && !canControlPlayer(pendingOwnerId)) return;
+            mutateShared((s) => selectPresenceTrack(s, track));
+          }}
+          onReclaimOne={(pid) => {
+            if (!canControlPlayer(pid)) return;
+            updateSpiritPlan(pid, (s) => beginReclaimOne(s, pid));
+          }}
+          onTogglePlayCard={(pid, cid) => {
+            if (!canControlPlayer(pid)) return;
+            updateSpiritPlan(pid, (s) => togglePlayCard(s, pid, cid));
+          }}
+          onToggleReady={(pid) => {
+            if (!canControlPlayer(pid)) return;
+            updateSpiritPlan(pid, (s) => togglePlayerReady(s, pid));
+          }}
+          onBeginUsePower={(pid, kind, powerId) => {
+            if (!canControlPlayer(pid)) return;
+            mutateShared((s) => beginUsePower(s, pid, kind, powerId));
+          }}
+          onZoomCard={inspectHandCard}
+        />
+      </section>
 
       {needsToClaimSeat && (
-        <div className="modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: 500 }}>
-            <h2 className="modal-title">Choose Your Spirit Seat</h2>
-            <p className="modal-subtitle">
-              Select which Spirit you are controlling in room <strong>{lanRoomId}</strong>. You will only be able to control your own Spirit.
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {gameState.players.map((p) => {
-                const sp = SPIRITS[p.spiritId];
-                const ownerCid = seatOwners[p.id];
-                const takenByOther = Boolean(ownerCid && ownerCid !== clientId);
-                return (
-                  <div
-                    key={p.id}
-                    className="dash-card-panel"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '10px 14px',
-                      borderColor: `${sp.color}55`,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span
-                        className="spirit-dot"
-                        style={{ background: p.color, color: p.color }}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: 14 }}>{p.name}</div>
-                        <div style={{ fontSize: 12, color: sp.color }}>
-                          {sp.name} (Board {p.startingBoardId})
-                        </div>
+        <TableDialog label="Choose Your Spirit Seat" maxWidth={500}>
+          <h2 className="modal-title">Choose Your Spirit Seat</h2>
+          <p className="modal-subtitle">
+            Select which Spirit you are controlling in room <strong>{lanRoomId}</strong>. You will only be able to control your own Spirit.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {gameState.players.map((p) => {
+              const sp = SPIRITS[p.spiritId];
+              const ownerCid = seatOwners[p.id];
+              const takenByOther = Boolean(ownerCid && ownerCid !== clientId);
+              return (
+                <div
+                  key={p.id}
+                  className="dash-card-panel"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '10px 14px',
+                    borderColor: `${sp.color}55`,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span
+                      className="spirit-dot"
+                      style={{ background: p.color, color: p.color }}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 14 }}>{p.name}</div>
+                      <div style={{ fontSize: 12, color: sp.color }}>
+                        {sp.name} (Board {p.startingBoardId})
                       </div>
                     </div>
-                    {takenByOther ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => handleClaimSeat(p.id, true)}
-                      >
-                        Reclaim Seat
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => handleClaimSeat(p.id, false)}
-                      >
-                        Play as {p.name}
-                      </button>
-                    )}
                   </div>
-                );
-              })}
-            </div>
+                  {takenByOther ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => handleClaimSeat(p.id, true)}
+                    >
+                      Reclaim Seat
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleClaimSeat(p.id, false)}
+                    >
+                      Play as {p.name}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {!isWaitingForOtherLanPlayer && !needsToClaimSeat && (
@@ -789,217 +826,16 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
             mutateShared((s) => chooseRepeatPowerCard(s, cid))
           }
           onSkipRepeat={() => mutateShared((s) => skipRepeatPower(s))}
-          onZoomCard={(cid) => setZoomItem({ kind: 'power', id: cid })}
+          onZoomCard={(id, choices) => setZoomItem({ kind: 'power', id, choices })}
         />
       )}
 
       <EndGameOverlay state={gameState} onNewGame={handleLeaveLobby} />
 
-      <RulesHelpModal open={showHelp} onClose={() => setShowHelp(false)} />
+      <RulesHelpModal open={showHelp} state={gameState} onClose={() => setShowHelp(false)} />
 
-      {/* Click-to-Enlarge Official Card Lightbox */}
-      {zoomItem && (() => {
-        const power = zoomItem.kind === 'power' ? ALL_POWERS[zoomItem.id] : null;
-        const fear = zoomItem.kind === 'fear' ? FEAR_CARDS[zoomItem.id] : null;
-        const blight = zoomItem.kind === 'blight' ? BLIGHT_CARDS[zoomItem.id] : null;
-        const imgUrl = power?.imageUrl ?? fear?.imageUrl ?? blight?.imageUrl;
-        const title = power?.name ?? fear?.name ?? blight?.name ?? '';
-
-        return (
-          <div
-            className="modal-backdrop"
-            style={{ zIndex: 120 }}
-            onClick={() => setZoomItem(null)}
-          >
-            <div
-              className="modal-card"
-              style={{
-                maxWidth: 740,
-                padding: 18,
-                display: 'flex',
-                gap: 18,
-                flexWrap: 'wrap',
-                alignItems: 'flex-start',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {imgUrl && (
-                <div
-                  style={{
-                    flex: '0 0 280px',
-                    maxWidth: '100%',
-                    borderRadius: 12,
-                    overflow: 'hidden',
-                    border: '1.5px solid rgba(232, 193, 112, 0.45)',
-                    boxShadow: '0 16px 40px rgba(0,0,0,0.65)',
-                    background: '#09111a',
-                  }}
-                >
-                  <img
-                    src={imgUrl}
-                    alt={title}
-                    style={{ width: '100%', height: 'auto', display: 'block' }}
-                  />
-                </div>
-              )}
-
-              <div style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                  <div>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 800,
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.08em',
-                        color:
-                          zoomItem.kind === 'blight'
-                            ? '#fda4af'
-                            : zoomItem.kind === 'fear'
-                            ? '#d8b4fe'
-                            : power?.deck === 'major'
-                            ? '#d8b4fe'
-                            : '#7dd3fc',
-                      }}
-                    >
-                      {zoomItem.kind === 'blight'
-                        ? 'Blighted Island Card'
-                        : zoomItem.kind === 'fear'
-                        ? 'Fear Card'
-                        : power?.deck === 'unique'
-                        ? `Unique Power${power.spiritId ? ` • ${SPIRITS[power.spiritId].name}` : ''}`
-                        : power?.deck === 'major'
-                        ? 'Major Power'
-                        : 'Minor Power'}
-                    </div>
-                    <h2 className="modal-title" style={{ margin: '2px 0 0', fontSize: 22 }}>
-                      {title}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setZoomItem(null)}
-                    aria-label="Close card preview"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-
-                {power && (
-                  <>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span className="metric-chip" style={{ fontWeight: 700, color: '#fde68a' }}>
-                        Cost: {power.cost} Energy
-                      </span>
-                      <span className={`speed-badge ${power.speed}`}>
-                        {power.speed.toUpperCase()}
-                      </span>
-                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                        {power.target.targetDescription}
-                      </span>
-                    </div>
-
-                    {power.elements.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        {power.elements.map((el, i) => (
-                          <ElementIcon key={`${el}_${i}`} element={el} size={16} showLabel />
-                        ))}
-                      </div>
-                    )}
-
-                    <div
-                      className="dash-card-panel"
-                      style={{ padding: 12, fontSize: 13.5, lineHeight: 1.5, color: 'var(--text-primary)' }}
-                    >
-                      {power.description}
-                    </div>
-
-                    {power.threshold && (
-                      <div
-                        className="dash-card-panel"
-                        style={{
-                          padding: 12,
-                          borderColor: 'rgba(232, 193, 112, 0.45)',
-                          background: 'rgba(232, 193, 112, 0.08)',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            marginBottom: 6,
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            color: 'var(--gold-bright)',
-                          }}
-                        >
-                          <span>ELEMENTAL THRESHOLD:</span>
-                          {(Object.entries(power.threshold.elements) as [ElementType, number][]).map(
-                            ([el, cnt]) => (
-                              <ElementIcon key={el} element={el} size={13} count={cnt} />
-                            )
-                          )}
-                        </div>
-                        <div style={{ fontSize: 13, lineHeight: 1.45 }}>
-                          {power.threshold.description}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {fear && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {[
-                      { lvl: 1, text: fear.terror1 },
-                      { lvl: 2, text: fear.terror2 },
-                      { lvl: 3, text: fear.terror3 },
-                    ].map(({ lvl, text }) => (
-                      <div
-                        key={lvl}
-                        className="dash-card-panel"
-                        style={{
-                          padding: 10,
-                          borderColor:
-                            gameState.terrorLevel === lvl
-                              ? 'rgba(192, 132, 252, 0.7)'
-                              : undefined,
-                          background:
-                            gameState.terrorLevel === lvl
-                              ? 'rgba(126, 34, 206, 0.2)'
-                              : undefined,
-                        }}
-                      >
-                        <div style={{ fontSize: 11, fontWeight: 800, color: '#d8b4fe', marginBottom: 3 }}>
-                          TERROR LEVEL {lvl} {gameState.terrorLevel === lvl ? '(ACTIVE)' : ''}
-                        </div>
-                        <div style={{ fontSize: 13, lineHeight: 1.4 }}>{text}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {blight && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div className="dash-card-panel" style={{ padding: 12, borderColor: 'rgba(244, 63, 94, 0.5)' }}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: '#fda4af', marginBottom: 4 }}>
-                        {blight.blightPerPlayer} Blight per Player
-                      </div>
-                      <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>{blight.ongoingText}</div>
-                    </div>
-                  </div>
-                )}
-
-                <div style={{ marginTop: 'auto', fontSize: 11.5, color: 'var(--text-muted)' }}>
-                  Click outside or press <strong>Esc</strong> to close.
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {zoomItem && <CardReader item={zoomItem} state={gameState} canControl={canControlPlayer}
+        onClose={() => setZoomItem(null)} onChange={setZoomItem} onCardAction={handleHandCardAction} />}
     </div>
   );
 };

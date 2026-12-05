@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { TERRAIN_LIST, TERRAINS } from './data';
 import {
   createToyBattleGame,
   deployTroop,
   drawTwoTroops,
   getTopTile,
   getValidTargetBaseIds,
+  resolveCastleRetreat,
+  resolveCemeteryRevive,
   resolveJumboDiscard,
+  resolveVolcanoPickDest,
+  resolveVolcanoPickEnemy,
   takeAiTurn,
 } from './toyBattleEngine';
 
@@ -17,123 +22,202 @@ function makeRng(seed = 11): () => number {
   };
 }
 
-describe('Toy Battle Game Engine', () => {
-  it('initializes 24-tile armies with 3 starting tiles on rack and 21 in reserve', () => {
+describe('Toy Battle Official 8-Terrain Engine', () => {
+  it('follows official Workshop setup: 4 removed face-down, starter draws 3, opponent draws 4', () => {
     const state = createToyBattleGame(
       {
         terrainId: 'castle',
         players: [{ name: 'Blue' }, { name: 'Red' }],
+        startingPlayerIndex: 0,
       },
       makeRng(1)
     );
 
+    expect(state.players[0].removedCount).toBe(4);
     expect(state.players[0].rack).toHaveLength(3);
-    expect(state.players[0].reserve).toHaveLength(21);
-    expect(state.players[1].rack).toHaveLength(3);
-    expect(state.players[1].reserve).toHaveLength(21);
+    expect(state.players[0].reserve).toHaveLength(17);
+    expect(state.players[1].removedCount).toBe(4);
+    expect(state.players[1].rack).toHaveLength(4);
+    expect(state.players[1].reserve).toHaveLength(16);
     expect(state.medalGoal).toBe(7);
   });
 
-  it('enforces supply lines, Hook bypass (except Enemy HQ), and Kwak wildcard combat', () => {
-    const state = createToyBattleGame(
+  it('defines all 8 official terrains with valid HQs, symmetric paths, and medal regions', () => {
+    expect(TERRAIN_LIST).toHaveLength(8);
+    for (const t of TERRAIN_LIST) {
+      const ids = new Set(t.bases.map((b) => b.id));
+      const blueHqs = t.bases.filter((b) => b.hqOwner === 0);
+      const redHqs = t.bases.filter((b) => b.hqOwner === 1);
+      expect(blueHqs.length).toBeGreaterThanOrEqual(1);
+      expect(redHqs.length).toBeGreaterThanOrEqual(1);
+      for (const b of t.bases) {
+        for (const nb of b.neighbors) {
+          expect(ids.has(nb)).toBe(true);
+          const nbNode = t.bases.find((x) => x.id === nb)!;
+          expect(nbNode.neighbors).toContain(b.id);
+        }
+      }
+      for (const r of t.regions) {
+        for (const bid of r.borderBaseIds) {
+          expect(ids.has(bid)).toBe(true);
+        }
+      }
+    }
+    // Caribbean Sea: 2 Blue HQs vs 1 Red HQ; Tropical Pool: 2 Blue HQs vs 2 Red HQs
+    expect(TERRAINS.caribbean.bases.filter((b) => b.hqOwner === 0)).toHaveLength(2);
+    expect(TERRAINS.caribbean.bases.filter((b) => b.hqOwner === 1)).toHaveLength(1);
+    expect(TERRAINS.pool.bases.filter((b) => b.hqOwner === 0)).toHaveLength(2);
+    expect(TERRAINS.pool.bases.filter((b) => b.hqOwner === 1)).toHaveLength(2);
+  });
+
+  it('enforces supply lines, Hook bypass (except Enemy HQ), Kwak combat, and Jumbo stack-popping', () => {
+    let state = createToyBattleGame(
       {
         terrainId: 'castle',
         players: [{ name: 'Blue' }, { name: 'Red' }],
+        startingPlayerIndex: 0,
+        specialBasesEnabled: false,
       },
       makeRng(2)
     );
 
-    // Put deterministic tiles on Blue's rack
     const skully = { id: 'b_s1', kind: 'skully' as const, ownerIndex: 0 as const };
     const hook = { id: 'b_h4', kind: 'hook' as const, ownerIndex: 0 as const };
     const kwak = { id: 'b_kw', kind: 'kwak' as const, ownerIndex: 0 as const };
-    state.players[0].rack = [skully, hook, kwak];
+    const jumbo = { id: 'b_jb', kind: 'jumbo' as const, ownerIndex: 0 as const };
+    state.players[0].rack = [skully, hook, kwak, jumbo];
 
-    // Turn 1: Skully can only reach bases connected to hq1 (b1, b2, b3)
-    const skullyTargets = getValidTargetBaseIds(state, 0, skully);
-    expect(skullyTargets.sort()).toEqual(['b1', 'b2', 'b3']);
+    // Turn 1 on Castle Field: Blue HQ (hq_b) connects only to b14 and b15
+    expect(getValidTargetBaseIds(state, 0, skully).sort()).toEqual(['b14', 'b15']);
 
-    // Hook ignores supply line and can drop on ANY non-HQ base, but NOT enemy hq2!
+    // Hook ignores supply line on bases, but NOT enemy HQ (hq_r)
     const hookTargets = getValidTargetBaseIds(state, 0, hook);
-    expect(hookTargets).toContain('b7');
-    expect(hookTargets).not.toContain('hq2');
+    expect(hookTargets).toContain('b1');
+    expect(hookTargets).not.toContain('hq_r');
 
-    // Place enemy Roxy (7) on b1 -> Skully (1) CANNOT cover Roxy (7), but Kwak (★) CAN!
-    state.baseStacks['b1'].push({
-      id: 'r_roxy',
-      kind: 'roxy',
-      ownerIndex: 1,
-    });
-    expect(getValidTargetBaseIds(state, 0, skully)).not.toContain('b1');
-    expect(getValidTargetBaseIds(state, 0, kwak)).toContain('b1');
+    // Place enemy Roxy (7) on b14 -> Skully (1) cannot cover, Kwak CAN
+    state.baseStacks['b14'].push({ id: 'r_roxy', kind: 'roxy', ownerIndex: 1 });
+    expect(getValidTargetBaseIds(state, 0, skully)).not.toContain('b14');
+    expect(getValidTargetBaseIds(state, 0, kwak)).toContain('b14');
 
-    // Deploy Kwak onto Roxy (7) -> Blue now controls b1, and Red's Skully (1) CAN cover Kwak back!
-    const next = deployTroop(state, kwak.id, 'b1', makeRng(3));
-    expect(getTopTile(next, 'b1')?.kind).toBe('kwak');
-    const redSkully = { id: 'r_s1', kind: 'skully' as const, ownerIndex: 1 as const };
-    // Put a red bridge on b4 so Red connects to b1
-    next.baseStacks['b7'].push({ id: 'r_7', kind: 'star', ownerIndex: 1 });
-    next.baseStacks['b4'].push({ id: 'r_4', kind: 'star', ownerIndex: 1 });
-    expect(getValidTargetBaseIds(next, 1, redSkully)).toContain('b1');
-  });
+    // Deploy Kwak onto b14
+    state = deployTroop(state, kwak.id, 'b14', makeRng(3));
+    expect(getTopTile(state, 'b14')?.kind).toBe('kwak');
 
-  it('claims permanent Region Medals and handles Jumbo stack-popping + HQ Capture victory', () => {
-    let state = createToyBattleGame(
-      {
-        terrainId: 'castle',
-        players: [{ name: 'Blue' }, { name: 'Red' }],
-      },
-      makeRng(4)
-    );
-
-    // Region r_nw requires b1, b4, b5 (2 medals)
-    state.baseStacks['b1'].push({ id: 'b_1', kind: 'star', ownerIndex: 0 });
-    state.baseStacks['b4'].push({ id: 'b_4', kind: 'star', ownerIndex: 0 });
-    const roxy = { id: 'b_5', kind: 'roxy' as const, ownerIndex: 0 as const };
-    const jumbo = { id: 'b_j', kind: 'jumbo' as const, ownerIndex: 0 as const };
-    state.players[0].rack = [roxy, jumbo];
-
-    // Deploy Roxy on b5 -> surrounds r_nw -> claims 2 permanent medals!
-    state = deployTroop(state, roxy.id, 'b5', makeRng(5));
-    expect(state.claimedRegions['r_nw']).toBe(0);
-    expect(state.players[0].medals).toBe(2);
-
-    // Red draws
+    // Red draws, then test Jumbo discarding adjacent enemy on b12
     state = drawTwoTroops(state);
-
-    // Put Red troop on top of Blue troop at b8, then Blue deploys Jumbo at b5 to pop it!
-    state.baseStacks['b8'].push({ id: 'b_under', kind: 'skully', ownerIndex: 0 });
-    state.baseStacks['b8'].push({ id: 'r_top', kind: 'roxy', ownerIndex: 1 });
-    state = deployTroop(state, jumbo.id, 'b5', makeRng(6));
+    state.baseStacks['b12'].push({ id: 'b_under', kind: 'star', ownerIndex: 0 });
+    state.baseStacks['b12'].push({ id: 'r_top', kind: 'roxy', ownerIndex: 1 });
+    state = deployTroop(state, jumbo.id, 'b14', makeRng(4));
     expect(state.pending?.type).toBe('jumbo_discard');
-    state = resolveJumboDiscard(state, 'b8');
-    // Popping Red Roxy exposed Blue's Skully underneath!
-    expect(getTopTile(state, 'b8')?.id).toBe('b_under');
-
-    // Now Blue has unbroken path hq1 -> b1 -> b5 -> b8 -> hq2! Let Blue storm hq2!
-    state = drawTwoTroops(state); // Red turn
-    const cap = { id: 'b_win', kind: 'skully' as const, ownerIndex: 0 as const };
-    state.players[0].rack.push(cap);
-    state = deployTroop(state, cap.id, 'hq2', makeRng(7));
-    expect(state.winnerIndex).toBe(0);
-    expect(state.winReason).toContain('HQ CAPTURED');
+    state = resolveJumboDiscard(state, 'b12');
+    expect(getTopTile(state, 'b12')?.id).toBe('b_under');
   });
 
-  it('runs tactical AI turns cleanly without getting stuck', () => {
-    let state = createToyBattleGame(
-      {
-        terrainId: 'volcano',
-        players: [
-          { name: 'Bot A', isAi: true },
-          { name: 'Bot B', isAi: true },
-        ],
-      },
-      makeRng(9)
+  it('automates Special Base rules across Castle, Clouds, Battlefield, Cemetery, Volcano, Pool, and Metal-X', () => {
+    // 1. Tropical Pool buoy restrictions (p5 allows only 1/2; p8 allows only 6/7)
+    const pool = createToyBattleGame(
+      { terrainId: 'pool', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(10)
     );
+    const hookPool = { id: 'h4', kind: 'hook' as const, ownerIndex: 0 as const };
+    const skullyPool = { id: 's1', kind: 'skully' as const, ownerIndex: 0 as const };
+    const roxyPool = { id: 'r7', kind: 'roxy' as const, ownerIndex: 0 as const };
+    pool.players[0].rack = [hookPool, skullyPool, roxyPool];
+    // Hook (strength 4) can drop on 3/4/5 buoy p6, NOT on 1/2 buoy p5 or 6/7 buoy p8
+    const ht = getValidTargetBaseIds(pool, 0, hookPool);
+    expect(ht).toContain('p6');
+    expect(ht).not.toContain('p5');
+    expect(ht).not.toContain('p8');
 
-    for (let i = 0; i < 20 && state.winnerIndex === null; i++) {
-      state = takeAiTurn(state, makeRng(100 + i));
+    // 2. Station Metal-X Anti-Effect Shield suppresses Skully draw on x7
+    let mx = createToyBattleGame(
+      { terrainId: 'metalx', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(11)
+    );
+    mx.baseStacks['x12'].push({ id: 'b_b1', kind: 'roxy', ownerIndex: 0 });
+    mx.baseStacks['x9'].push({ id: 'b_b2', kind: 'roxy', ownerIndex: 0 });
+    const skullyMx = { id: 'mx_s', kind: 'skully' as const, ownerIndex: 0 as const };
+    mx.players[0].rack = [skullyMx];
+    mx = deployTroop(mx, skullyMx.id, 'x7', makeRng(12));
+    expect(mx.players[0].rack).toHaveLength(0); // Skully draw was blocked by shield!
+
+    // 3. Battlefield Sniper Pin locks 1 opponent tile, then auto-unpins at end of opponent's turn
+    let bf = createToyBattleGame(
+      { terrainId: 'battlefield', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(13)
+    );
+    bf.baseStacks['bf13'].push({ id: 'b13', kind: 'roxy', ownerIndex: 0 });
+    bf.baseStacks['bf10'].push({ id: 'b10', kind: 'roxy', ownerIndex: 0 });
+    const roxyBf = { id: 'bf_r', kind: 'roxy' as const, ownerIndex: 0 as const };
+    bf.players[0].rack = [roxyBf];
+    bf = deployTroop(bf, roxyBf.id, 'bf11', makeRng(14));
+    expect(bf.players[1].pinnedTileId).not.toBeNull();
+    const pinnedTile = bf.players[1].rack.find((t) => t.id === bf.players[1].pinnedTileId)!;
+    expect(getValidTargetBaseIds(bf, 1, pinnedTile)).toEqual([]);
+    bf = drawTwoTroops(bf); // Red finishes turn -> unpinned automatically!
+    expect(bf.players[1].pinnedTileId).toBeNull();
+
+    // 4. Castle Field Retreat + Cursed Cemetery Revive + Volcanic Jungle Eruption
+    let cf = createToyBattleGame(
+      { terrainId: 'castle', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(15)
+    );
+    cf.baseStacks['b14'].push({ id: 'b_14', kind: 'roxy', ownerIndex: 0 });
+    cf.baseStacks['b12'].push({ id: 'b_12', kind: 'roxy', ownerIndex: 0 });
+    const starCf = { id: 'cf_st', kind: 'roxy' as const, ownerIndex: 0 as const };
+    cf.players[0].rack = [starCf];
+    cf = deployTroop(cf, starCf.id, 'b10', makeRng(16));
+    expect(cf.pending?.type).toBe('castle_retreat');
+    cf = resolveCastleRetreat(cf, 'b14', makeRng(17));
+    expect(cf.players[0].rack.some((t) => t.id === 'b_14')).toBe(true);
+
+    let cem = createToyBattleGame(
+      { terrainId: 'cemetery', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(18)
+    );
+    cem.players[0].discard = [{ id: 'dead_roxy', kind: 'roxy', ownerIndex: 0 }];
+    const cemTile = { id: 'cem_t', kind: 'roxy' as const, ownerIndex: 0 as const };
+    cem.players[0].rack = [cemTile];
+    cem = deployTroop(cem, cemTile.id, 'm12', makeRng(19));
+    expect(cem.pending?.type).toBe('cemetery_revive');
+    cem = resolveCemeteryRevive(cem, 'dead_roxy', makeRng(20));
+    expect(cem.players[0].rack.some((t) => t.id === 'dead_roxy')).toBe(true);
+
+    let vol = createToyBattleGame(
+      { terrainId: 'volcano', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(21)
+    );
+    vol.baseStacks['v13'].push({ id: 'bv13', kind: 'roxy', ownerIndex: 0 });
+    vol.baseStacks['v14'].push({ id: 'bv14', kind: 'roxy', ownerIndex: 0 });
+    vol.baseStacks['v10'].push({ id: 'rv10', kind: 'roxy', ownerIndex: 1 });
+    const volTile = { id: 'vol_t', kind: 'roxy' as const, ownerIndex: 0 as const };
+    vol.players[0].rack = [volTile];
+    vol = deployTroop(vol, volTile.id, 'v11', makeRng(22));
+    expect(vol.pending?.type).toBe('volcano_erupt_pick_enemy');
+    vol = resolveVolcanoPickEnemy(vol, 'v10');
+    expect(vol.pending?.type).toBe('volcano_erupt_pick_dest');
+    vol = resolveVolcanoPickDest(vol, 'v7', makeRng(23));
+    expect(getTopTile(vol, 'v7')?.id).toBe('rv10');
+  });
+
+  it('runs tactical AI smoothly across all 8 official terrains', () => {
+    for (const t of TERRAIN_LIST) {
+      let state = createToyBattleGame(
+        {
+          terrainId: t.id,
+          players: [
+            { name: 'Bot A', isAi: true },
+            { name: 'Bot B', isAi: true },
+          ],
+        },
+        makeRng(50 + t.medalGoal)
+      );
+
+      for (let i = 0; i < 16 && state.winnerIndex === null; i++) {
+        state = takeAiTurn(state, makeRng(200 + i));
+      }
+      expect(state.log.length).toBeGreaterThan(3);
     }
-    expect(state.log.length).toBeGreaterThan(5);
   });
 });

@@ -1,0 +1,302 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildCityBuilding,
+  canBuildBuilding,
+  computeScores,
+  confirmMayorPlacement,
+  createPuertoRicoGame,
+  getBuildingCost,
+  getLegalShipments,
+  getTradePrice,
+  pickCraftsmanBonusGood,
+  resolveCaptainStorage,
+  runAiStep,
+  selectRole,
+  sellGoodInTrader,
+  shipGoodsInCaptain,
+  takeSettlerTile,
+  toggleBuildingColonist,
+  toggleIslandColonist,
+  useHaciendaAction,
+} from './puertoRicoEngine';
+
+function makeRng(seed = 42): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+describe('Puerto Rico Official Engine (Workshop 421072314 Rules)', () => {
+  it('sets up 2P, 3P, 4P, and 5P matches with exact official counts', () => {
+    // 2P official variant
+    const s2 = createPuertoRicoGame(
+      { players: [{ name: 'A' }, { name: 'B' }] },
+      makeRng(1)
+    );
+    expect(s2.vpPool).toBe(65);
+    expect(s2.colonistSupply).toBe(40);
+    expect(s2.colonistShip).toBe(2);
+    expect(s2.players.map((p) => p.doubloons)).toEqual([3, 3]);
+    expect(s2.players.map((p) => p.island[0].kind)).toEqual(['indigo', 'corn']);
+    expect(s2.cargoShips.map((c) => c.capacity)).toEqual([4, 6]);
+    expect(s2.quarriesRemaining).toBe(5);
+    expect(s2.faceUpPlantations).toHaveLength(3);
+    expect(s2.availableRoles).toHaveLength(7); // all except 2nd prospector
+    expect(s2.buildingSupply.small_indigo_plant).toBe(2);
+    expect(s2.buildingSupply.small_market).toBe(1);
+
+    // 3P standard
+    const s3 = createPuertoRicoGame(
+      { players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] },
+      makeRng(2)
+    );
+    expect(s3.vpPool).toBe(75);
+    expect(s3.colonistSupply).toBe(55);
+    expect(s3.players.map((p) => p.doubloons)).toEqual([2, 2, 2]);
+    expect(s3.players.map((p) => p.island[0].kind)).toEqual(['indigo', 'indigo', 'corn']);
+    expect(s3.cargoShips.map((c) => c.capacity)).toEqual([4, 5, 6]);
+    expect(s3.availableRoles).toHaveLength(6); // no prospectors in 3P!
+    expect(s3.buildingSupply.small_indigo_plant).toBe(4);
+    expect(s3.buildingSupply.small_market).toBe(2);
+
+    // 4P & 5P
+    const s4 = createPuertoRicoGame(
+      { players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }] },
+      makeRng(3)
+    );
+    expect(s4.vpPool).toBe(100);
+    expect(s4.colonistSupply).toBe(75);
+    expect(s4.cargoShips.map((c) => c.capacity)).toEqual([5, 6, 7]);
+    expect(s4.availableRoles).toHaveLength(7);
+
+    const s5 = createPuertoRicoGame(
+      { players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }, { name: 'E' }] },
+      makeRng(4)
+    );
+    expect(s5.vpPool).toBe(122);
+    expect(s5.colonistSupply).toBe(95);
+    expect(s5.cargoShips.map((c) => c.capacity)).toEqual([6, 7, 8]);
+    expect(s5.availableRoles).toHaveLength(8);
+  });
+
+  it('enforces Settler (Quarry privilege, Hacienda, Hospice), Builder (Quarry column caps, University), and Mayor staffing', () => {
+    const rng = makeRng(10);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+
+    // Give P1 Hacienda + Hospice (staffed) and 10 doubloons
+    st.players[0].buildings.push(
+      { uid: 'b_hac', buildingId: 'hacienda', colonists: 1 },
+      { uid: 'b_hos', buildingId: 'hospice', colonists: 1 }
+    );
+    st.players[0].doubloons = 10;
+
+    // P1 chooses Settler -> uses Hacienda blind draw (gets free Hospice colonist!), then takes Quarry (privilege + Hospice colonist!)
+    st = selectRole(st, 0, 'settler', rng);
+    expect(st.phase).toBe('settler');
+    const colBefore = st.colonistSupply;
+    st = useHaciendaAction(st, 0, rng);
+    expect(st.players[0].island).toHaveLength(2);
+    expect(st.players[0].island[1].colonists).toBe(1);
+    expect(st.colonistSupply).toBe(colBefore - 1);
+
+    st = takeSettlerTile(st, 0, { kind: 'quarry' }, rng);
+    expect(st.players[0].island).toHaveLength(3);
+    expect(st.players[0].island[2].kind).toBe('quarry');
+    expect(st.players[0].island[2].colonists).toBe(1);
+    expect(st.quarriesRemaining).toBe(7);
+
+    // P2 & P3 settle
+    st = takeSettlerTile(st, 1, { kind: 'plantation', displayIndex: 0 }, rng);
+    st = takeSettlerTile(st, 2, { kind: 'pass' }, rng);
+    expect(st.phase).toBe('select_role');
+    expect(st.faceUpPlantations).toHaveLength(4); // refreshed to N+1
+
+    // P2 chooses Builder -> check P1's Quarry discount capped by column!
+    // Give P1 3 staffed quarries + University
+    st.players[0].island.push(
+      { uid: 'q2', kind: 'quarry', colonists: 1 },
+      { uid: 'q3', kind: 'quarry', colonists: 1 }
+    );
+    st.players[0].buildings.push({ uid: 'b_uni', buildingId: 'university', colonists: 1 });
+    st = selectRole(st, 1, 'builder', rng);
+    expect(st.phase).toBe('builder');
+    // P2 is chooser -> gets -1 privilege on Small Indigo Plant (cost 1 -> 0)
+    expect(getBuildingCost(st, 1, 'small_indigo_plant')).toBe(0);
+    st = buildCityBuilding(st, 1, 'small_indigo_plant', rng);
+    st = buildCityBuilding(st, 2, null, rng);
+
+    // Now P1 builds: Small Market (col 1, cost 1) -> Quarry discount capped at 1 -> cost 0!
+    expect(getBuildingCost(st, 0, 'small_market')).toBe(0);
+    // Factory (col 3, cost 7) -> 3 quarries discount 3 -> cost 4!
+    expect(getBuildingCost(st, 0, 'factory')).toBe(4);
+    expect(canBuildBuilding(st, 0, 'factory')).toBe(true);
+    st = buildCityBuilding(st, 0, 'factory', rng);
+    // University placed 1 free colonist on Factory!
+    const fac = st.players[0].buildings.find((b) => b.buildingId === 'factory');
+    expect(fac?.colonists).toBe(1);
+    expect(st.players[0].doubloons).toBe(6);
+
+    // P3 chooses Mayor -> distributes Colonist Ship + 1 chooser bonus, refills ship!
+    st = selectRole(st, 2, 'mayor', rng);
+    expect(st.phase).toBe('mayor');
+    expect(st.players[2].sanJuanColonists).toBe(2); // 1 bonus + 1 from 3-colonist ship
+    // Toggle colonist onto P3's corn tile
+    const cornUid = st.players[2].island[0].uid;
+    st = toggleIslandColonist(st, 2, cornUid);
+    expect(st.players[2].island[0].colonists).toBe(1);
+    st = confirmMayorPlacement(st, 2, rng);
+    // P1 & P2 confirm mayor
+    const smUid = st.players[0].buildings[0].uid;
+    st = toggleBuildingColonist(st, 0, smUid, -1);
+    st = toggleBuildingColonist(st, 0, smUid, 1);
+    st = confirmMayorPlacement(st, 0, rng);
+    st = confirmMayorPlacement(st, 1, rng);
+
+    // End of Round 1 (3 roles chosen in 3P) -> Round 2, Governor rotates to P2, +1 Doubloon on unchosen roles!
+    expect(st.round).toBe(2);
+    expect(st.governorIndex).toBe(1);
+    expect(st.roleDoubloons.craftsman).toBe(1);
+    expect(st.roleDoubloons.trader).toBe(1);
+    expect(st.roleDoubloons.captain).toBe(1);
+    expect(st.roleDoubloons.settler).toBe(0);
+  });
+
+  it('resolves Craftsman (Factory + Chooser bonus), Trader (Markets + Office), and Captain (Harbor, Wharf, Spoilage)', () => {
+    const rng = makeRng(20);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+
+    // Set up P1 with staffed Corn, Indigo + Small Indigo Plant, Sugar + Small Sugar Mill, Factory, Large Market, Harbor, Wharf, Small Warehouse
+    st.players[0].island = [
+      { uid: 'i1', kind: 'corn', colonists: 1 },
+      { uid: 'i2', kind: 'indigo', colonists: 1 },
+      { uid: 'i3', kind: 'sugar', colonists: 1 },
+    ];
+    st.players[0].buildings = [
+      { uid: 'b1', buildingId: 'small_indigo_plant', colonists: 1 },
+      { uid: 'b2', buildingId: 'small_sugar_mill', colonists: 1 },
+      { uid: 'b3', buildingId: 'factory', colonists: 1 },
+      { uid: 'b4', buildingId: 'large_market', colonists: 1 },
+      { uid: 'b5', buildingId: 'harbor', colonists: 1 },
+      { uid: 'b6', buildingId: 'wharf', colonists: 1 },
+      { uid: 'b7', buildingId: 'small_warehouse', colonists: 1 },
+    ];
+
+    // 1. Craftsman -> P1 produces 1 corn, 1 indigo, 1 sugar (3 types -> Factory +2 Doubloons!) + chooses bonus Sugar!
+    const coinsBefore = st.players[0].doubloons;
+    st = selectRole(st, 0, 'craftsman', rng);
+    expect(st.players[0].goods).toEqual({ corn: 1, indigo: 1, sugar: 1, tobacco: 0, coffee: 0 });
+    expect(st.players[0].doubloons).toBe(coinsBefore + 2); // Factory bonus for 3 types
+    expect(st.craftsmanMeta?.awaitingChooserBonus).toBe(true);
+    st = pickCraftsmanBonusGood(st, 0, 'sugar', rng);
+    expect(st.players[0].goods.sugar).toBe(2);
+    expect(st.phase).toBe('select_role');
+
+    // 2. Trader -> P2 picks Trader (no goods -> skipped), P3 skipped, P1 sells Sugar (base 2 + Large Market 2 = 4💰)
+    st = selectRole(st, 1, 'trader', rng);
+    expect(st.activePlayerIndex).toBe(0);
+    expect(getTradePrice(st, 0, 'sugar')).toBe(4);
+    const coinsPreTrade = st.players[0].doubloons;
+    st = sellGoodInTrader(st, 0, 'sugar', rng);
+    expect(st.players[0].doubloons).toBe(coinsPreTrade + 4);
+    expect(st.tradingHouse).toEqual(['sugar']);
+    expect(st.phase).toBe('select_role');
+
+    // 3. Captain -> P3 picks Captain; give P1 2 corn + 2 indigo + 2 tobacco to test Harbor + Wharf + Small Warehouse spoilage!
+    st.players[0].goods = { corn: 2, indigo: 2, sugar: 0, tobacco: 2, coffee: 0 };
+    st.players[2].goods = { corn: 1, indigo: 0, sugar: 0, tobacco: 0, coffee: 0 };
+    st = selectRole(st, 2, 'captain', rng);
+    expect(st.phase).toBe('captain');
+    // P3 ships 1 corn on ship_4 -> 1 + 1 (Captain privilege) = 2 VP!
+    const p3Opts = getLegalShipments(st, 2);
+    st = shipGoodsInCaptain(st, 2, 'corn', p3Opts[0].target, rng);
+    expect(st.players[2].vpChips).toBe(2);
+
+    // P1 ships 2 corn onto same ship_4 (2 + 1 Harbor = 3 VP)
+    const ship4Id = st.cargoShips[0].id;
+    st = shipGoodsInCaptain(st, 0, 'corn', ship4Id, rng);
+    expect(st.players[0].vpChips).toBe(3);
+
+    // P1 ships 2 indigo via Wharf (2 + 1 Harbor = 3 VP)
+    st = shipGoodsInCaptain(st, 0, 'indigo', 'wharf', rng);
+    expect(st.players[0].vpChips).toBe(6);
+
+    // P1 ships 2 tobacco onto ship_5 (2 + 1 Harbor = 3 VP)
+    const ship5Id = st.cargoShips[1].id;
+    st = shipGoodsInCaptain(st, 0, 'tobacco', ship5Id, rng);
+    expect(st.players[0].vpChips).toBe(9);
+    expect(st.phase).toBe('select_role'); // all shipped cleanly!
+
+    // Test Spoilage Storage explicitly when player has leftover barrels
+    st.players[0].goods = { corn: 0, indigo: 3, sugar: 2, tobacco: 0, coffee: 0 };
+    // Fill all ships so nobody can ship!
+    st.cargoShips.forEach((s) => {
+      s.good = 'coffee';
+      s.count = s.capacity;
+    });
+    st.players[0].buildings = st.players[0].buildings.filter((b) => b.buildingId !== 'wharf');
+    st = selectRole(st, 1, 'captain', rng);
+    expect(st.captainMeta?.inStorageSubphase).toBe(true);
+    // Keep all 3 indigo in Small Warehouse + 1 sugar in Windrose -> 1 sugar spoils!
+    st = resolveCaptainStorage(st, 0, ['indigo'], 'sugar', rng);
+    expect(st.players[0].goods.indigo).toBe(3);
+    expect(st.players[0].goods.sugar).toBe(1);
+  });
+
+  it('scores all 5 Large Violet Buildings accurately and completes full AI games without stalling', () => {
+    const rng = makeRng(99);
+    const st = createPuertoRicoGame(
+      { players: [{ name: 'Bot 1', isAi: true }, { name: 'Bot 2', isAi: true }, { name: 'Bot 3', isAi: true }] },
+      rng
+    );
+
+    // Verify large building scoring math on P1
+    const p = st.players[0];
+    p.vpChips = 13; // Customs House: floor(13/4) = 3
+    p.sanJuanColonists = 2;
+    p.island = Array.from({ length: 11 }, (_, i) => ({
+      uid: `t_${i}`,
+      kind: 'corn' as const,
+      colonists: 1 as const,
+    })); // Residence (11 tiles) = 6 VP
+    p.buildings = [
+      { uid: 'b1', buildingId: 'small_indigo_plant', colonists: 1 }, // 1 VP, Guild Hall +1
+      { uid: 'b2', buildingId: 'indigo_plant', colonists: 2 }, // 2 VP, Guild Hall +2
+      { uid: 'b3', buildingId: 'guild_hall', colonists: 1 }, // 4 VP (+3)
+      { uid: 'b4', buildingId: 'residence', colonists: 1 }, // 4 VP (+6)
+      { uid: 'b5', buildingId: 'fortress', colonists: 1 }, // 4 VP
+      { uid: 'b6', buildingId: 'customs_house', colonists: 1 }, // 4 VP (+3)
+      { uid: 'b7', buildingId: 'city_hall', colonists: 1 }, // 4 VP (+5 violet buildings!)
+    ];
+    // Total colonists = 2 (SJ) + 11 (island) + 8 (buildings) = 21 -> Fortress: floor(21/3) = 7!
+    const scores = computeScores(st);
+    const p1Score = scores.find((s) => s.playerIndex === 0)!;
+    expect(p1Score.vpChips).toBe(13);
+    expect(p1Score.buildingVp).toBe(23);
+    expect(p1Score.largeBuildingBonusVp).toBe(3 + 6 + 7 + 3 + 5); // 24
+    expect(p1Score.totalVp).toBe(60);
+
+    // Simulate a complete 3-AI game end-to-end!
+    let sim = createPuertoRicoGame(
+      { players: [{ name: 'AI 1', isAi: true }, { name: 'AI 2', isAi: true }, { name: 'AI 3', isAi: true }] },
+      makeRng(123)
+    );
+    let safety = 0;
+    while (sim.phase !== 'game_over' && safety < 2500) {
+      const next = runAiStep(sim, rng);
+      expect(next).not.toBe(sim); // AI must always make progress!
+      sim = next;
+      safety += 1;
+    }
+    expect(sim.phase).toBe('game_over');
+    expect(sim.finalScores).not.toBeNull();
+    expect(sim.winnerIndices.length).toBeGreaterThanOrEqual(1);
+  });
+});

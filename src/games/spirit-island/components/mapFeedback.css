@@ -1,0 +1,84 @@
+.si-map-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.si-tone-presence { --si-effect: #96eed5; }
+.si-tone-dahan { --si-effect: #f3cb8d; }
+.si-tone-blight { --si-effect: #ff8b9c; }
+.si-tone-defend { --si-effect: #79ebf4; }
+.si-tone-invader { --si-effect: #ffe0a0; }
+.si-tone-damage { --si-effect: #ffb495; }
+.si-tone-wilds { --si-effect: #a4ea82; }
+.si-tone-disease { --si-effect: #e3aeff; }
+
+.si-land-wash {
+  fill: var(--si-effect);
+  fill-opacity: .12;
+  stroke: var(--si-effect);
+  stroke-width: 2.3;
+  stroke-linejoin: round;
+  animation: si-wash 2.4s ease-out both;
+}
+
+.si-piece-ring, .si-hit-rays {
+  stroke: var(--si-effect);
+  stroke-width: 2;
+  fill: none;
+  transform-origin: 0 0;
+  animation: si-ripple .78s cubic-bezier(.16,.55,.18,1) both;
+}
+.si-hit-rays { stroke-width: 2.6; stroke-linecap: round; }
+.si-change-label { animation: si-label 2.4s ease both; }
+.si-change-label rect { fill: #10232b; stroke: var(--si-effect); stroke-width: 1; }
+.si-change-label text { font: 700 9.5px system-ui, sans-serif; fill: #fff9e9; }
+.si-change-label text.si-change-secondary { font-size: 8.6px; fill: #dfebe8; }
+.si-map-route { animation: si-trail-fade 2.4s ease both; }
+.si-route-shadow, .si-route-line { fill: none; stroke-linecap: round; }
+.si-route-shadow { stroke: #1a292c; stroke-width: 4.8; opacity: .75; }
+.si-route-line {
+  stroke: #ffedbf;
+  stroke-width: 2.5;
+  stroke-dasharray: 1;
+  animation: si-trace .54s ease-out both;
+}
+.si-route-piece {
+  stroke: #3b3030;
+  stroke-width: 1.4;
+  animation: si-journey .68s ease-in-out both;
+}
+
+@keyframes si-wash {
+  0% { opacity: 0; }
+  14%, 65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes si-ripple {
+  0% { opacity: 0; transform: scale(.65); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+@keyframes si-label {
+  0% { opacity: 0; transform: translateY(4px); }
+  8%, 82% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-2px); }
+}
+@keyframes si-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes si-journey {
+  0% { opacity: 0; transform: translate(0, 0); }
+  14% { opacity: 1; }
+  84% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--travel-x), var(--travel-y)); }
+}
+@keyframes si-trail-fade { 0%, 65% { opacity: 1; } 100% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .si-map-feedback *, .si-island-table .land-valid-target { animation: none; }
+  .si-piece-ring, .si-hit-rays, .si-route-piece { display: none; }
+}
+

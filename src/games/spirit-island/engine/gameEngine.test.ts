@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { workshopCardArt } from '../workshopArt';
 import {
   addBlightToLand,
   addFear,
@@ -230,22 +231,16 @@ describe('Spirit Island Game Engine', () => {
     expect(afterCascade.phase).toBe('game_over');
   });
 
-  it('includes the full official Basegame card catalog with verified SICK artwork URLs', () => {
-    expect(SPIRIT_LIST).toHaveLength(6);
-    expect(Object.keys(UNIQUE_POWERS)).toHaveLength(24);
+  it('provides local Workshop illustrations for every playable card', () => {
+    expect(SPIRIT_LIST).toHaveLength(7);
+    expect(Object.keys(UNIQUE_POWERS)).toHaveLength(28);
     expect(Object.keys(MINOR_POWERS)).toHaveLength(36);
     expect(Object.keys(MAJOR_POWERS)).toHaveLength(22);
     expect(Object.keys(FEAR_CARDS)).toHaveLength(15);
     expect(Object.keys(BLIGHT_CARDS)).toHaveLength(2);
 
-    for (const card of Object.values(ALL_POWERS)) {
-      expect(card.imageUrl).toMatch(/^https:\/\/sick\.oberien\.de\/imgs\/powers\/.+\.webp$/);
-    }
-    for (const card of Object.values(FEAR_CARDS)) {
-      expect(card.imageUrl).toMatch(/^https:\/\/sick\.oberien\.de\/imgs\/fears\/.+\.webp$/);
-    }
-    for (const card of Object.values(BLIGHT_CARDS)) {
-      expect(card.imageUrl).toMatch(/^https:\/\/sick\.oberien\.de\/imgs\/blights\/.+\.webp$/);
+    for (const card of [...Object.values(ALL_POWERS), ...Object.values(FEAR_CARDS), ...Object.values(BLIGHT_CARDS)]) {
+      expect(workshopCardArt(card.name), card.name).toMatch(/^\/assets\/spirit-island\/workshop\/[a-f0-9]+\.webp$/);
     }
   });
 

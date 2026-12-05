@@ -10,6 +10,8 @@ import {
   MovableTokenType,
 } from '../engine/types';
 import { ElementIcon } from './ElementIcon';
+import { TableDialog } from './TableDialog';
+import { workshopMediaUrl } from '../workshopArt';
 import { PowerCardView } from './PowerCardView';
 
 interface MapActionBannerProps {
@@ -54,7 +56,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             {player.name}: Place 1 Presence (Range {p.range})
           </div>
           <div className="map-action-banner-sub">
-            Choose a track, then click any glowing cyan land on the map.
+            Choose a track, then select a highlighted land.
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -93,7 +95,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
           </div>
           <div className="map-action-banner-sub">
             {p.validLandIds.length > 0
-              ? `Click any glowing golden land (${p.targetDef.targetDescription}).`
+              ? `Select a highlighted land (${p.targetDef.targetDescription}).`
               : 'No valid target lands in range!'}
           </div>
         </div>
@@ -158,6 +160,15 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
         </div>
       </div>
     );
+  }
+
+  if (p.type === 'prussia_land_rush') {
+    return <div className="map-action-banner si-land-rush" role="status">
+      <div>
+        <div className="map-action-banner-title">Land Rush · Board {p.boardId}</div>
+        <div className="map-action-banner-sub">Choose a highlighted land without a Town. Add one Town there before the Invaders explore.</div>
+      </div>
+    </div>;
   }
 
   if (p.type === 'choose_fear_land') {
@@ -323,7 +334,7 @@ interface PendingActionModalProps {
   onAutoDamage: () => void;
   onChooseRepeatCard: (cardId: string) => void;
   onSkipRepeat: () => void;
-  onZoomCard?: (cardId: string) => void;
+  onZoomCard?: (cardId: string, choices: string[]) => void;
 }
 
 export const PendingActionModal: React.FC<PendingActionModalProps> = ({
@@ -350,51 +361,22 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   if (p.type === 'gain_power_deck') {
     const player = getPlayer(state, p.playerId);
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 520 }}>
-          <h2 className="modal-title">Gain a Power Card</h2>
-          <p className="modal-subtitle">
-            {player.name} ({SPIRITS[player.spiritId].name}): Choose which Power Deck to draw 4 cards from and keep 1.
-          </p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <button
-              type="button"
-              className="dash-card-panel"
-              style={{
-                padding: 16,
-                textAlign: 'left',
-                borderColor: 'rgba(56, 189, 248, 0.5)',
-              }}
-              onClick={() => onChoosePowerDeck('minor')}
-            >
-              <div className="font-display" style={{ fontSize: 16, color: '#7dd3fc', marginBottom: 6 }}>
-                Minor Power
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                Low Energy cost (0–1), great for triggering Innate elements and flexible utility. Keep 1 of 4.
-              </div>
-            </button>
-            <button
-              type="button"
-              className="dash-card-panel"
-              style={{
-                padding: 16,
-                textAlign: 'left',
-                borderColor: 'rgba(192, 132, 252, 0.55)',
-                background: 'rgba(45, 31, 61, 0.7)',
-              }}
-              onClick={() => onChoosePowerDeck('major')}
-            >
-              <div className="font-display" style={{ fontSize: 16, color: '#d8b4fe', marginBottom: 6 }}>
-                Major Power
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                Game-changing high-cost powers (3–6) with Elemental Thresholds. You must <strong>Forget 1 Power Card</strong>.
-              </div>
-            </button>
-          </div>
+      <TableDialog key={p.type} label="Gain a Power Card" maxWidth={520}>
+        <h2 className="modal-title">Gain a Power Card</h2>
+        <p className="modal-subtitle">
+          Choose a deck for {SPIRITS[player.spiritId].name}.
+        </p>
+        <div className="si-deck-choices">
+          <button type="button" onClick={() => onChoosePowerDeck('minor')}>
+            <img alt="" src={workshopMediaUrl('48d7b7bf')} />
+            <strong>Minor Power</strong><span>Draw four and keep one.</span>
+          </button>
+          <button type="button" onClick={() => onChoosePowerDeck('major')}>
+            <img alt="" src={workshopMediaUrl('15d52583')} />
+            <strong>Major Power</strong><span>Draw four, keep one, then forget a power.</span>
+          </button>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -402,27 +384,25 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   if (p.type === 'gain_power_draft') {
     const player = getPlayer(state, p.playerId);
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card">
-          <h2 className="modal-title">
-            Choose 1 {p.deck === 'major' ? 'Major' : 'Minor'} Power
-          </h2>
-          <p className="modal-subtitle">
-            {player.name}: Pick 1 card to add to your hand. The other 3 will be discarded.
-          </p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-            {p.options.map((cid) => (
-              <PowerCardView
-                key={cid}
-                card={ALL_POWERS[cid]}
-                actionLabel="Click to Take"
-                onClick={() => onDraftPowerCard(cid)}
-                onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
-              />
-            ))}
-          </div>
+      <TableDialog key={p.type} label={p.deck === 'major' ? 'Choose 1 Major Power' : 'Choose 1 Minor Power'}>
+        <h2 className="modal-title">
+          Choose 1 {p.deck === 'major' ? 'Major' : 'Minor'} Power
+        </h2>
+        <p className="modal-subtitle">
+          {player.name}: Pick 1 card to add to your hand. The other 3 will be discarded.
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {p.options.map((cid) => (
+            <PowerCardView
+              key={cid}
+              card={ALL_POWERS[cid]}
+              actionLabel="Take card"
+              onClick={() => onDraftPowerCard(cid)}
+              onZoom={onZoomCard ? () => onZoomCard(cid, p.options) : undefined}
+            />
+          ))}
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -431,23 +411,21 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
     const player = getPlayer(state, p.playerId);
     const forgettable = [...player.hand, ...player.discard, ...player.played];
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card">
-          <h2 className="modal-title">Forget a Power Card</h2>
-          <p className="modal-subtitle">{p.reason}</p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-            {forgettable.map((cid) => (
-              <PowerCardView
-                key={cid}
-                card={ALL_POWERS[cid]}
-                actionLabel="Click to Forget"
-                onClick={() => onForgetPowerCard(cid)}
-                onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
-              />
-            ))}
-          </div>
+      <TableDialog key={p.type} label="Forget a Power Card">
+        <h2 className="modal-title">Forget a Power Card</h2>
+        <p className="modal-subtitle">{p.reason}</p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {forgettable.map((cid) => (
+            <PowerCardView
+              key={cid}
+              card={ALL_POWERS[cid]}
+              actionLabel="Forget card"
+              onClick={() => onForgetPowerCard(cid)}
+              onZoom={onZoomCard ? () => onZoomCard(cid, forgettable) : undefined}
+            />
+          ))}
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -455,25 +433,23 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   if (p.type === 'reclaim_one') {
     const player = getPlayer(state, p.playerId);
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card">
-          <h2 className="modal-title">Reclaim 1 Power Card</h2>
-          <p className="modal-subtitle">
-            {player.name}: Choose 1 card from your Discard pile to return to your Hand.
-          </p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-            {player.discard.map((cid) => (
-              <PowerCardView
-                key={cid}
-                card={ALL_POWERS[cid]}
-                actionLabel="Click to Reclaim"
-                onClick={() => onSelectReclaimOne(cid)}
-                onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
-              />
-            ))}
-          </div>
+      <TableDialog key={p.type} label="Reclaim 1 Power Card">
+        <h2 className="modal-title">Reclaim 1 Power Card</h2>
+        <p className="modal-subtitle">
+          {player.name}: Choose 1 card from your Discard pile to return to your Hand.
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {player.discard.map((cid) => (
+            <PowerCardView
+              key={cid}
+              card={ALL_POWERS[cid]}
+              actionLabel="Reclaim card"
+              onClick={() => onSelectReclaimOne(cid)}
+              onZoom={onZoomCard ? () => onZoomCard(cid, player.discard) : undefined}
+            />
+          ))}
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -481,120 +457,115 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   if (p.type === 'target_power' && p.targetDef.targetType !== 'land') {
     const caster = getPlayer(state, p.playerId);
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 480 }}>
-          <h2 className="modal-title">{p.powerName}</h2>
-          <p className="modal-subtitle">
-            {caster.name}: Choose which Spirit to target.
-          </p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {p.validPlayerIds.map((pid) => {
-              const tgt = getPlayer(state, pid);
-              const sp = SPIRITS[tgt.spiritId];
-              return (
-                <button
-                  key={pid}
-                  type="button"
-                  className="growth-btn"
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px' }}
-                  onClick={() => onConfirmSpiritTarget(pid)}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      className="spirit-dot"
-                      style={{ background: tgt.color, color: tgt.color }}
-                    />
-                    <strong>{tgt.name}</strong>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                      ({sp.name})
-                    </span>
+      <TableDialog key={p.type} label={p.powerName} maxWidth={480} onDismiss={onCancelTarget}>
+        <h2 className="modal-title">{p.powerName}</h2>
+        <p className="modal-subtitle">
+          {caster.name}: Choose which Spirit to target.
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {p.validPlayerIds.map((pid) => {
+            const tgt = getPlayer(state, pid);
+            const sp = SPIRITS[tgt.spiritId];
+            return (
+              <button
+                key={pid}
+                type="button"
+                className="growth-btn"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px' }}
+                onClick={() => onConfirmSpiritTarget(pid)}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span
+                    className="spirit-dot"
+                    style={{ background: tgt.color, color: tgt.color }}
+                  />
+                  <strong>{tgt.name}</strong>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                    ({sp.name})
                   </span>
-                  <span style={{ fontSize: 12, color: '#fde68a' }}>
-                    {tgt.energy} ⚡ • {tgt.played.length} Played
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ marginTop: 12, textAlign: 'right' }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelTarget}>
-              Cancel
-            </button>
-          </div>
+                </span>
+                <span style={{ fontSize: 12, color: '#fde68a' }}>
+                  {tgt.energy} ⚡ • {tgt.played.length} Played
+                </span>
+              </button>
+            );
+          })}
         </div>
-      </div>
+        <div style={{ marginTop: 12, textAlign: 'right' }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onCancelTarget}>
+            Cancel
+          </button>
+        </div>
+      </TableDialog>
     );
   }
 
   // 6. Choose Option (OR powers)
   if (p.type === 'choose_option') {
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 480 }}>
-          <h2 className="modal-title">{p.title}</h2>
-          <p className="modal-subtitle">{p.description}</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {p.options.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className="growth-btn"
-                style={{ padding: '12px 14px' }}
-                onClick={() => onChooseOption(opt.id)}
-              >
-                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--gold-bright)' }}>
-                  {opt.label}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  {opt.detail}
-                </div>
-              </button>
-            ))}
-          </div>
+      <TableDialog key={p.type} label={p.title} maxWidth={480}>
+        <h2 className="modal-title">{p.title}</h2>
+        <p className="modal-subtitle">{p.description}</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {p.options.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className="growth-btn"
+              style={{ padding: '12px 14px' }}
+              onClick={() => onChooseOption(opt.id)}
+            >
+              <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--gold-bright)' }}>
+                {opt.label}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                {opt.detail}
+              </div>
+            </button>
+          ))}
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   // 7. Choose Elements (Elemental Boon)
   if (p.type === 'choose_elements') {
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 480 }}>
-          <h2 className="modal-title">{p.title}</h2>
-          <p className="modal-subtitle">
-            Selected {p.chosen.length} / {p.count} different Elements:
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-            {ALL_ELEMENTS.map((el) => {
-              const selected = p.chosen.includes(el);
-              return (
-                <button
-                  key={el}
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{
-                    borderColor: selected ? 'var(--gold)' : undefined,
-                    background: selected ? 'rgba(232, 193, 112, 0.2)' : undefined,
-                  }}
-                  onClick={() => onToggleElement(el)}
-                >
-                  <ElementIcon element={el} size={16} showLabel />
-                </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%' }}
-            disabled={p.chosen.length !== p.count}
-            onClick={onConfirmElements}
-          >
-            <Sparkles size={14} /> Confirm Elements
-          </button>
+      <TableDialog key={p.type} label={p.title} maxWidth={480}>
+        <h2 className="modal-title">{p.title}</h2>
+        <p className="modal-subtitle">
+          Selected {p.chosen.length} / {p.count} different Elements:
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+          {ALL_ELEMENTS.map((el) => {
+            const selected = p.chosen.includes(el);
+            return (
+              <button
+                key={el}
+                type="button"
+                aria-pressed={selected}
+                className="btn btn-ghost"
+                style={{
+                  borderColor: selected ? 'var(--gold)' : undefined,
+                  background: selected ? 'rgba(232, 193, 112, 0.2)' : undefined,
+                }}
+                onClick={() => onToggleElement(el)}
+              >
+                <ElementIcon element={el} size={16} showLabel />
+              </button>
+            );
+          })}
         </div>
-      </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: '100%' }}
+          disabled={p.chosen.length !== p.count}
+          onClick={onConfirmElements}
+        >
+          <Sparkles size={14} /> Confirm Elements
+        </button>
+      </TableDialog>
     );
   }
 
@@ -603,66 +574,64 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
     const land = state.lands[p.landId];
     if (!land) return null;
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 480 }}>
-          <h2 className="modal-title">{p.title}</h2>
-          <p className="modal-subtitle">
-            Distribute <strong style={{ color: '#fde68a' }}>{p.remainingDamage}</strong> remaining Damage in <strong>{p.landId}</strong> (Total {p.totalDamage}):
-          </p>
+      <TableDialog key={p.type} label={p.title} maxWidth={480}>
+        <h2 className="modal-title">{p.title}</h2>
+        <p className="modal-subtitle">
+          Distribute <strong style={{ color: '#fde68a' }}>{p.remainingDamage}</strong> remaining Damage in <strong>{p.landId}</strong> (Total {p.totalDamage}):
+        </p>
 
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: '100%', marginBottom: 12 }}
-            onClick={onAutoDamage}
-          >
-            <Wand2 size={14} /> Auto-Optimize Damage (Best Kills)
-          </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          style={{ width: '100%', marginBottom: 12 }}
+          onClick={onAutoDamage}
+        >
+          <Wand2 size={14} /> Assign damage automatically
+        </button>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            {land.invaders.map((u) => {
-              const maxHp = invaderMaxHp(u.type);
-              const left = maxHp - u.damage;
-              return (
-                <div
-                  key={u.id}
-                  className="dash-card-panel"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div>
-                    <strong style={{ textTransform: 'capitalize' }}>{u.type}</strong>
-                    <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 8 }}>
-                      HP: {left}/{maxHp}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          {land.invaders.map((u) => {
+            const maxHp = invaderMaxHp(u.type);
+            const left = maxHp - u.damage;
+            return (
+              <div
+                key={u.id}
+                className="dash-card-panel"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div>
+                  <strong style={{ textTransform: 'capitalize' }}>{u.type}</strong>
+                  <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 8 }}>
+                    HP: {left}/{maxHp}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    onClick={() => onAssignDamage(u.id, 1)}
+                  >
+                    -1 HP
+                  </button>
+                  {left > 1 && p.remainingDamage >= left && (
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => onAssignDamage(u.id, 1)}
+                      className="btn btn-primary btn-sm"
+                      onClick={() => onAssignDamage(u.id, left)}
                     >
-                      -1 HP
+                      Destroy ({left} Dmg)
                     </button>
-                    {left > 1 && p.remainingDamage >= left && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => onAssignDamage(u.id, left)}
-                      >
-                        Destroy ({left} Dmg)
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            );
+          })}
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -673,36 +642,34 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
       (cid) => ALL_POWERS[cid] && ALL_POWERS[cid].cost <= p.maxCost
     );
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card">
-          <h2 className="modal-title">{p.title}</h2>
-          <p className="modal-subtitle">
-            Repeats remaining: {p.remainingRepeats}. Choose a played Power Card to unlock an extra use this turn.
+      <TableDialog key={p.type} label={p.title}>
+        <h2 className="modal-title">{p.title}</h2>
+        <p className="modal-subtitle">
+          Repeats remaining: {p.remainingRepeats}. Choose a played Power Card to unlock an extra use this turn.
+        </p>
+        {eligible.length === 0 ? (
+          <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+            No eligible played Power Cards of cost {p.maxCost} or less.
           </p>
-          {eligible.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              No eligible played Power Cards of cost {p.maxCost} or less.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-              {eligible.map((cid) => (
-                <PowerCardView
-                  key={cid}
-                  card={ALL_POWERS[cid]}
-                  actionLabel="Grant Repeat"
-                  onClick={() => onChooseRepeatCard(cid)}
-                  onZoom={onZoomCard ? () => onZoomCard(cid) : undefined}
-                />
-              ))}
-            </div>
-          )}
-          <div style={{ marginTop: 14, textAlign: 'right' }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onSkipRepeat}>
-              Done / Skip
-            </button>
+        ) : (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {eligible.map((cid) => (
+              <PowerCardView
+                key={cid}
+                card={ALL_POWERS[cid]}
+                actionLabel="Grant Repeat"
+                onClick={() => onChooseRepeatCard(cid)}
+                onZoom={onZoomCard ? () => onZoomCard(cid, eligible) : undefined}
+              />
+            ))}
           </div>
+        )}
+        <div style={{ marginTop: 14, textAlign: 'right' }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onSkipRepeat}>
+            Done / Skip
+          </button>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 

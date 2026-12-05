@@ -25,6 +25,7 @@ export interface LobbyState {
 
 export interface ActiveRoomSummary {
   roomId: string;
+  instanceId: string;
   gameType: GameType;
   phase: 'lobby' | 'playing';
   version: number;
@@ -37,6 +38,7 @@ export interface ActiveRoomSummary {
 
 export interface RoomSyncPayload<TState = unknown> {
   roomId: string;
+  instanceId: string;
   gameType: GameType;
   phase: 'lobby' | 'playing';
   version: number;
@@ -98,17 +100,36 @@ export function getClientId(): string {
   return id;
 }
 
-export async function fetchActiveRooms(
+export async function fetchActiveRoomsOrThrow(
   gameType?: GameType
 ): Promise<ActiveRoomSummary[]> {
+  const qs = gameType ? `?gameType=${encodeURIComponent(gameType)}` : '';
+  const res = await fetch(`/api/rooms${qs}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error('Could not refresh the room list.');
+  const data = (await res.json()) as { rooms: ActiveRoomSummary[] };
+  if (!Array.isArray(data.rooms)) throw new Error('Could not read the room list.');
+  return data.rooms;
+}
+
+export async function fetchActiveRooms(gameType?: GameType): Promise<ActiveRoomSummary[]> {
   try {
-    const qs = gameType ? `?gameType=${encodeURIComponent(gameType)}` : '';
-    const res = await fetch(`/api/rooms${qs}`, { cache: 'no-store' });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { rooms?: ActiveRoomSummary[] };
-    return data.rooms ?? [];
+    return await fetchActiveRoomsOrThrow(gameType);
   } catch {
     return [];
+  }
+}
+
+export async function deleteOfflineRoom(room: ActiveRoomSummary): Promise<{ error?: string }> {
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(room.roomId)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ instanceId: room.instanceId, baseVersion: room.version }),
+    });
+    const result = await res.json();
+    return res.ok && result.deleted ? {} : { error: result.error || 'Could not delete this room.' };
+  } catch {
+    return { error: 'Could not confirm deletion. Refresh the room list and check again.' };
   }
 }
 
@@ -236,7 +257,7 @@ export function updateLobbyMember<TState = unknown>(
 export function updateLobbySettings<TState = unknown>(
   roomId: string,
   clientId: string,
-  useBlightedIslandCard: boolean,
+  useBlightedIslandCard?: boolean,
   terrainId?: string,
   settings?: Record<string, unknown>
 ) {
@@ -284,25 +305,72 @@ export function claimSeatInGame<TState = unknown>(
   });
 }
 
-export async function pushRoomState<TState = unknown>(
+interface MoveResult<TState> {
+  snapshot?: RoomSyncPayload<TState>;
+  error?: string;
+}
+
+export type CanReplayMove<TState> = (original: TState, current: TState) => boolean;
+
+export async function pushRoomState<TState>(
   roomId: string,
   state: TState,
-  clientId: string
-): Promise<{ version: number; connectedClients: number } | null> {
+  clientId: string,
+  base: Pick<RoomSyncPayload<TState>, 'instanceId' | 'version'>,
+  signal?: AbortSignal
+): Promise<MoveResult<TState>> {
   try {
     const res = await fetch(
       `/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}/state`,
       {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state, clientId }),
+        body: JSON.stringify({ state, clientId, instanceId: base.instanceId, baseVersion: base.version }),
       }
     );
-    if (!res.ok) return null;
-    return (await res.json()) as { version: number; connectedClients: number };
+    if (res.ok) return { snapshot: (await res.json()) as RoomSyncPayload<TState> };
+    const reply = await res.json();
+    return {
+      error: reply.error || 'Could not save the move.',
+      snapshot: res.status === 409 ? reply.snapshot : undefined,
+    };
   } catch {
-    return null;
+    return { error: 'Could not confirm the move. Check the board after reconnecting.' };
   }
+}
+
+/** Re-run only independent choices, using the authoritative board and the same seat. */
+export async function commitRoomMove<TState>(
+  original: RoomSyncPayload<TState>,
+  clientId: string,
+  update: (state: TState) => TState,
+  canReplay?: CanReplayMove<TState>,
+  signal?: AbortSignal
+): Promise<MoveResult<TState>> {
+  const seat = Object.keys(original.seatOwners).find(id => original.seatOwners[id] === clientId);
+  if (!seat || original.phase !== 'playing' || original.state === null) {
+    return { error: 'Claim a seat in this match before making a move.' };
+  }
+  const conflict = 'The board changed before this move was saved. Check the board and try your move again.';
+  let base = original;
+  // Bound retries if other players keep changing the board.
+  for (let attempt = 0; attempt < 4 && base.state !== null; attempt++) {
+    const next = update(base.state);
+    if (next === base.state) return base === original ? {} : { snapshot: base, error: conflict };
+    const result = await pushRoomState(base.roomId, next, clientId, base, signal);
+    if (!result.error || !result.snapshot) return result;
+    const current = result.snapshot;
+    if (current.roomId !== original.roomId || current.instanceId !== original.instanceId) {
+      return { error: 'This table has closed. Return to the hub to choose a room.' };
+    }
+    if (current.phase !== 'playing' || current.state === null || current.seatOwners[seat] !== clientId
+        || !canReplay?.(original.state, current.state)) {
+      return { snapshot: current, error: conflict };
+    }
+    base = current;
+  }
+  return { snapshot: base, error: conflict };
 }
 
 export function subscribeToRoom<TState = unknown>(
@@ -311,10 +379,12 @@ export function subscribeToRoom<TState = unknown>(
     onSync: (payload: RoomSyncPayload<TState>) => void;
     onPresence: (connectedClients: number) => void;
     onStatusChange: (connected: boolean) => void;
-  }
+  },
+  instanceId?: string
 ): () => void {
   const code = sanitizeRoomCode(roomId);
-  const es = new EventSource(`/api/rooms/${encodeURIComponent(code)}/events`);
+  const query = instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : '';
+  const es = new EventSource(`/api/rooms/${encodeURIComponent(code)}/events${query}`);
 
   es.onopen = () => {
     callbacks.onStatusChange(true);

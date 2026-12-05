@@ -1,389 +1,244 @@
-import React from 'react';
-import { FastForward, Play, Shield, Swords } from 'lucide-react';
 import {
-  getEffectiveDefend,
-  invaderAttack,
-  invaderMaxHp,
-  isSacredSite,
-  landMatchesInvaderCard,
-} from '../engine/coreOps';
+  ArrowRight, Castle, ChevronDown, CircleDot, FastForward, Footprints,
+  MapPin, Play, ScrollText, Shield, Ship, Sprout, Star, Swords, Zap,
+} from 'lucide-react';
+import { getEffectiveDefend, invaderAttack, invaderMaxHp, isSacredSite, landMatchesInvaderCard } from '../engine/coreOps';
+import { getPowerAvailability } from '../engine/gameEngine';
 import { BLIGHT_CARDS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
-import { GameState } from '../engine/types';
+import type { GameState, InvaderSubPhase, LandState, PendingInteraction } from '../engine/types';
 import { TERRAIN_META } from './ElementIcon';
+import { IslandResources, InvaderTrack } from './IslandTrack';
+import './turnHud.css';
 
 interface LandInspectorProps {
   state: GameState;
+  controlledPlayerId?: string | null;
   onStepInvader: () => void;
   onAutoRunInvader: () => void;
   onAdvancePowers: () => void;
+  onInspectBlightCard?: () => void;
+  onInspectLastFearCard?: () => void;
 }
 
-const INVADER_STEP_LABELS: Record<string, { title: string; btn: string }> = {
-  blighted_island: {
-    title: '1. Blighted Island Effect',
-    btn: 'Check Blighted Island',
-  },
-  fear: {
-    title: '2. Earned Fear Cards',
-    btn: 'Resolve Fear Cards',
-  },
-  ravage: {
-    title: '3. Invaders Ravage',
-    btn: 'Execute Ravage',
-  },
-  build: {
-    title: '4. Invaders Build',
-    btn: 'Execute Build',
-  },
-  explore: {
-    title: '5. Invaders Explore',
-    btn: 'Reveal & Explore',
-  },
-  advance: {
-    title: '6. Advance Invader Cards',
-    btn: 'Advance & Start Slow Phase',
-  },
+const invaderSteps: Record<InvaderSubPhase, { step: number; title: string; action: string }> = {
+  blighted_island: { step: 1, title: 'Island effects', action: 'Check island' },
+  fear: { step: 2, title: 'Earned Fear', action: 'Resolve Fear' },
+  ravage: { step: 3, title: 'Ravage', action: 'Resolve Ravage' },
+  build: { step: 4, title: 'Build', action: 'Resolve Build' },
+  explore: { step: 5, title: 'Explore', action: 'Reveal & explore' },
+  advance: { step: 6, title: 'Advance the cards', action: 'Start Slow powers' },
 };
 
-export const LandInspector: React.FC<LandInspectorProps> = ({
-  state,
-  onStepInvader,
-  onAutoRunInvader,
-  onAdvancePowers,
-}) => {
-  const land = state.selectedLandId ? state.lands[state.selectedLandId] : null;
+type Guidance = [title: string, instruction: string];
 
-  const renderPhaseController = () => {
-    if (state.phase === 'fast_powers') {
-      return (
-        <div className="sidebar-section" style={{ background: 'rgba(14, 116, 144, 0.16)' }}>
-          <div className="sidebar-section-title" style={{ color: '#7dd3fc' }}>
-            <span>Fast Powers Phase</span>
-          </div>
-          <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-secondary)' }}>
-            Resolve any played <strong>Fast</strong> powers &amp; Innates across all Spirits, then proceed to the Invader Phase.
-          </p>
-          <button
-            className="btn btn-accent"
-            style={{ width: '100%' }}
-            disabled={Boolean(state.pending)}
-            onClick={onAdvancePowers}
-          >
-            <FastForward size={14} /> End Fast Powers -&gt; Invader Phase
-          </button>
-        </div>
-      );
+function pendingGuidance(action: PendingInteraction): Guidance {
+  switch (action.type) {
+    case 'place_presence': return ['Place Presence', 'Choose a track, then a highlighted land on the island.'];
+    case 'target_power': return action.targetDef.targetType === 'land'
+      ? ['Target a power', action.validLandIds.length ? `Choose a highlighted land for ${action.powerName}.` : 'No land is in range. Cancel targeting to choose another power.']
+      : ['Target a spirit', `Choose a spirit for ${action.powerName}.`];
+    case 'push_tokens': return ['Push pieces', 'Choose an adjacent destination on the island, or finish the push.'];
+    case 'gather_tokens': return ['Gather pieces', 'Choose an adjacent source on the island, or finish gathering.'];
+    case 'blight_cascade': return ['Blight cascade', `Choose an adjacent land to receive Blight from ${action.sourceLandId}.`];
+    case 'destroy_presence': return ['Remove Presence', 'Choose a highlighted land with Presence.'];
+    case 'prussia_land_rush': return ['Land Rush', `Choose a highlighted land on board ${action.boardId} for the new Town.`];
+    case 'choose_fear_land': return ['Resolve Fear', 'Choose a highlighted land for the Fear effect.'];
+    case 'assign_damage': return ['Assign damage', `Assign the remaining ${action.remainingDamage} damage in land ${action.landId}.`];
+    case 'gain_power_deck': return ['Gain a power', 'Choose the Minor or Major Power deck.'];
+    case 'gain_power_draft': return ['Choose a power', 'Choose one of the drawn Power cards.'];
+    case 'forget_power': return ['Forget a power', 'Choose a Power card to forget.'];
+    case 'reclaim_one': return ['Reclaim a power', 'Choose a discarded Power card to return to hand.'];
+    case 'choose_elements': return ['Choose elements', 'Select the elements for this power.'];
+    case 'repeat_power': return ['Repeat a power', 'Choose a Power card to repeat, or skip the repeat.'];
+    case 'choose_option': return [action.title, 'Choose an option to continue.'];
+  }
+}
+
+function invaderGuidance(state: GameState, step: InvaderSubPhase): string {
+  switch (step) {
+    case 'blighted_island': {
+      const card = state.isBlightedIsland && state.blightCardId && BLIGHT_CARDS[state.blightCardId];
+      return card ? card.name + '. ' + card.ongoingText : 'The island is healthy. Continue to earned Fear.';
     }
-
-    if (state.phase === 'slow_powers') {
-      return (
-        <div className="sidebar-section" style={{ background: 'rgba(194, 65, 12, 0.16)' }}>
-          <div className="sidebar-section-title" style={{ color: '#fdba74' }}>
-            <span>Slow Powers Phase</span>
-          </div>
-          <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-secondary)' }}>
-            Resolve any remaining <strong>Slow</strong> powers &amp; Innates, then finish Turn {state.turn}.
-          </p>
-          <button
-            className="btn btn-primary"
-            style={{ width: '100%' }}
-            disabled={Boolean(state.pending)}
-            onClick={onAdvancePowers}
-          >
-            <FastForward size={14} /> End Slow Powers -&gt; Time Passes
-          </button>
-        </div>
-      );
+    case 'fear': {
+      const count = state.earnedFearCards.length;
+      return count ? `Resolve ${count} earned Fear ${count === 1 ? 'card' : 'cards'} at the current Terror level.` : 'No earned Fear cards to resolve.';
     }
+    case 'ravage': return state.ravageCard ? `Invaders attack in lands matching ${state.ravageCard.label}.` : 'The Ravage space is empty this turn.';
+    case 'build': return state.buildCard ? `Invaders build in occupied lands matching ${state.buildCard.label}.` : 'The Build space is empty this turn.';
+    case 'explore': return state.invaderDeck.length ? 'Reveal the next card to find where Explorers arrive.' : 'The Invader deck is empty.';
+    case 'advance': return 'Slide Build to Ravage and Explore to Build.';
+  }
+}
 
-    if (state.phase === 'invader_phase' && state.invaderSubPhase) {
-      const info = INVADER_STEP_LABELS[state.invaderSubPhase];
-      return (
-        <div className="sidebar-section" style={{ background: 'rgba(185, 28, 28, 0.16)' }}>
-          <div className="sidebar-section-title" style={{ color: '#fca5a5' }}>
-            <span>Invader Phase</span>
-            <span>{info.title}</span>
-          </div>
-          {state.isBlightedIsland && state.blightCardId && (
-            <div
-              style={{
-                fontSize: 11,
-                color: '#fecdd3',
-                background: 'rgba(136,19,55,0.35)',
-                padding: '5px 7px',
-                borderRadius: 5,
-                marginBottom: 8,
-              }}
-            >
-              <strong>{BLIGHT_CARDS[state.blightCardId].name}:</strong>{' '}
-              {BLIGHT_CARDS[state.blightCardId].ongoingText}
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              className="btn btn-danger"
-              style={{ flex: 1 }}
-              disabled={Boolean(state.pending)}
-              onClick={onStepInvader}
-            >
-              <Play size={13} /> {info.btn}
-            </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              disabled={Boolean(state.pending)}
-              onClick={onAutoRunInvader}
-              title="Automatically step through remaining Invader sub-phases (pauses for choices)"
-            >
-              Auto
-            </button>
-          </div>
-        </div>
-      );
+function phaseGuidance(state: GameState, controlledPlayerId?: string | null): Guidance {
+  if (state.pending) {
+    const action = state.pending;
+    if (controlledPlayerId && 'playerId' in action && action.playerId !== controlledPlayerId) {
+      const owner = state.players.find(player => player.id === action.playerId);
+      return ['Waiting for a spirit', `${owner?.name ?? 'Another player'} is resolving a choice.`];
     }
-
-    return null;
-  };
-
-  const renderLandDetails = () => {
-    if (!land) {
-      return (
-        <div className="sidebar-section inspector-box">
-          <div className="sidebar-section-title">Land Inspector</div>
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            Click any land on the Island Map to inspect its terrain, Invaders, Dahan, Presence, Defend, and Ravage forecast.
-          </p>
-        </div>
-      );
+    return pendingGuidance(action);
+  }
+  if (state.phase === 'spirit_phase') {
+    const active = state.players[state.activePlayerIndex];
+    const player = controlledPlayerId ? state.players.find(p => p.id === controlledPlayerId) : active;
+    if (!player) return ['Choose your seat', 'Select a spirit seat to join this game.'];
+    if (player.readyForNextPhase) {
+      const others = state.players.filter(p => !p.readyForNextPhase).map(p => p.name);
+      return ['Spirit ready', others.length
+        ? controlledPlayerId ? `Waiting for ${others.join(', ')} to finish planning.` : `Select ${others[0]} in the spirit panel to continue planning.`
+        : 'All spirits are ready for Fast powers.'];
     }
+    if (active?.id !== player.id) return ['Plan your turn', `Select ${player.name} in the spirit panel to continue.`];
+    if (!player.growthDone) return ['Choose growth', 'Choose a Growth option on your spirit panel.'];
+    return ['Play powers', 'Choose cards from your hand, then mark your spirit ready.'];
+  }
+  if (state.phase === 'invader_phase' && state.invaderSubPhase) {
+    return [invaderSteps[state.invaderSubPhase].title, invaderGuidance(state, state.invaderSubPhase)];
+  }
+  if (state.phase === 'fast_powers' || state.phase === 'slow_powers') {
+    const speed = state.phase === 'fast_powers' ? 'Fast' : 'Slow';
+    const available = state.players.some(p => p.played.some(id => getPowerAvailability(state, p, 'card', id).canUse)
+      || getPowerAvailability(state, p, 'innate', SPIRITS[p.spiritId].innate.id).canUse);
+    return [speed + ' powers', available ? 'Use available cards and innates on the spirit panel, or pass.' : `No more powers are available in the ${speed} phase.`];
+  }
+  if (state.phase === 'game_over') return [state.winner === 'spirits' ? 'Spirit victory' : 'Invader victory', state.winLossReason ?? 'The game has ended.'];
+  return ['Setup', 'Prepare the island and choose your spirits.'];
+}
 
-    const meta = TERRAIN_META[land.terrain];
-    const defend = getEffectiveDefend(state, land);
-    const rawAttack = land.invaders.reduce(
-      (sum, u) => sum + invaderAttack(u.type),
-      0
-    );
-    const netDamage = Math.max(0, rawAttack - defend);
-    const isRavaging =
-      landMatchesInvaderCard(land, state.ravageCard) &&
-      !land.skipInvaderActions &&
-      land.invaders.length > 0;
-    const isBuilding =
-      landMatchesInvaderCard(land, state.buildCard) &&
-      !land.skipInvaderActions &&
-      land.invaders.length > 0;
-
-    return (
-      <div className="sidebar-section inspector-box">
-        <div className="sidebar-section-title">
-          <span>
-            Land {land.id} • {meta.label}
-          </span>
-          <span style={{ color: land.isCoastal ? '#38bdf8' : 'var(--text-muted)' }}>
-            {land.isCoastal ? 'Coastal' : 'Inland'}
-          </span>
-        </div>
-
-        {/* Status pills */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
-          {defend > 0 && (
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 4,
-                background: 'rgba(14, 116, 144, 0.35)',
-                color: '#67e8f9',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <Shield size={11} /> Defend {defend}
-            </span>
-          )}
-          {land.skipInvaderActions && (
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 4,
-                background: 'rgba(126, 34, 206, 0.35)',
-                color: '#e9d5ff',
-              }}
-            >
-              Skip Invader Actions
-            </span>
-          )}
-          {land.dahanInvulnerable && (
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 4,
-                background: 'rgba(168, 85, 247, 0.3)',
-                color: '#e9d5ff',
-              }}
-            >
-              Dahan Protected
-            </span>
-          )}
-          {land.blight > 0 && (
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: 4,
-                background: 'rgba(244, 63, 94, 0.25)',
-                color: '#fda4af',
-              }}
-            >
-              Blight: {land.blight}
-            </span>
-          )}
-        </div>
-
-        {/* Ravage / Build Forecast */}
-        {isRavaging && (
-          <div
-            style={{
-              padding: '6px 8px',
-              borderRadius: 6,
-              background: 'rgba(220, 38, 38, 0.18)',
-              border: '1px solid rgba(239, 68, 68, 0.4)',
-              marginBottom: 8,
-              fontSize: 11.5,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#fca5a5' }}>
-              <Swords size={12} /> Ravage Forecast
-            </div>
-            <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
-              {rawAttack} Atk − {defend} Def = <strong>{netDamage} Net Dmg</strong>
-              {netDamage >= 2 ? ' -> Adds Blight!' : ' -> Land safe!'}
-              {land.dahan > 0 && (
-                <div>
-                  Dahan surviving:{' '}
-                  <strong>
-                    {land.dahanInvulnerable
-                      ? land.dahan
-                      : Math.max(0, land.dahan - Math.floor(netDamage / 2))}
-                  </strong>{' '}
-                  (Counter:{' '}
-                  {(land.dahanInvulnerable
-                    ? land.dahan
-                    : Math.max(0, land.dahan - Math.floor(netDamage / 2))) * 2}{' '}
-                  Dmg)
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {isBuilding && (
-          <div
-            style={{
-              padding: '5px 8px',
-              borderRadius: 6,
-              background: 'rgba(217, 119, 6, 0.16)',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              marginBottom: 8,
-              fontSize: 11.5,
-              color: '#fde68a',
-            }}
-          >
-            Scheduled to <strong>Build</strong> this turn.
-          </div>
-        )}
-
-        {/* Units breakdown */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 12 }}>
-          <div className="dash-card-panel">
-            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-              INVADERS ({land.invaders.length})
-            </div>
-            {land.invaders.length === 0 ? (
-              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>None</span>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {land.invaders.map((u) => (
-                  <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                    <span style={{ textTransform: 'capitalize' }}>{u.type}</span>
-                    <span style={{ color: u.damage > 0 ? '#f87171' : 'var(--text-muted)' }}>
-                      {invaderMaxHp(u.type) - u.damage}/{invaderMaxHp(u.type)} HP
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="dash-card-panel">
-            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-              INHABITANTS
-            </div>
-            <div style={{ fontSize: 11.5, marginBottom: 4 }}>
-              Dahan: <strong style={{ color: '#e5b271' }}>{land.dahan}</strong>
-            </div>
-            {state.players.map((p) => {
-              const cnt = land.presence[p.id] ?? 0;
-              if (cnt === 0) return null;
-              const sacred = isSacredSite(p, land);
-              return (
-                <div
-                  key={p.id}
-                  style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, marginTop: 2 }}
-                >
-                  <span
-                    className="spirit-dot"
-                    style={{ background: p.color, color: p.color }}
-                  />
-                  <span>
-                    {p.name}: <strong>{cnt}</strong>
-                    {sacred && (
-                      <span style={{ color: '#fde047', marginLeft: 3 }} title="Sacred Site">
-                        ★
-                      </span>
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div style={{ marginTop: 7, fontSize: 11, color: 'var(--text-muted)' }}>
-          Adjacent: {land.adjacentLandIds.join(', ')}
-        </div>
-      </div>
-    );
-  };
-
+function PhaseController({ state, controlledPlayerId, onStepInvader, onAutoRunInvader, onAdvancePowers }: LandInspectorProps) {
+  const [title, text] = phaseGuidance(state, controlledPlayerId);
+  const Icon = state.phase === 'fast_powers' ? Zap : state.phase === 'slow_powers' ? Footprints : state.phase === 'invader_phase' ? Ship : Sprout;
+  const invaderStep = state.phase === 'invader_phase' && state.invaderSubPhase ? invaderSteps[state.invaderSubPhase] : null;
+  const powers = state.phase === 'fast_powers' || state.phase === 'slow_powers';
   return (
-    <aside className="right-sidebar">
-      {renderPhaseController()}
-      {renderLandDetails()}
-
-      <div className="log-box">
-        <div className="sidebar-section-title">
-          <span>Chronicle</span>
-          <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-            {state.log.length} events
-          </span>
-        </div>
-        <div className="log-list">
-          {state.log.map((entry) => (
-            <div key={entry.id} className={`log-item cat-${entry.category}`}>
-              <span style={{ opacity: 0.6, marginRight: 5 }}>T{entry.turn}</span>
-              {entry.message}
-            </div>
-          ))}
-        </div>
+    <section className="si-phase-controller" aria-label="Phase action">
+      <div className="si-guide-heading">
+        <span className="si-guide-icon"><Icon size={16} aria-hidden="true" /></span>
+        <h2>{title}</h2>
+        {invaderStep && !state.pending && <span className="si-step-count" aria-label={`Invader step ${invaderStep.step} of 6`}>{invaderStep.step} / 6</span>}
       </div>
+      <p aria-live="polite">{text}</p>
+      {powers && (
+        <button type="button" className="si-advance-action" disabled={!!state.pending} onClick={onAdvancePowers}>
+          {state.phase === 'fast_powers' ? 'Start Invader phase' : `Finish turn ${state.turn}`} <ArrowRight size={15} />
+        </button>
+      )}
+      {invaderStep && (
+        <div className="si-invader-actions">
+          <button type="button" className="si-advance-action" disabled={!!state.pending} onClick={onStepInvader}>
+            <Play size={13} /> {invaderStep.action}
+          </button>
+          <button type="button" className="si-auto-action" disabled={!!state.pending} onClick={onAutoRunInvader}
+            title="Resolve the remaining Invader steps. Pauses for choices." aria-label="Auto-run Invader steps">
+            <FastForward size={13} /> Auto
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LandContent({ land, state }: { land: LandState; state: GameState }) {
+  const { terrain, invaders } = land;
+  const defend = getEffectiveDefend(state, land);
+  const attack = invaders.reduce((total, unit) => total + invaderAttack(unit.type), 0);
+  const damage = Math.max(0, attack - defend);
+  const survivors = land.dahanInvulnerable ? land.dahan : Math.max(0, land.dahan - Math.floor(damage / 2));
+  const counter = 2 * (land.dahanStrikeSimultaneous ? land.dahan : survivors);
+  const nextStep = state.phase === 'invader_phase' && state.invaderSubPhase ? invaderSteps[state.invaderSubPhase].step : 0;
+  const nextTurn = state.phase === 'slow_powers';
+  const invadersAct = invaders.length > 0 && (nextTurn || !land.skipInvaderActions) && !state.winner;
+  const ravaging = invadersAct && nextStep <= invaderSteps.ravage.step && landMatchesInvaderCard(land, state.ravageCard);
+  const building = invadersAct && nextStep <= invaderSteps.build.step && landMatchesInvaderCard(land, state.buildCard);
+  const presences = state.players.filter(player => (land.presence[player.id] ?? 0) > 0);
+  return (
+    <div className="si-land-content">
+      <div className="si-land-facts">
+        <span>{land.isCoastal ? 'Coastal' : 'Inland'} {TERRAIN_META[terrain].label}</span>
+        <span>{land.dahan} Dahan{land.dahan > 0 && land.dahanDamage > 0 && ` (${land.dahanDamage} damage)`}</span>
+        <span>{land.blight} Blight</span>
+        {defend > 0 && <span><Shield size={12} /> Defend {defend}</span>}
+        {(land.wilds ?? 0) > 0 && <span className="si-wilds" title="Remove one Wilds to prevent the next Explore here.">Wilds ×{land.wilds}</span>}
+        {(land.disease ?? 0) > 0 && <span className="si-disease" title="Remove one Disease to prevent the next Build here.">Disease ×{land.disease}</span>}
+        {land.skipInvaderActions && <span>Skip Invader actions</span>}
+        {land.dahanInvulnerable && <span>Dahan protected</span>}
+        {land.dahanStrikeSimultaneous && <span>Dahan strike simultaneously</span>}
+        {land.preventBlight && <span>Blight prevented</span>}
+      </div>
+      {ravaging && (
+        <div className="si-land-forecast">
+          <strong><Swords size={13} /> {nextTurn ? `Turn ${state.turn + 1} Ravage` : 'Ravage forecast'}</strong>
+          {nextTurn
+            ? <p>Current Invaders have {attack} attack. Temporary defenses expire when Time Passes.</p>
+            : <>
+              <p>{attack} attack − {defend} Defend = {damage} damage. {damage >= 2 && !land.preventBlight ? 'Adds Blight.' : 'Land avoids Blight.'}</p>
+              {land.dahan > 0 && <p>{survivors} Dahan survive. {counter} damage in return.</p>}
+            </>}
+        </div>
+      )}
+      {building && <p className="si-land-build"><Castle size={13} /> {(land.disease ?? 0) > 0 ? 'Disease will prevent this Build.' : `Invaders will Build here${nextTurn ? ' next turn' : ''}.`}</p>}
+      <h3>Invaders <span>{invaders.length}</span></h3>
+      {invaders.length > 0 && (
+        <ul className="si-land-units">
+          {invaders.map(unit => (
+            <li key={unit.id}><span>{unit.type}</span><span className={unit.damage ? 'damaged' : ''}>{invaderMaxHp(unit.type) - unit.damage}/{invaderMaxHp(unit.type)} HP</span></li>
+          ))}
+        </ul>
+      )}
+      <h3>Presence <span>{presences.reduce((sum, player) => sum + land.presence[player.id], 0)}</span></h3>
+      {presences.map(player => (
+        <div className="si-land-presence" key={player.id}>
+          <CircleDot size={12} color={player.color} aria-hidden="true" /> <span>{player.name}</span>
+          {isSacredSite(player, land) && <span className="si-sacred"><Star size={11} /> Sacred site</span>}
+          <b>{land.presence[player.id]}</b>
+        </div>
+      ))}
+      <p className="si-land-neighbors"><strong>Adjacent lands</strong> {land.adjacentLandIds.join(', ')}</p>
+    </div>
+  );
+}
+
+function LandDetails({ state }: { state: GameState }) {
+  const land = state.selectedLandId ? state.lands[state.selectedLandId] : null;
+  return (
+    <details className="si-rail-fold" id="si-land-details" key={land?.id ?? 'none'} open={Boolean(land)}>
+      <summary>
+        <MapPin size={15} aria-hidden="true" />
+        <strong>{land ? `Land ${land.id}` : 'Land inspector'}</strong>
+        {land && <small>{TERRAIN_META[land.terrain].label}</small>}
+        <ChevronDown size={13} className="si-fold-chevron" aria-hidden="true" />
+      </summary>
+      {land
+        ? <LandContent land={land} state={state} />
+        : <p className="si-empty-land">Select a land on the island to see its pieces, neighbors and Invader forecast.</p>}
+    </details>
+  );
+}
+
+function Chronicle({ state }: { state: GameState }) {
+  return (
+    <details className="si-rail-fold si-chronicle">
+      <summary><ScrollText size={15} aria-hidden="true" /><strong>Chronicle</strong><small>{state.log.length} {state.log.length === 1 ? 'event' : 'events'}</small><ChevronDown size={13} className="si-fold-chevron" aria-hidden="true" /></summary>
+      <ol className="si-turn-log">
+        {state.log.map((entry, index) => (
+          <li key={entry.id + '-' + index} className={`si-log-${entry.category}`}><span>Turn {entry.turn}</span> {entry.message}</li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+export function LandInspector(props: LandInspectorProps) {
+  const { state, onInspectBlightCard, onInspectLastFearCard } = props;
+  return (
+    <aside className="right-sidebar si-island-rail" aria-label="Island controls">
+      <IslandResources state={state} onInspectBlightCard={onInspectBlightCard} onInspectLastFearCard={onInspectLastFearCard} />
+      <InvaderTrack state={state} />
+      <PhaseController {...props} />
+      <div className="si-rail-details"><LandDetails state={state} /><Chronicle state={state} /></div>
     </aside>
   );
-};
+}

@@ -1,0 +1,497 @@
+import React from 'react';
+import {
+  Coins,
+  Crosshair,
+  Heart,
+  Shield,
+  Sparkles,
+  Star,
+  Swords,
+  Zap,
+} from 'lucide-react';
+import { getBaseDef, getCardDef } from './data';
+import type {
+  ActiveBaseState,
+  BaseDef,
+  CardAffiliation,
+  CardDef,
+  CardInstance,
+  Faction,
+} from './types';
+
+export const FactionEmblem: React.FC<{ affiliation: CardAffiliation; size?: number }> = ({
+  affiliation,
+  size = 16,
+}) => {
+  if (affiliation === 'empire') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="sw-emblem sw-emblem-empire">
+        <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+        {[0, 60, 120, 180, 240, 300].map((deg) => (
+          <line
+            key={deg}
+            x1="12"
+            y1="5.2"
+            x2="12"
+            y2="8.2"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            transform={`rotate(${deg} 12 12)`}
+          />
+        ))}
+      </svg>
+    );
+  }
+  if (affiliation === 'rebel') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="sw-emblem sw-emblem-rebel">
+        <path
+          d="M12 3.2L14 8.4L12 7.2L10 8.4L12 3.2Z M5.5 7.5C4.2 10.6 4.6 15.2 8.2 18.2C10.1 19.8 11.4 20.5 12 20.8C12.6 20.5 13.9 19.8 15.8 18.2C19.4 15.2 19.8 10.6 18.5 7.5C17.8 11.2 15.7 13.9 13.3 14.3L12 10.6L10.7 14.3C8.3 13.9 6.2 11.2 5.5 7.5Z"
+          fill="currentColor"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="sw-emblem sw-emblem-neutral">
+      <polygon
+        points="12,2.5 20.5,12 12,21.5 3.5,12"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <circle cx="12" cy="12" r="3" fill="currentColor" />
+    </svg>
+  );
+};
+
+export const PlanetOrb: React.FC<{ base: BaseDef; size?: number }> = ({ base, size = 44 }) => (
+  <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="sw-planet-orb">
+    <defs>
+      <radialGradient id={`planet-${base.id}`} cx="32%" cy="28%" r="72%">
+        <stop offset="0%" stopColor={base.planetSecondary} />
+        <stop offset="55%" stopColor={base.planetColor} />
+        <stop offset="100%" stopColor="#090d16" />
+      </radialGradient>
+    </defs>
+    <circle cx="24" cy="24" r="20" fill={`url(#planet-${base.id})`} />
+    {base.id === 'base-death-star' ? (
+      <>
+        <line x1="4" y1="24" x2="44" y2="24" stroke="rgba(15,23,42,0.7)" strokeWidth="1.8" />
+        <circle cx="18" cy="16" r="5" fill="rgba(15,23,42,0.55)" stroke="#4ade80" strokeWidth="1.1" />
+        <circle cx="18" cy="16" r="1.6" fill="#4ade80" />
+      </>
+    ) : (
+      <ellipse
+        cx="24"
+        cy="25"
+        rx="22"
+        ry="5.5"
+        fill="none"
+        stroke={base.planetSecondary}
+        strokeOpacity="0.32"
+        strokeWidth="1.4"
+        transform="rotate(-14 24 25)"
+      />
+    )}
+    <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="1" />
+  </svg>
+);
+
+export interface ForceTrackBarProps {
+  forceTrack: number;
+  activeFaction: Faction;
+}
+
+export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({ forceTrack, activeFaction }) => {
+  const nodes = [-3, -2, -1, 0, 1, 2, 3];
+  const ownerLabel =
+    forceTrack < 0
+      ? `Empire holds the Force${forceTrack === -3 ? ' (+1 Res/turn)' : ''}`
+      : forceTrack > 0
+      ? `Rebels hold the Force${forceTrack === 3 ? ' (+1 Res/turn)' : ''}`
+      : 'Force is Balanced';
+
+  return (
+    <div className="sw-force-bar">
+      <div className="sw-force-side sw-force-side-empire">
+        <FactionEmblem affiliation="empire" size={16} />
+        <span>EMPIRE</span>
+        <span className={`sw-force-bonus-tag ${forceTrack === -3 ? 'active' : ''}`}>+1 RES</span>
+      </div>
+
+      <div className="sw-force-track" role="img" aria-label={`Balance of the Force: ${ownerLabel}`}>
+        <div className="sw-force-rail">
+          <div
+            className="sw-force-rail-fill-empire"
+            style={{ width: `${forceTrack < 0 ? (Math.abs(forceTrack) / 3) * 50 : 0}%` }}
+          />
+          <div
+            className="sw-force-rail-fill-rebel"
+            style={{ width: `${forceTrack > 0 ? (forceTrack / 3) * 50 : 0}%` }}
+          />
+        </div>
+        {nodes.map((n) => {
+          const isCurrent = forceTrack === n;
+          const sideClass = n < 0 ? 'node-empire' : n > 0 ? 'node-rebel' : 'node-neutral';
+          const isEdge = n === -3 || n === 3;
+          return (
+            <div
+              key={n}
+              className={`sw-force-node ${sideClass} ${isEdge ? 'node-edge' : ''} ${
+                isCurrent ? 'node-current' : ''
+              }`}
+              title={
+                n === -3
+                  ? 'Empire Max Force (+1 Res at start of turn)'
+                  : n === 3
+                  ? 'Rebel Max Force (+1 Res at start of turn)'
+                  : n === 0
+                  ? 'Balanced (Neither side holds the Force)'
+                  : n < 0
+                  ? `Empire Force ${Math.abs(n)}`
+                  : `Rebel Force ${n}`
+              }
+            >
+              {isCurrent ? <Sparkles size={13} /> : isEdge ? '+1' : n === 0 ? '0' : Math.abs(n)}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="sw-force-side sw-force-side-rebel">
+        <span className={`sw-force-bonus-tag ${forceTrack === 3 ? 'active' : ''}`}>+1 RES</span>
+        <span>REBELS</span>
+        <FactionEmblem affiliation="rebel" size={16} />
+      </div>
+
+      <div
+        className={`sw-force-status-pill ${
+          forceTrack < 0 ? 'is-empire' : forceTrack > 0 ? 'is-rebel' : 'is-neutral'
+        } ${
+          (activeFaction === 'empire' && forceTrack < 0) ||
+          (activeFaction === 'rebel' && forceTrack > 0)
+            ? 'is-active-holder'
+            : ''
+        }`}
+      >
+        <Sparkles size={12} />
+        <span>{ownerLabel}</span>
+      </div>
+    </div>
+  );
+};
+
+export interface DeckCardViewProps {
+  def?: CardDef;
+  instance?: CardInstance;
+  variant: 'galaxy' | 'hand' | 'play' | 'ship' | 'enemy-ship' | 'compact';
+  effectiveCost?: number;
+  effectiveAttack?: number;
+  selected?: boolean;
+  canBuy?: boolean;
+  canAttackRow?: boolean;
+  canAttackShip?: boolean;
+  attackVerb?: string;
+  abilityLabel?: string;
+  abilityEnabled?: boolean;
+  abilityReason?: string;
+  dimmed?: boolean;
+  onClick?: () => void;
+  onBuy?: () => void;
+  onAttackRow?: () => void;
+  onActivateAbility?: () => void;
+  onInspect?: (def: CardDef, instance?: CardInstance) => void;
+}
+
+export const DeckCardView: React.FC<DeckCardViewProps> = ({
+  def: explicitDef,
+  instance,
+  variant,
+  effectiveCost,
+  effectiveAttack,
+  selected = false,
+  canBuy = false,
+  canAttackRow = false,
+  canAttackShip = false,
+  attackVerb = 'Target',
+  abilityLabel,
+  abilityEnabled = false,
+  abilityReason,
+  dimmed = false,
+  onClick,
+  onBuy,
+  onAttackRow,
+  onActivateAbility,
+  onInspect,
+}) => {
+  const def = explicitDef ?? (instance ? getCardDef(instance.defId) : null);
+  if (!def) return null;
+
+  const displayCost = effectiveCost ?? def.cost;
+  const isDiscounted = displayCost < def.cost;
+  const displayAttack = effectiveAttack ?? def.attack + (instance?.bonusAttack ?? 0);
+  const isShip = def.type === 'capital-ship';
+  const shipHp = def.hp ?? 0;
+  const shipDmg = instance?.damage ?? 0;
+  const shipRemHp = Math.max(0, shipHp - shipDmg);
+
+  const classes = [
+    'sw-card',
+    `sw-card-${variant}`,
+    `sw-aff-${def.affiliation}`,
+    isShip ? 'sw-card-is-ship' : '',
+    selected ? 'sw-card-selected' : '',
+    instance?.attacked ? 'sw-card-exhausted' : '',
+    dimmed ? 'sw-card-dimmed' : '',
+    onClick ? 'sw-card-clickable' : '',
+    canAttackShip ? 'sw-card-targetable' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div
+      className={classes}
+      onClick={onClick}
+      onMouseEnter={() => onInspect?.(def, instance)}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+    >
+      <div className="sw-card-top">
+        <div className="sw-card-title-wrap">
+          <FactionEmblem affiliation={def.affiliation} size={14} />
+          <span className="sw-card-name" title={def.name}>
+            {def.unique && <Star size={11} className="sw-unique-star" />}
+            {def.name}
+          </span>
+        </div>
+        {def.cost > 0 && (
+          <span
+            className={`sw-cost-orb ${isDiscounted ? 'discounted' : ''}`}
+            title={isDiscounted ? `Discounted from ${def.cost}` : `Cost ${def.cost}`}
+          >
+            {displayCost}
+          </span>
+        )}
+      </div>
+
+      <div className="sw-card-subrow">
+        <span className="sw-card-type">{isShip ? 'Capital Ship' : def.traits.slice(0, 2).join(' · ')}</span>
+        {instance?.attacked && <span className="sw-card-spent-tag">ATTACKED</span>}
+        {selected && !instance?.attacked && <span className="sw-card-selected-tag">COMMITTED</span>}
+      </div>
+
+      <div className="sw-card-stats">
+        {displayAttack > 0 && (
+          <span className={`sw-stat sw-stat-atk ${displayAttack > def.attack ? 'buffed' : ''}`}>
+            <Swords size={11} /> {displayAttack}
+          </span>
+        )}
+        {def.resources > 0 && (
+          <span className="sw-stat sw-stat-res">
+            <Coins size={11} /> {def.resources}
+          </span>
+        )}
+        {def.force > 0 && (
+          <span className="sw-stat sw-stat-force">
+            <Sparkles size={11} /> {def.force}
+          </span>
+        )}
+        {isShip && (
+          <span className="sw-stat sw-stat-hp">
+            <Shield size={11} /> {instance ? `${shipRemHp}/${shipHp}` : shipHp}
+          </span>
+        )}
+      </div>
+
+      {isShip && instance && (
+        <div className="sw-hp-bar-wrap">
+          <div
+            className="sw-hp-bar-fill"
+            style={{ width: `${Math.max(0, (shipRemHp / Math.max(1, shipHp)) * 100)}%` }}
+          />
+        </div>
+      )}
+
+      {variant !== 'compact' && <div className="sw-card-ability">{def.abilityText}</div>}
+
+      {variant === 'galaxy' && def.targetValue !== undefined && def.reward && (
+        <div className="sw-card-bounty-strip">
+          <span className="sw-bounty-target">
+            <Crosshair size={11} /> {def.targetValue}
+          </span>
+          <span className="sw-bounty-reward">{def.reward.summary}</span>
+        </div>
+      )}
+
+      {(onBuy || onAttackRow || (abilityLabel && onActivateAbility)) && (
+        <div className="sw-card-actions" onClick={(e) => e.stopPropagation()}>
+          {onBuy && (
+            <button
+              type="button"
+              className="btn btn-sm sw-btn-buy"
+              disabled={!canBuy}
+              onClick={onBuy}
+            >
+              <Coins size={11} /> Buy ({displayCost})
+            </button>
+          )}
+          {onAttackRow && (
+            <button
+              type="button"
+              className="btn btn-sm sw-btn-sabotage"
+              disabled={!canAttackRow}
+              onClick={onAttackRow}
+            >
+              <Crosshair size={11} /> {attackVerb} ({def.targetValue ?? def.cost})
+            </button>
+          )}
+          {abilityLabel && onActivateAbility && (
+            <button
+              type="button"
+              className="btn btn-sm sw-btn-ability"
+              disabled={!abilityEnabled}
+              title={abilityReason ?? abilityLabel}
+              onClick={onActivateAbility}
+            >
+              <Zap size={11} /> {abilityLabel}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export interface BaseCardViewProps {
+  baseState: ActiveBaseState | null;
+  faction: Faction;
+  playerName: string;
+  destroyedCount: number;
+  basesToWin: number;
+  isOpponent: boolean;
+  canAttackBase?: boolean;
+  attackPreview?: number;
+  shipsBlocking?: number;
+  abilityLabel?: string;
+  abilityEnabled?: boolean;
+  abilityReason?: string;
+  onAttackBase?: () => void;
+  onActivateBase?: () => void;
+  onInspectBase?: (base: BaseDef) => void;
+}
+
+export const BaseCardView: React.FC<BaseCardViewProps> = ({
+  baseState,
+  faction,
+  playerName,
+  destroyedCount,
+  basesToWin,
+  isOpponent,
+  canAttackBase = false,
+  attackPreview = 0,
+  shipsBlocking = 0,
+  abilityLabel,
+  abilityEnabled = false,
+  abilityReason,
+  onAttackBase,
+  onActivateBase,
+  onInspectBase,
+}) => {
+  const baseDef = baseState ? getBaseDef(baseState.defId) : null;
+  const remHp = baseDef && baseState ? Math.max(0, baseDef.hp - baseState.damage) : 0;
+  const hpPct = baseDef ? (remHp / baseDef.hp) * 100 : 0;
+
+  return (
+    <div
+      className={`sw-base-card sw-aff-${faction} ${isOpponent ? 'is-opponent' : 'is-self'} ${
+        canAttackBase ? 'can-attack' : ''
+      }`}
+      onMouseEnter={() => baseDef && onInspectBase?.(baseDef)}
+    >
+      <div className="sw-base-left">
+        {baseDef ? (
+          <PlanetOrb base={baseDef} size={48} />
+        ) : (
+          <div className="sw-base-destroyed-orb">💥</div>
+        )}
+        <div className="sw-base-trophies" title={`Bases destroyed: ${destroyedCount} / ${basesToWin}`}>
+          {Array.from({ length: basesToWin }).map((_, i) => (
+            <span key={i} className={`sw-trophy-pip ${i < destroyedCount ? 'lost' : ''}`} />
+          ))}
+        </div>
+      </div>
+
+      <div className="sw-base-body">
+        <div className="sw-base-header">
+          <div className="sw-base-title-group">
+            <FactionEmblem affiliation={faction} size={15} />
+            <strong>{baseDef ? baseDef.name : 'Base Destroyed'}</strong>
+            <span className="sw-base-owner">{playerName}</span>
+          </div>
+          {baseDef && (
+            <span className="sw-base-hp-badge">
+              <Heart size={12} /> {remHp} / {baseDef.hp}
+            </span>
+          )}
+        </div>
+
+        {baseDef ? (
+          <>
+            <div className="sw-hp-bar-wrap sw-base-hp-bar">
+              <div
+                className={`sw-hp-bar-fill ${hpPct <= 35 ? 'critical' : ''}`}
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+            <p className="sw-base-ability-text">{baseDef.abilityText}</p>
+          </>
+        ) : (
+          <p className="sw-base-ability-text">
+            Awaiting next Base deployment at the start of {playerName}&apos;s turn.
+          </p>
+        )}
+
+        <div className="sw-base-actions">
+          {isOpponent && onAttackBase && baseDef && (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={!canAttackBase}
+              onClick={onAttackBase}
+            >
+              <Swords size={12} />{' '}
+              {shipsBlocking > 0
+                ? `Strike Fleet & Base (${attackPreview} Atk)`
+                : `Attack Base (${attackPreview} Atk)`}
+            </button>
+          )}
+          {!isOpponent && abilityLabel && onActivateBase && (
+            <button
+              type="button"
+              className="btn btn-sm sw-btn-ability"
+              disabled={!abilityEnabled}
+              title={abilityReason ?? abilityLabel}
+              onClick={onActivateBase}
+            >
+              <Zap size={12} /> {abilityLabel}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

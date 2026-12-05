@@ -23,13 +23,16 @@ export type TerrainType = 'jungle' | 'mountain' | 'sands' | 'wetlands';
 
 export type BoardId = 'A' | 'B' | 'C' | 'D';
 
+export type PrussiaLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
 export type SpiritId =
   | 'lightning'
   | 'river'
   | 'earth'
   | 'shadows'
   | 'thunderspeaker'
-  | 'green';
+  | 'green'
+  | 'eyes';
 
 export type PowerSpeed = 'fast' | 'slow';
 
@@ -104,6 +107,8 @@ export interface LandState {
   dahan: number;
   dahanDamage: number;
   blight: number;
+  wilds?: number;
+  disease?: number;
   presence: Record<string, number>; // playerId -> count
   defend: number;
   skipInvaderActions: boolean;
@@ -136,6 +141,7 @@ export interface PowerTargetDef {
   targetType: TargetType;
   range: number; // -1 for spirit/any
   fromSacredSite?: boolean;
+  fromTerrain?: TerrainType;
   landFilter?: LandFilterType;
   targetDescription: string;
 }
@@ -143,6 +149,7 @@ export interface PowerTargetDef {
 export interface ElementThreshold {
   elements: Partial<Record<ElementType, number>>;
   description: string;
+  repeatPower?: boolean;
 }
 
 export interface PowerCardDef {
@@ -285,6 +292,7 @@ export type PendingInteraction =
       useShadowsReach: boolean;
       canUseShadowsReach: boolean;
       isRepeat?: boolean;
+      isThresholdRepeat?: boolean;
       markSlowAsFast?: boolean;
     }
   | {
@@ -295,7 +303,7 @@ export type PendingInteraction =
       landId?: string;
       options: { id: string; label: string; detail: string }[];
       callbackTag: string;
-      callbackData?: Record<string, unknown>;
+      relatedPlayerId?: string;
     }
   | {
       type: 'choose_elements';
@@ -350,6 +358,11 @@ export type PendingInteraction =
       remainingPlayerIds: string[];
     }
   | {
+      type: 'prussia_land_rush';
+      boardId: BoardId;
+      validLandIds: string[];
+    }
+  | {
       type: 'choose_fear_land';
       fearCardId: string;
       terrorLevel: 1 | 2 | 3;
@@ -385,9 +398,13 @@ export interface SetupPlayerConfig {
 export interface GameConfig {
   players: SetupPlayerConfig[];
   useBlightedIslandCard: boolean;
+  useBranchAndClawPowers?: boolean;
+  prussiaLevel?: PrussiaLevel | null;
 }
 
 export interface GameState {
+  useBranchAndClawPowers?: boolean;
+  prussiaLevel?: PrussiaLevel | null;
   turn: number;
   phase: GamePhase;
   invaderSubPhase: InvaderSubPhase | null;

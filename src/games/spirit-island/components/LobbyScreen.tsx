@@ -12,6 +12,9 @@ import {
 } from 'lucide-react';
 import { LobbyState } from '../../../hub/lanSync';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
+import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
+import { SpiritPortrait } from './SpiritPortrait';
+import { WorkshopButton } from './WorkshopButton';
 import { BoardId, SpiritId } from '../engine/types';
 
 interface LobbyScreenProps {
@@ -27,6 +30,7 @@ interface LobbyScreenProps {
     ready?: boolean;
   }) => void;
   onToggleBlightedCard: (enabled: boolean) => void;
+  onMatchOptions: (patch: Partial<SpiritMatchOptions>) => void;
   onStartGame: () => void;
   onLeaveLobby: () => void;
 }
@@ -41,6 +45,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   errorMsg,
   onUpdateMe,
   onToggleBlightedCard,
+  onMatchOptions,
   onStartGame,
   onLeaveLobby,
 }) => {
@@ -64,13 +69,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   return (
-    <div className="setup-screen">
+    <div className="setup-screen si-preparation si-network-lobby">
       <div className="setup-container">
         <div className="setup-hero" style={{ marginBottom: 18 }}>
-          <h1 style={{ fontSize: 32 }}>CHARACTER SELECT LOBBY</h1>
+          <h1 style={{ fontSize: 32 }}>Choose your spirit</h1>
           <p>
-            Choose your Spirit below. Each player will <strong>only control their own Spirit</strong> once the game begins.
+            Choose a spirit and a starting board, then ready up with the other players.
           </p>
+          <WorkshopButton />
         </div>
 
         {/* Room Header Bar */}
@@ -193,6 +199,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             )}
           </div>
 
+          <MatchOptions value={readMatchOptions(lobby.settings)} onChange={isHost ? onMatchOptions : undefined} />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
             {lobby.members.map((m) => {
               const isMe = m.clientId === clientId;
@@ -329,7 +336,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   opacity: takenByOther ? 0.58 : 1,
                 }}
               >
-                <div>
+                <div className="si-spirit-heading">
+                  <SpiritPortrait id={spirit.id} />
+                  <div>
                   <div
                     className="font-display"
                     style={{ fontSize: 16, fontWeight: 700, color: spirit.color }}
@@ -338,6 +347,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                     {spirit.subtitle}
+                  </div>
                   </div>
                 </div>
 

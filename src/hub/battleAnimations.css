@@ -1,0 +1,525 @@
+/* === REUSABLE BOARD GAME HUB BATTLE & ACTION ANIMATIONS === */
+/* Importable by any game via src/hub/BattleEffects.tsx or src/hub/animations.ts */
+
+/* 1. Card / Action Tile Animations */
+@keyframes hubFxCardReveal {
+  0% {
+    opacity: 0.25;
+    transform: perspective(720px) rotateY(76deg) scale(0.86) translateY(-10px);
+    filter: brightness(1.45);
+  }
+  58% {
+    opacity: 1;
+    transform: perspective(720px) rotateY(-8deg) scale(1.06) translateY(-4px);
+    filter: brightness(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(720px) rotateY(0deg) scale(1) translateY(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes hubFxCardShake {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  14% {
+    transform: translate3d(-5px, -5px, 0) scale(1.07) rotate(-2.8deg);
+  }
+  28% {
+    transform: translate3d(6px, -7px, 0) scale(1.08) rotate(2.8deg);
+  }
+  42% {
+    transform: translate3d(-6px, -6px, 0) scale(1.08) rotate(-2.4deg);
+  }
+  56% {
+    transform: translate3d(5px, -6px, 0) scale(1.07) rotate(2.1deg);
+  }
+  72% {
+    transform: translate3d(-3px, -4px, 0) scale(1.05) rotate(-1.2deg);
+  }
+  88% {
+    transform: translate3d(2px, -2px, 0) scale(1.03) rotate(0.6deg);
+  }
+  100% {
+    transform: translate3d(0, -2px, 0) scale(1.03) rotate(0deg);
+  }
+}
+
+@keyframes hubFxCardLungeRight {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(-12px, -3px, 0) scale(1.04) rotate(-5deg);
+  }
+  44% {
+    transform: translate3d(34px, -9px, 0) scale(1.11) rotate(6.5deg);
+  }
+  60% {
+    transform: translate3d(24px, -6px, 0) scale(1.07) rotate(3deg);
+  }
+  76% {
+    transform: translate3d(-4px, -2px, 0) scale(1.02) rotate(-1.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.02) rotate(0deg);
+  }
+}
+
+@keyframes hubFxCardLungeLeft {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(12px, -3px, 0) scale(1.04) rotate(5deg);
+  }
+  44% {
+    transform: translate3d(-34px, -9px, 0) scale(1.11) rotate(-6.5deg);
+  }
+  60% {
+    transform: translate3d(-24px, -6px, 0) scale(1.07) rotate(-3deg);
+  }
+  76% {
+    transform: translate3d(4px, -2px, 0) scale(1.02) rotate(1.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1.02) rotate(0deg);
+  }
+}
+
+@keyframes hubFxCardBlock {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  24% {
+    transform: translate3d(0, -6px, 0) scale(1.09);
+  }
+  48% {
+    transform: translate3d(-3px, -4px, 0) scale(1.05);
+  }
+  66% {
+    transform: translate3d(3px, -5px, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(0, -2px, 0) scale(1.03);
+  }
+}
+
+@keyframes hubFxCardCancel {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: saturate(1);
+  }
+  20% {
+    transform: translate3d(-8px, 2px, 0) rotate(-4deg) scale(0.96);
+    filter: saturate(0.25) brightness(0.75);
+  }
+  42% {
+    transform: translate3d(8px, -2px, 0) rotate(4deg) scale(0.95);
+    filter: saturate(0.2) brightness(0.7);
+  }
+  66% {
+    transform: translate3d(-5px, 1px, 0) rotate(-2deg) scale(0.96);
+    filter: saturate(0.25) brightness(0.78);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.97);
+    filter: saturate(0.35) brightness(0.82);
+  }
+}
+
+@keyframes hubFxCardBuff {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  35% {
+    transform: translate3d(0, -9px, 0) scale(1.07);
+  }
+  70% {
+    transform: translate3d(0, -5px, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(0, -2px, 0) scale(1.02);
+  }
+}
+
+/* 2. Target Fighter / Unit Panel Animations */
+@keyframes hubFxTargetHit {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  14% {
+    transform: translate3d(-9px, -3px, 0) rotate(-1.5deg);
+  }
+  28% {
+    transform: translate3d(9px, 3px, 0) rotate(1.5deg);
+  }
+  44% {
+    transform: translate3d(-7px, -2px, 0) rotate(-1deg);
+  }
+  62% {
+    transform: translate3d(5px, 1px, 0) rotate(0.7deg);
+  }
+  80% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes hubFxTargetBlock {
+  0% {
+    transform: scale(1);
+  }
+  28% {
+    transform: scale(1.045);
+  }
+  58% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes hubFxTargetPulse {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes hubFxTargetKo {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  18% {
+    transform: translate3d(-12px, -4px, 0) rotate(-3deg) scale(1.05);
+  }
+  38% {
+    transform: translate3d(12px, 4px, 0) rotate(3deg) scale(0.96);
+  }
+  60% {
+    transform: translate3d(-7px, 2px, 0) rotate(-2deg) scale(0.94);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+  }
+}
+
+/* 3. Visual Overlay VFX Keyframes */
+@keyframes hubFxSlashSweep {
+  0% {
+    stroke-dashoffset: 180;
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  62% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -40;
+    opacity: 0;
+  }
+}
+
+@keyframes hubFxImpactFlash {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hubFxShieldDome {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  26% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  65% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+
+@keyframes hubFxSparkBurst {
+  0% {
+    opacity: 1;
+    transform: scale(0.35) rotate(0deg);
+  }
+  55% {
+    opacity: 0.95;
+    transform: scale(1.15) rotate(22deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38) rotate(38deg);
+  }
+}
+
+@keyframes hubFxHealRise {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.7);
+  }
+  25% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.9);
+  }
+}
+
+@keyframes hubFxPowerSurge {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.8);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(1.18);
+  }
+}
+
+@keyframes hubFxFloatPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.55);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.14);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -14px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26px) scale(0.92);
+  }
+}
+
+@keyframes hubFxProjectileLR {
+  0% {
+    opacity: 0;
+    transform: translateX(-65px) scale(0.65);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(-20px) scale(1.12);
+  }
+  75% {
+    opacity: 1;
+    transform: translateX(48px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(74px) scale(0.8);
+  }
+}
+
+@keyframes hubFxProjectileRL {
+  0% {
+    opacity: 0;
+    transform: translateX(65px) scale(0.65);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(20px) scale(1.12);
+  }
+  75% {
+    opacity: 1;
+    transform: translateX(-48px) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-74px) scale(0.8);
+  }
+}
+
+@keyframes hubFxBannerIn {
+  0% {
+    opacity: 0.45;
+    transform: translateY(4px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* 4. Semantic Wrapper Classes */
+.hub-fx-card {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 13px;
+  will-change: transform, filter;
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.hub-fx-card.is-dimmed {
+  opacity: 0.62;
+  filter: saturate(0.75);
+}
+
+.hub-fx-card.anim-reveal {
+  animation: hubFxCardReveal 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hub-fx-card.anim-acting {
+  animation: hubFxCardShake 620ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  box-shadow: 0 0 0 2.5px var(--hub-fx-accent, #facc15), 0 0 26px var(--hub-fx-glow, rgba(250, 204, 21, 0.65));
+}
+
+.hub-fx-card.anim-lunge-right {
+  animation: hubFxCardLungeRight 640ms cubic-bezier(0.22, 0.9, 0.34, 1) both;
+  box-shadow: 0 0 0 2.5px #fb7185, 0 0 30px rgba(244, 63, 94, 0.72);
+  z-index: 6;
+}
+
+.hub-fx-card.anim-lunge-left {
+  animation: hubFxCardLungeLeft 640ms cubic-bezier(0.22, 0.9, 0.34, 1) both;
+  box-shadow: 0 0 0 2.5px #fb7185, 0 0 30px rgba(244, 63, 94, 0.72);
+  z-index: 6;
+}
+
+.hub-fx-card.anim-blocking {
+  animation: hubFxCardBlock 620ms ease-out both;
+  box-shadow: 0 0 0 2.5px #38bdf8, 0 0 28px rgba(56, 189, 248, 0.78);
+  z-index: 5;
+}
+
+.hub-fx-card.anim-cancelled {
+  animation: hubFxCardCancel 600ms ease-out both;
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.65);
+}
+
+.hub-fx-card.anim-buff {
+  animation: hubFxCardBuff 600ms ease-out both;
+  box-shadow: 0 0 0 2.5px var(--hub-fx-accent, #34d399), 0 0 24px var(--hub-fx-glow, rgba(52, 211, 153, 0.6));
+}
+
+.hub-fx-card-badge {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  white-space: nowrap;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  animation: hubFxBannerIn 220ms ease-out both;
+}
+
+.hub-fx-target {
+  position: relative;
+  will-change: transform;
+}
+
+.hub-fx-target.vfx-hit {
+  animation: hubFxTargetHit 560ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.hub-fx-target.vfx-direct {
+  animation: hubFxTargetHit 520ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.hub-fx-target.vfx-blocked {
+  animation: hubFxTargetBlock 540ms ease-out both;
+}
+
+.hub-fx-target.vfx-heal,
+.hub-fx-target.vfx-power,
+.hub-fx-target.vfx-special {
+  animation: hubFxTargetPulse 560ms ease-out both;
+}
+
+.hub-fx-target.vfx-ko {
+  animation: hubFxTargetKo 760ms ease-out both;
+}
+
+.hub-fx-vfx-layer {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 20;
+}
+
+.hub-fx-float-pill {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  z-index: 26;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  animation: hubFxFloatPop 920ms cubic-bezier(0.2, 0.85, 0.35, 1) forwards;
+}
+
+.hub-fx-projectile-lr {
+  animation: hubFxProjectileLR 660ms cubic-bezier(0.2, 0.85, 0.35, 1) both;
+}
+
+.hub-fx-projectile-rl {
+  animation: hubFxProjectileRL 660ms cubic-bezier(0.2, 0.85, 0.35, 1) both;
+}
+
+.hub-fx-banner-pop {
+  animation: hubFxBannerIn 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-fx-card,
+  .hub-fx-target,
+  .hub-fx-float-pill,
+  .hub-fx-projectile-lr,
+  .hub-fx-projectile-rl,
+  .hub-fx-banner-pop {
+    animation-duration: 1ms !important;
+  }
+}

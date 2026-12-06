@@ -1,4 +1,4 @@
-import { shuffleArray } from '../../hub/random';
+import { generateCryptoSeed, nextStateRandom, resolveGameSeed, shuffleArray } from '../../hub/random';
 import {
   buildMineFloors,
   CARGO_CAP_LEVELS,
@@ -95,7 +95,7 @@ function drawPlayerCards(state: DrillersState, player: DrillerPlayer, count: num
   for (let i = 0; i < count; i++) {
     if (player.deck.length === 0) {
       if (player.discard.length === 0) break;
-      player.deck = shuffleArray(player.discard);
+      player.deck = shuffleArray(player.discard, () => nextStateRandom(state));
       player.discard = [];
     }
     const top = player.deck.pop();
@@ -172,7 +172,7 @@ function buildStarterDeck(state: DrillersState): DrillerCardInstance[] {
     'start-clunker',
     'card-damage',
   ];
-  return shuffleArray(ids.map((id) => makeCard(state, id)));
+  return shuffleArray(ids.map((id) => makeCard(state, id)), () => nextStateRandom(state));
 }
 
 export interface PlayerSetupConfig {
@@ -186,9 +186,11 @@ export interface PlayerSetupConfig {
 export interface CreateDrillersOptions {
   players: PlayerSetupConfig[];
   settings?: Partial<DrillerSettings>;
+  seed?: number;
 }
 
 export function createDrillersGame(options: CreateDrillersOptions): DrillersState {
+  const seed = options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed();
   const configs = [...options.players];
   if (configs.length === 1) {
     // Solo mode automatically adds MAYDAY Corporate Bot!
@@ -213,6 +215,8 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
 
   const state: DrillersState = {
     version: 1,
+    seed,
+    rng: seed >>> 0,
     turn: 1,
     round: 1,
     activePlayerIndex: 0,
@@ -255,8 +259,8 @@ export function createDrillersGame(options: CreateDrillersOptions): DrillersStat
       if (def.tier === 'advanced') advCards.push(makeCard(state, def.id));
     }
   }
-  state.basicDeck = shuffleArray(basicCards);
-  state.advancedDeck = shuffleArray(advCards);
+  state.basicDeck = shuffleArray(basicCards, () => nextStateRandom(state));
+  state.advancedDeck = shuffleArray(advCards, () => nextStateRandom(state));
   refillShops(state);
 
   // Initialize players

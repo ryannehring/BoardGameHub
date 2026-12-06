@@ -507,7 +507,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
               </button>
             </div>
             <p className="modal-subtitle" style={{ marginTop: 0 }}>
-              Every game is a lazy-loaded module (`React.lazy`) registered in `src/games/registry.ts` that shares a unified Hub core (`lanSync`, `useRoomMoves`, `useLanRoom`, `RollingDie`, `BattleEffects`, and `random`).
+              Every game is a lazy-loaded module (`React.lazy`) registered in `src/games/registry.ts` that shares a unified Hub core (`GameMenu`, `lanSync`, `useRoomMoves`, `useLanRoom`, `RollingDie`, `BattleEffects`, and `random`).
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {GAME_REGISTRY.map((g) => (

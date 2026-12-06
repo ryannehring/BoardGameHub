@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Coins,
   Crosshair,
@@ -8,6 +8,7 @@ import {
   Star,
   Swords,
   Zap,
+  ZoomIn,
 } from 'lucide-react';
 import { getBaseDef, getCardDef } from './data';
 import type {
@@ -204,6 +205,7 @@ export interface DeckCardViewProps {
   onAttackRow?: () => void;
   onActivateAbility?: () => void;
   onInspect?: (def: CardDef, instance?: CardInstance) => void;
+  onExpand?: (def: CardDef, instance?: CardInstance) => void;
 }
 
 export const DeckCardView: React.FC<DeckCardViewProps> = ({
@@ -226,27 +228,35 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   onAttackRow,
   onActivateAbility,
   onInspect,
+  onExpand,
 }) => {
+  const [imgFailed, setImgFailed] = useState(false);
   const def = explicitDef ?? (instance ? getCardDef(instance.defId) : null);
   if (!def) return null;
 
   const displayCost = effectiveCost ?? def.cost;
   const isDiscounted = displayCost < def.cost;
   const displayAttack = effectiveAttack ?? def.attack + (instance?.bonusAttack ?? 0);
+  const isBuffed = displayAttack > def.attack;
   const isShip = def.type === 'capital-ship';
   const shipHp = def.hp ?? 0;
   const shipDmg = instance?.damage ?? 0;
   const shipRemHp = Math.max(0, shipHp - shipDmg);
+  const hasRealImg = Boolean(def.imageUrl && !imgFailed);
+
+  // If no primary onClick is passed (e.g. viewing card in Galaxy Row or Catalog), clicking the card image expands it!
+  const rootClick = onClick ?? (onExpand ? () => onExpand(def, instance) : undefined);
 
   const classes = [
     'sw-card',
     `sw-card-${variant}`,
     `sw-aff-${def.affiliation}`,
     isShip ? 'sw-card-is-ship' : '',
+    hasRealImg ? 'sw-card-has-img' : '',
     selected ? 'sw-card-selected' : '',
     instance?.attacked ? 'sw-card-exhausted' : '',
     dimmed ? 'sw-card-dimmed' : '',
-    onClick ? 'sw-card-clickable' : '',
+    rootClick ? 'sw-card-clickable' : '',
     canAttackShip ? 'sw-card-targetable' : '',
   ]
     .filter(Boolean)
@@ -255,85 +265,130 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   return (
     <div
       className={classes}
-      onClick={onClick}
+      onClick={rootClick}
+      onDoubleClick={onExpand ? () => onExpand(def, instance) : undefined}
       onMouseEnter={() => onInspect?.(def, instance)}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
+      role={rootClick ? 'button' : undefined}
+      tabIndex={rootClick ? 0 : undefined}
       onKeyDown={
-        onClick
+        rootClick
           ? (e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onClick();
+                rootClick();
               }
             }
           : undefined
       }
     >
-      <div className="sw-card-top">
-        <div className="sw-card-title-wrap">
-          <FactionEmblem affiliation={def.affiliation} size={14} />
-          <span className="sw-card-name" title={def.name}>
-            {def.unique && <Star size={11} className="sw-unique-star" />}
-            {def.name}
-          </span>
-        </div>
-        {def.cost > 0 && (
-          <span
-            className={`sw-cost-orb ${isDiscounted ? 'discounted' : ''}`}
-            title={isDiscounted ? `Discounted from ${def.cost}` : `Cost ${def.cost}`}
-          >
-            {displayCost}
-          </span>
-        )}
-      </div>
-
-      <div className="sw-card-subrow">
-        <span className="sw-card-type">{isShip ? 'Capital Ship' : def.traits.slice(0, 2).join(' · ')}</span>
-        {instance?.attacked && <span className="sw-card-spent-tag">ATTACKED</span>}
-        {selected && !instance?.attacked && <span className="sw-card-selected-tag">COMMITTED</span>}
-      </div>
-
-      <div className="sw-card-stats">
-        {displayAttack > 0 && (
-          <span className={`sw-stat sw-stat-atk ${displayAttack > def.attack ? 'buffed' : ''}`}>
-            <Swords size={11} /> {displayAttack}
-          </span>
-        )}
-        {def.resources > 0 && (
-          <span className="sw-stat sw-stat-res">
-            <Coins size={11} /> {def.resources}
-          </span>
-        )}
-        {def.force > 0 && (
-          <span className="sw-stat sw-stat-force">
-            <Sparkles size={11} /> {def.force}
-          </span>
-        )}
-        {isShip && (
-          <span className="sw-stat sw-stat-hp">
-            <Shield size={11} /> {instance ? `${shipRemHp}/${shipHp}` : shipHp}
-          </span>
-        )}
-      </div>
-
-      {isShip && instance && (
-        <div className="sw-hp-bar-wrap">
-          <div
-            className="sw-hp-bar-fill"
-            style={{ width: `${Math.max(0, (shipRemHp / Math.max(1, shipHp)) * 100)}%` }}
-          />
-        </div>
+      {/* Floating Expand / Zoom Button (like Tag Team & Spirit Island!) */}
+      {onExpand && (
+        <button
+          type="button"
+          className="sw-expand-btn"
+          title={`Expand ${def.name}`}
+          aria-label={`Expand ${def.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpand(def, instance);
+          }}
+        >
+          <ZoomIn size={13} />
+        </button>
       )}
 
-      {variant !== 'compact' && <div className="sw-card-ability">{def.abilityText}</div>}
+      {hasRealImg ? (
+        <div className={`sw-card-img-wrap ${isShip ? 'is-landscape' : 'is-portrait'}`}>
+          <img
+            src={def.imageUrl}
+            alt={def.name}
+            loading="lazy"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+            className="sw-card-face-img"
+          />
 
-      {variant === 'galaxy' && def.targetValue !== undefined && def.reward && (
-        <div className="sw-card-bounty-strip">
-          <span className="sw-bounty-target">
-            <Crosshair size={11} /> {def.targetValue}
-          </span>
-          <span className="sw-bounty-reward">{def.reward.summary}</span>
+          {/* Live dynamic badges over printed card face */}
+          <div className="sw-card-live-badges">
+            {isDiscounted && (
+              <span className="sw-live-pill pill-discount" title={`Discounted from ${def.cost}`}>
+                Cost {displayCost}
+              </span>
+            )}
+            {isBuffed && (
+              <span className="sw-live-pill pill-buff" title={`Buffed from ${def.attack} Attack`}>
+                <Swords size={10} /> {displayAttack}
+              </span>
+            )}
+            {instance?.attacked && <span className="sw-live-pill pill-spent">ATTACKED</span>}
+            {selected && !instance?.attacked && (
+              <span className="sw-live-pill pill-selected">COMMITTED</span>
+            )}
+          </div>
+
+          {/* Live Capital Ship HP bar overlay */}
+          {isShip && instance && (
+            <div className="sw-ship-live-hp">
+              <div className="sw-ship-hp-label">
+                <Shield size={10} /> {shipRemHp} / {shipHp} HP
+              </div>
+              <div className="sw-hp-bar-wrap">
+                <div
+                  className={`sw-hp-bar-fill ${shipRemHp <= Math.ceil(shipHp * 0.35) ? 'critical' : ''}`}
+                  style={{ width: `${Math.max(0, (shipRemHp / Math.max(1, shipHp)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Crisp fallback text card if image fails */
+        <div className="sw-card-fallback-body">
+          <div className="sw-card-top">
+            <div className="sw-card-title-wrap">
+              <FactionEmblem affiliation={def.affiliation} size={14} />
+              <span className="sw-card-name" title={def.name}>
+                {def.unique && <Star size={11} className="sw-unique-star" />}
+                {def.name}
+              </span>
+            </div>
+            {def.cost > 0 && (
+              <span className={`sw-cost-orb ${isDiscounted ? 'discounted' : ''}`}>
+                {displayCost}
+              </span>
+            )}
+          </div>
+
+          <div className="sw-card-subrow">
+            <span className="sw-card-type">{isShip ? 'Capital Ship' : def.traits.slice(0, 2).join(' · ')}</span>
+            {instance?.attacked && <span className="sw-card-spent-tag">ATTACKED</span>}
+            {selected && !instance?.attacked && <span className="sw-card-selected-tag">COMMITTED</span>}
+          </div>
+
+          <div className="sw-card-stats">
+            {displayAttack > 0 && (
+              <span className={`sw-stat sw-stat-atk ${isBuffed ? 'buffed' : ''}`}>
+                <Swords size={11} /> {displayAttack}
+              </span>
+            )}
+            {def.resources > 0 && (
+              <span className="sw-stat sw-stat-res">
+                <Coins size={11} /> {def.resources}
+              </span>
+            )}
+            {def.force > 0 && (
+              <span className="sw-stat sw-stat-force">
+                <Sparkles size={11} /> {def.force}
+              </span>
+            )}
+            {isShip && (
+              <span className="sw-stat sw-stat-hp">
+                <Shield size={11} /> {instance ? `${shipRemHp}/${shipHp}` : shipHp}
+              </span>
+            )}
+          </div>
+
+          {variant !== 'compact' && <div className="sw-card-ability">{def.abilityText}</div>}
         </div>
       )}
 
@@ -392,6 +447,7 @@ export interface BaseCardViewProps {
   onAttackBase?: () => void;
   onActivateBase?: () => void;
   onInspectBase?: (base: BaseDef) => void;
+  onExpandBase?: (base: BaseDef) => void;
 }
 
 export const BaseCardView: React.FC<BaseCardViewProps> = ({
@@ -410,7 +466,9 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
   onAttackBase,
   onActivateBase,
   onInspectBase,
+  onExpandBase,
 }) => {
+  const [imgFailed, setImgFailed] = useState(false);
   const baseDef = baseState ? getBaseDef(baseState.defId) : null;
   const remHp = baseDef && baseState ? Math.max(0, baseDef.hp - baseState.damage) : 0;
   const hpPct = baseDef ? (remHp / baseDef.hp) * 100 : 0;
@@ -422,9 +480,38 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
       }`}
       onMouseEnter={() => baseDef && onInspectBase?.(baseDef)}
     >
-      <div className="sw-base-left">
-        {baseDef ? (
-          <PlanetOrb base={baseDef} size={48} />
+      <div className="sw-base-visual">
+        {baseDef && baseDef.imageUrl && !imgFailed ? (
+          <div
+            className="sw-base-img-frame"
+            onClick={() => onExpandBase?.(baseDef)}
+            title={`Click to expand ${baseDef.name}`}
+          >
+            <img
+              src={baseDef.imageUrl}
+              alt={baseDef.name}
+              loading="lazy"
+              decoding="async"
+              onError={() => setImgFailed(true)}
+              className="sw-base-face-img"
+            />
+            {onExpandBase && (
+              <button
+                type="button"
+                className="sw-expand-btn"
+                title={`Expand ${baseDef.name}`}
+                aria-label={`Expand ${baseDef.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onExpandBase(baseDef);
+                }}
+              >
+                <ZoomIn size={13} />
+              </button>
+            )}
+          </div>
+        ) : baseDef ? (
+          <PlanetOrb base={baseDef} size={52} />
         ) : (
           <div className="sw-base-destroyed-orb">💥</div>
         )}
@@ -432,6 +519,9 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
           {Array.from({ length: basesToWin }).map((_, i) => (
             <span key={i} className={`sw-trophy-pip ${i < destroyedCount ? 'lost' : ''}`} />
           ))}
+          <span className="sw-trophy-text">
+            {destroyedCount}/{basesToWin}
+          </span>
         </div>
       </div>
 
@@ -440,7 +530,6 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
           <div className="sw-base-title-group">
             <FactionEmblem affiliation={faction} size={15} />
             <strong>{baseDef ? baseDef.name : 'Base Destroyed'}</strong>
-            <span className="sw-base-owner">{playerName}</span>
           </div>
           {baseDef && (
             <span className="sw-base-hp-badge">
@@ -448,6 +537,7 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
             </span>
           )}
         </div>
+        <div className="sw-base-owner-line">{playerName}</div>
 
         {baseDef ? (
           <>

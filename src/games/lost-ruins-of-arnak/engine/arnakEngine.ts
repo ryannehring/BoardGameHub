@@ -1,3 +1,4 @@
+import { generateCryptoSeed, resolveGameSeed } from '../../../hub/random';
 import { ARTIFACTS, BASIC_CARDS, ITEMS, cardDef } from '../data/cards';
 import {
   ASSISTANTS,
@@ -95,7 +96,7 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
   if (n < 1 || n > 4) throw new Error('Arnak needs 1-4 players');
   const solo = n === 1;
   const stackCount = solo ? 2 : n;
-  const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
+  const seed = opts.seed !== undefined ? resolveGameSeed(opts.seed) : generateCryptoSeed();
   const state: ArnakState = {
     version: 1,
     seed,
@@ -230,7 +231,7 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
     state.rivalTurn = true;
   }
 
-  addLog(state, null, `Round I begins. ${state.players[0].name} has the starting player marker.`);
+  addLog(state, null, `Round I begins (Seed #${seed}). ${state.players[0].name} has the starting player marker.`);
   return state;
 }
 

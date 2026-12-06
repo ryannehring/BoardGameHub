@@ -24,6 +24,9 @@ import {
   sanitizeRoomCode,
   setUrlParams,
 } from '../../hub/lanSync';
+import { SeedInputRow } from '../../hub/SeedControls';
+import { GameMenu } from '../../hub/GameMenu';
+import { resolveGameSeed } from '../../hub/random';
 import { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
@@ -105,6 +108,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     initialRoomCode ? 'lan' : 'ai'
   );
   const [totalPhases, setTotalPhases] = useState<3 | 5>(5);
+  const [seedInput, setSeedInput] = useState<string>('');
 
   // Solo vs AI setup
   const [aiOpponents, setAiOpponents] = useState<number>(1);
@@ -226,6 +230,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       stage: 'rolling',
     });
 
+    let finished = false;
     let rafId1: number | null = null;
     let rafId2: number | null = null;
     let landTimer: ReturnType<typeof setTimeout> | null = null;
@@ -235,6 +240,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       if (!deliveredGood) {
         setRoundAnim((prev) => (prev && prev.key === currentRoundKey ? { ...prev, stage: 'landed' } : prev));
         clearTimer = setTimeout(() => {
+          finished = true;
           setRoundAnim((prev) => (prev && prev.key === currentRoundKey ? null : prev));
         }, 550);
         return;
@@ -275,12 +281,16 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           prev && prev.key === currentRoundKey ? { ...prev, stage: 'landed' } : prev
         );
         clearTimer = setTimeout(() => {
+          finished = true;
           setRoundAnim((prev) => (prev && prev.key === currentRoundKey ? null : prev));
         }, 560);
       }, 660);
     }, 860);
 
     return () => {
+      if (!finished) {
+        lastAnimatedRoundKeyRef.current = null;
+      }
       clearTimeout(flyTimer);
       if (landTimer) clearTimeout(landTimer);
       if (clearTimer) clearTimeout(clearTimer);
@@ -340,7 +350,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         isAi: true,
       })),
     ];
-    const fresh = createCobGame({ players, totalPhases });
+    const fresh = createCobGame({ players, totalPhases, seed: resolveGameSeed(seedInput) });
     setGameState(fresh);
     setViewedPlayerId(fresh.players[0].id);
     setUrlParams(GAME_ID, null);
@@ -354,6 +364,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         isAi: false,
       })),
       totalPhases,
+      seed: resolveGameSeed(seedInput),
     });
     setGameState(fresh);
     setViewedPlayerId(fresh.players[0].id);
@@ -374,6 +385,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         isAi: false,
       })),
       totalPhases: phasesVal,
+      seed: resolveGameSeed(seedInput),
     });
     const owners: Record<string, string> = {};
     fresh.players.forEach((p, idx) => {
@@ -728,6 +740,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 </div>
               </div>
 
+              <div style={{ marginBottom: 14 }}>
+                <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
+              </div>
+
               <button
                 type="button"
                 className="cob-btn-burgundy"
@@ -819,6 +835,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 ))}
               </div>
 
+              <div style={{ maxWidth: 420, margin: '0 auto 14px', textAlign: 'left' }}>
+                <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
+              </div>
               <div style={{ textAlign: 'center' }}>
                 <button
                   type="button"
@@ -1046,9 +1065,6 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       {/* 1. CARVED WOOD TOP UTILITY BAR */}
       <header className="cob-wood-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="cob-btn-wood" onClick={onBackHome}>
-            <ArrowLeft size={13} /> Hub
-          </button>
           <span className="font-display" style={{ fontSize: 17, fontWeight: 800, color: '#fde9b2', letterSpacing: '0.04em' }}>
             THE CASTLES OF BURGUNDY
           </span>
@@ -1087,29 +1103,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             />
             <span>Goods → Depot {gameState.whiteDie}</span>
           </span>
-          {lan.roomId && (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: 11.5,
-                padding: '2px 8px',
-                borderRadius: 7,
-                background: 'rgba(22, 101, 52, 0.45)',
-                border: '1px solid #4ade80',
-              }}
-            >
-              {lan.connected ? <Wifi size={12} color="#86efac" /> : <WifiOff size={12} color="#fca5a5" />}
-              <strong>{lan.roomId}</strong> ({lan.clientsCount})
-              <button type="button" className="cob-btn-wood" style={{ padding: '1px 5px', fontSize: 10 }} onClick={handleCopyLink}>
-                {copiedLink ? 'Copied' : 'Share'}
-              </button>
-            </span>
-          )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {canBuyBlackMarket && hasOpenMarkets && (
             <button
               type="button"
@@ -1121,23 +1117,30 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               {buyWithSilverMode ? 'Open Markets ON (2)' : 'Knowledge #6: Buy 1–6'}
             </button>
           )}
-          <button
-            type="button"
-            className="cob-btn-brass"
-            style={{ fontSize: 12, padding: '4px 10px' }}
-            onClick={() => setShowHelp(true)}
-            title="Visual guide explaining every piece, building, knowledge tile, and scoring rule"
-          >
-            <HelpCircle size={14} /> Icon Guide
-          </button>
-          <button
-            type="button"
-            className="cob-btn-wood"
-            onClick={handleExitToSetup}
-            title="Exit to Setup"
-          >
-            <RotateCcw size={13} />
-          </button>
+          <GameMenu
+            theme="burgundy"
+            lan={
+              lan.roomId
+                ? {
+                    roomId: lan.roomId,
+                    connected: lan.connected,
+                    clientsCount: lan.clientsCount,
+                  }
+                : null
+            }
+            seed={gameState.seed}
+            actions={[
+              {
+                id: 'guide',
+                label: 'Icon & Rules Guide',
+                icon: <HelpCircle size={15} />,
+                onClick: () => setShowHelp(true),
+              },
+            ]}
+            onNewGame={handleExitToSetup}
+            newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
+            onBackHome={onBackHome}
+          />
         </div>
       </header>
       {lan.roomId && lan.error && <p role="alert" className="room-action-error">{lan.error}</p>}
@@ -1768,6 +1771,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       style={{
                         background: 'transparent',
                         border: 'none',
+                        outline: 'none',
                         padding: 0,
                         cursor: die.used || !canControlNow ? 'default' : 'pointer',
                       }}

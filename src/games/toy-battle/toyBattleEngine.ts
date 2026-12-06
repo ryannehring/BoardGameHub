@@ -1,4 +1,9 @@
-import { shuffleArray } from '../../hub/random';
+import {
+  generateCryptoSeed,
+  nextStateRandom,
+  resolveGameSeed,
+  shuffleArray,
+} from '../../hub/random';
 import { TERRAINS, TROOP_DEFS, TROOP_LIST } from './data';
 import {
   BaseNodeDef,
@@ -51,8 +56,11 @@ function buildArmyTiles(
 
 export function createToyBattleGame(
   config: ToyBattleConfig,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
+  const seed = config.seed != null ? resolveGameSeed(config.seed) : generateCryptoSeed();
+  const rngHolder = { seed, rng: seed >>> 0 };
+  const rng = customRng ?? (() => nextStateRandom(rngHolder));
   const terrain = TERRAINS[config.terrainId];
   const blueHqs = terrain.bases.filter((b) => b.hqOwner === 0).map((b) => b.id);
   const redHqs = terrain.bases.filter((b) => b.hqOwner === 1).map((b) => b.id);
@@ -102,6 +110,8 @@ export function createToyBattleGame(
   }
 
   const state: ToyBattleState = {
+    seed: rngHolder.seed,
+    rng: rngHolder.rng,
     turn: 1,
     terrainId: terrain.id,
     medalGoal: terrain.medalGoal,
@@ -517,7 +527,7 @@ export function deployTroop(
   state: ToyBattleState,
   tileId: string,
   targetBaseId: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (state.winnerIndex !== null) return state;
   if (state.pending && state.pending.type !== 'capn_extra_deploy') return state;
@@ -532,6 +542,7 @@ export function deployTroop(
   if (!validTargets.includes(targetBaseId)) return state;
 
   const next = cloneToyState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const nextPlayer = next.players[pidx];
   const nextOpp = next.players[oppIdx];
   const tileIdx = nextPlayer.rack.findIndex((t) => t.id === tileId);
@@ -682,12 +693,13 @@ export function deployTroop(
 export function resolveJumboDiscard(
   state: ToyBattleState,
   targetBaseId: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (!state.pending || state.pending.type !== 'jumbo_discard') return state;
   if (!state.pending.validTargetBaseIds.includes(targetBaseId)) return state;
 
   const next = cloneToyState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const pidx = next.pending!.playerIndex;
   const oppIdx: 0 | 1 = pidx === 0 ? 1 : 0;
   const deferred = next.pending!.deferredSpecialBaseIds ?? [];
@@ -722,12 +734,13 @@ export function resolveJumboDiscard(
 export function resolveCastleRetreat(
   state: ToyBattleState,
   targetBaseId: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (!state.pending || state.pending.type !== 'castle_retreat') return state;
   if (!state.pending.validTargetBaseIds.includes(targetBaseId)) return state;
 
   const next = cloneToyState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const pidx = next.pending!.playerIndex;
   const deferred = next.pending!.deferredSpecialBaseIds ?? [];
   const stack = next.baseStacks[targetBaseId];
@@ -758,11 +771,12 @@ export function resolveCastleRetreat(
 export function resolveCemeteryRevive(
   state: ToyBattleState,
   tileId: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (!state.pending || state.pending.type !== 'cemetery_revive') return state;
 
   const next = cloneToyState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const pidx = next.pending!.playerIndex;
   const deferred = next.pending!.deferredSpecialBaseIds ?? [];
   const player = next.players[pidx];
@@ -820,12 +834,13 @@ export function resolveVolcanoPickEnemy(
 export function resolveVolcanoPickDest(
   state: ToyBattleState,
   destBaseId: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (!state.pending || state.pending.type !== 'volcano_erupt_pick_dest') return state;
   if (!state.pending.validDestBaseIds.includes(destBaseId)) return state;
 
   const next = cloneToyState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const pidx = state.pending.playerIndex;
   const enemyBaseId = state.pending.enemyBaseId;
   const deferred = state.pending.deferredSpecialBaseIds ?? [];
@@ -857,10 +872,11 @@ export function resolveVolcanoPickDest(
 
 export function skipPendingToyAction(
   state: ToyBattleState,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (!state.pending || state.winnerIndex !== null) return state;
   const next = cloneToyState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const pidx = next.pending!.playerIndex;
   const deferred = next.pending!.deferredSpecialBaseIds ?? [];
   next.pending = null;
@@ -876,9 +892,13 @@ export function skipPendingToyAction(
 // === TACTICAL AI BOT FOR SOLO PLAY (ALL 8 OFFICIAL TERRAINS + SPECIAL BASES!) ===
 export function takeAiTurn(
   state: ToyBattleState,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): ToyBattleState {
   if (state.winnerIndex !== null) return state;
+  const rngHolder = { seed: state.seed, rng: state.rng };
+  const rng = customRng ?? (() => nextStateRandom(rngHolder));
+  const withRng = (): ToyBattleState =>
+    customRng ? state : { ...state, seed: rngHolder.seed, rng: rngHolder.rng };
   const pidx = state.currentPlayerIndex;
   const oppIdx: 0 | 1 = pidx === 0 ? 1 : 0;
   const ai = state.players[pidx];
@@ -898,7 +918,7 @@ export function takeAiTurn(
         bestTarget = bid;
       }
     }
-    return resolveJumboDiscard(state, bestTarget, rng);
+    return resolveJumboDiscard(withRng(), bestTarget, customRng);
   }
 
   // 2. Handle Pending Castle Retreat (pick weakest or reusable Skully/Cap'n if safe)
@@ -919,9 +939,9 @@ export function takeAiTurn(
       }
     }
     if (bestTarget && bestScore >= 5) {
-      return resolveCastleRetreat(state, bestTarget, rng);
+      return resolveCastleRetreat(withRng(), bestTarget, customRng);
     }
-    return skipPendingToyAction(state, rng);
+    return skipPendingToyAction(withRng(), customRng);
   }
 
   // 3. Handle Pending Cursed Cemetery Revive (pick strongest discarded troop!)
@@ -930,15 +950,15 @@ export function takeAiTurn(
       const sorted = [...ai.discard].sort(
         (a, b) => (TROOP_DEFS[b.kind].strength ?? 6.5) - (TROOP_DEFS[a.kind].strength ?? 6.5)
       );
-      return resolveCemeteryRevive(state, sorted[0].id, rng);
+      return resolveCemeteryRevive(withRng(), sorted[0].id, customRng);
     }
-    return skipPendingToyAction(state, rng);
+    return skipPendingToyAction(withRng(), customRng);
   }
 
   // 4. Handle Pending Volcano Eruption Step 1 & Step 2
   if (state.pending?.type === 'volcano_erupt_pick_enemy') {
     const enemyBaseId = state.pending.validEnemyBaseIds[0];
-    return resolveVolcanoPickEnemy(state, enemyBaseId);
+    return resolveVolcanoPickEnemy(withRng(), enemyBaseId);
   }
   if (state.pending?.type === 'volcano_erupt_pick_dest') {
     // Prefer pushing enemy onto another enemy troop (covering their own unit!) or away from AI HQ
@@ -954,7 +974,7 @@ export function takeAiTurn(
         bestDest = dId;
       }
     }
-    return resolveVolcanoPickDest(state, bestDest, rng);
+    return resolveVolcanoPickDest(withRng(), bestDest, customRng);
   }
 
   // 5. Evaluate every legal (tile, targetBase) pair
@@ -971,7 +991,7 @@ export function takeAiTurn(
 
       // Instant HQ Capture = INFINITE priority!
       if (opp.hqBaseIds.includes(baseId)) {
-        return deployTroop(state, tile.id, baseId, rng);
+        return deployTroop(withRng(), tile.id, baseId, customRng);
       }
 
       const node = terrain.bases.find((b) => b.id === baseId)!;
@@ -1051,9 +1071,9 @@ export function takeAiTurn(
   // If Cap'n bonus active: deploy if decent move, else skip
   if (state.pending?.type === 'capn_extra_deploy') {
     if (bestMove && bestMove.score > 1) {
-      return deployTroop(state, bestMove.tileId, bestMove.baseId, rng);
+      return deployTroop(withRng(), bestMove.tileId, bestMove.baseId, customRng);
     }
-    return skipPendingToyAction(state, rng);
+    return skipPendingToyAction(withRng(), customRng);
   }
 
   // Decide between Drawing 2 vs Deploying best move
@@ -1061,16 +1081,16 @@ export function takeAiTurn(
     canPlayerDraw(state, pidx) &&
     (ai.rack.length <= 1 || !bestMove || (ai.rack.length <= 2 && bestMove.score < 8))
   ) {
-    return drawTwoTroops(state);
+    return drawTwoTroops(withRng());
   }
 
   if (bestMove) {
-    return deployTroop(state, bestMove.tileId, bestMove.baseId, rng);
+    return deployTroop(withRng(), bestMove.tileId, bestMove.baseId, customRng);
   }
 
   if (canPlayerDraw(state, pidx)) {
-    return drawTwoTroops(state);
+    return drawTwoTroops(withRng());
   }
 
-  return state;
+  return withRng();
 }

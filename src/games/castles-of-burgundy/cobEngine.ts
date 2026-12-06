@@ -1,4 +1,4 @@
-import { shuffleArray } from '../../hub/random';
+import { generateCryptoSeed, nextStateRandom, resolveGameSeed, shuffleArray } from '../../hub/random';
 import {
   ANIMAL_META,
   BUILDING_META,
@@ -219,8 +219,11 @@ function startNewRound(state: CobGameState, rng: () => number): void {
 
 export function createCobGame(
   config: CobConfig,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): CobGameState {
+  const seed = config.seed !== undefined ? resolveGameSeed(config.seed) : generateCryptoSeed();
+  const holder = { seed, rng: seed >>> 0 };
+  const rng = customRng ?? (() => nextStateRandom(holder));
   const { tileBags, blackTileBag, goodsBag } = createSupplyBags(rng);
   const numPlayers = Math.max(2, Math.min(4, config.players.length));
   const totalPhases: 3 | 5 = config.totalPhases ?? 5;
@@ -316,17 +319,20 @@ export function createCobGame(
     winnerIds: [],
     log: [],
     seq: 0,
+    seed: holder.seed,
+    rng: holder.rng,
   };
 
+  const stateRng = customRng ?? (() => nextStateRandom(state));
   restockPhaseDepots(state);
   addLog(
     state,
     'system',
-    `The Castles of Burgundy begins (${totalPhases} Phases)! Players: ${players
+    `The Castles of Burgundy begins (${totalPhases} Phases • Seed #${seed})! Players: ${players
       .map((p) => p.name)
       .join(', ')}.`
   );
-  startNewRound(state, rng);
+  startNewRound(state, stateRng);
 
   return state;
 }
@@ -1056,10 +1062,11 @@ export function canEndPlayerTurn(state: CobGameState, playerId: string): boolean
 export function endPlayerTurn(
   state: CobGameState,
   playerId: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): CobGameState {
   if (!canEndPlayerTurn(state, playerId)) return state;
   const next = clone(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
 
   // Move to next player in current round
   if (next.currentTurnIndex + 1 < next.turnOrder.length) {
@@ -1220,7 +1227,7 @@ function scoreCandidateTile(player: CobPlayerState, tile: HexTile, phaseIndex: n
 
 export function runCobAiStep(
   state: CobGameState,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): CobGameState {
   if (state.gameOver) return state;
 
@@ -1325,7 +1332,7 @@ export function runCobAiStep(
 
   const unusedDie = active.dice.find((d) => !d.used);
   if (!unusedDie) {
-    return endPlayerTurn(state, active.id, rng);
+    return endPlayerTurn(state, active.id, customRng);
   }
 
   // Score all possible actions for this die

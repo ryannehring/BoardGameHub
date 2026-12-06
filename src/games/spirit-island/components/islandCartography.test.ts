@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildInitialLands, getIslandLayout } from '../engine/boards';
+import { PRINTED_GEOMETRY } from '../engine/printedGeometry';
 import type { BoardId } from '../engine/types';
 import { drawIsland } from './islandCartography';
 
@@ -30,6 +31,12 @@ function pathsTouch(a: Point[], b: Point[], tolerance: number) {
 }
 
 describe('printed island map', () => {
+  it('places every printed land number inside its own outline', () => {
+    for (const [board, geometry] of Object.entries(PRINTED_GEOMETRY)) {
+      for (const land of Object.values(geometry.lands))
+        expect(contains(land.points, land.labelPos), board + land.landNumber).toBe(true);
+    }
+  });
   it('places the standard two-board oceans at upper left and lower right, as on rulebook page 6', () => {
     const drawing = drawIsland(getIslandLayout(['A', 'B']));
     const [upper, lower] = [...drawing.oceans].sort((a, b) => a.label[1] - b.label[1]);

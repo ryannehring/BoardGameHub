@@ -42,6 +42,9 @@ import {
   subscribeToRoom,
   updateLobbyMember,
 } from '../../hub/lanSync';
+import { SeedInputRow } from '../../hub/SeedControls';
+import { GameMenu } from '../../hub/GameMenu';
+import { resolveGameSeed } from '../../hub/random';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import { AnimatedActionCard, AnimatedBattleTarget } from '../../hub/animations';
 import type { GameAppProps } from '../../hub/types';
@@ -156,6 +159,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const [myName, setMyName] = useState('Governor 1');
   const [roomCodeInput, setRoomCodeInput] = useState(initialRoomCode || 'SANJUAN');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
+  const [seedInput, setSeedInput] = useState<string>('');
 
   // Live UI view state
   const [viewedPlayerIdx, setViewedPlayerIdx] = useState<number>(0);
@@ -326,7 +330,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
         isAi: setupMode === 'ai' && idx > 0,
       })
     );
-    const created = createPuertoRicoGame({ players: playersCfg });
+    const created = createPuertoRicoGame({ players: playersCfg, seed: resolveGameSeed(seedInput) });
     setState(created);
     setViewedPlayerIdx(0);
   };
@@ -393,6 +397,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
         name: m.name.trim() || `Governor ${i + 1}`,
         isAi: false,
       })),
+      seed: resolveGameSeed(seedInput),
     };
     const initialState = createPuertoRicoGame(cfg);
     const seatMap: Record<string, string> = {};
@@ -800,6 +805,9 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     })}
                   </div>
 
+                  <div style={{ maxWidth: 420, margin: '0 auto 14px', textAlign: 'left' }}>
+                    <SeedInputRow value={seedInput} onChange={setSeedInput} />
+                  </div>
                   <div style={{ textAlign: 'center' }}>
                     <button
                       type="button"
@@ -910,9 +918,6 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
       {/* TOP BAR */}
       <header className="pr-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-            <ArrowLeft size={13} /> Hub
-          </button>
           <span className="font-display" style={{ fontSize: 19, fontWeight: 800, color: '#fde68a', letterSpacing: '0.04em' }}>
             PUERTO RICO
           </span>
@@ -931,15 +936,6 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             >
               FINAL ROUND!
             </span>
-          )}
-          {lanRoomId && (
-            <div className="metric-chip" style={{ padding: '2px 8px' }}>
-              {lanConnected ? <Wifi size={12} color="#4ade80" /> : <WifiOff size={12} color="#f87171" />}
-              <span style={{ fontSize: 11 }}>{lanRoomId} ({lanClientsCount})</span>
-              <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '1px 5px', fontSize: 10 }} onClick={handleCopyLink}>
-                {copiedLink ? <Check size={10} color="#4ade80" /> : <Link2 size={10} />}
-              </button>
-            </div>
           )}
         </div>
 
@@ -961,14 +957,30 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowRules(true)}>
-            <HelpCircle size={13} /> Rules
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={handleLeaveOrReset}>
-            <RotateCcw size={13} /> Leave
-          </button>
-        </div>
+        <GameMenu
+          theme="maritime"
+          lan={
+            lanRoomId
+              ? {
+                  roomId: lanRoomId,
+                  connected: lanConnected,
+                  clientsCount: lanClientsCount,
+                }
+              : null
+          }
+          seed={state.seed}
+          actions={[
+            {
+              id: 'rules',
+              label: 'Rules & Reference',
+              icon: <HelpCircle size={15} />,
+              onClick: () => setShowRules(true),
+            },
+          ]}
+          onNewGame={handleLeaveOrReset}
+          newGameLabel={lanRoomId ? 'Leave room' : 'New game'}
+          onBackHome={onBackHome}
+        />
       </header>
 
       {lanRoomId && errorMsg && <p role="alert" className="room-action-error">{errorMsg}</p>}

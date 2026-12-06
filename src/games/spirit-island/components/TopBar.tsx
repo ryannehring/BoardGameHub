@@ -4,6 +4,7 @@ import {
   Menu, RotateCcw, Save, Ship, TreePalm, Wifi, WifiOff, Zap,
 } from 'lucide-react';
 import type { GamePhase, GameState } from '../engine/types';
+import { SeedBadge } from '../../../hub/SeedControls';
 import { WorkshopButton } from './WorkshopButton';
 import './turnHud.css';
 
@@ -114,6 +115,7 @@ export function TopBar({ state, lanRoomId, lanConnected, lanClientsCount, onBack
       </div>
 
       <div className="si-turn-tools">
+        <SeedBadge seed={state.seed} />
         {state.prussiaLevel != null && (
           <span className="si-turn-adversary" title={`Brandenburg-Prussia, level ${state.prussiaLevel}`}>
             <Flag size={14} aria-hidden="true" /> Prussia {state.prussiaLevel}

@@ -5,6 +5,7 @@
  * The sentences on the cards are written for this sim.
  */
 
+import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import {
   SCENARIO_BY_ID,
   WORKSHOP_SCENARIOS,
@@ -898,6 +899,7 @@ export interface HothState {
   log: LogLine[];
   lastRoll: RollRecord | null;
   diceQueue: DieFace[];
+  seed?: number;
   rngSeed: number;
   winner: 0 | 1 | null;
   winReason: string | null;
@@ -1825,7 +1827,8 @@ export interface CreateHothOptions {
 
 export function createHothGame(options: CreateHothOptions): HothState {
   const scenario = SCENARIO_BY_ID[options.scenarioId] ?? SCENARIOS[0];
-  const rng = makeRng(options.seed ?? (Date.now() % 100000) + 1);
+  const initialSeed = options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed();
+  const rng = makeRng(initialSeed);
   const rebelLeader = leaderFor('rebel', options.rebelLeader, 'leia');
   const empireLeader = leaderFor('empire', options.empireLeader, 'veers');
   const terrain: Record<string, TerrainKind> = {};
@@ -1920,6 +1923,7 @@ export function createHothGame(options: CreateHothOptions): HothState {
     log: [],
     lastRoll: null,
     diceQueue: [...(options.diceQueue ?? [])],
+    seed: initialSeed,
     rngSeed: rng.seed(),
     winner: null,
     winReason: null,
@@ -3465,6 +3469,6 @@ export function rematch(state: HothState): HothState {
     aiSide: state.setup.aiSide,
     rebelLeader: state.setup.rebelLeader,
     empireLeader: state.setup.empireLeader,
-    seed: (state.rngSeed + 17) % 100000 || 1,
+    seed: generateCryptoSeed(),
   });
 }

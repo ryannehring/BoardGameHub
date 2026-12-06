@@ -4,8 +4,13 @@
  * wrappers, attack/block/heal/power VFX overlays, projectile lanes, and
  * step-by-step combat sequencers from here.
  */
-export { RollingDie } from './RollingDie';
-export type { DieValue, RollingDieProps } from './RollingDie';
+export { RollingCustomDie, RollingDie } from './RollingDie';
+export type {
+  CustomDieOutcome,
+  DieValue,
+  RollingCustomDieProps,
+  RollingDieProps,
+} from './RollingDie';
 
 export {
   AnimatedActionCard,

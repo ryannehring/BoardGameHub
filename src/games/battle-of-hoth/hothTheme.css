@@ -24,6 +24,8 @@
   background: linear-gradient(90deg, rgba(12, 26, 42, 0.96) 0%, rgba(20, 41, 64, 0.94) 50%, rgba(12, 26, 42, 0.96) 100%);
   border-bottom: 1.5px solid rgba(125, 211, 252, 0.38);
   backdrop-filter: blur(8px);
+  position: relative;
+  z-index: 40;
 }
 
 .hoth-phase-strip {
@@ -51,18 +53,109 @@
   box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
 }
 
+/* === SETUP 2-PANE SCENARIO SELECTOR === */
+.hoth-setup-container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 18px 18px 36px;
+}
+
+.hoth-setup-grid {
+  display: grid;
+  grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 880px) {
+  .hoth-setup-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.hoth-mission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 600px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.hoth-mission-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 179, 209, 0.2);
+  background: rgba(11, 23, 38, 0.86);
+  color: #e2e8f0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.hoth-mission-item:hover {
+  border-color: rgba(125, 211, 252, 0.58);
+  background: rgba(20, 40, 62, 0.92);
+}
+
+.hoth-mission-item.is-selected {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 72, 112, 0.72) 0%, rgba(16, 30, 48, 0.96) 100%);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+}
+
+.hoth-leader-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hoth-leader-card {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(148, 179, 209, 0.24);
+  background: rgba(10, 20, 33, 0.92);
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.hoth-leader-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(253, 224, 71, 0.6);
+}
+
+.hoth-leader-card.is-picked-rebel {
+  border-color: #fb923c;
+  box-shadow: 0 0 16px rgba(251, 146, 60, 0.42);
+}
+
+.hoth-leader-card.is-picked-empire {
+  border-color: #38bdf8;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.42);
+}
+
+/* === LIVE TABLETOP WORKSPACE === */
 .hoth-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 385px);
+  grid-template-columns: minmax(0, 1.75fr) minmax(320px, 420px);
   gap: 14px;
   align-items: start;
   width: 100%;
-  max-width: 1520px;
+  max-width: 1560px;
   margin: 0 auto;
   padding: 12px 16px 24px;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1020px) {
   .hoth-workspace {
     grid-template-columns: 1fr;
   }
@@ -76,11 +169,32 @@
   padding: 12px 14px;
 }
 
+.hoth-battle-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+
+.hoth-inspector-strip {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(8, 17, 28, 0.88);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-height: 44px;
+}
+
 .hoth-legend-row {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .hoth-legend-chip {
@@ -104,4 +218,96 @@
 .hoth-legend-chip.is-rebel {
   border-color: rgba(251, 146, 60, 0.5);
   color: #fed7aa;
+}
+
+/* === OFFICIAL VISUAL COMMAND CARDS === */
+.hoth-hand-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.hoth-card-tile {
+  position: relative;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 2px solid rgba(148, 179, 209, 0.28);
+  background: #0d1724;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.hoth-card-tile:hover:not(:disabled) {
+  transform: translateY(-4px) scale(1.02);
+  border-color: #fde047;
+  box-shadow: 0 8px 20px rgba(250, 204, 21, 0.35);
+  z-index: 4;
+}
+
+.hoth-card-tile.is-picked {
+  border-color: #fde047;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.52);
+}
+
+.hoth-card-tile:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.hoth-card-tile img {
+  width: 100%;
+  aspect-ratio: 0.64;
+  object-fit: cover;
+  display: block;
+}
+
+/* === OFFICIAL COMBAT DICE TRAY === */
+@keyframes hothDiePop {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) rotate(-18deg) scale(0.7);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(2px) rotate(5deg) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+}
+
+.hoth-die-face {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  background: #f8fafc;
+  overflow: hidden;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.48);
+  animation: hothDiePop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.hoth-die-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@keyframes hothLaserFade {
+  0% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0.22;
+  }
+}
+
+.hoth-laser-fx {
+  animation: hothLaserFade 1.4s ease-out forwards;
 }

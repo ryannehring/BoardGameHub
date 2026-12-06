@@ -87,6 +87,8 @@
   background: linear-gradient(180deg, rgba(8, 18, 16, 0.95), rgba(8, 18, 16, 0.8));
   border-bottom: 1px solid rgba(232, 193, 112, 0.25);
   flex-wrap: wrap;
+  position: relative;
+  z-index: 40;
 }
 .arnak-round-pill {
   width: 30px;

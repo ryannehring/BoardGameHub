@@ -37,7 +37,8 @@
   background: linear-gradient(90deg, rgba(17, 27, 39, 0.95) 0%, rgba(28, 41, 56, 0.92) 50%, rgba(17, 27, 39, 0.95) 100%);
   border-bottom: 1.5px solid rgba(212, 166, 74, 0.45);
   backdrop-filter: blur(8px);
-  z-index: 20;
+  position: relative;
+  z-index: 40;
 }
 
 .pr-role-strip {

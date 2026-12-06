@@ -177,9 +177,12 @@ export interface ScoreBreakdown {
 
 export interface PuertoRicoConfig {
   players: { name: string; isAi?: boolean }[];
+  seed?: number;
 }
 
 export interface PuertoRicoState {
+  seed?: number;
+  rng?: number;
   round: number;
   phase: TurnPhase;
   players: PuertoRicoPlayer[];

@@ -30,6 +30,9 @@ import {
   X,
 } from 'lucide-react';
 import type { GameAppProps } from '../../hub/types';
+import { SeedInputRow } from '../../hub/SeedControls';
+import { GameMenu } from '../../hub/GameMenu';
+import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { takeAiDrillerStep } from './ai';
 import {
@@ -118,6 +121,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [showRepairModal, setShowRepairModal] = useState<false | 'free' | 'paid-or-drone'>(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [zoomedCard, setZoomedCard] = useState<DrillerCardDef | null>(null);
+  const [seedInput, setSeedInput] = useState<string>('');
 
   const lan = useLanRoom<DrillersState>({
     gameType: 'drillers',
@@ -193,6 +197,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       const state = createDrillersGame({
         players: [{ id: 'p1', name: soloName, mechId: soloMech, isAI: false }],
         settings: { soloDifficulty },
+        seed: resolveGameSeed(seedInput),
       });
       setGameState(state);
       return;
@@ -206,6 +211,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         mechId: s.mechId,
         isAI: s.isAI,
       })),
+      seed: resolveGameSeed(seedInput),
     });
     setGameState(state);
   };
@@ -230,7 +236,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         isAI: false,
       };
     });
-    const initial = createDrillersGame({ players });
+    const initial = createDrillersGame({ players, seed: resolveGameSeed(seedInput) });
     await lan.startGame(initial, seatOwners);
   };
 
@@ -593,11 +599,14 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             )}
 
             {setupMode !== 'lan' && (
-              <div className="dr-setup-footer">
-                <button type="button" className="dr-btn-amber dr-launch-btn" onClick={startOfflineGame}>
-                  <Pickaxe size={16} /> Begin Descent
-                </button>
-              </div>
+              <>
+                <SeedInputRow value={seedInput} onChange={setSeedInput} />
+                <div className="dr-setup-footer">
+                  <button type="button" className="dr-btn-amber dr-launch-btn" onClick={startOfflineGame}>
+                    <Pickaxe size={16} /> Begin Descent
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -670,9 +679,6 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       {/* === 1. RIVETED INDUSTRIAL TOP BAR === */}
       <header className="dr-industrial-topbar">
         <div className="dr-topbar-left">
-          <button type="button" className="dr-btn-steel" onClick={handleExit}>
-            <ArrowLeft size={14} /> Exit
-          </button>
           <div className="dr-brand-block">
             <Pickaxe size={16} color="#fbbf24" />
             <strong>DRILLERS</strong>
@@ -713,15 +719,30 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             <ShieldAlert size={13} color="#fb7185" />
             Dmg Supply: <strong>{gameState.damageSupply}</strong>
           </span>
-          {isLan && (
-            <span className="dr-lan-pill">
-              {lan.connected ? <Wifi size={13} /> : <WifiOff size={13} />}
-              {lan.roomId} ({lan.clientsCount})
-            </span>
-          )}
-          <button type="button" className="dr-btn-steel" onClick={() => setShowRulesModal(true)}>
-            <BookOpen size={14} /> Guide
-          </button>
+          <GameMenu
+            theme="industrial"
+            lan={
+              isLan && lan.roomId
+                ? {
+                    roomId: lan.roomId,
+                    connected: lan.connected,
+                    clientsCount: lan.clientsCount,
+                  }
+                : null
+            }
+            seed={gameState.seed}
+            actions={[
+              {
+                id: 'guide',
+                label: 'Operations Guide & Rules',
+                icon: <BookOpen size={15} />,
+                onClick: () => setShowRulesModal(true),
+              },
+            ]}
+            onNewGame={handleExit}
+            newGameLabel={isLan ? 'Leave room' : 'New game'}
+            onBackHome={onBackHome}
+          />
         </div>
       </header>
 

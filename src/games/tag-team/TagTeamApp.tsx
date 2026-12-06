@@ -44,6 +44,9 @@ import {
   updateLobbyMember,
 } from '../../hub/lanSync';
 import { useRoomMoves } from '../../hub/useRoomMoves';
+import { GameMenu } from '../../hub/GameMenu';
+import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
+import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import {
   AnimatedActionCard,
   AnimatedBattleTarget,
@@ -115,6 +118,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     'bodvar',
     'wong-fei-hung',
   ]);
+  const [seedInput, setSeedInput] = useState('');
 
   // Build! step selection (use index into buildOptions so duplicate cards work cleanly!)
   const [selectedBuildOptIdx, setSelectedBuildOptIdx] = useState<number | null>(
@@ -340,7 +344,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       clientId,
       myName.trim() || 'Player 1',
       false,
-      'tag-team'
+      'tag-team',
+      undefined,
+      undefined,
+      { seed: resolveGameSeed(seedInput) }
     );
     if (res.error || !res.data) {
       setErrorMsg(res.error || 'Could not create Tag Team lobby');
@@ -449,6 +456,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           ],
         },
       ],
+      seed:
+        typeof lobbyState.settings?.seed === 'number' && Number.isFinite(lobbyState.settings.seed)
+          ? lobbyState.settings.seed
+          : resolveGameSeed(seedInput),
     };
 
     const fresh = createTagTeamGame(cfg);
@@ -498,6 +509,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           isAi: state.players[1].isAi,
         },
       ],
+      seed: generateCryptoSeed(),
     };
     mutateShared(() => createTagTeamGame(cfg));
   };
@@ -530,6 +542,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           isAi: setupMode === 'ai',
         },
       ],
+      seed: resolveGameSeed(seedInput),
     };
     setLanRoomId(null);
     setLanPhase(null);
@@ -1136,6 +1149,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   </div>
                 </div>
                 {errorMsg && <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 10 }}>{errorMsg}</div>}
+                <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginBottom: 12 }} />
                 <button type="button" className="btn btn-primary" onClick={handleCreateLobby}>
                   <Play size={15} /> Create Fighter Select Lobby ({sanitizeRoomCode(roomCodeInput)})
                 </button>
@@ -1221,6 +1235,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="dash-card-panel" style={{ maxWidth: 460, margin: '0 auto 14px', padding: '10px 16px' }}>
+                <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginTop: 0 }} />
               </div>
 
               <div style={{ textAlign: 'center' }}>
@@ -1829,30 +1847,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     <div className="app-shell tt-arena-shell">
       <header className="top-bar">
         <div className="top-bar-brand">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-            <ArrowLeft size={13} /> Hub
-          </button>
           <h1 className="top-bar-title" style={{ color: '#fb923c' }}>
             TAG TEAM
           </h1>
           <span className="turn-badge">Round {state.round}</span>
-          {lanRoomId && (
-            <div className="metric-chip" style={{ padding: '3px 8px', borderColor: lanConnected ? 'rgba(52,211,153,0.5)' : '#f87171' }}>
-              {lanConnected ? <Wifi size={13} color="#34d399" /> : <WifiOff size={13} color="#f87171" />}
-              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#6ee7b7' }}>
-                {lanRoomId} ({lanClientsCount})
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ padding: '1px 6px', fontSize: 10.5 }}
-                onClick={handleCopyLink}
-              >
-                {copiedLink ? <Check size={11} color="#34d399" /> : <Link2 size={11} />}
-                {copiedLink ? 'Copied' : 'Share'}
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="phase-stepper">
@@ -1864,13 +1862,31 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp(true)}>
-            <HelpCircle size={13} /> Rules
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={handleLeaveOrReset}>
-            <RotateCcw size={13} /> Leave
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <SeedBadge seed={state.seed} />
+          <GameMenu
+          theme="arena"
+          lan={
+            lanRoomId
+              ? {
+                  roomId: lanRoomId,
+                  connected: lanConnected,
+                  clientsCount: lanClientsCount,
+                }
+              : null
+          }
+          actions={[
+            {
+              id: 'rules',
+              label: 'Rules & Fighter Guide',
+              icon: <HelpCircle size={15} />,
+              onClick: () => setShowHelp(true),
+            },
+          ]}
+          onNewGame={handleLeaveOrReset}
+          newGameLabel={lanRoomId ? 'Leave room' : 'New match'}
+          onBackHome={onBackHome}
+        />
         </div>
       </header>
       {lanRoomId && errorMsg && <p role="alert" className="room-action-error">{errorMsg}</p>}

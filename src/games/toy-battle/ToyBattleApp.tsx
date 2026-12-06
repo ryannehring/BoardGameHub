@@ -43,6 +43,9 @@ import {
   updateLobbySettings,
 } from '../../hub/lanSync';
 import { useRoomMoves } from '../../hub/useRoomMoves';
+import { GameMenu } from '../../hub/GameMenu';
+import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
+import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import {
   getTroopBackUrl,
   getTroopImageUrl,
@@ -127,6 +130,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   const [specialBasesEnabled, setSpecialBasesEnabled] = useState<boolean>(true);
   const [p1Name, setP1Name] = useState('Blue Squad');
   const [p2Name, setP2Name] = useState('Red Squad');
+  const [seedInput, setSeedInput] = useState('');
 
   // Gameplay UI state
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
@@ -279,7 +283,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       'toy-battle',
       selectedTerrain,
       2,
-      { terrainId: selectedTerrain, specialBasesEnabled }
+      { terrainId: selectedTerrain, specialBasesEnabled, seed: resolveGameSeed(seedInput) }
     );
     if (res.error || !res.data) {
       setErrorMsg(res.error || 'Could not create LAN lobby.');
@@ -352,6 +356,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       ? lobbyState.settings.terrainId
       : 'castle';
     const specialOn = lobbyState.settings?.specialBasesEnabled !== false;
+    const lobbySeed =
+      typeof lobbyState.settings?.seed === 'number' && Number.isFinite(lobbyState.settings.seed)
+        ? lobbyState.settings.seed
+        : resolveGameSeed(seedInput);
     const initial = createToyBattleGame({
       terrainId: tid,
       specialBasesEnabled: specialOn,
@@ -359,6 +367,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         { name: m0.name || 'Blue Squad', isAi: false },
         { name: m1.name || 'Red Squad', isAi: false },
       ],
+      seed: lobbySeed,
     });
     const owners: Record<string, string> = {
       p_1: m0.clientId,
@@ -396,6 +405,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         { name: state.players[0].name, isAi: state.players[0].isAi },
         { name: state.players[1].name, isAi: state.players[1].isAi },
       ],
+      seed: generateCryptoSeed(),
     });
     mutateShared(() => fresh);
   };
@@ -1029,6 +1039,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                   />
                 </div>
               </div>
+              <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginBottom: 12 }} />
               <button
                 type="button"
                 className="btn btn-primary"
@@ -1043,6 +1054,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                         { name: p1Name.trim() || 'Blue Squad', isAi: false },
                         { name: 'Bot Commander', isAi: true },
                       ],
+                      seed: resolveGameSeed(seedInput),
                     })
                   );
                 }}
@@ -1084,6 +1096,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 />
                 <span>Hide racks between turns (Pass &amp; Play Privacy Shield)</span>
               </label>
+              <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginBottom: 12, marginTop: 0 }} />
               <button
                 type="button"
                 className="btn btn-primary"
@@ -1098,6 +1111,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                         { name: p1Name.trim() || 'Blue Squad', isAi: false },
                         { name: p2Name.trim() || 'Red Squad', isAi: false },
                       ],
+                      seed: resolveGameSeed(seedInput),
                     })
                   );
                 }}
@@ -1169,6 +1183,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                   </div>
                 </div>
                 {errorMsg && <div style={{ color: '#fca5a5', fontSize: 12.5, marginBottom: 10 }}>{errorMsg}</div>}
+                <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginBottom: 12 }} />
                 <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={handleCreateLobby}>
                   <Play size={15} /> Create LAN Lobby ({sanitizeRoomCode(roomCodeInput || 'TOYS')})
                 </button>
@@ -1645,9 +1660,6 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       {/* TOP BAR */}
       <header className="tb-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-sm" onClick={onBackHome}>
-            <ArrowLeft size={13} /> Hub
-          </button>
           <span className="font-display" style={{ fontSize: 17, fontWeight: 900, color: '#fde047', letterSpacing: '0.05em' }}>
             TOY BATTLE
           </span>
@@ -1664,38 +1676,46 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
           >
             {terrain.name} • Goal: {state.medalGoal} Medals • Turn {state.turn}
           </span>
-          {lanRoomId && (
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                fontSize: 11.5,
-                padding: '2px 8px',
-                borderRadius: 7,
-                background: 'rgba(22, 101, 52, 0.5)',
-                border: '1px solid #4ade80',
-              }}
-            >
-              {lanConnected ? <Wifi size={12} color="#86efac" /> : <WifiOff size={12} color="#fca5a5" />}
-              <strong>{lanRoomId}</strong> ({lanClientsCount})
-              <button type="button" className="btn btn-sm" style={{ padding: '1px 5px', fontSize: 10 }} onClick={handleCopyLink}>
-                {copiedLink ? 'Copied' : 'Share'}
-              </button>
-            </span>
-          )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => setShowHelp(true)}>
-            <HelpCircle size={13} /> Player Aid
-          </button>
-          <button type="button" className="btn btn-sm" onClick={handleRematch} title="Start Fresh Rematch">
-            <RotateCcw size={13} /> Rematch
-          </button>
-          <button type="button" className="btn btn-sm" onClick={handleLeaveOrReset} title="Change Terrain / Exit">
-            <LogOut size={13} /> Exit
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <SeedBadge seed={state.seed} />
+          <GameMenu
+          theme="arcade"
+          lan={
+            lanRoomId
+              ? {
+                  roomId: lanRoomId,
+                  connected: lanConnected,
+                  clientsCount: lanClientsCount,
+                }
+              : null
+          }
+          infoItems={[
+            {
+              id: 'terrain',
+              icon: <Layers size={14} />,
+              label: `${terrain.name} · ${state.medalGoal} Medals to win`,
+            },
+          ]}
+          actions={[
+            {
+              id: 'aid',
+              label: 'Player Aid & Rules',
+              icon: <HelpCircle size={15} />,
+              onClick: () => setShowHelp(true),
+            },
+            {
+              id: 'rematch',
+              label: 'Quick Rematch',
+              icon: <RotateCcw size={15} />,
+              onClick: handleRematch,
+            },
+          ]}
+          onNewGame={handleLeaveOrReset}
+          newGameLabel={lanRoomId ? 'Leave room' : 'Change terrain'}
+          onBackHome={onBackHome}
+        />
         </div>
       </header>
 

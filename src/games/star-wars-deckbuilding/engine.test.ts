@@ -151,10 +151,10 @@ describe('Star Wars: The Deckbuilding Game Engine', () => {
     ];
     expect(canAttackGalaxyCard(state, 'row-xwing')).toBe(false);
 
-    // Add a Stormtrooper (2 Atk Unit) -> now Bounty Hunt succeeds and grants +1 Res & +1 Force!
+    // Add a Death Trooper (3 Atk Unit) -> now Bounty Hunt succeeds on Target-3 X-Wing (+2 Res, +1 Force)!
     empire.inPlay.push({
-      uid: 'emp-st',
-      defId: 'emp-stormtrooper',
+      uid: 'emp-dt',
+      defId: 'emp-death-trooper',
       damage: 0,
       attacked: false,
       abilityUsed: false,
@@ -165,7 +165,7 @@ describe('Star Wars: The Deckbuilding Game Engine', () => {
     state = attackGalaxyCard(state, 'row-xwing');
     expect(state.galaxyRow.some((c) => c.uid === 'row-xwing')).toBe(false);
     expect(state.galaxyRow).toHaveLength(6);
-    expect(state.turnPool.resources).toBe(1);
+    expect(state.turnPool.resources).toBe(2);
     expect(state.forceTrack).toBe(2);
   });
 

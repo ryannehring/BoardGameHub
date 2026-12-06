@@ -148,7 +148,12 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
         const source = targets?.source === id;
         const selected = state.selectedLandId === id;
         const marks = marksFor(state, land);
-        const fullLabel = geom.labelWidth >= (land.isCoastal ? 57 : 47);
+        const [left, right] = geom.labelSpan;
+        const idWidth = land.isCoastal ? 35 : 23;
+        const nameWidth = idWidth + 4 + terrain.label.length * 5.8;
+        const fullLabel = right - left >= nameWidth;
+        const halfLabel = Math.min(fullLabel ? nameWidth : idWidth, Math.max(0, right - left)) / 2;
+        const labelX = Math.min(right - halfLabel, Math.max(left + halfLabel, 0));
         const name = land.boardId + land.landNumber + ', ' + terrain.label + ', ' + (land.isCoastal ? 'coastal' : 'inland') +
           (available ? ', available target' : '') + (source ? ', source land' : '');
         const description = describeLand(land, state, marks);
@@ -169,7 +174,7 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
           <path className="si-terrain-hover" d={geom.path} pointerEvents="none" />
           {targets && targets.ids.size > 0 && !available && !source && <path d={geom.path} className="si-land-unavailable" pointerEvents="none" />}
           <g transform={'translate(' + cx + ' ' + cy + ')'} pointerEvents="none" aria-hidden="true">
-            <text className="si-land-lettering" textAnchor="middle" y={pieces[id].scale < .8 ? -18 : -16}>
+            <text className="si-land-lettering" textAnchor="middle" x={labelX} y={pieces[id].scale < .8 ? -18 : -16}>
               <tspan className="si-land-board-letter">{land.boardId}</tspan><tspan className="si-land-number">{land.landNumber}</tspan>
               {fullLabel && <tspan dx="3.3" className="si-land-terrain-name">{terrain.label}</tspan>}
               {land.isCoastal && <tspan className="si-coastal-glyph" dx="2">≈</tspan>}

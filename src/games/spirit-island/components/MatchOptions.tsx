@@ -5,12 +5,14 @@ import type { PrussiaLevel } from '../engine/types';
 export interface SpiritMatchOptions {
   prussiaLevel: PrussiaLevel | null;
   useBranchAndClawPowers: boolean;
+  seed?: number;
 }
 
 export function readMatchOptions(settings?: Record<string, unknown>): SpiritMatchOptions {
   return {
     prussiaLevel: readPrussiaLevel(settings?.prussiaLevel),
     useBranchAndClawPowers: settings?.useBranchAndClawPowers === true,
+    seed: typeof settings?.seed === 'number' && Number.isFinite(settings.seed) ? settings.seed : undefined,
   };
 }
 

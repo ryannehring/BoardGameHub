@@ -14,6 +14,8 @@ import {
   fetchActiveRooms,
   sanitizeRoomCode,
 } from '../../../hub/lanSync';
+import { resolveGameSeed } from '../../../hub/random';
+import { SeedInputRow } from '../../../hub/SeedControls';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
 import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
 import { WorkshopButton } from './WorkshopButton';
@@ -72,6 +74,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   const [playerCount, setPlayerCount] = useState<number>(2);
   const [players, setPlayers] = useState<SetupPlayerConfig[]>(DEFAULT_PLAYERS);
   const [localBlighted, setLocalBlighted] = useState<boolean>(true);
+  const [seedInput, setSeedInput] = useState<string>('');
 
   useEffect(() => {
     let alive = true;
@@ -354,7 +357,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                       sanitizeRoomCode(roomCode),
                       myName.trim() || 'Player 1',
                       lanBlighted,
-                      options
+                      { ...options, seed: resolveGameSeed(seedInput) }
                     )
                   }
                 >
@@ -362,6 +365,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                 </button>
               </div>
               <MatchOptions value={options} onChange={updateOptions} />
+              <SeedInputRow value={seedInput} onChange={setSeedInput} />
             </div>
           </div>
         ) : (
@@ -419,6 +423,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             </div>
 
             <MatchOptions value={options} onChange={updateOptions} />
+            <div className="dash-card-panel" style={{ padding: '10px 18px', marginBottom: 14 }}>
+              <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginTop: 0 }} />
+            </div>
             {/* Player & Spirit Grid */}
             <div className="setup-grid">
               {activePlayers.map((cfg, idx) => {
@@ -520,6 +527,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
                     players: activePlayers,
                     useBlightedIslandCard: localBlighted,
                     ...options,
+                    seed: resolveGameSeed(seedInput),
                   })
                 }
               >

@@ -190,6 +190,8 @@ export interface DrillerSettings {
 
 export interface DrillersState {
   version: number;
+  seed?: number;
+  rng?: number;
   turn: number;
   round: number;
   activePlayerIndex: number;

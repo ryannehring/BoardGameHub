@@ -163,9 +163,12 @@ export interface TagTeamConfig {
     { name: string; fighterIds: [FighterId, FighterId]; isAi?: boolean },
     { name: string; fighterIds: [FighterId, FighterId]; isAi?: boolean }
   ];
+  seed?: number;
 }
 
 export interface TagTeamState {
+  seed?: number;
+  rng?: number;
   round: number;
   phase: 'setup_order' | 'fight' | 'build' | 'game_over';
   fightTurnIndex: number;

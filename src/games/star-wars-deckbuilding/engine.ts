@@ -1,4 +1,9 @@
-import { shuffleArray as shuffle } from '../../hub/random';
+import {
+  generateCryptoSeed,
+  nextStateRandom,
+  resolveGameSeed,
+  shuffleArray as shuffle,
+} from '../../hub/random';
 import {
   BASES,
   CARDS,
@@ -106,7 +111,7 @@ function drawCards(state: StarWarsDeckState, faction: Faction, count: number): n
   for (let i = 0; i < count; i++) {
     if (player.deck.length === 0) {
       if (player.discard.length === 0) break;
-      player.deck = shuffle(player.discard);
+      player.deck = shuffle(player.discard, () => nextStateRandom(state));
       player.discard = [];
     }
     const next = player.deck.pop();
@@ -128,7 +133,7 @@ function replenishGalaxyRow(state: StarWarsDeckState): void {
   while (state.galaxyRow.length < GALAXY_ROW_SIZE) {
     if (state.galaxyDeck.length === 0) {
       if (state.galaxyDiscard.length === 0) break;
-      state.galaxyDeck = shuffle(state.galaxyDiscard);
+      state.galaxyDeck = shuffle(state.galaxyDiscard, () => nextStateRandom(state));
       state.galaxyDiscard = [];
       addLog(state, 'system', 'system', 'Galaxy Discard reshuffled into the Galaxy Deck.');
     }
@@ -210,7 +215,7 @@ function buildStarterDeck(state: StarWarsDeckState, faction: Faction): CardInsta
   for (let i = 0; i < 7; i++) cards.push(makeInstance(state, shuttle));
   for (let i = 0; i < 2; i++) cards.push(makeInstance(state, trooper));
   cards.push(makeInstance(state, forceUser));
-  return shuffle(cards);
+  return shuffle(cards, () => nextStateRandom(state));
 }
 
 function buildGalaxyDeck(state: StarWarsDeckState): CardInstance[] {
@@ -220,7 +225,7 @@ function buildGalaxyDeck(state: StarWarsDeckState): CardInstance[] {
       cards.push(makeInstance(state, def.id));
     }
   }
-  return shuffle(cards);
+  return shuffle(cards, () => nextStateRandom(state));
 }
 
 function buildBasePool(faction: Faction, pool: MatchSettings['basePool']): string[] {
@@ -235,15 +240,19 @@ export interface CreateGameOptions {
   empireAI?: boolean;
   rebelAI?: boolean;
   settings?: Partial<MatchSettings>;
+  seed?: number;
 }
 
 export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWarsDeckState {
+  const seed = options.seed != null ? resolveGameSeed(options.seed) : generateCryptoSeed();
   const settings: MatchSettings = {
     ...DEFAULT_SETTINGS,
     ...options.settings,
   };
 
   const state: StarWarsDeckState = {
+    seed,
+    rng: seed >>> 0,
     version: 1,
     turn: 1,
     activeFaction: 'empire', // Empire always takes the first turn
@@ -397,7 +406,7 @@ function runStartOfTurnTriggers(state: StarWarsDeckState): void {
       const topCards: CardInstance[] = [];
       for (let i = 0; i < 2; i++) {
         if (state.galaxyDeck.length === 0 && state.galaxyDiscard.length > 0) {
-          state.galaxyDeck = shuffle(state.galaxyDiscard);
+          state.galaxyDeck = shuffle(state.galaxyDiscard, () => nextStateRandom(state));
           state.galaxyDiscard = [];
         }
         const c = state.galaxyDeck.pop();
@@ -586,6 +595,7 @@ export function getEffectivePurchaseCost(state: StarWarsDeckState, defId: string
 export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDeckState {
   if (state.winner || state.prompt) return state;
   const next = cloneState(state);
+  next.canUndo = true;
   const faction = next.activeFaction;
   const player = getPlayer(next, faction);
   const idx = player.hand.findIndex((c) => c.uid === cardUid);
@@ -1002,7 +1012,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
     case 'scry-own-deck-1': {
       card.abilityUsed = true;
       if (player.deck.length === 0 && player.discard.length > 0) {
-        player.deck = shuffle(player.discard);
+        player.deck = shuffle(player.discard, () => nextStateRandom(next));
         player.discard = [];
       }
       const top = player.deck.pop();

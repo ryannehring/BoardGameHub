@@ -9,6 +9,8 @@ import {
   Eye,
   Flame,
   Layers,
+  Maximize2,
+  Minimize2,
   Play,
   RotateCcw,
   Shield,
@@ -20,8 +22,12 @@ import {
   Wifi,
   WifiOff,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type { GameAppProps } from '../../hub/types';
+import { GameMenu } from '../../hub/GameMenu';
+import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
+import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { takeAiStep } from './ai';
 import { BaseCardView, DeckCardView, FactionEmblem, ForceTrackBar, PlanetOrb } from './CardView';
@@ -96,6 +102,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const [settings, setSettings] = useState<MatchSettings>(DEFAULT_SETTINGS);
   const [usePrivacyCurtain, setUsePrivacyCurtain] = useState(true);
   const [privacyHandoffFor, setPrivacyHandoffFor] = useState<Faction | null>(null);
+  const [seedInput, setSeedInput] = useState('');
 
   // LAN setup inputs
   const [lanPlayerName, setLanPlayerName] = useState('Commander');
@@ -104,11 +111,22 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   // Interactive table UI state
   const [selectedAttackers, setSelectedAttackers] = useState<string[]>([]);
   const [inspected, setInspected] = useState<InspectedTarget>(null);
+  const [expanded, setExpanded] = useState<InspectedTarget>(null);
   const [pileView, setPileView] = useState<PileViewKind>(null);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [rulesTab, setRulesTab] = useState<'rules' | 'cards' | 'bases'>('rules');
   const [cardFilter, setCardFilter] = useState<'all' | 'empire' | 'rebel' | 'neutral'>('all');
   const [multiSelectUids, setMultiSelectUids] = useState<string[]>([]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExpanded(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const lan = useLanRoom<StarWarsDeckState>({
     gameType: 'star-wars-deckbuilding',
@@ -147,35 +165,29 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const commitMove = useCallback(
     (updater: (prev: StarWarsDeckState) => StarWarsDeckState, recordUndo = true) => {
       if (isLan) {
-        lan.mutateShared((prev) => {
-          const next = updater(prev);
-          return next;
-        });
+        lan.mutateShared((prev) => updater(prev));
         return;
       }
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const next = updater(prev);
-        if (next === prev) return prev;
-        if (recordUndo && next.canUndo && next.activeFaction === prev.activeFaction) {
-          setUndoStack((stack) => [...stack.slice(-15), prev]);
-        } else {
-          setUndoStack([]);
-        }
-        // Trigger local pass-and-play curtain when active faction switches between 2 humans
-        if (
-          usePrivacyCurtain &&
-          next.activeFaction !== prev.activeFaction &&
-          !next.winner &&
-          !next.players[0].isAI &&
-          !next.players[1].isAI
-        ) {
-          setPrivacyHandoffFor(next.activeFaction);
-        }
-        return next;
-      });
+      if (!gameState) return;
+      const next = updater(gameState);
+      if (next === gameState) return;
+      if (recordUndo && next.canUndo && next.activeFaction === gameState.activeFaction) {
+        setUndoStack((stack) => [...stack.slice(-15), gameState]);
+      } else {
+        setUndoStack([]);
+      }
+      if (
+        usePrivacyCurtain &&
+        next.activeFaction !== gameState.activeFaction &&
+        !next.winner &&
+        !next.players[0].isAI &&
+        !next.players[1].isAI
+      ) {
+        setPrivacyHandoffFor(next.activeFaction);
+      }
+      setGameState(next);
     },
-    [isLan, lan, usePrivacyCurtain]
+    [gameState, isLan, lan, usePrivacyCurtain]
   );
 
   const handleUndo = useCallback(() => {
@@ -214,13 +226,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   }, [gameState, isLan]);
 
   // Start local / vs-AI game
-  const startOfflineGame = () => {
+  const startOfflineGame = (freshRematch = false) => {
     const state = createStarWarsDeckGame({
       empireName: setupMode === 'ai' ? (humanFaction === 'empire' ? empireName : 'Empire AI') : empireName,
       rebelName: setupMode === 'ai' ? (humanFaction === 'rebel' ? rebelName : 'Rebel AI') : rebelName,
       empireAI: setupMode === 'ai' && humanFaction !== 'empire',
       rebelAI: setupMode === 'ai' && humanFaction !== 'rebel',
       settings,
+      seed: freshRematch ? generateCryptoSeed() : resolveGameSeed(seedInput),
     });
     setUndoStack([]);
     setSelectedAttackers([]);
@@ -239,12 +252,17 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       basesToWin: lan.lobby.settings?.basesToWin === 4 ? 4 : 3,
       allowAttackNeutral: Boolean(lan.lobby.settings?.allowAttackNeutral),
     };
+    const lobbySeed =
+      typeof lan.lobby.settings?.seed === 'number' && Number.isFinite(lan.lobby.settings.seed)
+        ? lan.lobby.settings.seed
+        : resolveGameSeed(seedInput);
     const initial = createStarWarsDeckGame({
       empireName: empMember.name || 'Empire',
       rebelName: rebMember.name || 'Rebels',
       empireAI: false,
       rebelAI: false,
       settings: lanSettings,
+      seed: lobbySeed,
     });
     await lan.startGame(initial, {
       empire: empMember.clientId,
@@ -594,7 +612,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => lan.createLobby(lanRoomInput, lanPlayerName, { ...settings })}
+                    onClick={() =>
+                      lan.createLobby(lanRoomInput, lanPlayerName, {
+                        ...settings,
+                        seed: resolveGameSeed(seedInput),
+                      })
+                    }
                   >
                     <Wifi size={15} /> Create LAN Lobby
                   </button>
@@ -606,6 +629,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     <Users size={15} /> Join Existing Room
                   </button>
                 </div>
+                <SeedInputRow value={seedInput} onChange={setSeedInput} />
               </>
             )}
 
@@ -656,8 +680,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   <span>Optional Rule: Allow attacking Neutral cards in the Galaxy Row</span>
                 </label>
 
+                <SeedInputRow value={seedInput} onChange={setSeedInput} />
+
                 <div className="sw-start-footer">
-                  <button type="button" className="btn btn-primary sw-start-btn" onClick={startOfflineGame}>
+                  <button type="button" className="btn btn-primary sw-start-btn" onClick={() => startOfflineGame(false)}>
                     <Play size={16} /> Start Match
                   </button>
                 </div>
@@ -672,8 +698,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             setTab={setRulesTab}
             cardFilter={cardFilter}
             setCardFilter={setCardFilter}
+            onExpand={(target) => setExpanded(target)}
             onClose={() => setShowRulesModal(false)}
           />
+        )}
+        {expanded && (
+          <ExpandedCardModal target={expanded} onClose={() => setExpanded(null)} />
         )}
       </div>
     );
@@ -690,7 +720,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const selectedUnitOnly = selectedAttackers.every((uid) =>
     myPlayer.inPlay.some((c) => c.uid === uid && !c.attacked)
   );
-  const selectedAttackForBase = useMemo(() => {
+  const selectedAttackForBase = (() => {
     if (!isMyTurn) return 0;
     if (selectedAttackers.length === 0) return getReadyTotalAttack(gameState);
     let sum = 0;
@@ -703,9 +733,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       }
     }
     return sum + gameState.turnPool.bonusAttack;
-  }, [gameState, isMyTurn, myPlayer, selectedAttackers]);
+  })();
 
-  const selectedAttackForRow = useMemo(() => {
+  const selectedAttackForRow = (() => {
     if (!isMyTurn) return 0;
     if (selectedAttackers.length === 0) return getReadyUnitAttack(gameState, true);
     if (!selectedUnitOnly) return 0;
@@ -717,7 +747,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       }
     }
     return sum + gameState.turnPool.bonusAttack;
-  }, [gameState, isMyTurn, myPlayer, selectedAttackers, selectedUnitOnly]);
+  })();
 
   const toggleSelectAttacker = (uid: string) => {
     if (!isMyTurn || gameState.prompt) return;
@@ -746,9 +776,6 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       {/* === TOP COMMAND BAR === */}
       <header className="top-bar sw-topbar">
         <div className="top-bar-brand">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={handleBackToSetup}>
-            <ArrowLeft size={14} /> Exit
-          </button>
           <h1 className="top-bar-title">STAR WARS: DECKBUILDING</h1>
           <span className="turn-badge">Turn {gameState.turn}</span>
           <span className={`sw-active-pill is-${gameState.activeFaction}`}>
@@ -759,42 +786,59 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         </div>
 
         <div className="hud-metrics">
-          {isLan && (
-            <span className="sw-lan-pill">
-              {lan.connected ? <Wifi size={13} /> : <WifiOff size={13} />}
-              {lan.roomId} ({lan.clientsCount})
-              {!lan.controlledPlayerId && (
-                <>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => lan.claimSeat('empire')}>
-                    Claim Empire
-                  </button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => lan.claimSeat('rebel')}>
-                    Claim Rebels
-                  </button>
-                </>
-              )}
-            </span>
-          )}
-
-          {!isLan && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={undoStack.length === 0 || !isMyTurn}
-              onClick={handleUndo}
-              title="Undo deterministic actions within this turn"
-            >
-              <Undo2 size={14} /> Undo
-            </button>
-          )}
-
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setShowRulesModal(true)}
-          >
-            <BookOpen size={14} /> Rules &amp; Cards
-          </button>
+          <SeedBadge seed={gameState.seed} />
+          <GameMenu
+            theme="galactic"
+            lan={
+              isLan && lan.roomId
+                ? {
+                    roomId: lan.roomId,
+                    connected: lan.connected,
+                    clientsCount: lan.clientsCount,
+                    extraContent: !lan.controlledPlayerId ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => lan.claimSeat('empire')}
+                        >
+                          Claim Empire
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => lan.claimSeat('rebel')}
+                        >
+                          Claim Rebels
+                        </button>
+                      </>
+                    ) : undefined,
+                  }
+                : null
+            }
+            actions={[
+              ...(!isLan
+                ? [
+                    {
+                      id: 'undo',
+                      label: 'Undo turn action',
+                      icon: <Undo2 size={15} />,
+                      disabled: undoStack.length === 0 || !isMyTurn,
+                      onClick: handleUndo,
+                    },
+                  ]
+                : []),
+              {
+                id: 'rules',
+                label: 'Rules & Card Reference',
+                icon: <BookOpen size={15} />,
+                onClick: () => setShowRulesModal(true),
+              },
+            ]}
+            onNewGame={handleBackToSetup}
+            newGameLabel={isLan ? 'Leave room' : 'New game'}
+            onBackHome={onBackHome}
+          />
         </div>
       </header>
 
@@ -824,6 +868,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   setSelectedAttackers([]);
                 }}
                 onInspectBase={(def) => setInspected({ kind: 'base', def })}
+                onExpandBase={(def) => setExpanded({ kind: 'base', def })}
               />
 
               <div className="sw-ships-strip">
@@ -870,6 +915,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                               : undefined
                           }
                           onInspect={(def, inst) => setInspected({ kind: 'card', def, instance: inst })}
+                          onExpand={(def, inst) => setExpanded({ kind: 'card', def, instance: inst })}
                         />
                       );
                     })}
@@ -954,37 +1000,24 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                         : undefined
                     }
                     onInspect={(d, inst) => setInspected({ kind: 'card', def: d, instance: inst })}
+                    onExpand={(d, inst) => setExpanded({ kind: 'card', def: d, instance: inst })}
                   />
                 );
               })}
 
               {/* Outer Rim Pilot Stack */}
-              <div
-                className="sw-pilot-stack"
-                onMouseEnter={() =>
-                  setInspected({ kind: 'card', def: getCardDef('neu-outer-rim-pilot') })
-                }
-              >
-                <div className="sw-pilot-header">
-                  <FactionEmblem affiliation="neutral" size={14} />
-                  <strong>Outer Rim Pilot</strong>
-                  <span className="sw-cost-orb">2</span>
-                </div>
-                <div className="sw-pilot-count">{gameState.outerRimPilots.length} remaining</div>
-                <div className="sw-card-stats">
-                  <span className="sw-stat sw-stat-res">
-                    <Coins size={11} /> 2
-                  </span>
-                </div>
-                <div className="sw-card-ability">Action: Exile this card to gain +1 Force.</div>
-                <button
-                  type="button"
-                  className="btn btn-sm sw-btn-buy"
-                  disabled={!isMyTurn || !canPurchaseOuterRimPilot(gameState)}
-                  onClick={() => commitMove((s) => purchaseOuterRimPilot(s))}
-                >
-                  <Coins size={11} /> Hire (2)
-                </button>
+              <div className="sw-pilot-stack-wrap">
+                <DeckCardView
+                  def={getCardDef('neu-outer-rim-pilot')}
+                  variant="galaxy"
+                  canBuy={isMyTurn && canPurchaseOuterRimPilot(gameState)}
+                  onBuy={() => commitMove((s) => purchaseOuterRimPilot(s))}
+                  onInspect={(d) => setInspected({ kind: 'card', def: d })}
+                  onExpand={(d) => setExpanded({ kind: 'card', def: d })}
+                />
+                <span className="sw-pilot-remaining-badge">
+                  ×{gameState.outerRimPilots.length} left
+                </span>
               </div>
             </div>
           </section>
@@ -1004,6 +1037,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 abilityReason={myBaseAbility.reason}
                 onActivateBase={() => commitMove((s) => activateBaseAbility(s))}
                 onInspectBase={(def) => setInspected({ kind: 'base', def })}
+                onExpandBase={(def) => setExpanded({ kind: 'base', def })}
               />
 
               <div className="sw-play-area">
@@ -1062,6 +1096,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                               : undefined
                           }
                           onInspect={(d, inst) => setInspected({ kind: 'card', def: d, instance: inst })}
+                          onExpand={(d, inst) => setExpanded({ kind: 'card', def: d, instance: inst })}
                         />
                       );
                     })}
@@ -1092,6 +1127,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                               : undefined
                           }
                           onInspect={(d, inst) => setInspected({ kind: 'card', def: d, instance: inst })}
+                          onExpand={(d, inst) => setExpanded({ kind: 'card', def: d, instance: inst })}
                         />
                       );
                     })}
@@ -1181,6 +1217,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                         : undefined
                     }
                     onInspect={(d, inst) => setInspected({ kind: 'card', def: d, instance: inst })}
+                    onExpand={(d, inst) => setExpanded({ kind: 'card', def: d, instance: inst })}
                   />
                 ))
               )}
@@ -1194,23 +1231,41 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             <div className="sidebar-section-title">
               <span>Tactical Inspector</span>
               {inspected && (
-                <button
-                  type="button"
-                  className="sw-clear-inspect"
-                  onClick={() => setInspected(null)}
-                >
-                  Clear
-                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="sw-clear-inspect"
+                    onClick={() => setExpanded(inspected)}
+                    title="Expand full-size card"
+                  >
+                    <ZoomIn size={12} /> Expand
+                  </button>
+                  <button
+                    type="button"
+                    className="sw-clear-inspect"
+                    onClick={() => setInspected(null)}
+                  >
+                    Clear
+                  </button>
+                </div>
               )}
             </div>
             {!inspected ? (
               <p className="sw-inspector-placeholder">
-                Hover any Card or Base to inspect full stats, traits, abilities, and Galaxy Row rewards.
+                Hover any Card or Base to preview, or click its <ZoomIn size={11} style={{ verticalAlign: 'middle' }} /> Expand button for the full printed card.
               </p>
             ) : inspected.kind === 'base' ? (
               <div className="sw-inspect-detail">
+                {inspected.def.imageUrl && (
+                  <img
+                    src={inspected.def.imageUrl}
+                    alt={inspected.def.name}
+                    className="sw-inspect-thumb is-landscape"
+                    onClick={() => setExpanded(inspected)}
+                  />
+                )}
                 <div className="sw-inspect-head">
-                  <PlanetOrb base={inspected.def} size={40} />
+                  <PlanetOrb base={inspected.def} size={32} />
                   <div>
                     <strong>{inspected.def.name}</strong>
                     <div className="sw-inspect-sub">
@@ -1222,8 +1277,16 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               </div>
             ) : (
               <div className="sw-inspect-detail">
+                {inspected.def.imageUrl && (
+                  <img
+                    src={inspected.def.imageUrl}
+                    alt={inspected.def.name}
+                    className={`sw-inspect-thumb ${inspected.def.type === 'capital-ship' ? 'is-landscape' : 'is-portrait'}`}
+                    onClick={() => setExpanded(inspected)}
+                  />
+                )}
                 <div className="sw-inspect-head">
-                  <FactionEmblem affiliation={inspected.def.affiliation} size={20} />
+                  <FactionEmblem affiliation={inspected.def.affiliation} size={18} />
                   <div>
                     <strong>
                       {inspected.def.unique ? '★ ' : ''}
@@ -1312,6 +1375,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           multiSelectUids={multiSelectUids}
           setMultiSelectUids={setMultiSelectUids}
           commitMove={commitMove}
+          onExpand={(target) => setExpanded(target)}
         />
       )}
 
@@ -1321,6 +1385,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           kind={pileView}
           state={gameState}
           myFaction={myFaction}
+          onExpand={(target) => setExpanded(target)}
           onClose={() => setPileView(null)}
         />
       )}
@@ -1332,8 +1397,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           setTab={setRulesTab}
           cardFilter={cardFilter}
           setCardFilter={setCardFilter}
+          onExpand={(target) => setExpanded(target)}
           onClose={() => setShowRulesModal(false)}
         />
+      )}
+
+      {/* === EXPANDED CARD / BASE ZOOM VIEWER === */}
+      {expanded && (
+        <ExpandedCardModal target={expanded} onClose={() => setExpanded(null)} />
       )}
 
       {/* === VICTORY OVERLAY === */}
@@ -1363,7 +1434,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             </div>
             <div className="sw-victory-actions">
               {!isLan && (
-                <button type="button" className="btn btn-primary" onClick={startOfflineGame}>
+                <button type="button" className="btn btn-primary" onClick={() => startOfflineGame(true)}>
                   <RotateCcw size={15} /> Rematch
                 </button>
               )}
@@ -1385,6 +1456,7 @@ interface PromptModalProps {
   multiSelectUids: string[];
   setMultiSelectUids: React.Dispatch<React.SetStateAction<string[]>>;
   commitMove: (updater: (prev: StarWarsDeckState) => StarWarsDeckState, recordUndo?: boolean) => void;
+  onExpand: (target: NonNullable<InspectedTarget>) => void;
 }
 
 const PromptModal: React.FC<PromptModalProps> = ({
@@ -1392,6 +1464,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
   multiSelectUids,
   setMultiSelectUids,
   commitMove,
+  onExpand,
 }) => {
   const prompt = state.prompt;
   if (!prompt) return null;
@@ -1416,21 +1489,46 @@ const PromptModal: React.FC<PromptModalProps> = ({
             {player.availableBaseIds.map((baseId) => {
               const def = getBaseDef(baseId);
               return (
-                <button
+                <div
                   key={baseId}
-                  type="button"
                   className={`sw-base-choice-card sw-aff-${def.faction}`}
-                  onClick={() => commitMove((s) => chooseNextBase(s, baseId), false)}
                 >
+                  {def.imageUrl && (
+                    <div
+                      className="sw-base-choice-img-wrap"
+                      onClick={() => onExpand({ kind: 'base', def })}
+                      title={`Expand ${def.name}`}
+                    >
+                      <img src={def.imageUrl} alt={def.name} className="sw-base-choice-img" />
+                      <button
+                        type="button"
+                        className="sw-expand-btn"
+                        aria-label={`Expand ${def.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onExpand({ kind: 'base', def });
+                        }}
+                      >
+                        <ZoomIn size={13} />
+                      </button>
+                    </div>
+                  )}
                   <div className="sw-base-choice-head">
-                    <PlanetOrb base={def} size={42} />
+                    <PlanetOrb base={def} size={32} />
                     <div>
                       <strong>{def.name}</strong>
                       <span className="sw-base-hp-badge">{def.hp} HP</span>
                     </div>
                   </div>
                   <p>{def.abilityText}</p>
-                </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => commitMove((s) => chooseNextBase(s, baseId), false)}
+                  >
+                    Deploy {def.name}
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1780,8 +1878,9 @@ const PileInspectorModal: React.FC<{
   kind: Exclude<PileViewKind, null>;
   state: StarWarsDeckState;
   myFaction: Faction;
+  onExpand: (target: NonNullable<InspectedTarget>) => void;
   onClose: () => void;
-}> = ({ kind, state, myFaction, onClose }) => {
+}> = ({ kind, state, myFaction, onExpand, onClose }) => {
   const me = getPlayer(state, myFaction);
   const opp = getOpponent(state, myFaction);
 
@@ -1826,7 +1925,12 @@ const PileInspectorModal: React.FC<{
         ) : (
           <div className="sw-modal-card-grid">
             {cards.map((c) => (
-              <DeckCardView key={c.uid} instance={c} variant="compact" />
+              <DeckCardView
+                key={c.uid}
+                instance={c}
+                variant="compact"
+                onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+              />
             ))}
           </div>
         )}
@@ -1840,8 +1944,9 @@ const RulesAndCatalogModal: React.FC<{
   setTab: (t: 'rules' | 'cards' | 'bases') => void;
   cardFilter: 'all' | 'empire' | 'rebel' | 'neutral';
   setCardFilter: (f: 'all' | 'empire' | 'rebel' | 'neutral') => void;
+  onExpand: (target: NonNullable<InspectedTarget>) => void;
   onClose: () => void;
-}> = ({ tab, setTab, cardFilter, setCardFilter, onClose }) => {
+}> = ({ tab, setTab, cardFilter, setCardFilter, onExpand, onClose }) => {
   const filteredCards = CARDS.filter((c) => cardFilter === 'all' || c.affiliation === cardFilter);
 
   return (
@@ -1918,8 +2023,28 @@ const RulesAndCatalogModal: React.FC<{
           <div className="sw-base-choice-grid">
             {BASES.map((base) => (
               <div key={base.id} className={`sw-base-choice-card sw-aff-${base.faction}`}>
+                {base.imageUrl && (
+                  <div
+                    className="sw-base-choice-img-wrap"
+                    onClick={() => onExpand({ kind: 'base', def: base })}
+                    title={`Expand ${base.name}`}
+                  >
+                    <img src={base.imageUrl} alt={base.name} className="sw-base-choice-img" />
+                    <button
+                      type="button"
+                      className="sw-expand-btn"
+                      aria-label={`Expand ${base.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onExpand({ kind: 'base', def: base });
+                      }}
+                    >
+                      <ZoomIn size={13} />
+                    </button>
+                  </div>
+                )}
                 <div className="sw-base-choice-head">
-                  <PlanetOrb base={base} size={38} />
+                  <PlanetOrb base={base} size={32} />
                   <div>
                     <strong>{base.name}</strong>
                     <span className="sw-base-hp-badge">
@@ -1949,11 +2074,129 @@ const RulesAndCatalogModal: React.FC<{
             </div>
             <div className="sw-modal-card-grid">
               {filteredCards.map((def) => (
-                <DeckCardView key={def.id} def={def} variant="galaxy" />
+                <DeckCardView
+                  key={def.id}
+                  def={def}
+                  variant="galaxy"
+                  onExpand={(d) => onExpand({ kind: 'card', def: d })}
+                />
               ))}
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+};
+
+const ExpandedCardModal: React.FC<{
+  target: NonNullable<InspectedTarget>;
+  onClose: () => void;
+}> = ({ target, onClose }) => {
+  const [fullFace, setFullFace] = useState(false);
+  const isBase = target.kind === 'base';
+  const isLandscape = isBase || target.def.type === 'capital-ship';
+  const imageUrl = target.def.imageUrl;
+  const title = target.def.name;
+
+  return (
+    <div className="modal-backdrop sw-zoom-backdrop" onClick={onClose}>
+      <div
+        className={`modal-card sw-zoom-modal ${fullFace ? 'is-full-face' : ''} ${
+          isLandscape ? 'is-landscape' : 'is-portrait'
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sw-zoom-topbar">
+          <div className="sw-zoom-title">
+            <FactionEmblem
+              affiliation={isBase ? target.def.faction : target.def.affiliation}
+              size={18}
+            />
+            <strong>{title}</strong>
+            <span className="sw-zoom-type-pill">
+              {isBase
+                ? `${target.def.faction === 'empire' ? 'Imperial' : 'Rebel'} Base`
+                : target.def.type === 'capital-ship'
+                ? 'Capital Ship'
+                : 'Unit'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {imageUrl && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setFullFace((v) => !v)}
+              >
+                {fullFace ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                {fullFace ? 'Show Stats' : 'Full Card'}
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className={`sw-zoom-body ${fullFace ? 'is-full-face' : ''}`}>
+          {imageUrl && (
+            <div className="sw-zoom-image-pane">
+              <img
+                src={imageUrl}
+                alt={`Printed card face for ${title}`}
+                className={`sw-zoom-card-img ${isLandscape ? 'is-landscape' : 'is-portrait'}`}
+              />
+            </div>
+          )}
+
+          {!fullFace && (
+            <div className="sw-zoom-details-pane">
+              {isBase ? (
+                <>
+                  <div className="sw-card-stats" style={{ marginBottom: 10 }}>
+                    <span className="sw-stat sw-stat-hp">HP {target.def.hp}</span>
+                    {target.def.isStarting && (
+                      <span className="sw-stat sw-stat-res">Starting Base</span>
+                    )}
+                  </div>
+                  <p className="sw-zoom-ability">{target.def.abilityText}</p>
+                </>
+              ) : (
+                <>
+                  <div className="sw-zoom-traits">
+                    {target.def.unique ? '★ Unique · ' : ''}
+                    {target.def.traits.join(' · ')}
+                  </div>
+                  <div className="sw-card-stats" style={{ margin: '10px 0' }}>
+                    {target.def.cost > 0 && (
+                      <span className="sw-stat sw-stat-res">Cost {target.def.cost}</span>
+                    )}
+                    {target.def.attack > 0 && (
+                      <span className="sw-stat sw-stat-atk">Attack {target.def.attack}</span>
+                    )}
+                    {target.def.resources > 0 && (
+                      <span className="sw-stat sw-stat-res">Resources {target.def.resources}</span>
+                    )}
+                    {target.def.force > 0 && (
+                      <span className="sw-stat sw-stat-force">Force {target.def.force}</span>
+                    )}
+                    {target.def.hp && (
+                      <span className="sw-stat sw-stat-hp">Ship HP {target.def.hp}</span>
+                    )}
+                  </div>
+                  <p className="sw-zoom-ability">{target.def.abilityText}</p>
+                  {target.def.targetValue !== undefined && target.def.reward && (
+                    <div className="sw-inspect-bounty" style={{ marginTop: 12 }}>
+                      Galaxy Row Target: <strong>{target.def.targetValue}</strong> → Reward:{' '}
+                      <strong>{target.def.reward.summary}</strong>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

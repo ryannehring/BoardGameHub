@@ -70,6 +70,9 @@ function defaultMaxPlayersFor(gameType: GameType): number {
   ) {
     return 2;
   }
+  if (gameType === 'wonderlands-war') {
+    return 5;
+  }
   return 4;
 }
 

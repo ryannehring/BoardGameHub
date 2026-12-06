@@ -179,6 +179,7 @@ export interface WonderState {
   afterPlace: 'end-turn' | null;
   log: string[];
   ranking: ScoreRank[];
+  seed?: number;
   rngSeed: number;
   nextId: number;
   dieQueue: number[];

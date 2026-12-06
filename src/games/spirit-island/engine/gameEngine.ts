@@ -37,6 +37,11 @@ import {
   runPostCallback,
 } from './effects';
 import {
+  generateCryptoSeed,
+  nextStateRandom,
+  resolveGameSeed,
+} from '../../../hub/random';
+import {
   ALL_POWERS,
   BLIGHT_CARDS,
   buildInvaderDeck,
@@ -129,8 +134,11 @@ function placeInitialSpiritPresence(state: GameState, player: PlayerState): void
 
 export function createGame(
   config: GameConfig,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): GameState {
+  const seed = config.seed != null ? resolveGameSeed(config.seed) : generateCryptoSeed();
+  const rngHolder = { seed, rng: seed >>> 0 };
+  const rng = customRng ?? (() => nextStateRandom(rngHolder));
   const boardIds = config.players.map((p) => p.boardId);
   let unitSeq = 0;
   const genId = () => {
@@ -192,6 +200,8 @@ export function createGame(
   const invaderDeck = prussiaInvaderDeck(buildInvaderDeck(rng), prussiaLevel);
 
   const state: GameState = {
+    seed: rngHolder.seed,
+    rng: rngHolder.rng,
     boardMapVersion: 1,
     useBranchAndClawPowers: config.useBranchAndClawPowers ?? false,
     prussiaLevel,
@@ -366,10 +376,11 @@ function processNextGrowthAction(state: GameState, player: PlayerState): void {
 export function choosePowerDeck(
   state: GameState,
   deck: 'minor' | 'major',
-  rng: () => number = Math.random
+  customRng?: () => number
 ): GameState {
   if (!state.pending || state.pending.type !== 'gain_power_deck') return state;
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const playerId = next.pending!.type === 'gain_power_deck' ? next.pending!.playerId : '';
 
   const drawFrom = deck === 'minor' ? next.minorDeck : next.majorDeck;

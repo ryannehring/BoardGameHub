@@ -4,6 +4,7 @@
  * Quest lines and the four unlocks are written for this table.
  * Each tea deals 16 cups plus a tray, which is shorter than the printed party.
  */
+import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import {
   ALLY_NAME,
   ALLY_STRENGTH,
@@ -391,7 +392,8 @@ export function createGame(options: CreateOptions): WonderState {
     afterPlace: null,
     log: [],
     ranking: [],
-    rngSeed: options.seed ?? (Math.floor(Math.random() * 999983) + 1),
+    seed: options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed(),
+    rngSeed: options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed(),
     nextId: 0,
     dieQueue: [...(options.dieQueue ?? [])],
     drawScript: {},

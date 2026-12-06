@@ -10,7 +10,7 @@ export interface PaintedLand {
   center: Point;
   path: string;
   pieceWidth: number;
-  labelWidth: number;
+  labelSpan: Point;
 }
 
 export interface IslandDrawing {
@@ -35,7 +35,7 @@ function path(points: Point[], closed = false) {
 }
 
 // At a peninsula or deep bend, use only the interval around the anchor.
-function rowWidth(points: Point[], cx: number, cy: number) {
+function rowSpan(points: Point[], cx: number, cy: number): Point {
   const crossings: number[] = [];
   points.forEach(([x, y], i) => {
     const [u, v] = points[(i + 1) % points.length];
@@ -44,9 +44,9 @@ function rowWidth(points: Point[], cx: number, cy: number) {
   crossings.sort((a, b) => a - b);
   for (let i = 0; i + 1 < crossings.length; i += 2) {
     if (crossings[i] <= cx && cx <= crossings[i + 1])
-      return 2 * Math.min(cx - crossings[i], crossings[i + 1] - cx);
+      return [crossings[i] - cx, crossings[i + 1] - cx];
   }
-  return 0;
+  return [0, 0];
 }
 
 function foamLine(shore: Point[], water: Point): string {
@@ -84,10 +84,12 @@ export function drawIsland(layout: ReturnType<typeof getPrintedLayout>, focusBoa
       const points = land.points.map(onTable);
       const center = onTable(land.center);
       const [cx, cy] = center;
+      const pieceRows = [0, 7].map(y => rowSpan(points, cx, cy + y));
+      const labelRows = [-30, -23, -15].map(y => rowSpan(points, cx, cy + y));
       lands[placement.boardId + '-' + land.landNumber] = {
         points, center, path: path(points, true),
-        pieceWidth: Math.max(22, Math.min(104, rowWidth(points, cx, cy) - 5, rowWidth(points, cx, cy + 7) - 5)),
-        labelWidth: Math.max(18, rowWidth(points, cx, cy - 18) - 3),
+        pieceWidth: Math.max(22, Math.min(104, ...pieceRows.map(([left, right]) => 2 * Math.min(-left, right) - 5))),
+        labelSpan: [Math.max(...labelRows.map(row => row[0])) + 1, Math.min(...labelRows.map(row => row[1])) - 1],
       };
     }
     const shore = board.shoreline.map(onTable);

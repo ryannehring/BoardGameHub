@@ -21,6 +21,7 @@ import {
   removeBlightFromLand,
   removeInvaderOfType,
 } from './coreOps';
+import { nextStateRandom } from '../../../hub/random';
 import { ALL_POWERS, FEAR_CARDS, shuffleArray } from './powers';
 import { SPIRITS } from './spirits';
 import {
@@ -88,7 +89,7 @@ function queueMinorDraftForPlayer(state: GameState, playerId: string): void {
   const drawn: string[] = [];
   for (let i = 0; i < 4; i++) {
     if (state.minorDeck.length === 0 && state.minorDiscard.length > 0) {
-      state.minorDeck.push(...shuffleArray(state.minorDiscard.splice(0)));
+      state.minorDeck.push(...shuffleArray(state.minorDiscard.splice(0), () => nextStateRandom(state)));
     }
     if (state.minorDeck.length > 0) {
       drawn.push(state.minorDeck.shift()!);

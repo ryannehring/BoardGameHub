@@ -1,4 +1,4 @@
-import { shuffleArray } from '../../hub/random';
+import { generateCryptoSeed, nextStateRandom, resolveGameSeed, shuffleArray } from '../../hub/random';
 import {
   ALL_BUILDING_IDS,
   BUILDINGS,
@@ -352,8 +352,11 @@ export function computeScores(state: PuertoRicoState): ScoreBreakdown[] {
 
 export function createPuertoRicoGame(
   config: PuertoRicoConfig,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
+  const seed = config.seed !== undefined ? resolveGameSeed(config.seed) : generateCryptoSeed();
+  const holder = { seed, rng: seed >>> 0 };
+  const rng = customRng ?? (() => nextStateRandom(holder));
   const count = Math.max(2, Math.min(5, config.players.length));
   const setup = SETUP_BY_PLAYERS[count];
 
@@ -460,12 +463,14 @@ export function createPuertoRicoGame(
     lastActionEvent: null,
     log: [],
     nextUid: uidCounter,
+    seed: holder.seed,
+    rng: holder.rng,
   };
 
   addLog(
     state,
     'system',
-    `Puerto Rico started (${count} Governors${
+    `Puerto Rico started (${count} Governors • Seed #${seed}${
       setup.isTwoPlayerVariant ? ' — Official 2P Variant' : ''
     })! ${players[0].name} is Governor for Round 1.`
   );
@@ -712,7 +717,7 @@ export function selectRole(
   state: PuertoRicoState,
   playerIndex: number,
   roleId: RoleId,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'select_role' || state.roleSelectorIndex !== playerIndex) {
     return state;
@@ -720,6 +725,7 @@ export function selectRole(
   if (!state.availableRoles.includes(roleId)) return state;
 
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const player = next.players[playerIndex];
   const roleDef = ROLES[roleId];
 
@@ -931,7 +937,7 @@ export function selectRole(
 export function useHaciendaAction(
   state: PuertoRicoState,
   playerIndex: number,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'settler' || state.activePlayerIndex !== playerIndex) return state;
   const player = state.players[playerIndex];
@@ -940,6 +946,7 @@ export function useHaciendaAction(
   if (state.settlerMeta?.haciendaUsedBy.includes(playerIndex)) return state;
 
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
   const drawn = drawPlantationFromDeck(next, rng);
   if (!drawn) return state;
@@ -969,10 +976,11 @@ export function takeSettlerTile(
   state: PuertoRicoState,
   playerIndex: number,
   choice: { kind: 'plantation'; displayIndex: number } | { kind: 'quarry' } | { kind: 'pass' },
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'settler' || state.activePlayerIndex !== playerIndex) return state;
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
 
   if (choice.kind === 'pass' || p.island.length >= 12) {
@@ -1079,10 +1087,11 @@ export function autoStaffPlayerInMayor(
 export function confirmMayorPlacement(
   state: PuertoRicoState,
   playerIndex: number,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'mayor' || state.activePlayerIndex !== playerIndex) return state;
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
 
   // Official rule: no colonists may remain in San Juan while open slots exist on the board!
@@ -1113,10 +1122,11 @@ export function buildCityBuilding(
   state: PuertoRicoState,
   playerIndex: number,
   buildingId: BuildingId | null,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'builder' || state.activePlayerIndex !== playerIndex) return state;
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
 
   if (!buildingId) {
@@ -1164,7 +1174,7 @@ export function pickCraftsmanBonusGood(
   state: PuertoRicoState,
   playerIndex: number,
   good: GoodType,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (
     state.phase !== 'craftsman' ||
@@ -1177,6 +1187,7 @@ export function pickCraftsmanBonusGood(
   if (!eligible.includes(good) || state.goodsSupply[good] <= 0) return state;
 
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   next.goodsSupply[good] -= 1;
   next.players[playerIndex].goods[good] += 1;
   addLog(
@@ -1201,10 +1212,11 @@ export function sellGoodInTrader(
   state: PuertoRicoState,
   playerIndex: number,
   good: GoodType | null,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase !== 'trader' || state.activePlayerIndex !== playerIndex) return state;
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
 
   if (!good) {
@@ -1285,7 +1297,7 @@ export function shipGoodsInCaptain(
   playerIndex: number,
   good: GoodType,
   target: string,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (
     state.phase !== 'captain' ||
@@ -1302,6 +1314,7 @@ export function shipGoodsInCaptain(
   if (!legal) return state;
 
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
   const meta = next.captainMeta!;
 
@@ -1353,7 +1366,7 @@ export function resolveCaptainStorage(
   playerIndex: number,
   warehouseGoods: GoodType[],
   windroseGood: GoodType | null,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (
     state.phase !== 'captain' ||
@@ -1364,6 +1377,7 @@ export function resolveCaptainStorage(
   }
 
   const next = cloneState(state);
+  const rng = customRng ?? (() => nextStateRandom(next));
   const p = next.players[playerIndex];
   const meta = next.captainMeta!;
 
@@ -1412,13 +1426,15 @@ export function resolveCaptainStorage(
 
 export function runAiStep(
   state: PuertoRicoState,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): PuertoRicoState {
   if (state.phase === 'game_over') return state;
   const actorIdx =
     state.phase === 'select_role' ? state.roleSelectorIndex : state.activePlayerIndex;
   const ai = state.players[actorIdx];
   if (!ai?.isAi) return state;
+  const baseHolder = { seed: state.seed, rng: state.rng };
+  const rng = customRng ?? (() => nextStateRandom(baseHolder));
 
   // 1. Role Selection
   if (state.phase === 'select_role') {

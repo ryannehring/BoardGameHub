@@ -8,6 +8,7 @@ import { spiritIslandModule } from './spirit-island';
 import { starWarsDeckbuildingModule } from './star-wars-deckbuilding';
 import { tagTeamModule } from './tag-team';
 import { toyBattleModule } from './toy-battle';
+import { eternalDecksModule } from './eternal-decks';
 import { wonderlandModule } from './wonderlands-war';
 
 /**
@@ -29,6 +30,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   starWarsDeckbuildingModule,
   drillersModule,
   wonderlandModule,
+  eternalDecksModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

@@ -1,4 +1,9 @@
-import { shuffleArray } from '../../hub/random';
+import {
+  generateCryptoSeed,
+  nextStateRandom,
+  resolveGameSeed,
+  shuffleArray,
+} from '../../hub/random';
 import {
   ALL_FIGHT_CARDS,
   FIGHTERS,
@@ -82,8 +87,11 @@ function makeFighterRuntime(
 
 export function createTagTeamGame(
   config: TagTeamConfig,
-  rng: () => number = Math.random
+  customRng?: () => number
 ): TagTeamState {
+  const seed = config.seed != null ? resolveGameSeed(config.seed) : generateCryptoSeed();
+  const rngHolder = { seed, rng: seed >>> 0 };
+  const rng = customRng ?? (() => nextStateRandom(rngHolder));
   let uidCounter = 0;
   const genUid = () => {
     uidCounter += 1;
@@ -145,6 +153,8 @@ export function createTagTeamGame(
   };
 
   const state: TagTeamState = {
+    seed: rngHolder.seed,
+    rng: rngHolder.rng,
     round: 1,
     phase: 'fight',
     fightTurnIndex: 0,

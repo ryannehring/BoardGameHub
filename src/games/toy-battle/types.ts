@@ -158,9 +158,12 @@ export interface ToyBattleConfig {
   specialBasesEnabled?: boolean;
   /** Optional explicit starting player (defaults to random per official rules) */
   startingPlayerIndex?: 0 | 1;
+  seed?: number;
 }
 
 export interface ToyBattleState {
+  seed?: number;
+  rng?: number;
   turn: number;
   terrainId: TerrainId;
   medalGoal: number;

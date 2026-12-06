@@ -87,6 +87,8 @@ export interface CardDef {
   copiesInGalaxy: number;
   /** Visual accent color & art motif */
   motif: string;
+  /** Local official card scan image URL */
+  imageUrl?: string;
 }
 
 export interface CardInstance {
@@ -134,6 +136,8 @@ export interface BaseDef {
   abilityId: BaseAbilityId;
   planetColor: string;
   planetSecondary: string;
+  /** Local official base scan image URL */
+  imageUrl?: string;
 }
 
 export interface ActiveBaseState {
@@ -250,6 +254,8 @@ export interface TurnPool {
 }
 
 export interface StarWarsDeckState {
+  seed?: number;
+  rng?: number;
   version: number;
   turn: number;
   activeFaction: Faction;

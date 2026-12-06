@@ -165,9 +165,12 @@ export interface CobConfig {
     isAi?: boolean;
   }[];
   totalPhases?: 3 | 5; // 5 = full official game (A-E), 3 = quick game (A-C)
+  seed?: number;
 }
 
 export interface CobGameState {
+  seed?: number;
+  rng?: number;
   phaseIndex: number; // 0..totalPhases-1 (0=A .. 4=E)
   totalPhases: 3 | 5;
   roundInPhase: number; // 1..5

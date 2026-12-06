@@ -1,4 +1,4 @@
-import { shuffleArray } from '../../hub/random';
+import { cryptoFloat, shuffleArray } from '../../hub/random';
 import {
   AnimalType,
   BuildingType,
@@ -736,7 +736,7 @@ export const ESTATE_LIST: EstateMapDef[] = [
 ];
 
 // === OFFICIAL SUPPLY BAG GENERATORS ===
-export function createSupplyBags(rng: () => number = Math.random): {
+export function createSupplyBags(rng: () => number = cryptoFloat): {
   tileBags: Record<TileCategory, HexTile[]>;
   blackTileBag: HexTile[];
   goodsBag: GoodsTile[];

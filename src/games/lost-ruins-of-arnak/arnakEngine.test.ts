@@ -201,3 +201,37 @@ describe('AI self-play', () => {
     }, 60000);
   }
 });
+
+describe('UI render smoke test', () => {
+  it('renders setup screen and active match board without hook order errors', async () => {
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+      },
+      configurable: true,
+    });
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { LostRuinsOfArnakApp } = await import('./LostRuinsOfArnakApp');
+    const { ArnakBoard } = await import('./components/ArnakBoard');
+    const setupHtml = renderToStaticMarkup(
+      React.createElement(LostRuinsOfArnakApp, {
+        initialRoomCode: null,
+        onBackHome: () => {},
+      })
+    );
+    expect(setupHtml).toContain('Lost Ruins of Arnak');
+    expect(setupHtml).toContain('Start Expedition');
+
+    const boardHtml = renderToStaticMarkup(
+      React.createElement(ArnakBoard, {
+        state: game(2),
+        targets: {},
+        handlers: {},
+      })
+    );
+    expect(boardHtml).toContain('arnak-board');
+  });
+});

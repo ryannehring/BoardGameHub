@@ -13,6 +13,9 @@ export const lostRuinsOfArnakModule: GameModule = {
   name: 'Lost Ruins of Arnak',
   shortBadge: 'ARNAK',
   category: 'DECK-BUILDING EXPEDITION',
+  genreGroup: 'euro',
+  coverImage: '/assets/arnak/board.webp',
+  architectureSummary: 'Modular Board + 212 Local WebP Cards/Tiles + Solo Rival & AI',
   playersLabel: '1–4 Players / Solo Rival / AI',
   description:
     'Lead an expedition onto the uncharted island of Arnak! Combine deck-building, worker placement, and resource management across 40 Items, 35 Artifacts, 16 Site tiles, 15 Guardians, 12 Assistants, and the Bird Temple Research Track.',

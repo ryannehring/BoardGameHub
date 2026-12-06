@@ -21,6 +21,9 @@ import {
   sanitizeRoomCode,
   setUrlParams,
 } from '../../hub/lanSync';
+import { SeedInputRow } from '../../hub/SeedControls';
+import { GameMenu } from '../../hub/GameMenu';
+import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import './arnak.css';
@@ -100,6 +103,9 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   const [setupMode, setSetupMode] = useState<'solo' | 'ai' | 'local' | 'lan'>(
     initialRoomCode ? 'lan' : 'ai'
   );
+
+  // Seed input (optional — blank generates a fresh cryptographic seed)
+  const [seedInput, setSeedInput] = useState('');
 
   // Solo Rival setup
   const [soloName, setSoloName] = useState('Professor Kutil');
@@ -292,6 +298,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     const fresh = createArnakGame({
       players: [{ name: soloName.trim() || 'Explorer', color: soloColor, isAi: false }],
       soloDifficulty: soloDiff,
+      seed: resolveGameSeed(seedInput),
     });
     setGameState(fresh);
     setViewedPlayerIdx(0);
@@ -310,6 +317,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           isAi: true,
         })),
       ],
+      seed: resolveGameSeed(seedInput),
     });
     setGameState(fresh);
     setViewedPlayerIdx(0);
@@ -323,6 +331,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         color: p.color,
         isAi: false,
       })),
+      seed: resolveGameSeed(seedInput),
     });
     setGameState(fresh);
     setViewedPlayerIdx(0);
@@ -348,7 +357,11 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         isAi: false,
       };
     });
-    const fresh = createArnakGame({ players });
+    const lobbySeed = lan.lobby.settings?.seed;
+    const fresh = createArnakGame({
+      players,
+      seed: typeof lobbySeed === 'string' || typeof lobbySeed === 'number' ? resolveGameSeed(lobbySeed) : resolveGameSeed(seedInput),
+    });
     const owners: Record<string, string> = {};
     fresh.players.forEach((p, idx) => {
       owners[p.id] = lan.lobby!.members[idx].clientId;
@@ -374,6 +387,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   // === COMPUTE BOARD INTERACTION TARGETS ===
   const activeIdx = gameState?.turn.player ?? 0;
   const activePlayer = gameState?.players[activeIdx] ?? null;
+
+  const freshSite = useMemo(() => {
+    const ev = gameState?.lastEvent;
+    if (!ev) return null;
+    const m = /^(?:discover|dig|overcome):(\d+)$/.exec(ev);
+    return m ? Number(m[1]) : null;
+  }, [gameState?.lastEvent]);
 
   const myPlayerIdx = useMemo(() => {
     if (!gameState || !lan.roomId || !lan.controlledPlayerId) return null;
@@ -955,6 +975,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                   </div>
                 </div>
               </div>
+              <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
               <div style={{ marginTop: 18 }}>
                 <button type="button" className="arnak-btn primary" onClick={handleStartVsAi}>
                   <Play size={15} /> Start Expedition
@@ -1006,6 +1027,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                   </div>
                 </div>
               </div>
+              <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
               <div style={{ marginTop: 18 }}>
                 <button type="button" className="arnak-btn primary" onClick={handleStartSolo}>
                   <Play size={15} /> Start Solo Expedition
@@ -1062,6 +1084,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                   </div>
                 ))}
               </div>
+              <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
               <div style={{ marginTop: 18 }}>
                 <button type="button" className="arnak-btn primary" onClick={handleStartLocal}>
                   <Play size={15} /> Start Local Match
@@ -1170,22 +1193,12 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     ? myPlayerIdx === viewedPlayerIdx
     : !viewedPlayer.isAi && viewedPlayerIdx === activeIdx;
 
-  const freshSite = useMemo(() => {
-    const ev = gameState.lastEvent;
-    if (!ev) return null;
-    const m = /^(?:discover|dig|overcome):(\d+)$/.exec(ev);
-    return m ? Number(m[1]) : null;
-  }, [gameState.lastEvent]);
-
   return (
     <div className="arnak-shell arnak-game">
       {toast && <div className="arnak-toast">{toast}</div>}
 
       {/* Top Bar */}
       <header className="arnak-topbar">
-        <button type="button" className="arnak-btn small ghost" onClick={handleExitToSetup}>
-          <ArrowLeft size={14} /> Menu
-        </button>
         <strong className="arnak-title" style={{ fontSize: 17, color: '#ffe8b0' }}>
           Lost Ruins of Arnak
         </strong>
@@ -1235,26 +1248,36 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           </div>
         )}
 
-        {lan.roomId && (
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 12,
-              padding: '4px 9px',
-              borderRadius: 8,
-              background: 'rgba(255,255,255,0.08)',
-            }}
-          >
-            {lan.connected ? <Wifi size={13} color="#86efac" /> : <WifiOff size={13} color="#fca5a5" />}
-            <strong>{lan.roomId}</strong> ({lan.clientsCount})
-          </span>
-        )}
-
-        <button type="button" className="arnak-btn small ghost" onClick={() => setShowRules(true)}>
-          <HelpCircle size={14} /> Guide
-        </button>
+        <GameMenu
+          theme="temple"
+          lan={
+            lan.roomId
+              ? {
+                  roomId: lan.roomId,
+                  connected: lan.connected,
+                  clientsCount: lan.clientsCount,
+                }
+              : null
+          }
+          seed={gameState.seed}
+          actions={[
+            {
+              id: 'guide',
+              label: 'Quick Guide & Rules',
+              icon: <HelpCircle size={15} />,
+              onClick: () => setShowRules(true),
+            },
+            {
+              id: 'rulebook',
+              label: 'Official Rulebook PDF',
+              icon: <BookOpen size={15} />,
+              href: RULEBOOK_URL,
+            },
+          ]}
+          onNewGame={handleExitToSetup}
+          newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
+          onBackHome={onBackHome}
+        />
       </header>
 
       {/* Main Table Workspace */}

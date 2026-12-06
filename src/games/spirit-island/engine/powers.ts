@@ -1,4 +1,4 @@
-import { shuffleArray } from '../../../hub/random';
+import { cryptoFloat, shuffleArray } from '../../../hub/random';
 import { UNIQUE_POWERS } from './spirits';
 import { BRANCH_AND_CLAW_POWERS } from './branchAndClaw';
 import {
@@ -1252,7 +1252,7 @@ export const BLIGHT_CARDS: Record<string, BlightCardDef> = {
 
 export { shuffleArray };
 
-export function buildInvaderDeck(rng: () => number = Math.random): InvaderCard[] {
+export function buildInvaderDeck(rng: () => number = cryptoFloat): InvaderCard[] {
   const stage1Pool: InvaderCard[] = [
     { id: 's1_jungle', stage: 1, terrain: 'jungle', label: 'Jungle' },
     { id: 's1_mountain', stage: 1, terrain: 'mountain', label: 'Mountain' },

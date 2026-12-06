@@ -400,9 +400,12 @@ export interface GameConfig {
   useBlightedIslandCard: boolean;
   useBranchAndClawPowers?: boolean;
   prussiaLevel?: PrussiaLevel | null;
+  seed?: number;
 }
 
 export interface GameState {
+  seed?: number;
+  rng?: number;
   boardMapVersion?: 1;
   useBranchAndClawPowers?: boolean;
   prussiaLevel?: PrussiaLevel | null;

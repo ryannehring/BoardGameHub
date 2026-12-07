@@ -23,6 +23,13 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | **Star Wars: Battle of Hoth** (`src/games/battle-of-hoth`) | 2P / vs AI | Two original scenarios with command cards, leaders, and hex movement. Play by LAN, pass-and-play, or against the AI. |
 | **Star Wars: The Deckbuilding Game** (`src/games/star-wars-deckbuilding`) | 2P / vs AI | Official 90-card Galaxy Deck, 20 Bases, Balance of the Force track, Capital Ships, Bounty/Sabotage rewards, AI bot, Pass-and-Play & LAN 2P |
 | **Drillers** (`src/games/drillers`) | 1–4 / Solo Bot | 6-floor subterranean mine, Future Sight card stands, multi-use Fuel/Action cards, Barriers, Drones, Solo MAYDAY Bot (1★–4★) & LAN 2–4P |
+| **Puerto Rico** (`src/games/puerto-rico`) | 2–5 / vs AI / LAN | Classic variable role selection, plantations, buildings, shipping & crafting with AI and LAN |
+| **Hegemony** (`src/games/hegemony`) | 2–4 / vs AI / LAN | Asymmetric socio-economic classes (Working, Middle, Capitalist, State), Policy tracks, Elections & LAN 2–4P |
+| **Wonderland's War** (`src/games/wonderlands-war`) | 2–5 / vs AI / LAN | Mad Tea Party drafting, bag-building battles, 5 Regions, Wonderlandians, official TTS art, card/board zoom & LAN 2–5P |
+| **Eternal Decks** (`src/games/eternal-decks`) | 1–4 Co-op / LAN | Cooperative hand-management & ghost-deck puzzle with stages, official artwork & LAN co-op |
+| **Endeavor: Deep Sea** (`src/games/endeavor-deep-sea`) | 1–4 / Co-op / Solo / LAN | 3 Official Missions, 35 Ocean Zones (Depths 1–5), 21 Specialists (Junior/Senior flip), 32 Journals, 12 Dive Tokens, Impact Board, Solo/Co-op/Competitive & LAN 1–4P |
+| **Pax Pamir (2E)** (`src/games/pax-pamir`) | 1–5 / vs AI / LAN | 19th-century Afghan tableau-building & coalition politics, Dominance Checks, Wakhan/AI & LAN |
+| **Rebirth** (`src/games/rebirth`) | 2–4 / vs AI / LAN | Reiner Knizia dual-map hex tile-laying (Scotland & Ireland), official board & shaped clan tile artwork, Cathedrals, 14 Round Tower Bonuses, Missions & LAN 2–4P |
 
 ## Managing LAN Rooms
 

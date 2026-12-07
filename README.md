@@ -7,6 +7,8 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | Game | Players | Highlights |
 | --- | --- | --- |
 | **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | Seven playable spirits including Eyes Watch from the Trees, Brandenburg-Prussia levels 0–6, six optional Branch & Claw Minor Powers, four modular boards and animated land actions |
+| **The Old King's Crown** (`src/games/old-kings-crown`) | 1–4 / vs AI / LAN | All 4 asymmetric Factions (Nobility, Uprising, Clans, Gathering), Sites of Power, HQs & 16 Tactics, 51 Base + 15 Wild Kingdom Cards, Great Road Bidding, 3 Regions / 6 Locations, 3 Councils, Solo AI & LAN 2–4P |
+| **War of the Ring (2E)** (`src/games/war-of-the-ring`) | 1–2 / vs AI / LAN | All 105 Middle-earth regions, 8 Nations & Political Track, Action Dice & 3 Elven Rings, 96 Base 2E Event Cards, The Hunt & Mordor Track, Stronghold Sieges, Solo AI & LAN 2P |
 | **Lost Ruins of Arnak** (`src/games/lost-ruins-of-arnak`) | 1–4 / Solo Rival / AI | Bird Temple board, all 40 Items & 35 Artifacts, 16 Site tiles, 15 Guardians, 12 Assistants, official Solo Rival stack, AI bots, LAN 2–4P & Rulebook PDF |
 | **Castles of Burgundy** (`src/games/castles-of-burgundy`) | 1–4 / vs AI | 4 37-hex estates, all 8 Buildings & 26 Knowledge tiles, deluxe custom SVG hex pieces, interactive Icon Guide & Tile Inspector, LAN 2–4P / Local / AI |
 | **Tag Team** (`src/games/tag-team`) | 2P / vs AI | Official 12-Fighter / 120-card Base Set with official card art, hidden opponent Build! deck, click-to-enlarge cards & fighter boards |

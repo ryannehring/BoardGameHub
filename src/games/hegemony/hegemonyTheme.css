@@ -1,0 +1,356 @@
+/* === HEGEMONY: LEAD YOUR CLASS TO VICTORY — CIVIC TABLETOP THEME === */
+
+.heg-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(ellipse at 18% 0%, rgba(56, 189, 248, 0.12), transparent 48%),
+    radial-gradient(ellipse at 85% 5%, rgba(239, 68, 68, 0.11), transparent 44%),
+    linear-gradient(180deg, #0b1320 0%, #0f1928 50%, #09101b 100%);
+  color: #eef4fa;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.heg-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  background: linear-gradient(90deg, rgba(12, 21, 34, 0.97) 0%, rgba(21, 33, 50, 0.96) 50%, rgba(12, 21, 34, 0.97) 100%);
+  border-bottom: 1.5px solid rgba(212, 166, 74, 0.42);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  position: relative;
+  z-index: 40;
+}
+
+.heg-panel {
+  background: linear-gradient(180deg, rgba(18, 29, 46, 0.92) 0%, rgba(12, 20, 33, 0.95) 100%);
+  border: 1px solid rgba(148, 179, 209, 0.22);
+  border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+
+.heg-section-title {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #e8c170;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Main 3-Column Tabletop Grid */
+.heg-workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 360px;
+  gap: 10px;
+  padding: 10px 12px 16px;
+  align-items: start;
+}
+
+@media (max-width: 1260px) {
+  .heg-workspace {
+    grid-template-columns: 270px minmax(0, 1fr) 320px;
+  }
+}
+
+@media (max-width: 1020px) {
+  .heg-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Politics Table */
+.heg-policy-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: rgba(8, 15, 25, 0.65);
+  border-left: 3.5px solid var(--pol-color, #64748b);
+}
+
+.heg-policy-cells {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.heg-policy-cell {
+  position: relative;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 5px;
+  padding: 4px 5px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: left;
+  cursor: default;
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.heg-policy-cell.is-active {
+  background: linear-gradient(135deg, rgba(232, 193, 112, 0.26), rgba(30, 41, 59, 0.92));
+  border-color: #f5d57a;
+  color: #fffbeb;
+  box-shadow: 0 0 10px rgba(245, 213, 122, 0.3);
+}
+
+.heg-policy-cell.is-proposable {
+  cursor: pointer;
+  border-color: rgba(56, 189, 248, 0.62);
+}
+
+.heg-policy-cell.is-proposable:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #7dd3fc;
+  transform: translateY(-1px);
+}
+
+/* Company Cards with Workshop Photography */
+.heg-company-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+}
+
+.heg-company-card {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(13, 22, 36, 0.94);
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.heg-company-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(232, 193, 112, 0.55);
+}
+
+.heg-company-card.is-operational {
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.heg-company-card.is-struck {
+  border-color: #ef4444;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+}
+
+.heg-company-card.is-inactive {
+  opacity: 0.44;
+  filter: grayscale(0.75);
+}
+
+.heg-company-banner {
+  position: relative;
+  height: 62px;
+  background-size: cover;
+  background-position: center;
+  border-bottom: 2px solid var(--ind-color, #64748b);
+}
+
+.heg-company-banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, rgba(10, 18, 30, 0.82) 100%);
+}
+
+.heg-company-name {
+  position: absolute;
+  left: 6px;
+  right: 34px;
+  bottom: 4px;
+  z-index: 2;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.heg-company-cost {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(10, 18, 30, 0.85);
+  border: 1px solid rgba(253, 224, 71, 0.5);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* Worker Meeples */
+.heg-meeple {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1.5px solid var(--m-owner, #ef4444);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+}
+
+.heg-meeple.is-committed {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.heg-meeple-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--m-skill, #94a3b8);
+  flex-shrink: 0;
+}
+
+/* Action Hand Cards */
+.heg-hand-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.heg-card {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  background: linear-gradient(135deg, rgba(22, 34, 54, 0.95), rgba(14, 22, 36, 0.96));
+  color: #eef4fa;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.heg-card:hover {
+  border-color: rgba(232, 193, 112, 0.55);
+  transform: translateY(-1px);
+}
+
+.heg-card.is-selected {
+  border-color: #fde047;
+  background: linear-gradient(135deg, rgba(44, 58, 86, 0.98), rgba(24, 34, 54, 0.98));
+  box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.45), 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* Action Buttons */
+.heg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(30, 45, 68, 0.85);
+  color: #eef4fa;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.heg-btn:hover:not(:disabled) {
+  background: rgba(48, 70, 104, 0.95);
+  border-color: #e8c170;
+}
+
+.heg-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.heg-btn-gold {
+  background: linear-gradient(180deg, #eab308 0%, #ca8a04 100%);
+  border-color: #fef08a;
+  color: #1c1205;
+  font-weight: 800;
+}
+
+.heg-btn-gold:hover:not(:disabled) {
+  background: linear-gradient(180deg, #facc15 0%, #eab308 100%);
+}
+
+/* Setup Hero */
+.heg-setup-hero {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  padding: 26px 28px;
+  background-size: cover;
+  background-position: center;
+  border: 1.5px solid rgba(232, 193, 112, 0.45);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.heg-setup-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(95deg, rgba(8, 15, 26, 0.94) 0%, rgba(12, 22, 38, 0.78) 55%, rgba(8, 15, 26, 0.55) 100%);
+}
+
+.heg-setup-hero > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* Voting Cubes in Election Modal */
+.heg-vote-cube {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 12px;
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.heg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(4, 9, 18, 0.78);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.heg-modal-card {
+  width: min(720px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #132033 0%, #0c1524 100%);
+  border: 1.5px solid rgba(232, 193, 112, 0.55);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+  padding: 18px 20px;
+  color: #eef4fa;
+}

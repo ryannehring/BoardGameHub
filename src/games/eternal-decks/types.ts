@@ -2,7 +2,17 @@ export type Color = 'red' | 'blue' | 'green' | 'yellow' | 'purple';
 export type Dual = 'red-green' | 'blue-yellow';
 export type Suit = Color | Dual;
 export type RowId = 'top' | 'mid' | 'bot';
-export type FieldRule = 'mountain' | 'cave' | 'camp';
+export type FieldRule =
+  | 'mountain'
+  | 'cave'
+  | 'camp'
+  | 'valley'
+  | 'riverbank'
+  | 'forest'
+  | 'desert'
+  | 'grassland'
+  | 'labyrinth';
+export type StagePresetId = 'beginner' | 'valleys' | 'wilds' | 'labyrinth';
 export type EternalId =
   | 'phoenix'
   | 'mermaid'
@@ -77,6 +87,7 @@ export interface PlayerState {
 export interface EternalState {
   seed: number;
   rng: number;
+  preset: StagePresetId;
   players: PlayerState[];
   rows: Record<RowId, RowState>;
   sleeping: Record<RowId, EternalId[]>;
@@ -114,6 +125,7 @@ export type Action =
 export interface CreateOptions {
   players: { name: string; ai: boolean }[];
   seed?: number;
+  preset?: StagePresetId;
   /** Keep deck order fixed so tests can play a known hand. */
   ordered?: boolean;
 }

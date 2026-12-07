@@ -3,9 +3,10 @@ import {
   COLOR_NAME,
   ETERNAL_BY_ID,
   ETERNALS,
+  FIELD_NAME,
   PLAYER_COLORS,
+  presetById,
   ROW_IDS,
-  ROW_NAME,
   STAR_LABEL,
   recipeById,
   recipesForSeatCount,
@@ -132,6 +133,14 @@ export function canPlace(state: EternalState, card: Card, rowId: RowId, face?: F
   if (card.kind === 'ability') return false;
   if (card.kind === 'rare') return !rareCursed(state);
   if (cardBanned(state, card)) return false;
+
+  // Static per-card number restrictions of the official Field Cards
+  if (row.rule === 'valley' && card.n % 2 !== 0) return false;
+  if (row.rule === 'riverbank' && card.n % 2 === 0) return false;
+  if (row.rule === 'forest' && (card.n === 3 || card.n === 5)) return false;
+  if (row.rule === 'grassland' && ![1, 2, 3, 4, 8, 9].includes(card.n)) return false;
+  if (row.rule === 'labyrinth' && ![3, 5, 8].includes(card.n)) return false;
+
   const prev = row.cards[row.cards.length - 1];
   if (!prev || prev.kind === 'mark' || isWild(prev)) {
     if (prev && isWild(prev)) {
@@ -146,6 +155,10 @@ export function canPlace(state: EternalState, card: Card, rowId: RowId, face?: F
   if (prevN != null && prevN === card.n) return false;
   if (row.rule === 'mountain' && prevN != null && card.n <= prevN) return false;
   if (row.rule === 'cave' && prevN != null && card.n >= prevN) return false;
+  if (row.rule === 'desert' && prevN != null) {
+    const diff = Math.abs(card.n - prevN);
+    if (diff < 1 || diff > 2) return false;
+  }
   return true;
 }
 
@@ -368,7 +381,7 @@ function noteFill(state: EternalState, rowId: RowId) {
       return;
     }
     state.pending = { kind: 'revive', row: rowId, options };
-    pushLog(state, `${ROW_NAME[rowId]} is full. Choose who wakes.`);
+    pushLog(state, `${FIELD_NAME[row.rule]} is full. Choose which Eternal wakes!`);
     return;
   }
   closeRow(state, rowId);
@@ -378,10 +391,10 @@ function noteFill(state: EternalState, rowId: RowId) {
     else pushLog(state, 'The camp mark has nowhere to land.');
   } else if (rowId === 'mid') {
     state.hearts = 3;
-    pushLog(state, 'The cave’s fourth lap returns every heart.');
+    pushLog(state, `${FIELD_NAME[row.rule]}’s fourth lap restores all 3 Hearts!`);
   } else {
     grantStar(state, 'bottom-lap');
-    pushLog(state, 'Camp’s fourth lap lights a star.');
+    pushLog(state, `${FIELD_NAME[row.rule]}’s fourth lap lights a Star!`);
   }
 }
 
@@ -389,7 +402,7 @@ function closeRow(state: EternalState, rowId: RowId) {
   const row = state.rows[rowId];
   row.closed = true;
   if (rowId !== 'mid') {
-    pushLog(state, `${ROW_NAME[rowId]} closes.`);
+    pushLog(state, `${FIELD_NAME[row.rule]} closes.`);
   }
 }
 
@@ -402,9 +415,10 @@ function wake(state: EternalState, eternalId: EternalId) {
   state.sleeping[pending.row] = state.sleeping[pending.row].filter((id) => id !== eternalId);
   state.revival.push({ eternal: eternalId, jewel: false });
   const player = activePlayer(state);
-  const gained = ETERNAL_BY_ID[eternalId].deck.map((spec, index) => {
+  const gained: Card[] = ETERNAL_BY_ID[eternalId].deck.map((spec, index) => {
     state.nid += 1;
-    if (spec.kind === 'ability') return { id: `${eternalId}-ability`, kind: 'ability' as const, eternal: eternalId };
+    if (spec.kind === 'ability') return { id: `${eternalId}-ability-${state.nid}`, kind: 'ability' as const, eternal: eternalId };
+    if (spec.kind === 'rare') return { id: `${eternalId}-rare-${state.nid}`, kind: 'rare' as const, idNum: state.nid };
     return numberCard(`${eternalId}-${index}-${state.nid}`, spec.suit!, spec.n!, eternalId);
   });
   const pile = state.ordered ? gained : shuffle(state, gained);
@@ -453,7 +467,7 @@ function playField(state: EternalState, cardId: string, rowId: RowId, face?: Fac
     wild: card.kind === 'rare',
   };
   const label = card.kind === 'rare' ? 'Rare' : card.kind === 'number' ? `${COLOR_NAME[leftOf(card, chosen) ?? 'red']} ${card.n}` : 'Card';
-  pushLog(state, `${player.name} plays ${label} on ${ROW_NAME[rowId]}.`);
+  pushLog(state, `${player.name} plays ${label} on ${FIELD_NAME[state.rows[rowId].rule]}.`);
   placeOnRow(state, rowId, placed);
   markWin(state);
 }
@@ -476,10 +490,11 @@ function reduce(state: EternalState, action: Action) {
       throw new Error('The camp mark cannot land there.');
     }
     const row = state.rows[action.row];
+    const prevName = FIELD_NAME[row.rule];
     row.rule = 'camp';
     row.cards.push({ kind: 'mark' });
     state.pending = null;
-    pushLog(state, `Camp covers the rest of ${ROW_NAME[action.row]}.`);
+    pushLog(state, `Camp covers the rest of ${prevName}.`);
     noteFill(state, action.row);
     finishTurn(state);
     return;
@@ -627,14 +642,16 @@ export function createGame(options: CreateOptions): EternalState {
   const count = options.players.length;
   if (count < 1 || count > 4) throw new Error('Seat 1 to 4 players.');
   const seed = options.seed ?? 1;
+  const preset = presetById(options.preset);
   const state: EternalState = {
     seed,
     rng: seed >>> 0 || 1,
+    preset: preset.id,
     players: [],
     rows: {
-      top: { rule: 'mountain', cards: [], lap: 0, closed: false },
-      mid: { rule: 'cave', cards: [], lap: 0, closed: false },
-      bot: { rule: 'camp', cards: [], lap: 0, closed: false },
+      top: { rule: preset.lanes.top, cards: [], lap: 0, closed: false },
+      mid: { rule: preset.lanes.mid, cards: [], lap: 0, closed: false },
+      bot: { rule: preset.lanes.bot, cards: [], lap: 0, closed: false },
     },
     sleeping: { top: [], mid: [], bot: [] },
     revival: [],
@@ -649,7 +666,7 @@ export function createGame(options: CreateOptions): EternalState {
     pending: null,
     reveal: false,
     nid: 0,
-    log: ['Stage A. Four stars clear the table.'],
+    log: [`${preset.name}. Earn 4 of 6 Stars together!`],
     outcome: null,
     reason: '',
     ordered: !!options.ordered,
@@ -681,16 +698,20 @@ function scoreAction(state: EternalState, action: Action): number {
   if (action.type === 'field') {
     const row = state.rows[action.row];
     const fills = row.cards.length === 3;
-    return 14 + row.cards.length * 2 + (fills ? 28 + (player.deck.length <= 2 ? 18 : 0) : 0);
+    const teammateSignaled = state.players.some(
+      (p, idx) => idx !== state.active && p.discs.includes(action.row)
+    );
+    const signalAdjust = teammateSignaled && !fills ? -6 : 0;
+    return 14 + row.cards.length * 2 + (fills ? 28 + (player.deck.length <= 2 ? 18 : 0) : 0) + signalAdjust;
   }
   if (action.type === 'river') {
     if (state.rarePile <= 0 && state.river.length >= 4) return -80;
     if (state.river.length === 4 && state.rarePile > 0) return 16;
     return 3;
   }
-  if (action.type === 'jewel') return action.recipe === 'one-five-nine' ? 46 : 24;
+  if (action.type === 'jewel') return action.recipe === 'one-five-nine' ? 52 : 28;
   if (action.type === 'give') return 5;
-  if (action.type === 'ability') return 12;
+  if (action.type === 'ability') return 18;
   return 0;
 }
 

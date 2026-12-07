@@ -2,13 +2,19 @@ import type { GameModule } from '../hub/types';
 import { hothModule } from './battle-of-hoth';
 import { castlesOfBurgundyModule } from './castles-of-burgundy';
 import { drillersModule } from './drillers';
+import { endeavorDeepSeaModule } from './endeavor-deep-sea';
+import { hegemonyModule } from './hegemony';
 import { lostRuinsOfArnakModule } from './lost-ruins-of-arnak';
 import { puertoRicoModule } from './puerto-rico';
+import { rebirthModule } from './rebirth';
 import { spiritIslandModule } from './spirit-island';
 import { starWarsDeckbuildingModule } from './star-wars-deckbuilding';
 import { tagTeamModule } from './tag-team';
 import { toyBattleModule } from './toy-battle';
 import { eternalDecksModule } from './eternal-decks';
+import { oldKingsCrownModule } from './old-kings-crown';
+import { paxPamirModule } from './pax-pamir';
+import { warOfTheRingModule } from './war-of-the-ring';
 import { wonderlandModule } from './wonderlands-war';
 
 /**
@@ -24,6 +30,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   lostRuinsOfArnakModule,
   castlesOfBurgundyModule,
   puertoRicoModule,
+  hegemonyModule,
   tagTeamModule,
   toyBattleModule,
   hothModule,
@@ -31,6 +38,11 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   drillersModule,
   wonderlandModule,
   eternalDecksModule,
+  endeavorDeepSeaModule,
+  oldKingsCrownModule,
+  warOfTheRingModule,
+  paxPamirModule,
+  rebirthModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

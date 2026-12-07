@@ -133,4 +133,40 @@ describe('Eternal Decks stage A', () => {
     for (let step = 0; step < 800 && !state.outcome; step += 1) state = takeAiTurn(state);
     expect(state.outcome === 'win' || state.outcome === 'loss').toBe(true);
   });
+
+  it('enforces official extra Field Card presets (Valley, Riverbank, Desert, Forest, Labyrinth)', () => {
+    const valleys = createGame({
+      preset: 'valleys',
+      ordered: true,
+      seed: 4,
+      players: seats(['A', 'B']),
+    });
+    expect(valleys.rows.top.rule).toBe('valley');
+    expect(valleys.rows.mid.rule).toBe('riverbank');
+    expect(canPlace(valleys, { id: 'e2', kind: 'number', suit: 'red', n: 2 }, 'top')).toBe(true);
+    expect(canPlace(valleys, { id: 'o3', kind: 'number', suit: 'red', n: 3 }, 'top')).toBe(false);
+    expect(canPlace(valleys, { id: 'o3', kind: 'number', suit: 'red', n: 3 }, 'mid')).toBe(true);
+    expect(canPlace(valleys, { id: 'e2', kind: 'number', suit: 'red', n: 2 }, 'mid')).toBe(false);
+
+    const wilds = createGame({
+      preset: 'wilds',
+      ordered: true,
+      seed: 5,
+      players: seats(['A', 'B']),
+    });
+    expect(wilds.rows.top.rule).toBe('desert');
+    expect(wilds.rows.mid.rule).toBe('forest');
+    expect(canPlace(wilds, { id: 'f3', kind: 'number', suit: 'red', n: 3 }, 'mid')).toBe(false);
+    expect(canPlace(wilds, { id: 'f4', kind: 'number', suit: 'red', n: 4 }, 'mid')).toBe(true);
+
+    const lab = createGame({
+      preset: 'labyrinth',
+      ordered: true,
+      seed: 6,
+      players: seats(['A', 'B']),
+    });
+    expect(lab.rows.bot.rule).toBe('labyrinth');
+    expect(canPlace(lab, { id: 'l5', kind: 'number', suit: 'blue', n: 5 }, 'bot')).toBe(true);
+    expect(canPlace(lab, { id: 'l4', kind: 'number', suit: 'blue', n: 4 }, 'bot')).toBe(false);
+  });
 });

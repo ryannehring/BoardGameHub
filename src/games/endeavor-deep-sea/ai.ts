@@ -1,0 +1,305 @@
+import {
+  ATTRIBUTES,
+  attributeLevel,
+  diveTokenById,
+  journalById,
+  scenarioById,
+  specialistById,
+  zoneById,
+} from './data';
+import {
+  activeActor,
+  applyAction,
+  availableImpactHexes,
+  availableSpecialistsForPlayer,
+  legalColsForDepth,
+  legalDiscoverDepths,
+  reachableZonesForVessel,
+} from './engine';
+import type { ActionChoice, EndeavorState, GameAction } from './types';
+
+export function chooseAiAction(state: EndeavorState): GameAction {
+  const seat = activeActor(state);
+  if (seat == null) return { type: 'pass' };
+  const player = state.players[seat]!;
+  const top = state.pending[0];
+
+  if (top) {
+    switch (top.kind) {
+      case 'any-attr': {
+        // Favor Ingenuity early (to unlock vessels & deep zones), then Inspiration/Reputation/Coordination
+        const scored = ATTRIBUTES.map((attr) => {
+          let score = 12 - player.attributes[attr];
+          if (attr === 'ingenuity' && player.attributes.ingenuity < 2) score += 8;
+          if (attr === 'ingenuity' && player.attributes.ingenuity < 7 && state.round >= 3) score += 5;
+          if (attr === 'reputation' && state.round <= 4) score += 4;
+          if (attr === 'inspiration' && state.round <= 4) score += 4;
+          if (player.attributes[attr] === 9 || player.attributes[attr] === 12) score += 10; // hits Impact!
+          return { attr, score };
+        }).sort((a, b) => b.score - a.score);
+        return { type: 'choose-attr', attr: scored[0]!.attr };
+      }
+      case 'lowest-attr': {
+        const pref = ['ingenuity', 'inspiration', 'reputation', 'coordination'] as const;
+        const pick = pref.find((a) => top.options.includes(a)) ?? top.options[0]!;
+        return { type: 'choose-attr', attr: pick };
+      }
+      case 'promote': {
+        const juniors = player.specialists.filter((s) => !s.senior);
+        if (juniors.length === 0) return { type: 'choose-promote', uid: null };
+        // Prefer promoting Tier 5s in late game, or highest tier specialist
+        juniors.sort((a, b) => {
+          const da = specialistById(a.defId);
+          const db = specialistById(b.defId);
+          const sa = da.tier * 3 + (da.tier === 5 && state.round >= 5 ? 10 : 0) + (a.occupied ? 1 : 0);
+          const sb = db.tier * 3 + (db.tier === 5 && state.round >= 5 ? 10 : 0) + (b.occupied ? 1 : 0);
+          return sb - sa;
+        });
+        return { type: 'choose-promote', uid: juniors[0]!.uid };
+      }
+      case 'impact': {
+        const scenario = scenarioById(state.scenarioId);
+        const open = availableImpactHexes(state);
+        const ranked = open
+          .map((id) => {
+            const h = scenario.impactHexes.find((x) => x.id === id)!;
+            let score = h.vp * 6 + h.rewards.length * 3;
+            if (state.round <= 2 && h.rewards.some((r) => r.kind === 'attr')) score += 5;
+            if (state.round >= 4) score += h.vp * 4;
+            return { id, score };
+          })
+          .sort((a, b) => b.score - a.score);
+        return { type: 'choose-impact', hexId: ranked[0]!.id };
+      }
+      case 'pick-launch': {
+        const d1 = state.zones.filter((z) => z.depth === 1);
+        return { type: 'choose-launch', zoneId: d1[0]!.zoneId };
+      }
+      case 'discover-draw': {
+        const depths = legalDiscoverDepths(state, top.minDepth, top.maxDepth);
+        const best = depths[depths.length - 1] ?? depths[0]!;
+        const second = depths.length > 1 ? depths[depths.length - 2]! : best;
+        return { type: 'discover-draw', depths: [best, second] };
+      }
+      case 'discover-place': {
+        // Pick zone with richest discovery bonus & valid column
+        const ranked = top.drawnIds
+          .map((zid) => {
+            const d = zoneById(zid);
+            const cols = legalColsForDepth(state, d.depth);
+            return { zid, cols, score: d.discoveryBonus.length * 3 + d.depth * 2 + (d.diveCount ?? 0) };
+          })
+          .filter((x) => x.cols.length > 0)
+          .sort((a, b) => b.score - a.score);
+        const pick = ranked[0]!;
+        return { type: 'discover-place', zoneId: pick.zid, col: pick.cols[0]! };
+      }
+      case 'reassign': {
+        const occ = player.specialists.filter((s) => s.occupied);
+        if (occ.length === 0) return { type: 'reassign-done' };
+        occ.sort((a, b) => {
+          const da = specialistById(a.defId);
+          const db = specialistById(b.defId);
+          const va = (a.defId === 'team-leader' ? 10 : da.tier * 2) + (a.senior ? 2 : 0);
+          const vb = (b.defId === 'team-leader' ? 10 : db.tier * 2) + (b.senior ? 2 : 0);
+          return vb - va;
+        });
+        return { type: 'reassign-pick', uid: occ[0]!.uid };
+      }
+      case 'dive-resolve': {
+        const tok = diveTokenById(top.tokenId);
+        if (tok.id === 'dive-impact' || tok.id === 'dive-any-attr' || tok.id === 'dive-lowest-attr') {
+          return { type: 'resolve-dive', mode: 'effect' };
+        }
+        if (tok.id === 'dive-promote' && player.specialists.some((s) => !s.senior)) {
+          return { type: 'resolve-dive', mode: 'effect' };
+        }
+        if (player.research <= 8) {
+          return { type: 'resolve-dive', mode: 'research' };
+        }
+        if (!player.storedDiveToken) {
+          return { type: 'resolve-dive', mode: 'store' };
+        }
+        return { type: 'resolve-dive', mode: 'research' };
+      }
+      case 'copy-specialist': {
+        const others = player.specialists.filter((s) => {
+          const d = specialistById(s.defId);
+          const acts = s.senior ? d.seniorActions : d.juniorActions;
+          return acts.length > 0 && !acts.some((a) => a.copySpecialist);
+        });
+        return { type: 'choose-copy', uid: (others[0] ?? player.specialists[0]!).uid };
+      }
+      case 'action-step': {
+        const move = pickBestActionStep(state, seat, top.remaining);
+        return move ?? { type: 'skip-action-step' };
+      }
+    }
+  }
+
+  // Recruitment Phase
+  if (state.phase === 'recruit') {
+    const legal = availableSpecialistsForPlayer(state, seat);
+    const ranked = legal
+      .map((defId) => {
+        const d = specialistById(defId);
+        let score = d.tier * 5 + d.juniorActions.length * 3 + d.juniorRewards.length * 2;
+        if (d.juniorRewards.some((r) => r.kind === 'attr' && r.attr === 'ingenuity') && state.round <= 3) score += 5;
+        if (d.juniorRewards.some((r) => r.kind === 'impact')) score += 4;
+        return { defId, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    return { type: 'recruit', defId: ranked[0]!.defId };
+  }
+
+  // Activation Phase
+  if (state.phase === 'activation') {
+    if (state.turnActivated) {
+      return { type: 'end-turn' };
+    }
+    if (player.storedDiveToken && player.research < 4) {
+      return { type: 'use-stored-dive', mode: 'research' };
+    }
+    if (player.stagingDiscs >= 1) {
+      // Find a ready specialist whose actions can actually do something useful!
+      const ready = player.specialists.filter((s) => !s.occupied);
+      const ranked = ready
+        .map((sp) => {
+          const def = specialistById(sp.defId);
+          const acts = sp.senior ? def.seniorActions : def.juniorActions;
+          if (acts.length === 0) return { sp, score: -1 };
+          const hasMove =
+            acts.some((a) => a.copySpecialist || a.promoteOnly) ||
+            pickBestActionStep(state, seat, acts) !== null;
+          if (!hasMove) return { sp, score: -1 };
+          // Save Team Leader until later if a specialized card works
+          const score = (sp.defId === 'team-leader' ? 1 : 5 + def.tier) + acts.length * 2;
+          return { sp, score };
+        })
+        .filter((x) => x.score >= 0)
+        .sort((a, b) => b.score - a.score);
+
+      if (ranked.length > 0) {
+        return { type: 'activate-specialist', uid: ranked[0]!.sp.uid };
+      }
+    }
+    return { type: 'pass' };
+  }
+
+  return { type: 'pass' };
+}
+
+function pickBestActionStep(
+  state: EndeavorState,
+  seat: number,
+  remaining: ActionChoice[]
+): GameAction | null {
+  const player = state.players[seat]!;
+  const candidates: { action: GameAction; score: number }[] = [];
+
+  remaining.forEach((choice, stepIndex) => {
+    // 1. Conserve
+    if (choice.options.includes('conserve') && player.stagingDiscs >= 1) {
+      for (const z of state.zones) {
+        const hasV = player.vessels.some((v) => {
+          if (v.zoneId === z.zoneId) return true;
+          if (choice.anySameDepth) {
+            return state.zones.find((x) => x.zoneId === v.zoneId)?.depth === z.depth;
+          }
+          return false;
+        });
+        if (!hasV) continue;
+        const def = zoneById(z.zoneId);
+        for (const site of def.conserveSites) {
+          if (z.discs[site.id] !== undefined) continue;
+          const cost = Math.max(0, site.cost - (choice.discount ?? 0));
+          if (player.research < cost) continue;
+          const impactBonus = site.rewards.filter((r) => r.kind === 'impact').length * 6;
+          candidates.push({
+            action: { type: 'do-conserve', zoneId: z.zoneId, siteId: site.id, stepIndex },
+            score: 14 + impactBonus + site.rewards.length * 3 + z.depth,
+          });
+        }
+      }
+    }
+
+    // 2. Journal
+    if (choice.options.includes('journal') && player.stagingDiscs >= 1) {
+      for (const z of state.zones) {
+        if (!player.vessels.some((v) => v.zoneId === z.zoneId)) continue;
+        const def = zoneById(z.zoneId);
+        for (const site of def.journalSites) {
+          if (z.discs[site.id] !== undefined) continue;
+          for (const jId of state.journalDisplay) {
+            const jDef = journalById(jId);
+            if (!jDef.fields.includes(site.field) || player.research < jDef.cost) continue;
+            candidates.push({
+              action: { type: 'do-journal', zoneId: z.zoneId, siteId: site.id, journalId: jId, stepIndex },
+              score: 15 + jDef.vp * 3 + jDef.youRewards.length * 3,
+            });
+          }
+        }
+      }
+    }
+
+    // 3. Sonar
+    if (choice.options.includes('sonar') && player.stagingDiscs >= 1) {
+      for (const z of state.zones) {
+        if (!player.vessels.some((v) => v.zoneId === z.zoneId)) continue;
+        const def = zoneById(z.zoneId);
+        for (const tr of def.sonarTracks) {
+          const sp = tr.spaces.find((s) => z.discs[s.id] === undefined);
+          if (!sp) continue;
+          candidates.push({
+            action: { type: 'do-sonar', zoneId: z.zoneId, trackId: tr.id, stepIndex },
+            score: 12 + (sp.discover ? 4 : 2) + z.depth,
+          });
+        }
+      }
+    }
+
+    // 4. Dive
+    if (choice.options.includes('dive')) {
+      for (const z of state.zones) {
+        if (!player.vessels.some((v) => v.zoneId === z.zoneId)) continue;
+        if (z.diveTokens.length === 0) continue;
+        const def = zoneById(z.zoneId);
+        candidates.push({
+          action: { type: 'do-dive', zoneId: z.zoneId, stepIndex },
+          score: 11 + (player.research < 4 ? 6 : 0) + (def.diveBonus?.length ?? 0) * 4,
+        });
+      }
+    }
+
+    // 5. Travel
+    if (choice.options.includes('travel')) {
+      for (const v of player.vessels) {
+        const targets = reachableZonesForVessel(state, player, v.id, choice.techBonus ?? 0);
+        for (const tid of targets) {
+          const z = state.zones.find((x) => x.zoneId === tid)!;
+          const def = zoneById(tid);
+          const openSites =
+            def.sonarTracks.filter((t) => t.spaces.some((s) => z.discs[s.id] === undefined)).length +
+            def.conserveSites.filter((c) => z.discs[c.id] === undefined).length +
+            def.journalSites.filter((j) => z.discs[j.id] === undefined).length +
+            (z.diveTokens.length > 0 ? 1 : 0);
+          candidates.push({
+            action: { type: 'do-travel', vesselId: v.id, targetZoneId: tid, stepIndex },
+            score: 7 + openSites * 2 + def.arrivalBonus.length * 3 + z.depth,
+          });
+        }
+      }
+    }
+  });
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]!.action;
+}
+
+export function takeAiStep(state: EndeavorState): EndeavorState {
+  const action = chooseAiAction(state);
+  return applyAction(state, action);
+}
+
+export const _aiHelpers = { attributeLevel };

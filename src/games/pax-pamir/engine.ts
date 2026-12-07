@@ -1,0 +1,1074 @@
+import { nextStateRandom, shuffleArray } from '../../hub/random';
+import {
+  ALL_BORDERS,
+  COALITIONS,
+  COALITION_NAME,
+  GIFT_COST,
+  REGIONS,
+  REGION_NAME,
+  borderEnds,
+  bordersOf,
+  buildDeck,
+  isCourt,
+} from './data';
+import type {
+  Action,
+  ActKind,
+  BattlePick,
+  Card,
+  Coalition,
+  CourtCard,
+  CreateOptions,
+  EventEffect,
+  MarketSlot,
+  MoveStep,
+  PamirState,
+  PlayerState,
+  RegionId,
+  Suit,
+} from './types';
+
+const EMPTY_BLOCKS = (): Record<Coalition, number> => ({ british: 0, russian: 0, afghan: 0 });
+
+function pushLog(state: PamirState, line: string) {
+  state.log.unshift(line);
+  if (state.log.length > 40) state.log.length = 40;
+}
+
+function shuffle<T>(state: PamirState, items: T[]): T[] {
+  return shuffleArray(items, () => nextStateRandom(state));
+}
+
+function player(state: PamirState, seat = state.active): PlayerState {
+  const found = state.players[seat];
+  if (!found) throw new Error('No one is seated.');
+  return found;
+}
+
+export function actorSeat(state: PamirState): number | null {
+  if (state.over) return null;
+  return state.active;
+}
+
+export function promptLine(state: PamirState): string {
+  if (state.over) return state.reason || 'The court is settled.';
+  if (state.pending?.pile === 'court') return 'Discard a court card down to the limit.';
+  if (state.pending?.pile === 'hand') return 'Discard a card from your hand down to the limit.';
+  if (state.actionsTaken >= 2) return 'Both actions are spent. A favored card can still act.';
+  return 'Take up to two actions. Favored cards are free.';
+}
+
+export function stars(person: PlayerState, suit: Suit): number {
+  return person.court.filter((card) => card.suit === suit).reduce((sum, card) => sum + card.rank, 0);
+}
+
+export function courtLimit(person: PlayerState): number {
+  return 3 + stars(person, 'political');
+}
+
+export function handLimit(person: PlayerState): number {
+  return 2 + stars(person, 'intelligence');
+}
+
+export function influence(person: PlayerState): number {
+  const patriots = person.court.filter((card) => card.patriot).length;
+  return 1 + patriots + person.prizes.length + person.gifts;
+}
+
+export function armiesIn(state: PamirState, region: RegionId, coalition: Coalition): number {
+  return state.armies[region][coalition];
+}
+
+export function tribesIn(state: PamirState, region: RegionId, seat: number): number {
+  return state.tribes[region][seat] ?? 0;
+}
+
+export function rulerOf(state: PamirState, region: RegionId): number | null {
+  const qualified: { seat: number; strength: number }[] = [];
+  state.players.forEach((person, seat) => {
+    const tribes = tribesIn(state, region, seat);
+    if (tribes < 1) return;
+    const strength = tribes + armiesIn(state, region, person.loyalty);
+    const blocked = COALITIONS.some(
+      (coalition) => coalition !== person.loyalty && armiesIn(state, region, coalition) >= strength
+    );
+    if (!blocked) qualified.push({ seat, strength });
+  });
+  if (!qualified.length) return null;
+  const best = Math.max(...qualified.map((entry) => entry.strength));
+  const leaders = qualified.filter((entry) => entry.strength === best);
+  if (leaders.length !== 1) return null;
+  const leader = leaders[0]!;
+  const beaten = state.players.every((person, seat) => {
+    if (seat === leader.seat) return true;
+    const strength = tribesIn(state, region, seat) + armiesIn(state, region, person.loyalty);
+    return leader.strength > strength;
+  });
+  return beaten ? leader.seat : null;
+}
+
+export function purchaseCost(state: PamirState, _row: number, col: number): number {
+  const mult = state.favored === 'military' ? 2 : 1;
+  return col * mult;
+}
+
+function slot(state: PamirState, row: number, col: number): MarketSlot {
+  const found = state.market[row]?.[col];
+  if (!found) throw new Error('That market seat is empty.');
+  return found;
+}
+
+function findCourt(person: PlayerState, cardId: string): CourtCard {
+  const card = person.court.find((item) => item.id === cardId);
+  if (!card) throw new Error('That card is not in your court.');
+  return card;
+}
+
+function spend(person: PlayerState, amount: number) {
+  if (person.rupees < amount) throw new Error('Not enough rupees.');
+  person.rupees -= amount;
+}
+
+function taint(state: PamirState, card: Card | null) {
+  if (card) state.tainted.push(card.id);
+}
+
+function payRight(state: PamirState, amount: number) {
+  const person = player(state);
+  spend(person, amount);
+  const order: { row: number; col: number }[] = [];
+  for (let col = 5; col >= 0; col -= 1) {
+    if (state.market[0]?.[col]?.card) order.push({ row: 0, col });
+    if (state.market[1]?.[col]?.card) order.push({ row: 1, col });
+  }
+  let left = amount;
+  for (const spot of order) {
+    if (left <= 0) break;
+    const target = slot(state, spot.row, spot.col);
+    target.rupees += 1;
+    taint(state, target.card);
+    left -= 1;
+  }
+}
+
+function payHostage(state: PamirState, card: CourtCard) {
+  const held = hostage(state, card);
+  if (!held) return;
+  const cost = held.spies * 2;
+  const person = player(state);
+  spend(person, cost);
+  player(state, held.seat).rupees += cost;
+  pushLog(state, `${person.name} pays ${held.spies === 1 ? 'a spy' : `${held.spies} spies`} to use the card.`);
+}
+
+function requireAction(state: PamirState, card: CourtCard) {
+  if (state.pending) throw new Error('Finish discarding first.');
+  if (player(state).used.includes(card.id)) throw new Error('That card has already acted.');
+  const free = card.suit === state.favored;
+  if (!free && state.actionsTaken >= 2) throw new Error('Both actions are spent.');
+  payHostage(state, card);
+}
+
+function spendAction(state: PamirState, card: CourtCard) {
+  player(state).used.push(card.id);
+  if (card.suit !== state.favored) state.actionsTaken += 1;
+}
+
+function spendCore(state: PamirState) {
+  if (state.pending) throw new Error('Finish discarding first.');
+  if (state.actionsTaken >= 2) throw new Error('Both actions are spent.');
+  state.actionsTaken += 1;
+}
+
+function totalArmies(state: PamirState, coalition: Coalition): number {
+  return REGIONS.reduce((sum, region) => sum + state.armies[region][coalition], 0);
+}
+
+function totalRoads(state: PamirState, coalition: Coalition): number {
+  return ALL_BORDERS.reduce((sum, border) => sum + (state.roads[border]?.[coalition] ?? 0), 0);
+}
+
+function blocksInPlay(state: PamirState, coalition: Coalition): number {
+  return totalArmies(state, coalition) + totalRoads(state, coalition);
+}
+
+function placeBlock(state: PamirState, coalition: Coalition): boolean {
+  const inPlay = blocksInPlay(state, coalition);
+  if (state.pool[coalition] > 0) {
+    state.pool[coalition] -= 1;
+    state.freshBlocks[coalition] += 1;
+    return true;
+  }
+  if (inPlay <= state.freshBlocks[coalition]) return false;
+  for (const region of REGIONS) {
+    if (state.armies[region][coalition] > 0) {
+      state.armies[region][coalition] -= 1;
+      state.freshBlocks[coalition] += 1;
+      return true;
+    }
+  }
+  for (const border of ALL_BORDERS) {
+    const pile = state.roads[border];
+    if (pile && pile[coalition] > 0) {
+      pile[coalition] -= 1;
+      state.freshBlocks[coalition] += 1;
+      return true;
+    }
+  }
+  return false;
+}
+
+function cylindersInPlay(state: PamirState, seat: number): number {
+  const person = player(state, seat);
+  const tribes = REGIONS.reduce((sum, region) => sum + tribesIn(state, region, seat), 0);
+  const spies = state.players.reduce(
+    (sum, owner) => sum + owner.court.reduce((inner, card) => inner + card.spies.filter((spy) => spy.seat === seat).length, 0),
+    0
+  );
+  return tribes + spies + person.gifts;
+}
+
+function placeCylinder(state: PamirState, seat: number): boolean {
+  const person = player(state, seat);
+  if (person.supply > 0) {
+    person.supply -= 1;
+    state.freshCylinders[seat] = (state.freshCylinders[seat] ?? 0) + 1;
+    return true;
+  }
+  const inPlay = cylindersInPlay(state, seat);
+  if (inPlay <= (state.freshCylinders[seat] ?? 0)) return false;
+  if (person.gifts > 0) {
+    person.gifts -= 1;
+    state.freshCylinders[seat] = (state.freshCylinders[seat] ?? 0) + 1;
+    return true;
+  }
+  for (const region of REGIONS) {
+    if (tribesIn(state, region, seat) > 0) {
+      state.tribes[region][seat] = tribesIn(state, region, seat) - 1;
+      state.freshCylinders[seat] = (state.freshCylinders[seat] ?? 0) + 1;
+      return true;
+    }
+  }
+  for (const owner of state.players) {
+    for (const card of owner.court) {
+      const index = card.spies.findIndex((spy) => spy.seat === seat);
+      if (index >= 0) {
+        card.spies.splice(index, 1);
+        state.freshCylinders[seat] = (state.freshCylinders[seat] ?? 0) + 1;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function returnCylinder(state: PamirState, seat: number) {
+  player(state, seat).supply += 1;
+}
+
+function dropSpies(state: PamirState, card: CourtCard) {
+  while (card.spies.length) {
+    const spy = card.spies.pop();
+    if (spy) returnCylinder(state, spy.seat);
+  }
+}
+
+function payLeverage(state: PamirState, seat: number) {
+  const person = player(state, seat);
+  let due = 2;
+  const paid = Math.min(person.rupees, due);
+  person.rupees -= paid;
+  due -= paid;
+  let guard = 0;
+  while (due > 0 && guard < 10) {
+    guard += 1;
+    const courtIndex = person.court.length - 1;
+    if (courtIndex >= 0) {
+      discardCourt(state, seat, courtIndex);
+      due -= 1;
+      continue;
+    }
+    if (person.hand.length) {
+      person.hand.pop();
+      due -= 1;
+      continue;
+    }
+    break;
+  }
+}
+
+function discardCourt(state: PamirState, seat: number, index: number) {
+  const person = player(state, seat);
+  const [card] = person.court.splice(index, 1);
+  if (!card) throw new Error('That court card is gone.');
+  dropSpies(state, card);
+  if (card.impacts.includes('leverage')) payLeverage(state, seat);
+  if (!state.stabilizing) stabilize(state);
+}
+
+function stabilize(state: PamirState) {
+  if (state.stabilizing) return;
+  state.stabilizing = true;
+  for (let pass = 0; pass < 12; pass += 1) {
+    let changed = false;
+    state.players.forEach((person, seat) => {
+      for (const region of REGIONS) {
+        const political = person.court
+          .map((card, index) => ({ card, index }))
+          .filter((entry) => entry.card.suit === 'political' && entry.card.region === region);
+        const tribes = tribesIn(state, region, seat);
+        if (tribes === 0 && political.length) {
+          for (const entry of political.sort((a, b) => b.index - a.index)) discardCourt(state, seat, entry.index);
+          changed = true;
+        } else if (!political.length && tribes > 0) {
+          state.tribes[region][seat] = 0;
+          for (let i = 0; i < tribes; i += 1) returnCylinder(state, seat);
+          changed = true;
+        }
+      }
+    });
+    if (!changed) break;
+  }
+  state.stabilizing = false;
+}
+
+function switchLoyalty(state: PamirState, seat: number, next: Coalition, keepId?: string) {
+  const person = player(state, seat);
+  if (person.loyalty === next) return;
+  while (person.gifts > 0) {
+    person.gifts -= 1;
+    returnCylinder(state, seat);
+  }
+  person.prizes = [];
+  const patriots = person.court
+    .map((card, index) => ({ card, index }))
+    .filter((entry) => entry.card.patriot && entry.card.id !== keepId);
+  for (const entry of patriots.sort((a, b) => b.index - a.index)) discardCourt(state, seat, entry.index);
+  person.loyalty = next;
+  pushLog(state, `${person.name} is now loyal to the ${next} coalition.`);
+}
+
+function courtRing(state: PamirState): { owner: number; index: number }[] {
+  const ring: { owner: number; index: number }[] = [];
+  state.players.forEach((person, owner) => {
+    person.court.forEach((_card, index) => ring.push({ owner, index }));
+  });
+  return ring;
+}
+
+function applyEffect(state: PamirState, effect: EventEffect, buyer: number) {
+  if (effect.kind === 'rupees') {
+    const n = effect.n ?? 0;
+    if (state.pending) return;
+    player(state, buyer).rupees += n;
+    if (buyer !== state.active) state.players.forEach((person) => { person.rupees += 1; });
+    return;
+  }
+  if (effect.kind === 'suit' && effect.suit) {
+    state.favored = effect.suit;
+    pushLog(state, `${effect.suit} cards are favored.`);
+    return;
+  }
+  if (effect.kind === 'skim') {
+    state.players.forEach((person, seat) => {
+      if (seat === buyer || person.rupees <= 0) return;
+      person.rupees -= 1;
+      player(state, buyer).rupees += 1;
+    });
+    return;
+  }
+  if (effect.kind === 'trim-army' || effect.kind === 'trim-road') {
+    const score = (coalition: Coalition) => (effect.kind === 'trim-army' ? totalArmies(state, coalition) : totalRoads(state, coalition));
+    const ranked = [...COALITIONS].sort((a, b) => score(b) - score(a) || COALITIONS.indexOf(a) - COALITIONS.indexOf(b));
+    const coalition = ranked[0];
+    if (!coalition || score(coalition) <= 0) return;
+    if (effect.kind === 'trim-army') {
+      const region = REGIONS.find((item) => state.armies[item][coalition] > 0);
+      if (region) {
+        state.armies[region][coalition] -= 1;
+        state.pool[coalition] += 1;
+      }
+    } else {
+      const border = ALL_BORDERS.find((item) => (state.roads[item]?.[coalition] ?? 0) > 0);
+      if (border && state.roads[border]) {
+        state.roads[border]![coalition] -= 1;
+        state.pool[coalition] += 1;
+      }
+    }
+  }
+}
+
+function award(scores: { seat: number; score: number }[], values: number[]): Record<number, number> {
+  const ranked = [...scores].sort((a, b) => b.score - a.score || a.seat - b.seat);
+  const points: Record<number, number> = {};
+  let index = 0;
+  while (index < ranked.length) {
+    const score = ranked[index]!.score;
+    let end = index;
+    while (end < ranked.length && ranked[end]!.score === score) end += 1;
+    const pot = values.slice(index, end).reduce((sum, value) => sum + value, 0);
+    const share = Math.floor(pot / (end - index));
+    for (let cursor = index; cursor < end; cursor += 1) points[ranked[cursor]!.seat] = share;
+    index = end;
+  }
+  return points;
+}
+
+function finishScores(state: PamirState, final: boolean) {
+  const scores = state.players.map((person) => person.vp);
+  const best = Math.max(...scores);
+  const leaders = state.players.map((person, seat) => ({ person, seat })).filter((entry) => entry.person.vp === best);
+  const second = scores.filter((value) => value < best).reduce((max, value) => Math.max(max, value), Number.NEGATIVE_INFINITY);
+  if (!final && leaders.length === 1 && second !== Number.NEGATIVE_INFINITY && best >= second + 4) {
+    state.over = true;
+    state.winners = [leaders[0]!.seat];
+    state.reason = `${leaders[0]!.person.name} leads by four.`;
+    state.pending = null;
+    return;
+  }
+  if (!final) return;
+  const tied = leaders.map((entry) => entry.seat);
+  tied.sort((a, b) => stars(player(state, b), 'military') - stars(player(state, a), 'military') || player(state, b).rupees - player(state, a).rupees);
+  const topStars = stars(player(state, tied[0]!), 'military');
+  const topRupees = player(state, tied[0]!).rupees;
+  const winners = tied.filter((seat) => stars(player(state, seat), 'military') === topStars && player(state, seat).rupees === topRupees);
+  state.over = true;
+  state.winners = winners;
+  state.pending = null;
+  state.reason = winners.length === 1 ? `${player(state, winners[0]!).name} settles the court.` : 'The court is shared.';
+}
+
+function resolveDominance(state: PamirState) {
+  if (state.over) return;
+  state.checks += 1;
+  const final = state.checks >= 4;
+  const totals = COALITIONS.map((coalition) => ({ coalition, blocks: blocksInPlay(state, coalition) }));
+  totals.sort((a, b) => b.blocks - a.blocks);
+  const leader = totals[0]!;
+  const successful = totals.slice(1).every((entry) => leader.blocks >= entry.blocks + 4) && leader.blocks > 0;
+  const base = final ? [10, 6, 2] : [5, 3, 1];
+  const failed = final ? [6, 2] : [3, 1];
+  if (successful) {
+    const loyal = state.players
+      .map((person, seat) => ({ seat, score: person.loyalty === leader.coalition ? influence(person) : -1 }))
+      .filter((entry) => entry.score >= 0);
+    const points = award(loyal, base);
+    for (const [seat, value] of Object.entries(points)) player(state, Number(seat)).vp += value;
+    for (const region of REGIONS) state.armies[region] = EMPTY_BLOCKS();
+    for (const border of ALL_BORDERS) state.roads[border] = EMPTY_BLOCKS();
+    for (const coalition of COALITIONS) state.pool[coalition] = 12;
+    state.freshBlocks = EMPTY_BLOCKS();
+    pushLog(state, `The ${leader.coalition} coalition is dominant. Blocks leave the map.`);
+  } else {
+    const scores = state.players.map((_person, seat) => ({ seat, score: cylindersInPlay(state, seat) }));
+    const points = award(scores, failed);
+    for (const [seat, value] of Object.entries(points)) player(state, Number(seat)).vp += value;
+    pushLog(state, 'The check fails. Cylinders on the table are counted.');
+  }
+  finishScores(state, final);
+  stabilize(state);
+}
+
+function resolveEvent(state: PamirState, card: Card, when: 'buy' | 'discard') {
+  if (card.kind === 'dominance') {
+    resolveDominance(state);
+    return;
+  }
+  if (card.kind !== 'event') return;
+  const effect = when === 'buy' ? card.buy : card.discard;
+  if (effect.kind === 'rupees' && when === 'discard') {
+    state.players.forEach((person) => { person.rupees += 1; });
+    pushLog(state, card.discardLine);
+    return;
+  }
+  applyEffect(state, effect, state.active);
+  pushLog(state, when === 'buy' ? card.buyLine : card.discardLine);
+}
+
+function drawInto(state: PamirState, row: number, col: number): Card | null {
+  const card = state.deck.shift() ?? null;
+  const target = slot(state, row, col);
+  target.card = card;
+  return card;
+}
+
+function dominanceCount(state: PamirState): number {
+  return state.market.flat().filter((entry) => entry.card?.kind === 'dominance').length;
+}
+
+function stripDominance(state: PamirState) {
+  for (const row of state.market) {
+    for (const entry of row) {
+      if (entry.card?.kind === 'dominance') entry.card = null;
+    }
+  }
+}
+
+function compactRow(row: MarketSlot[]) {
+  const cards = row.filter((entry) => entry.card).map((entry) => ({ card: entry.card, rupees: entry.rupees }));
+  const leftovers = row.map((entry) => (entry.card ? 0 : entry.rupees));
+  for (let index = 0; index < 6; index += 1) {
+    const card = cards[index];
+    if (card) {
+      row[index] = { card: card.card, rupees: card.rupees + (leftovers[index] ?? 0) };
+    } else {
+      row[index] = { card: null, rupees: leftovers[index] ?? 0 };
+    }
+  }
+}
+
+function refill(state: PamirState) {
+  if (state.over) return;
+  for (const row of state.market) compactRow(row);
+  let guard = 0;
+  while (guard < 24) {
+    guard += 1;
+    let hole: { row: number; col: number } | null = null;
+    for (let col = 0; col < 6 && !hole; col += 1) {
+      for (let row = 0; row < 2; row += 1) {
+        if (!state.market[row]?.[col]?.card) {
+          hole = { row, col };
+          break;
+        }
+      }
+    }
+    if (!hole || !state.deck.length) return;
+    const card = drawInto(state, hole.row, hole.col);
+    if (card?.kind === 'dominance' && dominanceCount(state) >= 2) {
+      resolveDominance(state);
+      stripDominance(state);
+      if (state.over) return;
+      for (const row of state.market) compactRow(row);
+    }
+  }
+}
+
+function discardLeftEvents(state: PamirState) {
+  for (const rowIndex of [0, 1]) {
+    const entry = state.market[rowIndex]?.[0];
+    if (!entry?.card) continue;
+    if (entry.card.kind === 'court') continue;
+    const card = entry.card;
+    entry.card = null;
+    resolveEvent(state, card, 'discard');
+    if (state.over) return;
+  }
+}
+
+function beginCleanup(state: PamirState) {
+  const person = player(state);
+  if (person.court.length > courtLimit(person)) {
+    state.pending = { kind: 'cleanup', pile: 'court' };
+    return;
+  }
+  if (person.hand.length > handLimit(person)) {
+    state.pending = { kind: 'cleanup', pile: 'hand' };
+    return;
+  }
+  state.pending = null;
+  discardLeftEvents(state);
+  if (state.over) return;
+  refill(state);
+  if (state.over) return;
+  person.used = [];
+  state.actionsTaken = 0;
+  state.tainted = [];
+  state.freshBlocks = EMPTY_BLOCKS();
+  state.freshCylinders = state.players.map(() => 0);
+  state.active = (state.active + 1) % state.players.length;
+  player(state).used = [];
+}
+
+function regionCards(state: PamirState, region: RegionId): { owner: number; index: number; card: CourtCard }[] {
+  const found: { owner: number; index: number; card: CourtCard }[] = [];
+  state.players.forEach((person, owner) => {
+    person.court.forEach((card, index) => {
+      if (card.region === region) found.push({ owner, index, card });
+    });
+  });
+  return found;
+}
+
+function playImpacts(state: PamirState, card: CourtCard, roads: string[] | undefined, spies: string[] | undefined) {
+  const person = player(state);
+  let roadCursor = 0;
+  let spyCursor = 0;
+  for (const impact of card.impacts) {
+    if (impact === 'leverage') {
+      person.rupees += 2;
+      continue;
+    }
+    if (impact === 'favor') {
+      state.favored = card.suit;
+      pushLog(state, `${card.suit} cards are favored.`);
+      continue;
+    }
+    if (impact === 'army') {
+      if (placeBlock(state, person.loyalty)) state.armies[card.region][person.loyalty] += 1;
+      continue;
+    }
+    if (impact === 'tribe') {
+      if (placeCylinder(state, person.id)) state.tribes[card.region][person.id] = tribesIn(state, card.region, person.id) + 1;
+      continue;
+    }
+    if (impact === 'road') {
+      const options = bordersOf(card.region);
+      const chosen = roads?.[roadCursor] ?? (options.length === 1 ? options[0] : undefined);
+      roadCursor += 1;
+      if (!chosen || !options.includes(chosen)) throw new Error('Choose a border for the road.');
+      if (placeBlock(state, person.loyalty)) {
+        const pile = state.roads[chosen] ?? EMPTY_BLOCKS();
+        pile[person.loyalty] += 1;
+        state.roads[chosen] = pile;
+      }
+      continue;
+    }
+    if (impact === 'spy') {
+      const options = regionCards(state, card.region);
+      const chosen = spies?.[spyCursor] ?? (options.length === 1 ? options[0]!.card.id : undefined);
+      spyCursor += 1;
+      const target = options.find((entry) => entry.card.id === chosen);
+      if (!target) throw new Error('Choose a court card for the spy.');
+      if (placeCylinder(state, person.id)) target.card.spies.push({ seat: person.id });
+    }
+  }
+}
+
+function hostage(state: PamirState, card: CourtCard): { seat: number; spies: number } | null {
+  const counts = new Map<number, number>();
+  for (const spy of card.spies) counts.set(spy.seat, (counts.get(spy.seat) ?? 0) + 1);
+  let bestSeat = -1;
+  let best = 0;
+  let tied = false;
+  for (const [seat, count] of counts) {
+    if (count > best) {
+      best = count;
+      bestSeat = seat;
+      tied = false;
+    } else if (count === best) tied = true;
+  }
+  if (bestSeat < 0 || tied || bestSeat === state.active) return null;
+  return { seat: bestSeat, spies: best };
+}
+
+function reduce(state: PamirState, action: Action) {
+  if (state.over) throw new Error('The court is already settled.');
+  if (action.type === 'discard') {
+    if (state.pending?.pile !== action.pile) throw new Error('That discard is not asked for.');
+    const person = player(state);
+    if (action.pile === 'court') discardCourt(state, person.id, action.index);
+    else {
+      if (!person.hand[action.index]) throw new Error('That card is not in your hand.');
+      person.hand.splice(action.index, 1);
+    }
+    beginCleanup(state);
+    return;
+  }
+  if (action.type === 'end') {
+    beginCleanup(state);
+    return;
+  }
+
+  if (action.type === 'purchase') {
+    spendCore(state);
+    const target = slot(state, action.row, action.col);
+    if (!target.card) throw new Error('That market seat is empty.');
+    if (state.tainted.includes(target.card.id)) throw new Error('You paid that card this turn.');
+    const mult = state.favored === 'military' ? 2 : 1;
+    const person = player(state);
+    spend(person, action.col * mult);
+    for (let col = 0; col < action.col; col += 1) {
+      const same = state.market[action.row]?.[col];
+      const other = state.market[action.row === 0 ? 1 : 0]?.[col];
+      const paid = same?.card ? same : other?.card ? other : null;
+      if (paid?.card) {
+        paid.rupees += mult;
+        taint(state, paid.card);
+      }
+    }
+    const bought = target.card;
+    person.rupees += target.rupees;
+    target.rupees = 0;
+    target.card = null;
+    if (isCourt(bought)) {
+      bought.spies = [];
+      person.hand.push(bought);
+      const loyaltyName = COALITION_NAME[bought.loyalty];
+      const article = loyaltyName === 'Afghan' ? 'an' : 'a';
+      pushLog(state, `${person.name} buys ${article} ${loyaltyName} card for ${REGION_NAME[bought.region]}.`);
+    } else {
+      pushLog(state, `${person.name} buys ${bought.kind === 'event' ? bought.name : 'a dominance check'}.`);
+      resolveEvent(state, bought, 'buy');
+    }
+    return;
+  }
+
+  if (action.type === 'play') {
+    spendCore(state);
+    const person = player(state);
+    const index = person.hand.findIndex((card) => card.id === action.cardId);
+    if (index < 0) throw new Error('That card is not in your hand.');
+    const card = person.hand[index]!;
+    const ruler = rulerOf(state, card.region);
+    if (ruler != null && ruler !== person.id) {
+      const bribe = tribesIn(state, card.region, ruler);
+      if (!action.waive && bribe > 0) {
+        spend(person, bribe);
+        player(state, ruler).rupees += bribe;
+      }
+    }
+    person.hand.splice(index, 1);
+    if (action.side === 'left') person.court.unshift(card);
+    else person.court.push(card);
+    if (card.patriot && card.loyalty !== person.loyalty) switchLoyalty(state, person.id, card.loyalty, card.id);
+    playImpacts(state, card, action.roads, action.spies);
+    stabilize(state);
+    pushLog(state, `${person.name} plays a card in ${REGION_NAME[card.region]}.`);
+    return;
+  }
+
+  const person = player(state);
+  if (action.type === 'tax') {
+    const card = findCourt(person, action.cardId);
+    if (!card.actions.includes('tax')) throw new Error('That card cannot tax.');
+    requireAction(state, card);
+    let left = card.rank;
+    if (action.from.kind === 'player') {
+      const victim = player(state, action.from.seat);
+      const rules = victim.court.some((item) => rulerOf(state, item.region) === person.id);
+      if (!rules) throw new Error('You do not rule a region that court touches.');
+      const shelter = stars(victim, 'economic');
+      const vulnerable = Math.max(0, victim.rupees - shelter);
+      const take = Math.min(left, vulnerable);
+      victim.rupees -= take;
+      person.rupees += take;
+      left -= take;
+    } else {
+      for (const row of state.market) {
+        for (const entry of row) {
+          if (left <= 0 || entry.rupees <= 0) continue;
+          const take = Math.min(left, entry.rupees);
+          entry.rupees -= take;
+          person.rupees += take;
+          left -= take;
+        }
+      }
+    }
+    spendAction(state, card);
+    pushLog(state, `${person.name} collects a tax.`);
+    return;
+  }
+
+  if (action.type === 'gift') {
+    const card = findCourt(person, action.cardId);
+    if (!card.actions.includes('gift')) throw new Error('That card cannot offer a gift.');
+    requireAction(state, card);
+    if (person.gifts >= 3) throw new Error('Every gift is already placed.');
+    const cost = GIFT_COST[person.gifts] ?? 6;
+    payRight(state, cost);
+    if (!placeCylinder(state, person.id)) throw new Error('No cylinder is free for a gift.');
+    person.gifts += 1;
+    spendAction(state, card);
+    pushLog(state, `${person.name} offers a gift.`);
+    return;
+  }
+
+  if (action.type === 'build') {
+    const card = findCourt(person, action.cardId);
+    if (!card.actions.includes('build')) throw new Error('That card cannot build.');
+    requireAction(state, card);
+    if (rulerOf(state, action.region) !== person.id) throw new Error('You do not rule that region.');
+    const roads = action.border ? 1 : 0;
+    const count = action.armies + roads;
+    if (count < 1 || count > 3) throw new Error('Build one, two, or three pieces.');
+    if (action.border && !bordersOf(action.region).includes(action.border)) throw new Error('That border does not touch the region.');
+    payRight(state, count * 2);
+    for (let i = 0; i < action.armies; i += 1) {
+      if (placeBlock(state, person.loyalty)) state.armies[action.region][person.loyalty] += 1;
+    }
+    if (action.border && placeBlock(state, person.loyalty)) {
+      const pile = state.roads[action.border] ?? EMPTY_BLOCKS();
+      pile[person.loyalty] += 1;
+      state.roads[action.border] = pile;
+    }
+    spendAction(state, card);
+    pushLog(state, `${person.name} builds in ${REGION_NAME[action.region]}.`);
+    return;
+  }
+
+  if (action.type === 'move') {
+    const card = findCourt(person, action.cardId);
+    if (!card.actions.includes('move')) throw new Error('That card cannot move pieces.');
+    requireAction(state, card);
+    if (action.steps.length < 1 || action.steps.length > card.rank) throw new Error('That is too many moves.');
+    for (const step of action.steps) applyMove(state, person.id, step);
+    spendAction(state, card);
+    pushLog(state, `${person.name} moves.`);
+    return;
+  }
+
+  if (action.type === 'betray') {
+    const card = findCourt(person, action.cardId);
+    if (!card.actions.includes('betray')) throw new Error('That card cannot betray.');
+    requireAction(state, card);
+    const owner = player(state, action.owner);
+    const target = owner.court[action.index];
+    if (!target || !target.spies.some((spy) => spy.seat === person.id)) throw new Error('You have no spy on that card.');
+    payRight(state, 2);
+    const prize = target.prize ? { loyalty: target.loyalty, name: REGION_NAME[target.region] } : null;
+    discardCourt(state, action.owner, action.index);
+    if (action.takePrize && prize) {
+      if (prize.loyalty !== person.loyalty) switchLoyalty(state, person.id, prize.loyalty);
+      person.prizes.push(prize);
+    }
+    spendAction(state, card);
+    pushLog(state, `${person.name} betrays a court card.`);
+    return;
+  }
+
+  if (action.type === 'battle') {
+    const card = findCourt(person, action.cardId);
+    if (!card.actions.includes('battle')) throw new Error('That card cannot battle.');
+    requireAction(state, card);
+    const cap = battleCap(state, person.id, action.site, card.rank);
+    if (cap < 1) throw new Error('You have no force at that battle.');
+    if (action.picks.length < 1 || action.picks.length > cap) throw new Error('Remove no more pieces than your force and the card rank allow.');
+    for (const pick of action.picks) removePick(state, person, action.site, pick);
+    spendAction(state, card);
+    stabilize(state);
+    pushLog(state, `${person.name} battles.`);
+  }
+}
+
+function applyMove(state: PamirState, seat: number, step: MoveStep) {
+  const person = player(state, seat);
+  if (step.kind === 'army') {
+    if (state.armies[step.from][person.loyalty] <= 0) throw new Error('No loyal army is there.');
+    const border = bordersOf(step.from).find((item) => item === `${[step.from, step.to].sort().join('|')}`);
+    if (!border || (state.roads[border]?.[person.loyalty] ?? 0) <= 0) throw new Error('No loyal road crosses that border.');
+    state.armies[step.from][person.loyalty] -= 1;
+    state.armies[step.to][person.loyalty] += 1;
+    return;
+  }
+  const ring = courtRing(state);
+  const at = ring.findIndex((entry) => entry.owner === step.owner && entry.index === step.index);
+  if (at < 0 || ring.length < 2) throw new Error('The spy cannot move.');
+  const card = player(state, step.owner).court[step.index];
+  if (!card) throw new Error('That card is gone.');
+  const spyIndex = card.spies.findIndex((spy) => spy.seat === seat);
+  if (spyIndex < 0) throw new Error('Your spy is not on that card.');
+  const next = ring[(at + step.dir + ring.length) % ring.length]!;
+  card.spies.splice(spyIndex, 1);
+  player(state, next.owner).court[next.index]!.spies.push({ seat });
+}
+
+function battleCap(
+  state: PamirState,
+  seat: number,
+  site: { kind: 'region'; region: RegionId } | { kind: 'card'; owner: number; index: number },
+  rank: number
+): number {
+  if (site.kind === 'region') return Math.min(rank, armiesIn(state, site.region, player(state, seat).loyalty));
+  const card = player(state, site.owner).court[site.index];
+  if (!card) return 0;
+  return Math.min(rank, card.spies.filter((spy) => spy.seat === seat).length);
+}
+
+function removePick(
+  state: PamirState,
+  person: PlayerState,
+  site: { kind: 'region'; region: RegionId } | { kind: 'card'; owner: number; index: number },
+  pick: BattlePick
+) {
+  if (site.kind === 'region') {
+    if (pick.kind === 'tribe') {
+      if (pick.region !== site.region) throw new Error('That tribe is not in the battle.');
+      if (player(state, pick.seat).loyalty === person.loyalty) throw new Error('You cannot remove a loyal tribe.');
+      if (tribesIn(state, pick.region, pick.seat) <= 0) throw new Error('That tribe is already gone.');
+      state.tribes[pick.region][pick.seat] = tribesIn(state, pick.region, pick.seat) - 1;
+      returnCylinder(state, pick.seat);
+      return;
+    }
+    if (pick.kind === 'army') {
+      if (pick.region !== site.region || pick.coalition === person.loyalty) throw new Error('That army cannot be removed.');
+      if (state.armies[pick.region][pick.coalition] <= 0) throw new Error('That army is already gone.');
+      state.armies[pick.region][pick.coalition] -= 1;
+      state.pool[pick.coalition] += 1;
+      return;
+    }
+    if (pick.kind === 'road') {
+      if (pick.coalition === person.loyalty) throw new Error('That road is loyal to you.');
+      const [left, right] = borderEnds(pick.border);
+      if (left !== site.region && right !== site.region) throw new Error('That road is not at the battle.');
+      const pile = state.roads[pick.border];
+      if (!pile || pile[pick.coalition] <= 0) throw new Error('That road is already gone.');
+      pile[pick.coalition] -= 1;
+      state.pool[pick.coalition] += 1;
+      return;
+    }
+    throw new Error('Spies are not in that region.');
+  }
+  if (pick.kind !== 'spy' || pick.owner !== site.owner || pick.index !== site.index) {
+    throw new Error('Choose a spy on that card.');
+  }
+  const card = player(state, pick.owner).court[pick.index];
+  const spy = card?.spies[pick.spy];
+  if (!card || !spy || spy.seat === person.id) throw new Error('That spy cannot be removed.');
+  card.spies.splice(pick.spy, 1);
+  returnCylinder(state, spy.seat);
+}
+
+export function apply(state: PamirState, action: Action): PamirState {
+  const next = structuredClone(state);
+  reduce(next, action);
+  return next;
+}
+
+function blankRegion<T>(fill: () => T): Record<RegionId, T> {
+  return {
+    transcaspia: fill(),
+    kabul: fill(),
+    punjab: fill(),
+    persia: fill(),
+    herat: fill(),
+    kandahar: fill(),
+  };
+}
+
+export function createGame(options: CreateOptions): PamirState {
+  const count = options.players.length;
+  if (count < 1 || count > 5) throw new Error('Seat 1 to 5 players.');
+  const seed = options.seed ?? 1;
+  const state: PamirState = {
+    seed,
+    rng: seed >>> 0 || 1,
+    players: [],
+    deck: [],
+    market: [[], []],
+    armies: blankRegion(() => EMPTY_BLOCKS()),
+    roads: Object.fromEntries(ALL_BORDERS.map((border) => [border, EMPTY_BLOCKS()])),
+    tribes: blankRegion(() => Array.from({ length: count }, () => 0)),
+    favored: 'political',
+    pool: { british: 12, russian: 12, afghan: 12 },
+    freshBlocks: EMPTY_BLOCKS(),
+    freshCylinders: Array.from({ length: count }, () => 0),
+    tainted: [],
+    actionsTaken: 0,
+    active: count - 1,
+    pending: null,
+    checks: 0,
+    over: false,
+    winners: [],
+    reason: '',
+    log: ['The court is open. Political cards are favored.'],
+    ordered: !!options.ordered,
+    stabilizing: false,
+  };
+  options.players.forEach((seat, index) => {
+    state.players.push({
+      id: index,
+      name: seat.name.trim() || `Player ${index + 1}`,
+      ai: seat.ai,
+      loyalty: seat.loyalty ?? COALITIONS[index % COALITIONS.length]!,
+      rupees: 4,
+      vp: 0,
+      supply: 10,
+      gifts: 0,
+      prizes: [],
+      court: [],
+      hand: [],
+      used: [],
+    });
+  });
+  const shuffleWith = options.ordered ? <T>(items: T[]) => items.slice() : <T>(items: T[]) => shuffle(state, items);
+  state.deck = buildDeck(count, shuffleWith);
+  for (let col = 0; col < 6; col += 1) {
+    for (let row = 0; row < 2; row += 1) {
+      state.market[row]![col] = { card: state.deck.shift() ?? null, rupees: 0 };
+    }
+  }
+  return state;
+}
+
+function chooseAi(state: PamirState): Action {
+  const person = player(state);
+  if (state.pending) {
+    const pile = state.pending.pile;
+    const length = pile === 'court' ? person.court.length : person.hand.length;
+    return { type: 'discard', pile, index: Math.max(0, length - 1) };
+  }
+  const free = (card: CourtCard) => card.suit === state.favored || state.actionsTaken < 2;
+  if (state.actionsTaken < 2) {
+    for (let row = 0; row < 2; row += 1) {
+      for (let col = 0; col < 6; col += 1) {
+        const card = state.market[row]?.[col]?.card;
+        if (!card || state.tainted.includes(card.id)) continue;
+        if (person.rupees < purchaseCost(state, row, col)) continue;
+        if (col <= 1 || card.kind === 'dominance') return { type: 'purchase', row: row as 0 | 1, col };
+      }
+    }
+    const playable = person.hand.find((card) => {
+      const ruler = rulerOf(state, card.region);
+      const bribe = ruler != null && ruler !== person.id ? tribesIn(state, card.region, ruler) : 0;
+      return person.rupees >= bribe;
+    });
+    if (playable) {
+      const roads = playable.impacts.includes('road') ? [bordersOf(playable.region)[0]!] : undefined;
+      const spyHits = playable.impacts.filter((impact) => impact === 'spy').length;
+      const host = regionCards(state, playable.region)[0]?.card.id ?? playable.id;
+      return {
+        type: 'play',
+        cardId: playable.id,
+        side: 'right',
+        roads,
+        spies: spyHits > 0 ? Array.from({ length: spyHits }, () => host) : undefined,
+      };
+    }
+  }
+  for (const card of person.court) {
+    if (person.used.includes(card.id) || !free(card)) continue;
+    if (card.actions.includes('build') && person.rupees >= 2) {
+      const region = REGIONS.find((item) => rulerOf(state, item) === person.id);
+      if (region) return { type: 'build', cardId: card.id, region, armies: 1 };
+    }
+    if (card.actions.includes('battle')) {
+      const region = REGIONS.find((item) => armiesIn(state, item, person.loyalty) > 0 && COALITIONS.some((coalition) => coalition !== person.loyalty && armiesIn(state, item, coalition) > 0));
+      if (region) {
+        const coalition = COALITIONS.find((item) => item !== person.loyalty && armiesIn(state, region, item) > 0)!;
+        return { type: 'battle', cardId: card.id, site: { kind: 'region', region }, picks: [{ kind: 'army', region, coalition }] };
+      }
+    }
+    if (card.actions.includes('tax')) return { type: 'tax', cardId: card.id, from: { kind: 'market' } };
+    if (card.actions.includes('gift') && person.gifts < 3 && person.rupees >= (GIFT_COST[person.gifts] ?? 6) && person.supply > 0) {
+      return { type: 'gift', cardId: card.id };
+    }
+  }
+  return { type: 'end' };
+}
+
+export function takeAiTurn(state: PamirState): PamirState {
+  if (state.over || !player(state).ai) return state;
+  let next = state;
+  for (let step = 0; step < 16; step += 1) {
+    if (next.over || !player(next).ai || next.active !== state.active && !next.pending) break;
+    const before = next.active;
+    try {
+      next = apply(next, chooseAi(next));
+    } catch {
+      if (!next.over) next = apply(next, { type: 'end' });
+      break;
+    }
+    if (next.over || next.active !== before) break;
+  }
+  return next;
+}
+
+export function cardTitle(card: Card): string {
+  if (card.kind === 'dominance') return 'Dominance check';
+  if (card.kind === 'event') return card.name;
+  return `${REGION_NAME[card.region]}`;
+}
+
+export function hasAct(card: CourtCard, kind: ActKind): boolean {
+  return card.actions.includes(kind);
+}

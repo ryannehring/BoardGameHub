@@ -17,6 +17,8 @@ import { createGame as createSpiritIslandGame } from '../games/spirit-island/eng
 import { createStarWarsDeckGame } from '../games/star-wars-deckbuilding/engine';
 import { createTagTeamGame } from '../games/tag-team/tagTeamEngine';
 import { createToyBattleGame } from '../games/toy-battle/toyBattleEngine';
+import { createWotrGame } from '../games/war-of-the-ring/wotrEngine';
+import { createOkcGame } from '../games/old-kings-crown/engine';
 
 describe('Hub cryptographic seed & deterministic PRNG across all 10 games', () => {
   it('generates valid non-zero 32-bit unsigned cryptographic seeds with high entropy', () => {
@@ -279,5 +281,25 @@ describe('Hub cryptographic seed & deterministic PRNG across all 10 games', () =
     expect(tbA1.seed).toBe(SEED_A);
     expect(tbA1.players[0].reserve).toEqual(tbA2.players[0].reserve);
     expect(tbA1.players[0].reserve).not.toEqual(tbB.players[0].reserve);
+
+    // 11. War of the Ring 2E
+    const wotrA1 = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: SEED_A });
+    const wotrA2 = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: SEED_A });
+    const wotrB = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: SEED_B });
+    expect(wotrA1.seed).toBe(SEED_A);
+    expect(wotrA1.players.fp.strategyDeck).toEqual(wotrA2.players.fp.strategyDeck);
+    expect(wotrA1.players.fp.strategyDeck).not.toEqual(wotrB.players.fp.strategyDeck);
+
+    // 12. The Old King's Crown
+    const okcPlayers = [
+      { id: 'p1', name: 'Nobility', faction: 'nobility' as const, isAi: false },
+      { id: 'p2', name: 'Uprising', faction: 'uprising' as const, isAi: true },
+    ];
+    const okcA1 = createOkcGame({ players: okcPlayers, maxRounds: 5, seed: SEED_A });
+    const okcA2 = createOkcGame({ players: okcPlayers, maxRounds: 5, seed: SEED_A });
+    const okcB = createOkcGame({ players: okcPlayers, maxRounds: 5, seed: SEED_B });
+    expect(okcA1.seed).toBe(SEED_A);
+    expect(okcA1.kingdomDeck).toEqual(okcA2.kingdomDeck);
+    expect(okcA1.kingdomDeck).not.toEqual(okcB.kingdomDeck);
   });
 });

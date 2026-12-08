@@ -1,3 +1,4 @@
+import type React from 'react';
 import { isSacredSite } from '../engine/coreOps';
 import type { GameState, LandState } from '../engine/types';
 import type { MapTone } from './mapChanges';
@@ -116,12 +117,30 @@ export function arrangePieces(state: GameState, land: LandState, geometry: Paint
   return { slots, scale, anchors };
 }
 
-export function BoardPieces({ layout }: { layout: PieceLayout }) {
+export function BoardPieces({
+  layout,
+  getPieceSetup,
+}: {
+  layout: PieceLayout;
+  getPieceSetup?: (
+    piece: MapPiece,
+    index: number
+  ) => { className?: string; style?: React.CSSProperties } | undefined;
+}) {
   return <g aria-hidden="true" pointerEvents="none">
-    {layout.slots.map(({ piece, x, y }) => (
-      <g key={piece.key} transform={'translate(' + x + ' ' + y + ') scale(' + layout.scale + ')'} data-map-piece={piece.kind}>
-        <PieceFigure piece={piece} />
-      </g>
-    ))}
+    {layout.slots.map(({ piece, x, y }, index) => {
+      const setup = getPieceSetup?.(piece, index);
+      return (
+        <g key={piece.key} transform={'translate(' + x + ' ' + y + ') scale(' + layout.scale + ')'} data-map-piece={piece.kind}>
+          {setup?.className ? (
+            <g className={`si-piece-setup ${setup.className}`} style={setup.style}>
+              <PieceFigure piece={piece} />
+            </g>
+          ) : (
+            <PieceFigure piece={piece} />
+          )}
+        </g>
+      );
+    })}
   </g>;
 }

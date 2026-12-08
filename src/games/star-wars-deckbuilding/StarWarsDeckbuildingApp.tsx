@@ -45,6 +45,7 @@ import {
   canAttackGalaxyCard,
   canPurchaseGalaxyCard,
   canPurchaseOuterRimPilot,
+  canTargetGalaxyCardAffiliation,
   chooseNextBase,
   createStarWarsDeckGame,
   DEFAULT_SETTINGS,
@@ -57,21 +58,29 @@ import {
   getPlayer,
   getReadyTotalAttack,
   getReadyUnitAttack,
+  getRecoverCandidates,
   hasForce,
+  isSimpleAutoPlayCard,
   playAllSimpleCards,
   playCard,
   purchaseGalaxyCard,
   purchaseOuterRimPilot,
+  resolveChoiceResOrRepair,
+  resolveChooseDamageTarget,
   resolveCoruscantScry,
-  resolveDestroyEnemyShip,
+  resolveDestroyCapitalShip,
   resolveDiscardFromHand,
   resolveExileCards,
   resolveExileGalaxyRow,
   resolveFreeAcquire,
   resolveInquisitorChoice,
   resolveJawaBuyDiscard,
-  resolveRecoverUnique,
-  resolveScryOwnDeck,
+  resolveJerjerrodScry,
+  resolveOpponentChoice,
+  resolvePeekOpponentHand,
+  resolveRecoverDiscard,
+  resolveRevealGalaxyTop,
+  resolveTatooineSwap,
 } from './engine';
 import { SwdbHelpCard, type HelpInspectTarget, type HelpTab } from './SwdbHelpCard';
 import type {
@@ -102,23 +111,37 @@ function getPromptSummary(prompt: PendingPrompt): string {
     case 'discard-from-hand':
       return `Choose ${prompt.count} card${prompt.count > 1 ? 's' : ''} from your hand to discard.`;
     case 'choice-inquisitor':
-      return `${prompt.cardName}: choose +1 Attack, +1 Resource, or +1 Force.`;
+      return `${prompt.cardName}: choose +${prompt.amount} Attack, +${prompt.amount} Resource, or +${prompt.amount} Force.`;
+    case 'choice-res-or-repair':
+      return `${prompt.cardName}: choose +${prompt.resourcesAmount} Resource or Repair ${prompt.repairAmount} damage.`;
+    case 'opponent-choice':
+      return `${prompt.cardName}: opponent must choose to discard 1 card or grant ${prompt.kind === 'b-wing' ? '+2 Attack' : '+1 Force'}.`;
     case 'exile-cards':
-      return `Select up to ${prompt.maxCount} card${prompt.maxCount > 1 ? 's' : ''} to permanently Exile (or Skip).`;
+      return prompt.exactCount
+        ? `Select ${prompt.exactCount} card to permanently Exile (or Cancel).`
+        : `Select up to ${prompt.maxCount} card${prompt.maxCount > 1 ? 's' : ''} to permanently Exile (or Skip).`;
     case 'free-acquire':
-      return 'Choose an eligible Galaxy Row card to acquire for free.';
+      return `${prompt.sourceName}: choose an eligible Galaxy Row card for free.`;
     case 'coruscant-scry':
       return 'Coruscant Intelligence: choose 1 Galaxy Deck card to keep on top.';
-    case 'scry-own-deck':
-      return 'Scout Top Card: keep it on top of your deck or discard it.';
-    case 'recover-unique':
-      return 'Millennium Falcon: recover a Unique card from your discard pile to hand.';
-    case 'destroy-enemy-ship':
-      return `${prompt.sourceName}: select an enemy Capital Ship to destroy immediately.`;
+    case 'reveal-galaxy-top':
+      return `${prompt.sourceName}: revealed top card of the Galaxy Deck — review and confirm.`;
+    case 'jerjerrod-scry':
+      return 'Moff Jerjerrod: inspect the top card of the Galaxy Deck (swap if Force is with you).';
+    case 'peek-opponent-hand':
+      return `${prompt.sourceName}: inspect opponent's hand${prompt.canPlaceOnTop ? ' and place 1 card on top of their deck' : ''}.`;
+    case 'recover-discard':
+      return `${prompt.sourceName}: return an eligible card from your discard pile to hand.`;
+    case 'destroy-capital-ship':
+      return `${prompt.sourceName}: select a Capital Ship target to destroy immediately.`;
+    case 'choose-damage-target':
+      return `${prompt.sourceName}: choose enemy Base or Capital Ship to deal ${prompt.damage} damage.`;
     case 'jawa-buy-discard':
-      return `Jawa Salvage: acquire a card (cost ≤ ${prompt.maxCost}) from Galaxy Discard.`;
+      return 'Jawa Scavenger: exile to purchase an eligible card from Galaxy Discard.';
     case 'exile-galaxy-row':
       return `${prompt.sourceName}: discard 1 card from the Galaxy Row to replace it.`;
+    case 'tatooine-swap':
+      return 'Tatooine: swap a Galaxy Row card with a Rebel card from Galaxy Discard (or Skip).';
   }
 }
 
@@ -210,6 +233,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const [logFilter, setLogFilter] = useState<LogFilter>('all');
   const [multiSelectUids, setMultiSelectUids] = useState<string[]>([]);
   const [failedDiscardUrl, setFailedDiscardUrl] = useState<string | null>(null);
+  const [failedOppDiscardUrl, setFailedOppDiscardUrl] = useState<string | null>(null);
   const [combatFeedback, setCombatFeedback] = useState<CombatFeedback | null>(null);
   const combatTimerRef = useRef<number | null>(null);
 
@@ -382,7 +406,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const canPlayAnySimple = useMemo(() => {
     if (!gameState || !isMyTurn || gameState.prompt) return false;
     const myPlayer = getPlayer(gameState, viewerFaction);
-    return myPlayer.hand.some((c) => getCardDef(c.defId).effect !== 'choice-inquisitor');
+    return myPlayer.hand.some((c) => isSimpleAutoPlayCard(getCardDef(c.defId)));
   }, [gameState, isMyTurn, viewerFaction]);
 
   // Global keyboard shortcuts: Escape/Space skips setup animation; Escape closes modals/drawers; P triggers Play All
@@ -1181,6 +1205,13 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     topDiscardDef?.imageUrl && failedDiscardUrl !== topDiscardDef.imageUrl
   );
 
+  const oppTopDiscard =
+    oppPlayer.discard.length > 0 ? oppPlayer.discard[oppPlayer.discard.length - 1] : null;
+  const oppTopDiscardDef = oppTopDiscard ? getCardDef(oppTopDiscard.defId) : null;
+  const showOppDiscardImg = Boolean(
+    oppTopDiscardDef?.imageUrl && failedOppDiscardUrl !== oppTopDiscardDef.imageUrl
+  );
+
   const filteredLog =
     logFilter === 'all'
       ? gameState.log
@@ -1418,20 +1449,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                       <em className="sw-strip-target-hint"> · Click a ship to target first</em>
                     )}
                   </span>
-                  <div className="sw-mini-piles">
-                    <span title="Opponent Hand">Hand: {oppPlayer.hand.length}</span>
-                    <span title="Opponent Deck">Deck: {oppPlayer.deck.length}</span>
-                    <button
-                      type="button"
-                      className="sw-pile-link"
-                      onClick={() => setPileView('opp-discard')}
-                    >
-                      Discard: {oppPlayer.discard.length}
-                    </button>
-                  </div>
                 </div>
                 {oppPlayer.capitalShips.length === 0 ? (
-                  <div className="sw-empty-slot">
+                  <div className="sw-empty-slot sw-empty-slot-compact">
                     No enemy Capital Ships defending — enemy Base is open to direct assault.
                   </div>
                 ) : (
@@ -1476,6 +1496,111 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Visible Opponent Card Zones: Hand backs, Deck stack, clickable Discard pile */}
+              <div className="sw-opp-piles" aria-label={`${oppPlayer.name} cards`}>
+                {/* Opponent Hand (Face-Down Fan) */}
+                <div
+                  className={`sw-opp-pile sw-opp-hand-pile sw-aff-${oppFaction}`}
+                  title={`${oppPlayer.name} has ${oppPlayer.hand.length} card${oppPlayer.hand.length === 1 ? '' : 's'} in hand (hidden)`}
+                >
+                  <div className="sw-opp-hand-fan-mini" aria-hidden="true">
+                    {oppPlayer.hand.length === 0 ? (
+                      <div className="sw-opp-card-empty">0</div>
+                    ) : (
+                      Array.from({ length: Math.min(oppPlayer.hand.length, 6) }).map((_, i, arr) => {
+                        const mid = (arr.length - 1) / 2;
+                        const offset = i - mid;
+                        return (
+                          <span
+                            key={i}
+                            className={`sw-opp-mini-back sw-aff-${oppFaction}`}
+                            style={{
+                              transform: `translateX(${offset * 8}px) rotate(${offset * 6}deg)`,
+                              zIndex: i + 1,
+                            }}
+                          >
+                            <FactionEmblem affiliation={oppFaction} size={11} />
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+                  <span className="sw-opp-pile-pill">
+                    Hand <strong>{oppPlayer.hand.length}</strong>
+                  </span>
+                </div>
+
+                {/* Opponent Draw Deck */}
+                <div
+                  className={`sw-opp-pile sw-opp-deck-pile sw-aff-${oppFaction} ${
+                    oppPlayer.deck.length === 0
+                      ? 'is-empty'
+                      : oppPlayer.deck.length > 4
+                      ? 'is-thick'
+                      : oppPlayer.deck.length > 1
+                      ? 'is-layered'
+                      : ''
+                  }`}
+                  title={`${oppPlayer.name} Draw Deck: ${oppPlayer.deck.length} card${oppPlayer.deck.length === 1 ? '' : 's'} remaining`}
+                >
+                  <div className="sw-opp-card-frame sw-card-back">
+                    {oppPlayer.deck.length > 0 ? (
+                      <div className="sw-card-back-inner">
+                        <FactionEmblem affiliation={oppFaction} size={16} />
+                        <span className="sw-card-back-sub">DECK</span>
+                      </div>
+                    ) : (
+                      <span className="sw-opp-card-empty">0</span>
+                    )}
+                  </div>
+                  <span className="sw-opp-pile-pill">
+                    Deck <strong>{oppPlayer.deck.length}</strong>
+                  </span>
+                </div>
+
+                {/* Opponent Discard Pile (Public — Click to Inspect) */}
+                <button
+                  type="button"
+                  className={`sw-opp-pile sw-opp-discard-pile sw-aff-${oppFaction} ${
+                    oppPlayer.discard.length === 0
+                      ? 'is-empty'
+                      : oppPlayer.discard.length > 4
+                      ? 'is-thick'
+                      : oppPlayer.discard.length > 1
+                      ? 'is-layered'
+                      : ''
+                  }`}
+                  onClick={() => setPileView('opp-discard')}
+                  title={`${oppPlayer.name} Discard Pile (${oppPlayer.discard.length} cards)${
+                    oppTopDiscardDef ? ` — Top: ${oppTopDiscardDef.name}` : ''
+                  } — Click to inspect`}
+                >
+                  <div className="sw-opp-card-frame">
+                    {showOppDiscardImg && oppTopDiscardDef?.imageUrl ? (
+                      <img
+                        src={oppTopDiscardDef.imageUrl}
+                        alt={oppTopDiscardDef.name}
+                        draggable={false}
+                        onError={() => setFailedOppDiscardUrl(oppTopDiscardDef.imageUrl ?? null)}
+                        className="sw-pile-top-img"
+                      />
+                    ) : oppTopDiscardDef ? (
+                      <div className="sw-pile-fallback">
+                        <FactionEmblem affiliation={oppTopDiscardDef.affiliation} size={14} />
+                      </div>
+                    ) : (
+                      <div className="sw-pile-empty-face">
+                        <Eye size={12} />
+                        <span>0</span>
+                      </div>
+                    )}
+                  </div>
+                  <span className="sw-opp-pile-pill is-clickable">
+                    Discard <strong>{oppPlayer.discard.length}</strong>
+                  </span>
+                </button>
+              </div>
             </div>
           </section>
 
@@ -1514,9 +1639,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 const def = getCardDef(card.defId);
                 const effCost = getEffectivePurchaseCost(gameState, card.defId);
                 const isBuyableFaction = def.affiliation === myFaction || def.affiliation === 'neutral';
-                const isAttackableFaction =
-                  def.affiliation === oppFaction ||
-                  (gameState.settings.allowAttackNeutral && def.affiliation === 'neutral');
+                const isAttackableFaction = isMyTurn
+                  ? canTargetGalaxyCardAffiliation(gameState, def)
+                  : def.type !== 'capital-ship' && def.affiliation === oppFaction;
                 const canBuy = isMyTurn && canPurchaseGalaxyCard(gameState, card.uid);
                 const canAtk =
                   isMyTurn &&
@@ -1528,12 +1653,13 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 return (
                   <div
                     key={card.uid}
-                    className={setupAnim.waveClass('galaxy', 'deal')}
+                    className={`sw-galaxy-slot ${def.affiliation === 'neutral' ? 'is-neutral-slot' : ''} ${setupAnim.waveClass('galaxy', 'deal')}`}
                     style={setupAnim.itemStyle('galaxy', rowIdx, 75)}
                   >
                     <DeckCardView
                       instance={card}
                       variant="galaxy"
+                      sidewaysNeutral
                       effectiveCost={effCost}
                       canBuy={canBuy}
                       canAttackRow={canAtk}
@@ -1572,14 +1698,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 );
               })}
 
-              {/* Outer Rim Pilot Stack */}
+              {/* Outer Rim Pilot Reserve Stack (Sideways Neutral Grey Card on the side of Galaxy Row) */}
               <div
-                className={`sw-pilot-stack-wrap ${setupAnim.waveClass('tracks', 'slide')}`}
+                className={`sw-pilot-stack-wrap sw-galaxy-slot is-neutral-slot ${setupAnim.waveClass('tracks', 'slide')}`}
                 style={setupAnim.itemStyle('tracks', 1, 90)}
               >
                 <DeckCardView
                   def={getCardDef('neu-outer-rim-pilot')}
                   variant="galaxy"
+                  sidewaysNeutral
                   canBuy={isMyTurn && canPurchaseOuterRimPilot(gameState)}
                   onBuy={() => {
                     commitMove((s) => purchaseOuterRimPilot(s));
@@ -1587,8 +1714,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   }}
                   onExpand={(d) => openInspector({ kind: 'card', def: d })}
                 />
-                <span className="sw-pilot-remaining-badge">
-                  ×{gameState.outerRimPilots.length} left
+                <span className="sw-pilot-remaining-badge" title={`${gameState.outerRimPilots.length} Outer Rim Pilots remaining`}>
+                  Reserve ×{gameState.outerRimPilots.length}
                 </span>
               </div>
             </div>
@@ -2086,7 +2213,12 @@ const PromptModal: React.FC<PromptModalProps> = ({
   commitMove,
   onExpand,
 }) => {
+  const [tatooineRowUid, setTatooineRowUid] = useState<string | null>(null);
   const prompt = state.prompt;
+  useEffect(() => {
+    setTatooineRowUid(null);
+  }, [prompt?.type, state.version]);
+
   if (!prompt) return null;
   const player = getPlayer(state, prompt.faction);
   const opp = getOpponent(state, prompt.faction);
@@ -2158,9 +2290,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
   }
 
   if (prompt.type === 'choice-inquisitor') {
+    const amt = prompt.amount;
     return (
       <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 520 }}>
+        <div className="modal-card" style={{ maxWidth: 540 }}>
           <h2 className="modal-title">{prompt.cardName}</h2>
           <p className="modal-subtitle">Choose one bonus for this turn:</p>
           <div className="sw-choice-row">
@@ -2169,21 +2302,97 @@ const PromptModal: React.FC<PromptModalProps> = ({
               className="btn btn-danger"
               onClick={() => commitMove((s) => resolveInquisitorChoice(s, 'attack'))}
             >
-              <Swords size={15} /> +1 Attack
+              <Swords size={15} /> +{amt} Attack
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => commitMove((s) => resolveInquisitorChoice(s, 'resource'))}
             >
-              <Coins size={15} /> +1 Resource
+              <Coins size={15} /> +{amt} Resource{amt > 1 ? 's' : ''}
             </button>
             <button
               type="button"
               className="btn btn-accent"
               onClick={() => commitMove((s) => resolveInquisitorChoice(s, 'force'))}
             >
-              <Sparkles size={15} /> +1 Force
+              <Sparkles size={15} /> +{amt} Force
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'choice-res-or-repair') {
+    const baseDamage = player.activeBase?.damage ?? 0;
+    const canRepair = Boolean(player.activeBase && baseDamage > 0);
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 540 }}>
+          <h2 className="modal-title">{prompt.cardName}</h2>
+          <p className="modal-subtitle">Choose one effect for this turn:</p>
+          <div className="sw-choice-row">
+            <button
+              type="button"
+              className="btn btn-primary sw-choice-option-btn"
+              onClick={() => commitMove((s) => resolveChoiceResOrRepair(s, 'resources'))}
+            >
+              <Coins size={15} />
+              <span>
+                Gain +{prompt.resourcesAmount} Resource{prompt.resourcesAmount > 1 ? 's' : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-success sw-choice-option-btn"
+              disabled={!canRepair}
+              title={!canRepair ? 'Base is currently at full HP' : `Repair up to ${prompt.repairAmount} damage`}
+              onClick={() => commitMove((s) => resolveChoiceResOrRepair(s, 'repair'))}
+            >
+              <Shield size={15} />
+              <span>
+                Repair {prompt.repairAmount} Damage
+                {!canRepair ? ' (Base at full HP)' : ` (${baseDamage} dmg)`}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'opponent-choice') {
+    const canDiscard = player.hand.length > 0;
+    const bonusLabel =
+      prompt.kind === 'b-wing'
+        ? `${prompt.cardName} gains +2 Attack`
+        : `${getPlayer(state, prompt.sourceFaction).name} gains +1 Force`;
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 560 }}>
+          <h2 className="modal-title">
+            {player.name}: Respond to {prompt.cardName}
+          </h2>
+          <p className="modal-subtitle">
+            {prompt.cardName} forces you to choose one of the following outcomes:
+          </p>
+          <div className="sw-choice-row">
+            <button
+              type="button"
+              className="btn btn-danger sw-choice-option-btn"
+              disabled={!canDiscard}
+              title={!canDiscard ? 'Your hand is empty' : 'Discard 1 card from your hand'}
+              onClick={() => commitMove((s) => resolveOpponentChoice(s, 'discard'), false)}
+            >
+              <span>Discard 1 Card{!canDiscard ? ' (Hand empty)' : ''}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary sw-choice-option-btn"
+              onClick={() => commitMove((s) => resolveOpponentChoice(s, 'bonus'), false)}
+            >
+              <span>{bonusLabel}</span>
             </button>
           </div>
         </div>
@@ -2225,10 +2434,18 @@ const PromptModal: React.FC<PromptModalProps> = ({
   }
 
   if (prompt.type === 'exile-cards') {
+    const needsExact = prompt.exactCount !== undefined;
+    const canConfirm = needsExact
+      ? multiSelectUids.length === prompt.exactCount
+      : multiSelectUids.length > 0;
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">Exile Up To {prompt.maxCount} Card{prompt.maxCount > 1 ? 's' : ''}</h2>
+          <h2 className="modal-title">
+            {needsExact
+              ? `Exile ${prompt.exactCount} Card`
+              : `Exile Up To ${prompt.maxCount} Card${prompt.maxCount > 1 ? 's' : ''}`}
+          </h2>
           <p className="modal-subtitle">{prompt.reason}</p>
           {prompt.fromHand && player.hand.length > 0 && (
             <>
@@ -2270,15 +2487,16 @@ const PromptModal: React.FC<PromptModalProps> = ({
               className="btn btn-ghost"
               onClick={() => commitMove((s) => resolveExileCards(s, []), false)}
             >
-              Skip Exile
+              {needsExact ? 'Cancel' : 'Skip Exile'}
             </button>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={multiSelectUids.length === 0}
+              disabled={!canConfirm}
               onClick={() => commitMove((s) => resolveExileCards(s, multiSelectUids), false)}
             >
               Exile Selected ({multiSelectUids.length}/{prompt.maxCount})
+              {prompt.drawOnExile ? ` → Draw ${prompt.drawOnExile}` : ''}
             </button>
           </div>
         </div>
@@ -2290,33 +2508,62 @@ const PromptModal: React.FC<PromptModalProps> = ({
     const eligible = state.galaxyRow.filter((c) => {
       const def = getCardDef(c.defId);
       return (
-        (def.affiliation === prompt.faction || def.affiliation === 'neutral') &&
+        prompt.allowedAffiliations.includes(def.affiliation) &&
         (prompt.maxCost === null || def.cost <= prompt.maxCost)
       );
     });
+    const destTag =
+      prompt.destination === 'top-of-deck'
+        ? 'FREE → Top of Deck'
+        : prompt.destination === 'hand'
+        ? prompt.exileAtEndOfTurn
+          ? 'FREE → Hand (Exile EOT)'
+          : 'FREE → Hand'
+        : 'FREE → Discard';
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">Free Acquisition</h2>
+          <h2 className="modal-title">{prompt.sourceName}: Free Acquisition</h2>
           <p className="modal-subtitle">{prompt.reason}</p>
-          <div className="sw-modal-card-grid">
-            {eligible.map((c) => (
-              <DeckCardView
-                key={c.uid}
-                instance={c}
-                variant="hand"
-                onClick={() => commitMove((s) => resolveFreeAcquire(s, c.uid), false)}
-                onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
-              />
-            ))}
-          </div>
+          {eligible.length === 0 ? (
+            <div className="sw-empty-slot" style={{ margin: '12px 0' }}>
+              No eligible cards are currently in the Galaxy Row.
+              {prompt.canDefer
+                ? ' You can click "Use Later This Turn" to keep this ability ready after clearing/refreshing the Galaxy Row.'
+                : ''}
+            </div>
+          ) : (
+            <div className="sw-modal-card-grid">
+              {eligible.map((c) => (
+                <DeckCardView
+                  key={c.uid}
+                  instance={c}
+                  variant="hand"
+                  effectiveCost={0}
+                  canBuy
+                  damagePreview={destTag}
+                  onClick={() => commitMove((s) => resolveFreeAcquire(s, c.uid, false), false)}
+                  onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                />
+              ))}
+            </div>
+          )}
           <div className="sw-modal-footer">
+            {prompt.canDefer && (
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => commitMove((s) => resolveFreeAcquire(s, null, true), false)}
+              >
+                Use Later This Turn
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => commitMove((s) => resolveFreeAcquire(s, null), false)}
+              onClick={() => commitMove((s) => resolveFreeAcquire(s, null, false), false)}
             >
-              Skip
+              {eligible.length === 0 ? 'Continue' : 'Skip'}
             </button>
           </div>
         </div>
@@ -2349,13 +2596,23 @@ const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  if (prompt.type === 'scry-own-deck') {
+  if (prompt.type === 'reveal-galaxy-top') {
+    const revDef = getCardDef(prompt.card.defId);
+    const enemy = otherFaction(prompt.faction);
+    const outcomeText =
+      revDef.affiliation === 'empire'
+        ? prompt.kind === 'scout-trooper'
+          ? 'Empire card revealed → Gain +1 Force (card returns to top of Galaxy Deck).'
+          : 'Empire card revealed → Draw 1 card (card returns to top of Galaxy Deck).'
+        : revDef.affiliation === enemy
+        ? 'Enemy card revealed → Discard it to the Galaxy Discard pile!'
+        : 'Neutral card revealed → Returned to top of Galaxy Deck (no bonus).';
     return (
       <div className="modal-backdrop">
-        <div className="modal-card" style={{ maxWidth: 440 }}>
-          <h2 className="modal-title">Scout Top Card of Deck</h2>
-          <p className="modal-subtitle">Keep this card on top of your deck, or discard it?</p>
-          <div style={{ display: 'flex', justifyContent: 'center', margin: '14px 0' }}>
+        <div className="modal-card" style={{ maxWidth: 460 }}>
+          <h2 className="modal-title">{prompt.sourceName}: Galaxy Deck Intel</h2>
+          <p className="modal-subtitle">{outcomeText}</p>
+          <div style={{ display: 'flex', justifyContent: 'center', margin: '12px 0' }}>
             <DeckCardView
               instance={prompt.card}
               variant="hand"
@@ -2365,17 +2622,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
           <div className="sw-choice-row">
             <button
               type="button"
-              className="btn btn-success"
-              onClick={() => commitMove((s) => resolveScryOwnDeck(s, false), false)}
+              className="btn btn-primary"
+              onClick={() => commitMove((s) => resolveRevealGalaxyTop(s), false)}
             >
-              Keep on Top
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={() => commitMove((s) => resolveScryOwnDeck(s, true), false)}
-            >
-              Discard It
+              Confirm Outcome
             </button>
           </div>
         </div>
@@ -2383,29 +2633,279 @@ const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  if (prompt.type === 'recover-unique') {
-    const uniques = player.discard.filter((c) => getCardDef(c.defId).unique);
+  if (prompt.type === 'jerjerrod-scry') {
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 820 }}>
+          <h2 className="modal-title">Moff Jerjerrod: Top of Galaxy Deck</h2>
+          <p className="modal-subtitle">
+            {prompt.canSwap
+              ? 'The Force is with you! Click any Galaxy Row card below to swap it with this top card, or keep it on top.'
+              : 'You do not hold the Force — you may inspect the top card, then return it to the top of the Galaxy Deck.'}
+          </p>
+          <h4 className="sw-modal-subhead">Top Card of Galaxy Deck</h4>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+            <DeckCardView
+              instance={prompt.card}
+              variant="hand"
+              onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+            />
+          </div>
+          {prompt.canSwap && (
+            <>
+              <h4 className="sw-modal-subhead">Swap With a Galaxy Row Card (Optional)</h4>
+              <div className="sw-modal-card-grid">
+                {state.galaxyRow.map((c) => (
+                  <DeckCardView
+                    key={c.uid}
+                    instance={c}
+                    variant="compact"
+                    onClick={() => commitMove((s) => resolveJerjerrodScry(s, c.uid), false)}
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          <div className="sw-modal-footer">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => commitMove((s) => resolveJerjerrodScry(s, null), false)}
+            >
+              Keep on Top of Galaxy Deck
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'peek-opponent-hand') {
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 780 }}>
+          <h2 className="modal-title">{prompt.sourceName}: Opponent&apos;s Hand</h2>
+          <p className="modal-subtitle">
+            {prompt.canPlaceOnTop
+              ? `The Force is with you! Click 1 card from ${opp.name}'s hand to place it on top of their deck.`
+              : `Scouting ${opp.name}'s hand (${opp.hand.length} cards). Gain the Force to place a card on top of their deck.`}
+          </p>
+          {opp.hand.length === 0 ? (
+            <div className="sw-empty-slot">{opp.name}&apos;s hand is currently empty.</div>
+          ) : (
+            <div className="sw-modal-card-grid">
+              {opp.hand.map((c) => (
+                <DeckCardView
+                  key={c.uid}
+                  instance={c}
+                  variant="hand"
+                  canBuy={prompt.canPlaceOnTop}
+                  onClick={
+                    prompt.canPlaceOnTop
+                      ? () => commitMove((s) => resolvePeekOpponentHand(s, c.uid), false)
+                      : undefined
+                  }
+                  onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                />
+              ))}
+            </div>
+          )}
+          <div className="sw-modal-footer">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => commitMove((s) => resolvePeekOpponentHand(s, null), false)}
+            >
+              {prompt.canPlaceOnTop ? 'Skip (Leave Hand Unchanged)' : 'Done Scouting'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'recover-discard') {
+    const candidates = getRecoverCandidates(player, prompt.filter);
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">Millennium Falcon</h2>
+          <h2 className="modal-title">{prompt.sourceName}</h2>
           <p className="modal-subtitle">{prompt.reason}</p>
-          <div className="sw-modal-card-grid">
-            {uniques.map((c) => (
-              <DeckCardView
-                key={c.uid}
-                instance={c}
-                variant="hand"
-                onClick={() => commitMove((s) => resolveRecoverUnique(s, c.uid), false)}
-                onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
-              />
-            ))}
+          {candidates.length === 0 ? (
+            <div className="sw-empty-slot" style={{ margin: '12px 0' }}>
+              No matching cards are currently in your discard pile.
+            </div>
+          ) : (
+            <div className="sw-modal-card-grid">
+              {candidates.map((c) => (
+                <DeckCardView
+                  key={c.uid}
+                  instance={c}
+                  variant="hand"
+                  canBuy
+                  onClick={() => commitMove((s) => resolveRecoverDiscard(s, c.uid, false), false)}
+                  onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                />
+              ))}
+            </div>
+          )}
+          <div className="sw-modal-footer">
+            {prompt.canDefer && (
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => commitMove((s) => resolveRecoverDiscard(s, null, true), false)}
+              >
+                Use Later This Turn
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => commitMove((s) => resolveRecoverDiscard(s, null, false), false)}
+            >
+              {candidates.length === 0 ? 'Continue' : 'Skip'}
+            </button>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'destroy-capital-ship') {
+    const enemy = otherFaction(prompt.faction);
+    const galaxyShips = state.galaxyRow.filter((c) => {
+      const d = getCardDef(c.defId);
+      return (
+        d.type === 'capital-ship' &&
+        (prompt.allowAnyGalaxyShips || (prompt.allowEnemyGalaxyShips && d.affiliation === enemy))
+      );
+    });
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card">
+          <h2 className="modal-title">{prompt.sourceName}</h2>
+          <p className="modal-subtitle">
+            Choose a Capital Ship to destroy immediately
+            {prompt.selfCardUidToExile ? ' (this card will be exiled)' : ''}:
+          </p>
+          {prompt.allowOppShips && opp.capitalShips.length > 0 && (
+            <>
+              <h4 className="sw-modal-subhead">Enemy Capital Ships in Play</h4>
+              <div className="sw-modal-card-grid">
+                {opp.capitalShips.map((ship) => (
+                  <DeckCardView
+                    key={ship.uid}
+                    instance={ship}
+                    variant="enemy-ship"
+                    canAttackShip
+                    damagePreview="INSTANT DESTROY"
+                    onClick={() =>
+                      commitMove(
+                        (s) => resolveDestroyCapitalShip(s, { zone: 'opp-play', uid: ship.uid }),
+                        false
+                      )
+                    }
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          {galaxyShips.length > 0 && (
+            <>
+              <h4 className="sw-modal-subhead">Capital Ships in Galaxy Row</h4>
+              <div className="sw-modal-card-grid">
+                {galaxyShips.map((ship) => (
+                  <DeckCardView
+                    key={ship.uid}
+                    instance={ship}
+                    variant="enemy-ship"
+                    canAttackShip
+                    damagePreview="DESTROY IN ROW"
+                    onClick={() =>
+                      commitMove(
+                        (s) => resolveDestroyCapitalShip(s, { zone: 'galaxy-row', uid: ship.uid }),
+                        false
+                      )
+                    }
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                ))}
+              </div>
+            </>
+          )}
           <div className="sw-modal-footer">
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => commitMove((s) => resolveRecoverUnique(s, null), false)}
+              onClick={() => commitMove((s) => resolveDestroyCapitalShip(s, null), false)}
+            >
+              Cancel / Use Later
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'choose-damage-target') {
+    const oppBaseDefModal = opp.activeBase ? getBaseDef(opp.activeBase.defId) : null;
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 680 }}>
+          <h2 className="modal-title">
+            {prompt.sourceName}: Deal {prompt.damage} Damage
+          </h2>
+          <p className="modal-subtitle">
+            Exile {prompt.sourceName} and select a target to deal {prompt.damage} direct damage:
+          </p>
+          <div className="sw-choice-row" style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className="btn btn-danger sw-choice-option-btn"
+              disabled={!opp.activeBase}
+              onClick={() =>
+                commitMove((s) => resolveChooseDamageTarget(s, { kind: 'base' }), false)
+              }
+            >
+              <Crosshair size={15} />
+              <span>
+                {oppBaseDefModal
+                  ? `Enemy Base: ${oppBaseDefModal.name} (${Math.max(0, oppBaseDefModal.hp - (opp.activeBase?.damage ?? 0))}/${oppBaseDefModal.hp} HP) → −${prompt.damage}`
+                  : 'Enemy Base Destroyed'}
+              </span>
+            </button>
+          </div>
+          {opp.capitalShips.length > 0 && (
+            <>
+              <h4 className="sw-modal-subhead">Or Target an Enemy Capital Ship</h4>
+              <div className="sw-modal-card-grid">
+                {opp.capitalShips.map((ship) => (
+                  <DeckCardView
+                    key={ship.uid}
+                    instance={ship}
+                    variant="enemy-ship"
+                    canAttackShip
+                    damagePreview={`−${prompt.damage} DAMAGE`}
+                    onClick={() =>
+                      commitMove(
+                        (s) => resolveChooseDamageTarget(s, { kind: 'ship', uid: ship.uid }),
+                        false
+                      )
+                    }
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          <div className="sw-modal-footer">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => commitMove((s) => resolveChooseDamageTarget(s, null), false)}
             >
               Cancel
             </button>
@@ -2415,58 +2915,52 @@ const PromptModal: React.FC<PromptModalProps> = ({
     );
   }
 
-  if (prompt.type === 'destroy-enemy-ship') {
-    return (
-      <div className="modal-backdrop">
-        <div className="modal-card">
-          <h2 className="modal-title">{prompt.sourceName}</h2>
-          <p className="modal-subtitle">Choose an enemy Capital Ship to destroy immediately:</p>
-          <div className="sw-modal-card-grid">
-            {opp.capitalShips.map((ship) => (
-              <DeckCardView
-                key={ship.uid}
-                instance={ship}
-                variant="enemy-ship"
-                canAttackShip
-                damagePreview="INSTANT DESTROY"
-                onClick={() => commitMove((s) => resolveDestroyEnemyShip(s, ship.uid), false)}
-                onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (prompt.type === 'jawa-buy-discard') {
     const eligible = state.galaxyDiscard.filter((c) => {
       const d = getCardDef(c.defId);
-      return (d.affiliation === prompt.faction || d.affiliation === 'neutral') && d.cost <= prompt.maxCost;
+      return d.affiliation === prompt.faction || d.affiliation === 'neutral';
     });
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">Jawa Scavenger Salvage</h2>
-          <p className="modal-subtitle">Choose a card (cost {prompt.maxCost} or less) from the Galaxy Discard:</p>
-          <div className="sw-modal-card-grid">
-            {eligible.map((c) => (
-              <DeckCardView
-                key={c.uid}
-                instance={c}
-                variant="hand"
-                onClick={() => commitMove((s) => resolveJawaBuyDiscard(s, c.uid), false)}
-                onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
-              />
-            ))}
-          </div>
+          <h2 className="modal-title">Jawa Scavenger: Buy from Galaxy Discard</h2>
+          <p className="modal-subtitle">
+            Exile Jawa Scavenger and pay normal Resource cost (You have{' '}
+            <strong>{state.turnPool.resources} Res</strong>):
+          </p>
+          {eligible.length === 0 ? (
+            <div className="sw-empty-slot">No eligible cards in the Galaxy Discard pile.</div>
+          ) : (
+            <div className="sw-modal-card-grid">
+              {eligible.map((c) => {
+                const cost = getEffectivePurchaseCost(state, c.defId);
+                const affordable = state.turnPool.resources >= cost;
+                return (
+                  <DeckCardView
+                    key={c.uid}
+                    instance={c}
+                    variant="hand"
+                    canBuy={affordable}
+                    dimmed={!affordable}
+                    damagePreview={affordable ? `Buy (${cost} Res)` : `Needs ${cost} Res`}
+                    onClick={
+                      affordable
+                        ? () => commitMove((s) => resolveJawaBuyDiscard(s, c.uid), false)
+                        : undefined
+                    }
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                );
+              })}
+            </div>
+          )}
           <div className="sw-modal-footer">
             <button
               type="button"
               className="btn btn-ghost"
               onClick={() => commitMove((s) => resolveJawaBuyDiscard(s, null), false)}
             >
-              Skip
+              Cancel
             </button>
           </div>
         </div>
@@ -2478,26 +2972,105 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">{prompt.sourceName}: Clear Galaxy Row</h2>
-          <p className="modal-subtitle">Choose a card in the Galaxy Row to discard and replace:</p>
+          <h2 className="modal-title">{prompt.sourceName}: Discard Galaxy Row Card</h2>
+          <p className="modal-subtitle">Choose 1 card in the Galaxy Row to discard and replace:</p>
           <div className="sw-modal-card-grid">
             {state.galaxyRow.map((c) => (
               <DeckCardView
                 key={c.uid}
                 instance={c}
                 variant="hand"
-                onClick={() => commitMove((s) => resolveExileGalaxyRow(s, c.uid), false)}
+                onClick={() => commitMove((s) => resolveExileGalaxyRow(s, c.uid, false), false)}
                 onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
               />
             ))}
           </div>
           <div className="sw-modal-footer">
+            {prompt.canDefer && (
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => commitMove((s) => resolveExileGalaxyRow(s, null, true), false)}
+              >
+                Use Later This Turn
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={() => commitMove((s) => resolveExileGalaxyRow(s, null), false)}
+              onClick={() => commitMove((s) => resolveExileGalaxyRow(s, null, false), false)}
             >
               Skip
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (prompt.type === 'tatooine-swap') {
+    const rebelDiscards = state.galaxyDiscard.filter((c) => getCardDef(c.defId).affiliation === 'rebel');
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 860 }}>
+          <h2 className="modal-title">Tatooine Revealed (+1 Resource)</h2>
+          <p className="modal-subtitle">{prompt.reason}</p>
+          {rebelDiscards.length === 0 ? (
+            <div className="sw-empty-slot" style={{ margin: '12px 0' }}>
+              No Rebel cards are currently in the Galaxy Discard pile. (+1 Resource already gained!)
+            </div>
+          ) : (
+            <>
+              <h4 className="sw-modal-subhead">1. Select Galaxy Row Card to Swap Out</h4>
+              <div className="sw-modal-card-grid">
+                {state.galaxyRow.map((c) => (
+                  <DeckCardView
+                    key={c.uid}
+                    instance={c}
+                    variant="compact"
+                    selected={tatooineRowUid === c.uid}
+                    onClick={() => setTatooineRowUid(c.uid)}
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                ))}
+              </div>
+              <h4 className="sw-modal-subhead">
+                2. Click a Rebel Card from Galaxy Discard to Swap In
+              </h4>
+              <div className="sw-modal-card-grid">
+                {rebelDiscards.map((c) => (
+                  <DeckCardView
+                    key={c.uid}
+                    instance={c}
+                    variant="compact"
+                    canBuy={Boolean(tatooineRowUid)}
+                    dimmed={!tatooineRowUid}
+                    onClick={
+                      tatooineRowUid
+                        ? () =>
+                            commitMove(
+                              (s) =>
+                                resolveTatooineSwap(s, {
+                                  rowCardUid: tatooineRowUid,
+                                  discardCardUid: c.uid,
+                                }),
+                              false
+                            )
+                        : undefined
+                    }
+                    onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+          <div className="sw-modal-footer">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => commitMove((s) => resolveTatooineSwap(s, null), false)}
+            >
+              {rebelDiscards.length === 0 ? 'Continue' : 'Skip Swap'}
             </button>
           </div>
         </div>

@@ -520,9 +520,10 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                 <div className="sw-help-rule-card">
                   <h4>Bounty Hunt &amp; Sabotage</h4>
                   <p>
-                    Empire <strong>Bounty Hunts</strong> Rebel row cards; Rebels{' '}
-                    <strong>Sabotage</strong> Empire row cards. Only ready Units (not Capital Ships)
-                    can attack the Galaxy Row. Bounty Hunters often gain +2 Attack against Row cards.
+                    Empire <strong>Bounty Hunts</strong> Rebel units in the Galaxy Row; Rebels{' '}
+                    <strong>Sabotage</strong> Empire units. Only ready Units (not Capital Ships) can
+                    attack the Galaxy Row, and Capital Ships in the Galaxy Row cannot be attacked
+                    (only destroyed by special effects like Hammerhead Corvette or Death Star).
                   </p>
                 </div>
                 <div className="sw-help-rule-card">

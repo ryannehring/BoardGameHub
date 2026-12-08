@@ -273,6 +273,7 @@ export interface DeckCardViewProps {
   effectiveCost?: number;
   effectiveAttack?: number;
   selected?: boolean;
+  sidewaysNeutral?: boolean;
   canBuy?: boolean;
   canAttackRow?: boolean;
   canAttackShip?: boolean;
@@ -298,6 +299,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   effectiveCost,
   effectiveAttack,
   selected = false,
+  sidewaysNeutral = false,
   canBuy = false,
   canAttackRow = false,
   canAttackShip = false,
@@ -324,6 +326,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   const displayAttack = effectiveAttack ?? def.attack + (instance?.bonusAttack ?? 0);
   const isBuffed = displayAttack > def.attack;
   const isShip = def.type === 'capital-ship';
+  const isSideways = Boolean(sidewaysNeutral && !isShip && def.affiliation === 'neutral');
   const shipHp = def.hp ?? 0;
   const shipDmg = instance?.damage ?? 0;
   const shipRemHp = Math.max(0, shipHp - shipDmg);
@@ -346,6 +349,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
     `sw-card-${variant}`,
     `sw-aff-${def.affiliation}`,
     isShip ? 'sw-card-is-ship' : '',
+    isSideways ? 'sw-card-is-sideways' : '',
     hasRealImg ? 'sw-card-has-img' : '',
     selected ? 'sw-card-selected' : '',
     instance?.attacked ? 'sw-card-exhausted' : '',
@@ -395,7 +399,11 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
       )}
 
       {hasRealImg ? (
-        <div className={`sw-card-img-wrap ${isShip ? 'is-landscape' : 'is-portrait'}`}>
+        <div
+          className={`sw-card-img-wrap ${
+            isSideways ? 'is-sideways' : isShip ? 'is-landscape' : 'is-portrait'
+          }`}
+        >
           <img
             src={def.imageUrl}
             alt={def.name}
@@ -403,11 +411,16 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
             decoding="async"
             draggable={false}
             onError={() => setImgFailed(true)}
-            className="sw-card-face-img"
+            className={`sw-card-face-img ${isSideways ? 'is-rotated-sideways' : ''}`}
           />
 
           {/* Live dynamic badges over printed card face */}
           <div className="sw-card-live-badges">
+            {instance?.exileAtEndOfTurn && (
+              <span className="sw-live-pill pill-eot" title="Will be exiled at the end of your turn">
+                EXILE EOT
+              </span>
+            )}
             {isDiscounted && (
               <span className="sw-live-pill pill-discount" title={`Discounted from ${def.cost}`}>
                 Cost {displayCost}

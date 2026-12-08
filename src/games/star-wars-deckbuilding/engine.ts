@@ -1,28 +1,27 @@
+import { createSeededRng, generateCryptoSeed } from '../../hub/random';
 import {
-  generateCryptoSeed,
-  nextStateRandom,
-  resolveGameSeed,
-  shuffleArray as shuffle,
-} from '../../hub/random';
-import {
-  BASES,
-  CARDS,
-  GALAXY_ROW_SIZE,
   getBaseDef,
+  getBasePoolIds,
   getCardDef,
-  HAND_SIZE,
+  getGalaxyDeckTemplateIds,
+  getStarterDeckIds,
   otherFaction,
-  OUTER_RIM_PILOT_COUNT,
-  STARTING_BASE_ID,
 } from './data';
 import type {
+  CardAffiliation,
+  CardDef,
   CardInstance,
   Faction,
-  LogEntry,
   MatchSettings,
+  PendingPrompt,
   PlayerState,
+  RecoverFilter,
   StarWarsDeckState,
 } from './types';
+
+export const GALAXY_ROW_SIZE = 6;
+export const HAND_SIZE = 5;
+export const OUTER_RIM_PILOT_COUNT = 10;
 
 export const DEFAULT_SETTINGS: MatchSettings = {
   basePool: 'full',
@@ -30,20 +29,33 @@ export const DEFAULT_SETTINGS: MatchSettings = {
   allowAttackNeutral: false,
 };
 
-function cloneState(state: StarWarsDeckState): StarWarsDeckState {
-  return JSON.parse(JSON.stringify(state)) as StarWarsDeckState;
+function nextStateRandom(state: StarWarsDeckState): number {
+  let t = (state.rngState + 0x6d2b79f5) | 0;
+  state.rngState = t;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-export function playerIndex(faction: Faction): 0 | 1 {
-  return faction === 'empire' ? 0 : 1;
+function shuffle<T>(items: T[], rand: () => number): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function cloneState(state: StarWarsDeckState): StarWarsDeckState {
+  return structuredClone(state);
 }
 
 export function getPlayer(state: StarWarsDeckState, faction: Faction): PlayerState {
-  return state.players[playerIndex(faction)];
+  return faction === 'empire' ? state.players[0] : state.players[1];
 }
 
 export function getOpponent(state: StarWarsDeckState, faction: Faction): PlayerState {
-  return state.players[playerIndex(otherFaction(faction))];
+  return faction === 'empire' ? state.players[1] : state.players[0];
 }
 
 export function hasForce(state: StarWarsDeckState, faction: Faction): boolean {
@@ -57,7 +69,7 @@ export function hasMaxForce(state: StarWarsDeckState, faction: Faction): boolean
 function addLog(
   state: StarWarsDeckState,
   faction: Faction | 'system',
-  category: LogEntry['category'],
+  category: StarWarsDeckState['log'][number]['category'],
   text: string
 ): void {
   state.log.unshift({
@@ -67,12 +79,12 @@ function addLog(
     category,
     text,
   });
-  if (state.log.length > 120) {
-    state.log.length = 120;
+  if (state.log.length > 140) {
+    state.log.length = 140;
   }
 }
 
-function makeInstance(state: StarWarsDeckState, defId: string): CardInstance {
+function makeCardInstance(state: StarWarsDeckState, defId: string): CardInstance {
   return {
     uid: `c-${state.nextUid++}`,
     defId,
@@ -83,26 +95,50 @@ function makeInstance(state: StarWarsDeckState, defId: string): CardInstance {
   };
 }
 
-function moveForce(state: StarWarsDeckState, faction: Faction, amount: number, source?: string): void {
+function queuePrompt(state: StarWarsDeckState, prompt: PendingPrompt): void {
+  if (!state.prompt) {
+    state.prompt = prompt;
+  } else {
+    state.pendingStartPrompts.push(prompt);
+  }
+}
+
+function flushPendingPrompts(state: StarWarsDeckState): void {
+  if (state.prompt || state.winner) return;
+  while (state.pendingStartPrompts.length > 0) {
+    const nextPrompt = state.pendingStartPrompts.shift()!;
+    state.prompt = nextPrompt;
+    return;
+  }
+}
+
+function moveForce(
+  state: StarWarsDeckState,
+  faction: Faction,
+  amount: number,
+  sourceLabel?: string
+): void {
   if (amount <= 0) return;
-  const before = state.forceTrack;
   const delta = faction === 'empire' ? -amount : amount;
-  state.forceTrack = Math.max(-3, Math.min(3, state.forceTrack + delta));
-  if (state.forceTrack !== before) {
-    const label = faction === 'empire' ? 'Empire' : 'Rebels';
+  const before = state.forceTrack;
+  const after = Math.max(-3, Math.min(3, before + delta));
+  state.forceTrack = after;
+  if (after !== before) {
+    const side =
+      after < 0
+        ? `Empire ${Math.abs(after)}`
+        : after > 0
+        ? `Rebels ${after}`
+        : 'Balanced (0)';
     addLog(
       state,
       faction,
       'force',
-      `${label} shifts the Force by ${amount}${source ? ` (${source})` : ''} → ${formatForceTrack(state.forceTrack)}.`
+      `${sourceLabel ? `${sourceLabel}: ` : ''}Force shifts +${amount} toward ${
+        faction === 'empire' ? 'Empire' : 'Rebels'
+      } (${side}).`
     );
   }
-}
-
-export function formatForceTrack(forceTrack: number): string {
-  if (forceTrack === 0) return 'Balanced (0)';
-  if (forceTrack < 0) return `Empire ${Math.abs(forceTrack)}${forceTrack === -3 ? ' (MAX)' : ''}`;
-  return `Rebel ${forceTrack}${forceTrack === 3 ? ' (MAX)' : ''}`;
 }
 
 function drawCards(state: StarWarsDeckState, faction: Faction, count: number): number {
@@ -114,13 +150,9 @@ function drawCards(state: StarWarsDeckState, faction: Faction, count: number): n
       player.deck = shuffle(player.discard, () => nextStateRandom(state));
       player.discard = [];
     }
-    const next = player.deck.pop();
-    if (!next) break;
-    next.damage = 0;
-    next.attacked = false;
-    next.abilityUsed = false;
-    next.bonusAttack = 0;
-    player.hand.push(next);
+    const top = player.deck.pop();
+    if (!top) break;
+    player.hand.push(top);
     drawn++;
   }
   if (drawn > 0) {
@@ -135,103 +167,291 @@ function replenishGalaxyRow(state: StarWarsDeckState): void {
       if (state.galaxyDiscard.length === 0) break;
       state.galaxyDeck = shuffle(state.galaxyDiscard, () => nextStateRandom(state));
       state.galaxyDiscard = [];
-      addLog(state, 'system', 'system', 'Galaxy Discard reshuffled into the Galaxy Deck.');
+      addLog(state, 'system', 'system', 'Galaxy Discard reshuffled into a fresh Galaxy Deck.');
     }
-    const next = state.galaxyDeck.pop();
-    if (!next) break;
-    state.galaxyRow.push(next);
+    const nextCard = state.galaxyDeck.pop();
+    if (!nextCard) break;
+    state.galaxyRow.push(nextCard);
   }
 }
 
-function repairBase(state: StarWarsDeckState, faction: Faction, amount: number, source: string): void {
+function repairBase(
+  state: StarWarsDeckState,
+  faction: Faction,
+  amount: number,
+  sourceLabel: string
+): number {
   const player = getPlayer(state, faction);
-  if (!player.activeBase || player.activeBase.damage <= 0 || amount <= 0) return;
-  const repaired = Math.min(player.activeBase.damage, amount);
-  player.activeBase.damage -= repaired;
-  addLog(
-    state,
-    faction,
-    'base',
-    `${player.name} repairs ${repaired} damage on ${getBaseDef(player.activeBase.defId).name} (${source}).`
-  );
+  if (!player.activeBase || amount <= 0) return 0;
+  const healed = Math.min(player.activeBase.damage, amount);
+  player.activeBase.damage -= healed;
+  if (healed > 0) {
+    const baseDef = getBaseDef(player.activeBase.defId);
+    addLog(
+      state,
+      faction,
+      'base',
+      `${sourceLabel} repairs ${healed} damage on ${baseDef.name} (${baseDef.hp - player.activeBase.damage}/${baseDef.hp} HP).`
+    );
+  }
+  return healed;
 }
 
 function dealDirectDamageToBase(
   state: StarWarsDeckState,
   attackerFaction: Faction,
-  amount: number,
-  source: string,
-  respectHothShield: boolean
+  rawDamage: number,
+  sourceLabel: string,
+  isCombatAttack: boolean
 ): void {
-  if (amount <= 0 || state.winner) return;
-  const defender = getOpponent(state, attackerFaction);
-  if (!defender.activeBase) return;
+  if (rawDamage <= 0 || state.winner) return;
+  const opp = getOpponent(state, attackerFaction);
+  if (!opp.activeBase) return;
+  const baseDef = getBaseDef(opp.activeBase.defId);
 
-  const baseDef = getBaseDef(defender.activeBase.defId);
-  let dmg = amount;
-  if (respectHothShield && baseDef.abilityId === 'hoth-shield' && !state.turnPool.baseAttackedThisTurn) {
-    const blocked = Math.min(dmg, 2);
-    dmg -= blocked;
-    if (blocked > 0) {
-      addLog(state, defender.id, 'base', `Hoth Planetary Shield absorbs ${blocked} damage!`);
-    }
+  let finalDamage = rawDamage;
+  // Hoth Planetary Shield: first attack against Hoth each turn deals 2 less damage
+  if (
+    isCombatAttack &&
+    baseDef.abilityId === 'hoth-shield' &&
+    !state.turnPool.baseAttackedThisTurn
+  ) {
+    finalDamage = Math.max(0, rawDamage - 2);
+    addLog(
+      state,
+      opp.faction,
+      'base',
+      `Hoth Planetary Shield absorbs 2 damage (${rawDamage} → ${finalDamage}).`
+    );
   }
-  if (respectHothShield) {
+  if (isCombatAttack) {
     state.turnPool.baseAttackedThisTurn = true;
   }
 
-  if (dmg <= 0) return;
-  defender.activeBase.damage += dmg;
+  opp.activeBase.damage += finalDamage;
+  const remaining = Math.max(0, baseDef.hp - opp.activeBase.damage);
   addLog(
     state,
     attackerFaction,
     'combat',
-    `${getPlayer(state, attackerFaction).name} deals ${dmg} damage to ${baseDef.name} (${source}).`
+    `${sourceLabel} deals ${finalDamage} damage to ${baseDef.name} (${remaining}/${baseDef.hp} HP).`
   );
 
-  if (defender.activeBase.damage >= baseDef.hp) {
-    defender.destroyedBaseIds.push(baseDef.id);
-    defender.activeBase = null;
+  if (opp.activeBase.damage >= baseDef.hp) {
+    opp.destroyedBaseIds.push(baseDef.id);
+    opp.activeBase = null;
     addLog(
       state,
       attackerFaction,
       'base',
-      `💥 ${baseDef.name} is DESTROYED! (${defender.destroyedBaseIds.length}/${state.settings.basesToWin} bases destroyed)`
+      `💥 ${baseDef.name} DESTROYED! (${opp.destroyedBaseIds.length}/${state.settings.basesToWin} bases destroyed)`
     );
-    if (defender.destroyedBaseIds.length >= state.settings.basesToWin) {
+    if (opp.destroyedBaseIds.length >= state.settings.basesToWin) {
       state.winner = attackerFaction;
-      state.winReason = `${getPlayer(state, attackerFaction).name} destroyed ${state.settings.basesToWin} enemy bases!`;
+      state.winReason = `${getPlayer(state, attackerFaction).name} destroyed ${opp.destroyedBaseIds.length} enemy Bases!`;
       state.prompt = null;
-      addLog(state, 'system', 'system', `🏆 Victory! ${state.winReason}`);
+      state.pendingStartPrompts = [];
+      addLog(state, attackerFaction, 'system', `🏆 ${state.winReason}`);
     }
   }
 }
 
-function buildStarterDeck(state: StarWarsDeckState, faction: Faction): CardInstance[] {
-  const cards: CardInstance[] = [];
-  const shuttle = faction === 'empire' ? 'emp-shuttle' : 'reb-shuttle';
-  const trooper = faction === 'empire' ? 'emp-stormtrooper' : 'reb-trooper';
-  const forceUser = faction === 'empire' ? 'emp-inquisitor' : 'reb-guardian';
-  for (let i = 0; i < 7; i++) cards.push(makeInstance(state, shuttle));
-  for (let i = 0; i < 2; i++) cards.push(makeInstance(state, trooper));
-  cards.push(makeInstance(state, forceUser));
-  return shuffle(cards, () => nextStateRandom(state));
-}
-
-function buildGalaxyDeck(state: StarWarsDeckState): CardInstance[] {
-  const cards: CardInstance[] = [];
-  for (const def of CARDS) {
-    for (let i = 0; i < def.copiesInGalaxy; i++) {
-      cards.push(makeInstance(state, def.id));
+function triggerYavin4IfActive(
+  state: StarWarsDeckState,
+  activeFaction: Faction,
+  discardedCount: number
+): void {
+  if (discardedCount <= 0 || state.winner) return;
+  const player = getPlayer(state, activeFaction);
+  if (player.activeBase && getBaseDef(player.activeBase.defId).abilityId === 'yavin4-discard-dmg') {
+    for (let i = 0; i < discardedCount; i++) {
+      if (state.winner) break;
+      dealDirectDamageToBase(state, activeFaction, 2, 'Yavin 4', false);
     }
   }
-  return shuffle(cards, () => nextStateRandom(state));
 }
 
-function buildBasePool(faction: Faction, pool: MatchSettings['basePool']): string[] {
-  return BASES.filter(
-    (b) => b.faction === faction && !b.isStarting && (pool === 'full' || b.isStarterPool)
-  ).map((b) => b.id);
+function aiDiscardPriority(defId: string): number {
+  const def = getCardDef(defId);
+  if (def.cost === 0 && def.attack === 0 && def.resources === 1) return 100;
+  if (def.cost === 0 && def.attack === 2) return 80;
+  if (def.cost === 0) return 60;
+  return Math.max(1, 40 - def.cost * 4 - (def.unique ? 10 : 0));
+}
+
+function forceOpponentDiscard(
+  state: StarWarsDeckState,
+  activeFaction: Faction,
+  count: number,
+  random: boolean,
+  sourceName: string
+): void {
+  const opp = getOpponent(state, activeFaction);
+  const actualCount = Math.min(count, opp.hand.length);
+  if (actualCount <= 0) {
+    addLog(state, activeFaction, 'play', `${sourceName}: ${opp.name} has no cards in hand to discard.`);
+    return;
+  }
+
+  // Random discard happens immediately (works identically in vs AI, Local 2P, and LAN!)
+  if (random) {
+    const discardedNames: string[] = [];
+    for (let i = 0; i < actualCount; i++) {
+      if (opp.hand.length === 0) break;
+      const idx = Math.floor(nextStateRandom(state) * opp.hand.length);
+      const [removed] = opp.hand.splice(idx, 1);
+      opp.discard.push(removed);
+      discardedNames.push(getCardDef(removed.defId).name);
+    }
+    state.canUndo = false;
+    addLog(
+      state,
+      activeFaction,
+      'play',
+      `${sourceName} (Force random): ${opp.name} discards ${discardedNames.join(', ')}.`
+    );
+    triggerYavin4IfActive(state, activeFaction, discardedNames.length);
+    return;
+  }
+
+  // If opponent is AI, let AI discard immediately during active player's turn so Yavin 4 & hand count update live!
+  if (opp.isAI) {
+    const sorted = [...opp.hand].sort(
+      (a, b) => aiDiscardPriority(b.defId) - aiDiscardPriority(a.defId)
+    );
+    const chosen = sorted.slice(0, actualCount);
+    const names: string[] = [];
+    for (const c of chosen) {
+      const idx = opp.hand.findIndex((h) => h.uid === c.uid);
+      if (idx !== -1) {
+        const [removed] = opp.hand.splice(idx, 1);
+        opp.discard.push(removed);
+        names.push(getCardDef(removed.defId).name);
+      }
+    }
+    state.canUndo = false;
+    addLog(state, opp.faction, 'play', `${sourceName}: ${opp.name} discards ${names.join(', ')}.`);
+    triggerYavin4IfActive(state, activeFaction, names.length);
+    return;
+  }
+
+  // Human opponent: if active player is AI (so human's hand is already visible at bottom), prompt immediately!
+  const activePlayer = getPlayer(state, activeFaction);
+  if (activePlayer.isAI) {
+    queuePrompt(state, {
+      type: 'discard-from-hand',
+      faction: opp.faction,
+      count: actualCount,
+      reason: `${sourceName}: Choose ${actualCount} card${actualCount > 1 ? 's' : ''} from your hand to discard.`,
+      triggerYavin4For: activeFaction,
+    });
+    return;
+  }
+
+  // Human vs Human (Local 2P privacy): defer discard to start of opponent's turn while preserving Yavin 4 trigger!
+  opp.pendingDiscardNextTurn += actualCount;
+  if (
+    activePlayer.activeBase &&
+    getBaseDef(activePlayer.activeBase.defId).abilityId === 'yavin4-discard-dmg'
+  ) {
+    opp.pendingYavin4FromDiscard += actualCount;
+  }
+  addLog(
+    state,
+    activeFaction,
+    'play',
+    `${sourceName}: ${opp.name} must discard ${actualCount} card${actualCount > 1 ? 's' : ''} at the start of their turn.`
+  );
+}
+
+export function getEffectivePurchaseCost(_state: StarWarsDeckState, cardDefId: string): number {
+  return getCardDef(cardDefId).cost;
+}
+
+export function getEffectiveCardAttack(
+  state: StarWarsDeckState,
+  card: CardInstance,
+  _isTargetGalaxyRow: boolean
+): number {
+  const def = getCardDef(card.defId);
+  const faction = state.activeFaction;
+  const player = getPlayer(state, faction);
+
+  let atk = def.attack + card.bonusAttack;
+
+  // Dynamic "While the Force is with you" bonuses
+  if (def.effect === 'while-force-atk-4' && hasForce(state, faction)) {
+    atk += 4;
+  }
+  if (def.effect === 'while-force-atk-2' && hasForce(state, faction)) {
+    atk += 2;
+  }
+
+  // Baze Malbus: +1 Attack for each Rebel base in opponent's victory pile (own destroyed bases)
+  if (def.effect === 'baze-destroyed-bases-atk') {
+    atk += player.destroyedBaseIds.length;
+  }
+
+  // Imperial Carrier aura: each of your Fighter units gains +1 Attack
+  if (def.type === 'unit' && def.traits.includes('Fighter')) {
+    const carrierCount = player.capitalShips.filter(
+      (s) => getCardDef(s.defId).effect === 'while-in-play-fighters-atk-1'
+    ).length;
+    atk += carrierCount;
+  }
+
+  // Admiral Piett aura: each of your Capital Ships gains +1 Attack
+  if (def.type === 'capital-ship') {
+    const piettCount = player.inPlay.filter(
+      (u) => getCardDef(u.defId).effect === 'while-in-play-ships-atk-1'
+    ).length;
+    atk += piettCount;
+  }
+
+  // Endor passive: each Trooper and Vehicle unit gains +1 Attack
+  if (
+    def.type === 'unit' &&
+    (def.traits.includes('Trooper') || def.traits.includes('Vehicle')) &&
+    player.activeBase &&
+    getBaseDef(player.activeBase.defId).abilityId === 'endor-trooper-vehicle-atk'
+  ) {
+    atk += 1;
+  }
+
+  return Math.max(0, atk);
+}
+
+export function getRecoverCandidates(player: PlayerState, filter: RecoverFilter): CardInstance[] {
+  return player.discard.filter((c) => {
+    const def = getCardDef(c.defId);
+    if (filter === 'trooper') return def.traits.includes('Trooper');
+    if (filter === 'bounty-hunter') return def.traits.includes('Bounty Hunter');
+    return def.unique && def.type === 'unit';
+  });
+}
+
+export function isSimpleAutoPlayCard(def: CardDef): boolean {
+  switch (def.effect) {
+    case 'choice-inquisitor':
+    case 'choice-lobot':
+    case 'choice-res-or-repair':
+    case 'leia-free-rebel':
+    case 'tarkin-borrow-empire':
+    case 'discard-galaxy-row':
+    case 'at-at-recover-trooper':
+    case 'sail-barge-recover-bh':
+    case 'falcon-recover-unique':
+    case 'scout-reveal-galaxy':
+    case 'interceptor-reveal-galaxy':
+    case 'jerjerrod-scry-swap':
+    case 'jyn-peek-hand':
+    case 'if-force-destroy-ship':
+    case 'opp-choice-discard-or-atk2':
+    case 'opp-choice-discard-or-force1':
+      return false;
+    default:
+      return true;
+  }
 }
 
 export interface CreateGameOptions {
@@ -244,57 +464,61 @@ export interface CreateGameOptions {
 }
 
 export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWarsDeckState {
-  const seed = options.seed != null ? resolveGameSeed(options.seed) : generateCryptoSeed();
+  const seed = options.seed ?? generateCryptoSeed();
+  const seeded = createSeededRng(seed);
+  const rng = seeded.next;
   const settings: MatchSettings = {
     ...DEFAULT_SETTINGS,
-    ...options.settings,
+    ...(options.settings ?? {}),
   };
 
   const state: StarWarsDeckState = {
-    seed,
-    rng: seed >>> 0,
     version: 1,
+    seed,
+    rngState: seed | 0,
     turn: 1,
-    activeFaction: 'empire', // Empire always takes the first turn
-    forceTrack: 3, // Force starts fully on the Rebel side (+3)
+    activeFaction: 'empire',
+    forceTrack: 3, // Rebels start at Max Force (+3) since Empire goes first
     players: [
       {
-        id: 'empire',
+        faction: 'empire',
         name: options.empireName?.trim() || 'Galactic Empire',
         isAI: Boolean(options.empireAI),
-        activeBase: {
-          defId: STARTING_BASE_ID.empire,
-          damage: 0,
-          abilityUsed: false,
-          passiveUsedThisTurn: false,
-        },
-        availableBaseIds: buildBasePool('empire', settings.basePool),
-        destroyedBaseIds: [],
         deck: [],
         hand: [],
         inPlay: [],
         capitalShips: [],
         discard: [],
+        activeBase: {
+          defId: 'base-lothal',
+          damage: 0,
+          abilityUsed: false,
+          passiveUsedThisTurn: false,
+        },
+        availableBaseIds: getBasePoolIds('empire', settings.basePool),
+        destroyedBaseIds: [],
         pendingDiscardNextTurn: 0,
+        pendingYavin4FromDiscard: 0,
       },
       {
-        id: 'rebel',
+        faction: 'rebel',
         name: options.rebelName?.trim() || 'Rebel Alliance',
         isAI: Boolean(options.rebelAI),
-        activeBase: {
-          defId: STARTING_BASE_ID.rebel,
-          damage: 0,
-          abilityUsed: false,
-          passiveUsedThisTurn: false,
-        },
-        availableBaseIds: buildBasePool('rebel', settings.basePool),
-        destroyedBaseIds: [],
         deck: [],
         hand: [],
         inPlay: [],
         capitalShips: [],
         discard: [],
+        activeBase: {
+          defId: 'base-dantooine',
+          damage: 0,
+          abilityUsed: false,
+          passiveUsedThisTurn: false,
+        },
+        availableBaseIds: getBasePoolIds('rebel', settings.basePool),
+        destroyedBaseIds: [],
         pendingDiscardNextTurn: 0,
+        pendingYavin4FromDiscard: 0,
       },
     ],
     galaxyDeck: [],
@@ -308,67 +532,73 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
       nextBuyToTop: false,
       nextBuyToHand: false,
       baseAttackedThisTurn: false,
+      purchasedCountThisTurn: 0,
     },
     prompt: null,
+    pendingStartPrompts: [],
+    settings,
     winner: null,
     winReason: null,
-    settings,
     log: [],
     nextUid: 1,
     nextLogId: 1,
-    canUndo: false,
+    canUndo: true,
   };
 
-  state.players[0].deck = buildStarterDeck(state, 'empire');
-  state.players[1].deck = buildStarterDeck(state, 'rebel');
-  state.galaxyDeck = buildGalaxyDeck(state);
+  // Build Galaxy Deck (90 cards)
+  const galaxyIds = shuffle(getGalaxyDeckTemplateIds(), rng);
+  state.galaxyDeck = galaxyIds.map((id) => makeCardInstance(state, id));
+
+  // Build 10 Outer Rim Pilots
   for (let i = 0; i < OUTER_RIM_PILOT_COUNT; i++) {
-    state.outerRimPilots.push(makeInstance(state, 'neu-outer-rim-pilot'));
+    state.outerRimPilots.push(makeCardInstance(state, 'neu-outer-rim-pilot'));
   }
 
+  // Build Starter Decks & deal opening 5-card hands
+  for (const faction of ['empire', 'rebel'] as const) {
+    const player = getPlayer(state, faction);
+    const starterIds = shuffle(getStarterDeckIds(faction), rng);
+    player.deck = starterIds.map((id) => makeCardInstance(state, id));
+    for (let i = 0; i < HAND_SIZE; i++) {
+      const card = player.deck.pop();
+      if (card) player.hand.push(card);
+    }
+  }
+
+  // Advance state.rngState using rng so future draws diverge cleanly from setup
+  state.rngState = Math.floor(rng() * 0x7fffffff) || 1;
+
+  // Deal initial 6-card Galaxy Row
   replenishGalaxyRow(state);
-  drawCards(state, 'empire', HAND_SIZE);
-  drawCards(state, 'rebel', HAND_SIZE);
-  state.canUndo = false;
 
   addLog(
     state,
     'system',
     'system',
-    `Match begins! ${state.players[0].name} takes Turn 1. The Force starts with the Rebels (+3).`
+    `Match started! Empire takes Turn 1; Rebels begin with Max Force (+3). First to destroy ${settings.basesToWin} Bases wins.`
   );
 
+  beginTurn(state);
   return state;
 }
 
-function flushPendingStartPrompts(state: StarWarsDeckState): void {
-  if (state.prompt || state.winner) return;
-  const active = getPlayer(state, state.activeFaction);
-  if (active.pendingDiscardNextTurn > 0) {
-    const count = Math.min(active.pendingDiscardNextTurn, active.hand.length);
-    active.pendingDiscardNextTurn = 0;
-    if (count > 0) {
-      state.prompt = {
-        type: 'discard-from-hand',
-        faction: state.activeFaction,
-        count,
-        reason: `Enemy disruption: discard ${count} card${count > 1 ? 's' : ''} from your hand.`,
-      };
-    }
-  }
-}
-
-function runStartOfTurnTriggers(state: StarWarsDeckState): void {
+function beginTurn(state: StarWarsDeckState): void {
+  if (state.winner) return;
   const faction = state.activeFaction;
   const player = getPlayer(state, faction);
 
-  // 1. Balance of the Force max-space bonus (+1 Resource)
-  if (hasMaxForce(state, faction)) {
-    state.turnPool.resources += 1;
-    addLog(state, faction, 'force', `${player.name} controls the Force at max → +1 Resource.`);
-  }
+  state.turnPool = {
+    resources: 0,
+    bonusAttack: 0,
+    nextBuyToTop: false,
+    nextBuyToHand: false,
+    baseAttackedThisTurn: false,
+    purchasedCountThisTurn: 0,
+  };
+  state.canUndo = true;
+  state.pendingStartPrompts = [];
 
-  // 2. Active Capital Ships start-of-turn income & triggers
+  // Refresh persistent Capital Ships & grant their passive resources
   for (const ship of player.capitalShips) {
     ship.attacked = false;
     ship.abilityUsed = false;
@@ -377,87 +607,79 @@ function runStartOfTurnTriggers(state: StarWarsDeckState): void {
     if (def.resources > 0) {
       state.turnPool.resources += def.resources;
     }
-    if (def.force > 0) {
-      moveForce(state, faction, def.force, def.name);
-    }
-    if (def.effect === 'ship-shield-repair-1') {
-      repairBase(state, faction, 1, def.name);
-    } else if (def.effect === 'ship-draw-if-force' && hasForce(state, faction)) {
-      const drawn = drawCards(state, faction, 1);
-      if (drawn > 0) {
-        addLog(state, faction, 'play', `${def.name} (Force active) draws 1 card.`);
-      }
-    }
   }
 
-  if (player.capitalShips.length > 0) {
-    const shipRes = player.capitalShips.reduce((sum, s) => sum + getCardDef(s.defId).resources, 0);
-    if (shipRes > 0) {
-      addLog(state, faction, 'play', `${player.name}'s Capital Ships generate +${shipRes} Resource${shipRes > 1 ? 's' : ''}.`);
-    }
-  }
-
-  // 3. Active Base start-of-turn reset & Coruscant scry
   if (player.activeBase) {
     player.activeBase.abilityUsed = false;
     player.activeBase.passiveUsedThisTurn = false;
+  }
+
+  // Max Force start-of-turn +1 Resource bonus
+  if (hasMaxForce(state, faction)) {
+    state.turnPool.resources += 1;
+    addLog(state, faction, 'force', `${player.name} holds Max Force → +1 Resource.`);
+  }
+
+  // 1. If Base was destroyed, must choose a new Base first
+  if (!player.activeBase && player.availableBaseIds.length > 0) {
+    state.pendingStartPrompts.push({
+      type: 'choose-base',
+      faction,
+      reason: 'Your previous Base was destroyed. Choose your next Planetary Base to deploy.',
+    });
+  } else if (player.activeBase) {
+    // Ongoing start-of-turn Base abilities (Coruscant)
     const baseDef = getBaseDef(player.activeBase.defId);
-    if (baseDef.abilityId === 'coruscant-scry' && !state.prompt) {
-      const topCards: CardInstance[] = [];
-      for (let i = 0; i < 2; i++) {
-        if (state.galaxyDeck.length === 0 && state.galaxyDiscard.length > 0) {
-          state.galaxyDeck = shuffle(state.galaxyDiscard, () => nextStateRandom(state));
-          state.galaxyDiscard = [];
-        }
-        const c = state.galaxyDeck.pop();
-        if (c) topCards.push(c);
-      }
-      if (topCards.length === 2) {
-        state.canUndo = false;
-        state.prompt = {
-          type: 'coruscant-scry',
-          faction,
-          cards: topCards,
-        };
-      } else if (topCards.length === 1) {
-        state.galaxyDeck.push(topCards[0]);
-      }
+    if (baseDef.abilityId === 'coruscant-scry') {
+      enqueueCoruscantScry(state, faction);
     }
   }
 
-  // 4. Pending discards (if no prompt currently blocking)
-  flushPendingStartPrompts(state);
-}
-
-function beginTurn(state: StarWarsDeckState): void {
-  state.turnPool = {
-    resources: 0,
-    bonusAttack: 0,
-    nextBuyToTop: false,
-    nextBuyToHand: false,
-    baseAttackedThisTurn: false,
-  };
-  state.canUndo = false;
-
-  const active = getPlayer(state, state.activeFaction);
-  addLog(state, 'system', 'system', `--- Turn ${state.turn}: ${active.name} ---`);
-
-  if (!active.activeBase && active.availableBaseIds.length > 0) {
-    state.prompt = {
-      type: 'choose-base',
-      faction: state.activeFaction,
-      reason: 'Your previous Base was destroyed. Choose your next Base!',
-    };
-    return;
+  // 2. Apply any forced start-of-turn discards (Local 2P privacy handoff)
+  if (player.pendingDiscardNextTurn > 0) {
+    const count = Math.min(player.pendingDiscardNextTurn, player.hand.length);
+    const yavin4For = player.pendingYavin4FromDiscard > 0 ? otherFaction(faction) : undefined;
+    player.pendingDiscardNextTurn = 0;
+    player.pendingYavin4FromDiscard = 0;
+    if (count > 0) {
+      state.pendingStartPrompts.push({
+        type: 'discard-from-hand',
+        faction,
+        count,
+        reason: `Enemy disruption forces you to discard ${count} card${count > 1 ? 's' : ''} from your hand.`,
+        triggerYavin4For: yavin4For,
+      });
+    }
   }
 
-  runStartOfTurnTriggers(state);
+  flushPendingPrompts(state);
+}
+
+function enqueueCoruscantScry(state: StarWarsDeckState, faction: Faction): void {
+  const revealed: CardInstance[] = [];
+  for (let i = 0; i < 2; i++) {
+    if (state.galaxyDeck.length === 0 && state.galaxyDiscard.length > 0) {
+      state.galaxyDeck = shuffle(state.galaxyDiscard, () => nextStateRandom(state));
+      state.galaxyDiscard = [];
+    }
+    const top = state.galaxyDeck.pop();
+    if (top) revealed.push(top);
+  }
+  if (revealed.length === 2) {
+    state.pendingStartPrompts.push({
+      type: 'coruscant-scry',
+      faction,
+      cards: revealed,
+    });
+  } else if (revealed.length === 1) {
+    state.galaxyDeck.push(revealed[0]);
+  }
 }
 
 export function chooseNextBase(state: StarWarsDeckState, baseId: string): StarWarsDeckState {
   if (state.winner || state.prompt?.type !== 'choose-base') return state;
+  const faction = state.prompt.faction;
   const next = cloneState(state);
-  const faction = next.prompt!.faction;
   const player = getPlayer(next, faction);
   const idx = player.availableBaseIds.indexOf(baseId);
   if (idx === -1) return state;
@@ -470,142 +692,154 @@ export function chooseNextBase(state: StarWarsDeckState, baseId: string): StarWa
     passiveUsedThisTurn: false,
   };
   next.prompt = null;
+  next.canUndo = false;
 
   const baseDef = getBaseDef(baseId);
-  addLog(next, faction, 'base', `${player.name} deploys new Base: ${baseDef.name} (${baseDef.hp} HP)!`);
+  addLog(next, faction, 'base', `🪐 ${player.name} deploys ${baseDef.name} (${baseDef.hp} HP)!`);
 
-  // Run start-of-turn resources & capital ships first
-  runStartOfTurnTriggers(next);
-
-  // Trigger on-reveal base abilities
+  // Trigger "When revealed" & start-of-turn abilities on newly deployed Base
   switch (baseDef.abilityId) {
-    case 'alderaan-force-4':
-      moveForce(next, faction, 4, baseDef.name);
+    case 'reveal-force-4':
+      moveForce(next, faction, 4, `${baseDef.name} revealed`);
       break;
-    case 'bespin-neutral-res': {
-      const drawn = drawCards(next, faction, 1);
-      if (drawn > 0) addLog(next, faction, 'base', `Bespin revealed → drew 1 card.`);
-      break;
-    }
-    case 'mon-cala-free-buy': {
-      const eligible = next.galaxyRow.some((c) => {
-        const aff = getCardDef(c.defId).affiliation;
-        return aff === faction || aff === 'neutral';
+    case 'reveal-exile-3':
+      next.pendingStartPrompts.unshift({
+        type: 'exile-cards',
+        faction,
+        maxCount: 3,
+        fromHand: true,
+        fromDiscard: true,
+        reason: `${baseDef.name} revealed: Exile up to 3 cards from your hand or discard pile.`,
       });
-      if (eligible) {
-        next.prompt = {
-          type: 'free-acquire',
-          faction,
-          maxCost: null,
-          reason: 'Mon Cala revealed: Acquire 1 Rebel or Neutral card from the Galaxy Row for free.',
-        };
-      }
       break;
-    }
-    case 'corellia-free-buy': {
-      const eligible = next.galaxyRow.some((c) => {
-        const def = getCardDef(c.defId);
-        return (def.affiliation === faction || def.affiliation === 'neutral') && def.cost <= 5;
+    case 'mon-cala-free-hand':
+      next.pendingStartPrompts.unshift({
+        type: 'free-acquire',
+        faction,
+        allowedAffiliations: ['rebel', 'neutral'],
+        destination: 'hand',
+        maxCost: null,
+        sourceName: 'Mon Cala',
+        reason: 'Mon Cala revealed: Purchase a Rebel or neutral card from the galaxy row for free and add it to your hand.',
       });
-      if (eligible) {
-        next.prompt = {
-          type: 'free-acquire',
-          faction,
-          maxCost: 5,
-          reason: 'Corellia revealed: Acquire 1 Empire or Neutral card (cost 5 or less) from the Galaxy Row for free.',
-        };
+      break;
+    case 'corellia-free-hand':
+      next.pendingStartPrompts.unshift({
+        type: 'free-acquire',
+        faction,
+        allowedAffiliations: ['empire', 'neutral'],
+        destination: 'hand',
+        maxCost: null,
+        sourceName: 'Corellia',
+        reason: 'Corellia revealed: Purchase an Empire or neutral card from the galaxy row for free and add it to your hand.',
+      });
+      break;
+    case 'rodia-reveal-purge': {
+      const enemy = otherFaction(faction);
+      const enemyCards = next.galaxyRow.filter((c) => getCardDef(c.defId).affiliation === enemy);
+      const count = enemyCards.length;
+      if (count > 0) {
+        dealDirectDamageToBase(next, faction, count, `Rodia (${count} enemy row cards)`, false);
+        next.galaxyRow = next.galaxyRow.filter((c) => getCardDef(c.defId).affiliation !== enemy);
+        for (const c of enemyCards) {
+          next.galaxyDiscard.push(c);
+        }
+        replenishGalaxyRow(next);
+        addLog(next, faction, 'base', `Rodia discards ${count} enemy card${count > 1 ? 's' : ''} from the Galaxy Row.`);
+      } else {
+        addLog(next, faction, 'base', `Rodia revealed: 0 enemy cards in the Galaxy Row.`);
       }
       break;
     }
-    case 'dagobah-exile-3':
-      if (player.hand.length + player.discard.length > 0) {
-        next.prompt = {
-          type: 'exile-cards',
-          faction,
-          maxCount: 3,
-          fromHand: true,
-          fromDiscard: true,
-          reason: 'Dagobah revealed: Exile up to 3 cards from your hand and/or discard pile.',
-        };
-      }
+    case 'tatooine-reveal-swap':
+      next.turnPool.resources += 1;
+      addLog(next, faction, 'base', `Tatooine revealed → +1 Resource.`);
+      next.pendingStartPrompts.unshift({
+        type: 'tatooine-swap',
+        faction,
+        reason: 'Tatooine revealed (+1 Res): Swap a card in the galaxy row with a Rebel card from the galaxy discard pile (or Skip).',
+      });
       break;
-    case 'mustafar-force-exile':
-      moveForce(next, faction, 2, baseDef.name);
-      if (player.discard.length > 0) {
-        next.prompt = {
-          type: 'exile-cards',
-          faction,
-          maxCount: 2,
-          fromHand: false,
-          fromDiscard: true,
-          reason: 'Mustafar revealed: Exile up to 2 cards from your discard pile.',
-        };
-      }
-      break;
-    case 'kessel-exile-res':
-      next.turnPool.resources += 2;
-      addLog(next, faction, 'base', `Kessel revealed → +2 Resources this turn.`);
-      if (player.hand.length + player.discard.length > 0) {
-        next.prompt = {
-          type: 'exile-cards',
-          faction,
-          maxCount: 2,
-          fromHand: true,
-          fromDiscard: true,
-          reason: 'Kessel revealed: Exile up to 2 cards from your hand or discard pile.',
-        };
-      }
+    case 'coruscant-scry':
+      enqueueCoruscantScry(next, faction);
       break;
     default:
       break;
   }
 
-  flushPendingStartPrompts(next);
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
 
-export function getEffectiveCardAttack(
-  state: StarWarsDeckState,
-  card: CardInstance,
-  isTargetGalaxyRow: boolean
-): number {
-  const def = getCardDef(card.defId);
-  let atk = def.attack + card.bonusAttack;
-  if (isTargetGalaxyRow && def.effect === 'bounty-bonus-attack-2') {
-    atk += 2;
-  }
-  return Math.max(0, atk);
+function openLeiaPrompt(state: StarWarsDeckState, faction: Faction, card: CardInstance, canDefer: boolean): void {
+  const withForce = hasForce(state, faction);
+  queuePrompt(state, {
+    type: 'free-acquire',
+    faction,
+    allowedAffiliations: ['rebel'],
+    destination: withForce ? 'top-of-deck' : 'discard',
+    maxCost: null,
+    sourceName: 'Princess Leia',
+    sourceCardUid: card.uid,
+    canDefer,
+    reason: withForce
+      ? 'Princess Leia: Purchase a Rebel card from the galaxy row for FREE and place it on top of your deck!'
+      : 'Princess Leia: Purchase a Rebel card from the galaxy row for FREE (gains Top-of-Deck if the Force is with you).',
+  });
 }
 
-export function getEffectivePurchaseCost(state: StarWarsDeckState, defId: string): number {
-  const def = getCardDef(defId);
-  const player = getPlayer(state, state.activeFaction);
-  let discount = 0;
-  if (def.traits.includes('Fighter')) {
-    for (const ship of player.capitalShips) {
-      if (getCardDef(ship.defId).effect === 'ship-fighter-discount') {
-        discount += 1;
-      }
-    }
+function openTarkinPrompt(state: StarWarsDeckState, faction: Faction, card: CardInstance, canDefer: boolean): void {
+  queuePrompt(state, {
+    type: 'free-acquire',
+    faction,
+    allowedAffiliations: ['empire'],
+    destination: 'hand',
+    exileAtEndOfTurn: true,
+    maxCost: null,
+    sourceName: 'Grand Moff Tarkin',
+    sourceCardUid: card.uid,
+    canDefer,
+    reason: 'Grand Moff Tarkin: Add an Empire card from the galaxy row to your hand (exiled at end of turn).',
+  });
+}
+
+function openGalaxyRevealPrompt(
+  state: StarWarsDeckState,
+  faction: Faction,
+  def: CardDef,
+  kind: 'scout-trooper' | 'tie-interceptor'
+): void {
+  if (state.galaxyDeck.length === 0 && state.galaxyDiscard.length > 0) {
+    state.galaxyDeck = shuffle(state.galaxyDiscard, () => nextStateRandom(state));
+    state.galaxyDiscard = [];
   }
-  return Math.max(0, def.cost - discount);
+  const top = state.galaxyDeck.pop();
+  if (!top) {
+    addLog(state, faction, 'play', `${def.name}: Galaxy Deck is empty.`);
+    return;
+  }
+  state.canUndo = false;
+  queuePrompt(state, {
+    type: 'reveal-galaxy-top',
+    faction,
+    card: top,
+    sourceName: def.name,
+    kind,
+  });
 }
 
 export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDeckState {
   if (state.winner || state.prompt) return state;
   const next = cloneState(state);
-  next.canUndo = true;
   const faction = next.activeFaction;
   const player = getPlayer(next, faction);
-  const idx = player.hand.findIndex((c) => c.uid === cardUid);
-  if (idx === -1) return state;
+  const opp = getOpponent(next, faction);
+  const handIdx = player.hand.findIndex((c) => c.uid === cardUid);
+  if (handIdx === -1) return state;
 
-  const [card] = player.hand.splice(idx, 1);
+  const [card] = player.hand.splice(handIdx, 1);
   const def = getCardDef(card.defId);
-  card.attacked = false;
-  card.abilityUsed = false;
-  card.bonusAttack = 0;
 
   if (def.type === 'capital-ship') {
     player.capitalShips.push(card);
@@ -613,7 +847,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
     player.inPlay.push(card);
   }
 
-  // Printed base stats
+  // Printed stats
   if (def.resources > 0) {
     next.turnPool.resources += def.resources;
   }
@@ -621,208 +855,323 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
     moveForce(next, faction, def.force, def.name);
   }
 
-  const notes: string[] = [];
-  if (def.attack > 0) notes.push(`${def.attack} Atk`);
-  if (def.resources > 0) notes.push(`+${def.resources} Res`);
-  if (def.force > 0) notes.push(`+${def.force} Force`);
-
-  // Base passive triggers on card play
-  if (player.activeBase) {
-    const baseDef = getBaseDef(player.activeBase.defId);
-    if (
-      baseDef.abilityId === 'endor-garrison' &&
-      def.type === 'unit' &&
-      (def.traits.includes('Trooper') || def.traits.includes('Fighter'))
-    ) {
-      card.bonusAttack += 1;
-      notes.push('+1 Atk (Endor)');
-    }
-    if (
-      baseDef.abilityId === 'bespin-neutral-res' &&
-      def.affiliation === 'neutral' &&
-      !player.activeBase.passiveUsedThisTurn
-    ) {
-      player.activeBase.passiveUsedThisTurn = true;
-      next.turnPool.resources += 1;
-      notes.push('+1 Res (Bespin)');
-    }
-    if (
-      baseDef.abilityId === 'ord-mantell-neutral-draw' &&
-      (def.affiliation === 'neutral' || def.traits.includes('Bounty Hunter')) &&
-      !player.activeBase.passiveUsedThisTurn
-    ) {
-      player.activeBase.passiveUsedThisTurn = true;
-      const drawn = drawCards(next, faction, 1);
-      if (drawn > 0) notes.push('Draw 1 (Ord Mantell)');
-    }
-  }
-
-  // Automatic on-play card effects
-  const forceActive = hasForce(next, faction);
-  switch (def.effect) {
-    case 'choice-inquisitor':
-      next.prompt = {
-        type: 'choice-inquisitor',
-        faction,
-        cardUid: card.uid,
-        cardName: def.name,
-      };
-      break;
-    case 'draw-1': {
-      const drawn = drawCards(next, faction, 1);
-      if (drawn > 0) notes.push('Draw 1');
-      break;
-    }
-    case 'draw-2': {
-      const drawn = drawCards(next, faction, 2);
-      if (drawn > 0) notes.push(`Draw ${drawn}`);
-      break;
-    }
-    case 'if-force-attack-2':
-      if (forceActive) {
-        card.bonusAttack += 2;
-        notes.push('+2 Atk (Force)');
-      }
-      break;
-    case 'if-force-attack-4':
-      if (forceActive) {
-        card.bonusAttack += 4;
-        notes.push('+4 Atk (Force)');
-      }
-      break;
-    case 'if-force-draw-1':
-      if (forceActive) {
-        const drawn = drawCards(next, faction, 1);
-        if (drawn > 0) notes.push('Draw 1 (Force)');
-      }
-      break;
-    case 'if-force-resources-2':
-      if (forceActive) {
-        next.turnPool.resources += 2;
-        notes.push('+2 Res (Force)');
-      }
-      break;
-    case 'if-force-repair-3':
-      if (forceActive) {
-        repairBase(next, faction, 3, def.name);
-        notes.push('Repair 3 (Force)');
-      }
-      break;
-    case 'opponent-discard-1':
-      getOpponent(next, faction).pendingDiscardNextTurn += 1;
-      notes.push('Opp discards 1 next turn');
-      break;
-    case 'repair-2':
-      repairBase(next, faction, 2, def.name);
-      notes.push('Repair 2');
-      break;
-    case 'repair-3':
-      repairBase(next, faction, 3, def.name);
-      notes.push('Repair 3');
-      break;
-    case 'next-buy-to-top':
-      next.turnPool.nextBuyToTop = true;
-      notes.push('Next buy → top of deck');
-      break;
-    case 'next-buy-to-hand':
-      next.turnPool.nextBuyToHand = true;
-      notes.push('Next buy → hand');
-      break;
-    case 'han-falcon-synergy': {
-      const hasFalcon = player.inPlay.some((c) => c.defId === 'reb-falcon');
-      const count = hasFalcon ? 2 : 1;
-      const drawn = drawCards(next, faction, count);
-      if (drawn > 0) notes.push(`Draw ${drawn}${hasFalcon ? ' (Falcon!)' : ''}`);
-      break;
-    }
-    case 'chewie-unique-synergy': {
-      const otherUnique =
-        player.inPlay.some((c) => c.uid !== card.uid && getCardDef(c.defId).unique) ||
-        player.capitalShips.some((c) => getCardDef(c.defId).unique);
-      if (otherUnique) {
-        const drawn = drawCards(next, faction, 1);
-        if (drawn > 0) notes.push('Draw 1 (Unique)');
-      }
-      break;
-    }
-    case 'fighter-synergy-attack-1': {
-      const others = player.inPlay.filter(
-        (c) => c.uid !== card.uid && getCardDef(c.defId).traits.includes('Fighter')
-      ).length;
-      if (others > 0) {
-        card.bonusAttack += others;
-        notes.push(`+${others} Atk (Fighters)`);
-      }
-      break;
-    }
-    case 'trooper-synergy-attack-1': {
-      const others = player.inPlay.filter(
-        (c) => c.uid !== card.uid && getCardDef(c.defId).traits.includes('Trooper')
-      ).length;
-      if (others > 0) {
-        card.bonusAttack += others;
-        notes.push(`+${others} Atk (Troopers)`);
-      }
-      break;
-    }
-    case 'capital-ship-synergy-draw': {
-      if (player.capitalShips.length > 0) {
-        const drawn = drawCards(next, faction, 1);
-        if (drawn > 0) notes.push('Draw 1 (Capital Ship)');
-      }
-      break;
-    }
-    case 'tarkin-command': {
-      const drawn = drawCards(next, faction, 1);
-      if (drawn > 0) notes.push('Draw 1');
-      getOpponent(next, faction).pendingDiscardNextTurn += 1;
-      notes.push('Opp discards 1 next turn');
-      break;
-    }
-    case 'palpatine-force-drain': {
-      if (forceActive) {
-        const drawn = drawCards(next, faction, 1);
-        if (drawn > 0) notes.push('Draw 1 (Force)');
-        getOpponent(next, faction).pendingDiscardNextTurn += 1;
-        notes.push('Opp discards 1 (Force)');
-      }
-      break;
-    }
-    case 'yoda-force-mastery': {
-      if (forceActive) {
-        repairBase(next, faction, 2, def.name);
-        const drawn = drawCards(next, faction, 1);
-        notes.push(`Repair 2${drawn > 0 ? ', Draw 1' : ''} (Force)`);
-      }
-      break;
-    }
-    default:
-      break;
-  }
-
   addLog(
     next,
     faction,
     'play',
-    `${player.name} plays ${def.name}${notes.length ? ` (${notes.join(', ')})` : ''}.`
+    `${player.name} plays ${def.name}${def.type === 'capital-ship' ? ' (Capital Ship deployed)' : ''}.`
   );
+
+  // Base passive: Ring of Kafrene / Bespin — first Neutral card played each turn → draw 1 card
+  if (
+    def.affiliation === 'neutral' &&
+    player.activeBase &&
+    getBaseDef(player.activeBase.defId).abilityId === 'neutral-play-draw-1' &&
+    !player.activeBase.passiveUsedThisTurn
+  ) {
+    player.activeBase.passiveUsedThisTurn = true;
+    const drawn = drawCards(next, faction, 1);
+    if (drawn > 0) {
+      addLog(
+        next,
+        faction,
+        'base',
+        `${getBaseDef(player.activeBase.defId).name} triggers on Neutral play → drew 1 card!`
+      );
+    }
+  }
+
+  // Card play effects
+  switch (def.effect) {
+    case 'choice-inquisitor':
+      card.abilityUsed = true;
+      queuePrompt(next, {
+        type: 'choice-inquisitor',
+        faction,
+        cardUid: card.uid,
+        cardName: def.name,
+        amount: 1,
+      });
+      break;
+
+    case 'choice-lobot':
+      card.abilityUsed = true;
+      queuePrompt(next, {
+        type: 'choice-inquisitor',
+        faction,
+        cardUid: card.uid,
+        cardName: def.name,
+        amount: 2,
+      });
+      break;
+
+    case 'choice-res-or-repair':
+      card.abilityUsed = true;
+      queuePrompt(next, {
+        type: 'choice-res-or-repair',
+        faction,
+        cardUid: card.uid,
+        cardName: def.name,
+        resourcesAmount: def.choiceResources ?? 1,
+        repairAmount: def.choiceRepair ?? 2,
+      });
+      break;
+
+    case 'leia-free-rebel':
+      openLeiaPrompt(next, faction, card, true);
+      break;
+
+    case 'tarkin-borrow-empire':
+      openTarkinPrompt(next, faction, card, true);
+      break;
+
+    case 'discard-galaxy-row':
+      queuePrompt(next, {
+        type: 'exile-galaxy-row',
+        faction,
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: true,
+      });
+      break;
+
+    case 'at-at-recover-trooper':
+      queuePrompt(next, {
+        type: 'recover-discard',
+        faction,
+        filter: 'trooper',
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: true,
+        reason: 'AT-AT: Add a Trooper from your discard pile to your hand.',
+      });
+      break;
+
+    case 'sail-barge-recover-bh':
+      queuePrompt(next, {
+        type: 'recover-discard',
+        faction,
+        filter: 'bounty-hunter',
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: true,
+        reason: "Jabba's Sail Barge: Add a Bounty Hunter from your discard pile to your hand.",
+      });
+      break;
+
+    case 'falcon-recover-unique':
+      queuePrompt(next, {
+        type: 'recover-discard',
+        faction,
+        filter: 'unique-unit',
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: true,
+        reason: 'Millennium Falcon: Add a unique unit from your discard pile to your hand.',
+      });
+      break;
+
+    case 'scout-reveal-galaxy':
+      card.abilityUsed = true;
+      openGalaxyRevealPrompt(next, faction, def, 'scout-trooper');
+      break;
+
+    case 'interceptor-reveal-galaxy':
+      card.abilityUsed = true;
+      openGalaxyRevealPrompt(next, faction, def, 'tie-interceptor');
+      break;
+
+    case 'jerjerrod-scry-swap': {
+      card.abilityUsed = true;
+      if (next.galaxyDeck.length === 0 && next.galaxyDiscard.length > 0) {
+        next.galaxyDeck = shuffle(next.galaxyDiscard, () => nextStateRandom(next));
+        next.galaxyDiscard = [];
+      }
+      const top = next.galaxyDeck.pop();
+      if (top) {
+        next.canUndo = false;
+        queuePrompt(next, {
+          type: 'jerjerrod-scry',
+          faction,
+          card: top,
+          canSwap: hasForce(next, faction),
+        });
+      }
+      break;
+    }
+
+    case 'jyn-peek-hand':
+      card.abilityUsed = true;
+      next.canUndo = false;
+      queuePrompt(next, {
+        type: 'peek-opponent-hand',
+        faction,
+        canPlaceOnTop: hasForce(next, faction) && opp.hand.length > 0,
+        sourceName: def.name,
+      });
+      break;
+
+    case 'if-force-destroy-ship':
+      if (hasForce(next, faction) && opp.capitalShips.length > 0) {
+        // Explicit target prompt even if opponent has only 1 Capital Ship!
+        queuePrompt(next, {
+          type: 'destroy-capital-ship',
+          faction,
+          sourceName: def.name,
+          allowOppShips: true,
+          allowEnemyGalaxyShips: false,
+          allowAnyGalaxyShips: false,
+          sourceCardUid: card.uid,
+        });
+      }
+      break;
+
+    case 'if-ship-draw-1':
+      if (player.capitalShips.length > 0) {
+        const d = drawCards(next, faction, 1);
+        if (d > 0) addLog(next, faction, 'play', `${def.name} (Capital Ship in play) → drew 1 card!`);
+      }
+      break;
+
+    case 'if-opp-ship-draw-1':
+      if (opp.capitalShips.length > 0) {
+        const d = drawCards(next, faction, 1);
+        if (d > 0) addLog(next, faction, 'play', `${def.name} (enemy Capital Ship in play) → drew 1 card!`);
+      }
+      break;
+
+    case 'if-trooper-or-vehicle-draw-1': {
+      const hasSynergy = player.inPlay.some((c) => {
+        if (c.uid === card.uid) return false;
+        const d = getCardDef(c.defId);
+        return d.traits.includes('Trooper') || d.traits.includes('Vehicle');
+      });
+      if (hasSynergy) {
+        const d = drawCards(next, faction, 1);
+        if (d > 0) addLog(next, faction, 'play', `${def.name} (Trooper/Vehicle in play) → drew 1 card!`);
+      }
+      break;
+    }
+
+    case 'krennic-draw': {
+      const isDeathStar = player.activeBase?.defId === 'base-death-star';
+      const count = isDeathStar ? 2 : 1;
+      const d = drawCards(next, faction, count);
+      if (d > 0) {
+        addLog(
+          next,
+          faction,
+          'play',
+          `${def.name}${isDeathStar ? ' (Death Star)' : ''} → drew ${d} card${d > 1 ? 's' : ''}!`
+        );
+      }
+      break;
+    }
+
+    case 'if-force-draw-1':
+      if (hasForce(next, faction)) {
+        const d = drawCards(next, faction, 1);
+        if (d > 0) addLog(next, faction, 'play', `${def.name} (Force) → drew 1 card!`);
+      }
+      break;
+
+    case 'if-force-repair-3':
+      if (hasForce(next, faction)) {
+        repairBase(next, faction, 3, `${def.name} (Force)`);
+      }
+      break;
+
+    case 'chewie-unique-draw': {
+      const otherUnique = player.inPlay.some(
+        (c) => c.uid !== card.uid && getCardDef(c.defId).unique
+      );
+      if (otherUnique) {
+        const d = drawCards(next, faction, 1);
+        if (d > 0) addLog(next, faction, 'play', `Chewbacca (Unique unit in play) → drew 1 card!`);
+      }
+      break;
+    }
+
+    case 'han-falcon-draw': {
+      const hasFalcon = player.inPlay.some((c) => c.defId === 'reb-falcon');
+      const count = hasFalcon ? 2 : 1;
+      const d = drawCards(next, faction, count);
+      if (d > 0) {
+        addLog(
+          next,
+          faction,
+          'play',
+          `Han Solo${hasFalcon ? ' + Millennium Falcon' : ''} → drew ${d} card${d > 1 ? 's' : ''}!`
+        );
+      }
+      break;
+    }
+
+    case 'lando-draw-force-discard': {
+      const d = drawCards(next, faction, 1);
+      if (d > 0) addLog(next, faction, 'play', `Lando Calrissian → drew 1 card!`);
+      if (hasForce(next, faction)) {
+        forceOpponentDiscard(next, faction, 1, false, 'Lando Calrissian (Force)');
+      }
+      break;
+    }
+
+    case 'next-buy-to-top':
+      next.turnPool.nextBuyToTop = true;
+      addLog(next, faction, 'play', `${def.name}: Next card purchased this turn goes on top of your deck.`);
+      break;
+
+    case 'opp-discard-1':
+      forceOpponentDiscard(next, faction, 1, false, def.name);
+      break;
+
+    case 'opp-discard-1-force-random':
+      forceOpponentDiscard(next, faction, 1, hasForce(next, faction), def.name);
+      break;
+
+    case 'opp-choice-discard-or-atk2':
+      card.abilityUsed = true;
+      queuePrompt(next, {
+        type: 'opponent-choice',
+        faction: opp.faction,
+        sourceFaction: faction,
+        cardUid: card.uid,
+        cardName: def.name,
+        kind: 'b-wing',
+      });
+      break;
+
+    case 'opp-choice-discard-or-force1':
+      card.abilityUsed = true;
+      queuePrompt(next, {
+        type: 'opponent-choice',
+        faction: opp.faction,
+        sourceFaction: faction,
+        cardUid: card.uid,
+        cardName: def.name,
+        kind: 'duros-spy',
+      });
+      break;
+
+    default:
+      break;
+  }
 
   next.version++;
   return next;
 }
 
 export function playAllSimpleCards(state: StarWarsDeckState): StarWarsDeckState {
-  if (state.winner || state.prompt) return state;
-  let current = state;
-  const player = getPlayer(current, current.activeFaction);
-  const simpleIds = player.hand
-    .filter((c) => getCardDef(c.defId).effect !== 'choice-inquisitor')
-    .map((c) => c.uid);
-  for (const uid of simpleIds) {
-    if (current.prompt || current.winner) break;
-    current = playCard(current, uid);
+  let curr = state;
+  while (!curr.winner && !curr.prompt) {
+    const player = getPlayer(curr, curr.activeFaction);
+    const simple = player.hand.find((c) => isSimpleAutoPlayCard(getCardDef(c.defId)));
+    if (!simple) break;
+    const next = playCard(curr, simple.uid);
+    if (next === curr) break;
+    curr = next;
   }
-  return current;
+  return curr;
 }
 
 export interface AbilityAvailability {
@@ -842,27 +1191,129 @@ export function getCardAbilityAvailability(
   const opp = getOpponent(state, faction);
 
   if (card.abilityUsed) {
-    return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
+    switch (def.effect) {
+      case 'choice-res-or-repair':
+      case 'leia-free-rebel':
+      case 'tarkin-borrow-empire':
+      case 'discard-galaxy-row':
+      case 'at-at-recover-trooper':
+      case 'sail-barge-recover-bh':
+      case 'falcon-recover-unique':
+      case 'if-force-destroy-ship':
+      case 'jabba-exile-draw':
+      case 'gozanti-discard-draw':
+      case 'croc-discard-repair':
+      case 'rodian-exile-1':
+        return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
+      default:
+        return { hasAbility: false, canUse: false, label: '' };
+    }
   }
 
   switch (def.effect) {
-    case 'exile-for-force-1':
-      return { hasAbility: true, canUse: !state.prompt, label: 'Exile → +1 Force' };
+    case 'choice-res-or-repair': {
+      if (def.type !== 'capital-ship') return { hasAbility: false, canUse: false, label: '' };
+      return {
+        hasAbility: true,
+        canUse: !state.prompt,
+        label: `Choose: +${def.choiceResources} Res / Repair ${def.choiceRepair}`,
+      };
+    }
+
+    case 'leia-free-rebel':
+      return {
+        hasAbility: true,
+        canUse: !state.prompt,
+        label: 'Free Rebel Buy',
+      };
+
+    case 'tarkin-borrow-empire':
+      return {
+        hasAbility: true,
+        canUse: !state.prompt,
+        label: 'Draft Empire Card',
+      };
+
+    case 'discard-galaxy-row':
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && state.galaxyRow.length > 0,
+        label: 'Clear Row Card',
+      };
+
+    case 'at-at-recover-trooper': {
+      const count = getRecoverCandidates(player, 'trooper').length;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && count > 0,
+        label: 'Recover Trooper',
+        reason: count === 0 ? 'No Trooper in discard' : undefined,
+      };
+    }
+
+    case 'sail-barge-recover-bh': {
+      const count = getRecoverCandidates(player, 'bounty-hunter').length;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && count > 0,
+        label: 'Recover Bounty Hunter',
+        reason: count === 0 ? 'No Bounty Hunter in discard' : undefined,
+      };
+    }
+
+    case 'falcon-recover-unique': {
+      const count = getRecoverCandidates(player, 'unique-unit').length;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && count > 0,
+        label: 'Recover Unique',
+        reason: count === 0 ? 'No Unique unit in discard' : undefined,
+      };
+    }
+
     case 'if-force-destroy-ship': {
-      const forceOk = hasForce(state, faction);
+      const okForce = hasForce(state, faction);
       const hasShip = opp.capitalShips.length > 0;
       return {
         hasAbility: true,
-        canUse: !state.prompt && forceOk && hasShip,
-        label: 'Destroy Ship',
-        reason: !forceOk
-          ? 'Requires the Force'
-          : !hasShip
-          ? 'Opponent has no Capital Ships'
-          : undefined,
+        canUse: !state.prompt && okForce && hasShip,
+        label: 'Destroy Enemy Ship',
+        reason: !okForce ? 'Requires the Force' : !hasShip ? 'No enemy Capital Ship' : undefined,
       };
     }
-    case 'exile-1-hand-or-discard': {
+
+    case 'jabba-exile-draw': {
+      const hasHand = player.hand.length > 0;
+      const drawCount = hasForce(state, faction) ? 2 : 1;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && hasHand,
+        label: `Exile Hand → Draw ${drawCount}`,
+        reason: !hasHand ? 'No cards in hand' : undefined,
+      };
+    }
+
+    case 'gozanti-discard-draw': {
+      const hasHand = player.hand.length > 0;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && hasHand,
+        label: 'Discard 1 → Draw 1',
+        reason: !hasHand ? 'No cards in hand' : undefined,
+      };
+    }
+
+    case 'croc-discard-repair': {
+      const hasHand = player.hand.length > 0;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && hasHand,
+        label: 'Discard 1 → Repair 3',
+        reason: !hasHand ? 'No cards in hand' : undefined,
+      };
+    }
+
+    case 'rodian-exile-1': {
       const hasTarget = player.hand.length + player.discard.length > 0;
       return {
         hasAbility: true,
@@ -871,59 +1322,91 @@ export function getCardAbilityAvailability(
         reason: !hasTarget ? 'No cards in hand or discard' : undefined,
       };
     }
-    case 'ship-exile-discard': {
-      const hasTarget = player.discard.length > 0;
+
+    case 'exile-self-for-force-1':
+      return {
+        hasAbility: true,
+        canUse: !state.prompt,
+        label: 'Exile → +1 Force',
+      };
+
+    case 'exile-self-deal-2': {
+      const hasTarget = opp.activeBase !== null || opp.capitalShips.length > 0;
       return {
         hasAbility: true,
         canUse: !state.prompt && hasTarget,
-        label: 'Exile Discard',
-        reason: !hasTarget ? 'Discard pile is empty' : undefined,
+        label: 'Exile → Deal 2 Dmg',
+        reason: !hasTarget ? 'No enemy target' : undefined,
       };
     }
-    case 'falcon-recover-unique': {
-      const hasUnique = player.discard.some((c) => getCardDef(c.defId).unique);
+
+    case 'exile-self-repair-4': {
+      const damaged = Boolean(player.activeBase && player.activeBase.damage > 0);
       return {
         hasAbility: true,
-        canUse: !state.prompt && hasUnique,
-        label: 'Recover Unique',
-        reason: !hasUnique ? 'No Unique cards in discard' : undefined,
+        canUse: !state.prompt && damaged,
+        label: 'Exile → Repair 4',
+        reason: !damaged ? 'Base is at full HP' : undefined,
       };
     }
-    case 'scry-own-deck-1': {
-      const hasDeck = player.deck.length + player.discard.length > 0;
-      return {
-        hasAbility: true,
-        canUse: !state.prompt && hasDeck,
-        label: 'Scout Top Card',
-        reason: !hasDeck ? 'No cards in deck' : undefined,
-      };
-    }
-    case 'jawa-buy-galaxy-discard': {
-      const canAfford = state.turnPool.resources >= 1;
-      const hasEligible = state.galaxyDiscard.some((c) => {
+
+    case 'exile-self-jawa-buy': {
+      const eligible = state.galaxyDiscard.some((c) => {
         const d = getCardDef(c.defId);
-        return (d.affiliation === faction || d.affiliation === 'neutral') && d.cost <= 4;
+        return (
+          (d.affiliation === faction || d.affiliation === 'neutral') &&
+          state.turnPool.resources >= getEffectivePurchaseCost(state, c.defId)
+        );
       });
       return {
         hasAbility: true,
-        canUse: !state.prompt && canAfford && hasEligible,
-        label: 'Salvage (1 Res)',
-        reason: !canAfford
-          ? 'Needs 1 Resource'
-          : !hasEligible
-          ? 'No eligible cards (cost ≤ 4) in Galaxy Discard'
-          : undefined,
+        canUse: !state.prompt && eligible,
+        label: 'Exile → Buy Discard',
+        reason: !eligible ? 'No affordable card in Galaxy Discard' : undefined,
       };
     }
-    case 'exile-from-galaxy-row':
+
+    case 'exile-self-exile-1': {
+      const hasTarget = player.hand.length + player.discard.length > 0;
       return {
         hasAbility: true,
-        canUse: !state.prompt && state.galaxyRow.length > 0,
-        label: 'Clear Row Card',
+        canUse: !state.prompt && hasTarget,
+        label: 'Exile Self → Exile 1',
+        reason: !hasTarget ? 'No cards in hand or discard' : undefined,
       };
+    }
+
+    case 'exile-self-destroy-ship': {
+      const enemy = otherFaction(faction);
+      const hasShipTarget =
+        opp.capitalShips.length > 0 ||
+        state.galaxyRow.some((c) => {
+          const d = getCardDef(c.defId);
+          return d.type === 'capital-ship' && d.affiliation === enemy;
+        });
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && hasShipTarget,
+        label: 'Exile → Destroy Ship',
+        reason: !hasShipTarget ? 'No enemy Capital Ship in play or Galaxy Row' : undefined,
+      };
+    }
+
     default:
       return { hasAbility: false, canUse: false, label: '' };
   }
+}
+
+function removeCardFromPlayZones(player: PlayerState, cardUid: string): CardInstance | null {
+  const uIdx = player.inPlay.findIndex((c) => c.uid === cardUid);
+  if (uIdx !== -1) {
+    return player.inPlay.splice(uIdx, 1)[0];
+  }
+  const sIdx = player.capitalShips.findIndex((c) => c.uid === cardUid);
+  if (sIdx !== -1) {
+    return player.capitalShips.splice(sIdx, 1)[0];
+  }
+  return null;
 }
 
 export function activateCardAbility(state: StarWarsDeckState, cardUid: string): StarWarsDeckState {
@@ -931,14 +1414,10 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
   const next = cloneState(state);
   const faction = next.activeFaction;
   const player = getPlayer(next, faction);
-  const opp = getOpponent(next, faction);
 
-  let card = player.inPlay.find((c) => c.uid === cardUid);
-  let fromShips = false;
-  if (!card) {
-    card = player.capitalShips.find((c) => c.uid === cardUid);
-    fromShips = true;
-  }
+  const card =
+    player.inPlay.find((c) => c.uid === cardUid) ??
+    player.capitalShips.find((c) => c.uid === cardUid);
   if (!card) return state;
 
   const avail = getCardAbilityAvailability(next, card);
@@ -947,102 +1426,198 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
   const def = getCardDef(card.defId);
 
   switch (def.effect) {
-    case 'exile-for-force-1': {
-      if (fromShips) {
-        player.capitalShips = player.capitalShips.filter((c) => c.uid !== cardUid);
-      } else {
-        player.inPlay = player.inPlay.filter((c) => c.uid !== cardUid);
-      }
-      next.exiled.push(card);
-      moveForce(next, faction, 1, `${def.name} exiled`);
-      addLog(next, faction, 'play', `${player.name} exiles ${def.name} to gain +1 Force.`);
+    case 'choice-res-or-repair':
+      card.abilityUsed = true;
+      queuePrompt(next, {
+        type: 'choice-res-or-repair',
+        faction,
+        cardUid: card.uid,
+        cardName: def.name,
+        resourcesAmount: def.choiceResources ?? 1,
+        repairAmount: def.choiceRepair ?? 2,
+      });
+      break;
+
+    case 'leia-free-rebel':
+      openLeiaPrompt(next, faction, card, false);
+      break;
+
+    case 'tarkin-borrow-empire':
+      openTarkinPrompt(next, faction, card, false);
+      break;
+
+    case 'discard-galaxy-row':
+      queuePrompt(next, {
+        type: 'exile-galaxy-row',
+        faction,
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: false,
+      });
+      break;
+
+    case 'at-at-recover-trooper':
+      queuePrompt(next, {
+        type: 'recover-discard',
+        faction,
+        filter: 'trooper',
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: false,
+        reason: 'AT-AT: Add a Trooper from your discard pile to your hand.',
+      });
+      break;
+
+    case 'sail-barge-recover-bh':
+      queuePrompt(next, {
+        type: 'recover-discard',
+        faction,
+        filter: 'bounty-hunter',
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: false,
+        reason: "Jabba's Sail Barge: Add a Bounty Hunter from your discard pile to your hand.",
+      });
+      break;
+
+    case 'falcon-recover-unique':
+      queuePrompt(next, {
+        type: 'recover-discard',
+        faction,
+        filter: 'unique-unit',
+        sourceName: def.name,
+        sourceCardUid: card.uid,
+        canDefer: false,
+        reason: 'Millennium Falcon: Add a unique unit from your discard pile to your hand.',
+      });
+      break;
+
+    case 'if-force-destroy-ship':
+      queuePrompt(next, {
+        type: 'destroy-capital-ship',
+        faction,
+        sourceName: def.name,
+        allowOppShips: true,
+        allowEnemyGalaxyShips: false,
+        allowAnyGalaxyShips: false,
+        sourceCardUid: card.uid,
+      });
+      break;
+
+    case 'jabba-exile-draw': {
+      card.abilityUsed = true;
+      const drawCount = hasForce(next, faction) ? 2 : 1;
+      queuePrompt(next, {
+        type: 'exile-cards',
+        faction,
+        maxCount: 1,
+        exactCount: 1,
+        fromHand: true,
+        fromDiscard: false,
+        drawOnExile: drawCount,
+        reason: `Jabba the Hutt: Exile 1 card from your hand to draw ${drawCount} card${drawCount > 1 ? 's' : ''}.`,
+      });
       break;
     }
-    case 'if-force-destroy-ship': {
+
+    case 'gozanti-discard-draw':
       card.abilityUsed = true;
-      if (opp.capitalShips.length === 1) {
-        const [destroyed] = opp.capitalShips.splice(0, 1);
-        destroyed.damage = 0;
-        opp.discard.push(destroyed);
-        addLog(
-          next,
-          faction,
-          'combat',
-          `⚔️ ${def.name} uses the Force to destroy ${getCardDef(destroyed.defId).name}!`
-        );
-      } else {
-        next.prompt = {
-          type: 'destroy-enemy-ship',
-          faction,
-          sourceName: def.name,
-        };
-      }
+      queuePrompt(next, {
+        type: 'discard-from-hand',
+        faction,
+        count: 1,
+        rewardDraw: 1,
+        sourceCardUid: card.uid,
+        reason: 'Gozanti Cruiser: Discard 1 card from your hand to draw 1 card.',
+      });
       break;
-    }
-    case 'exile-1-hand-or-discard':
+
+    case 'croc-discard-repair':
       card.abilityUsed = true;
-      next.prompt = {
+      queuePrompt(next, {
+        type: 'discard-from-hand',
+        faction,
+        count: 1,
+        rewardRepair: 3,
+        sourceCardUid: card.uid,
+        reason: 'C-ROC Cruiser: Discard 1 card from your hand to repair 3 damage from your base.',
+      });
+      break;
+
+    case 'rodian-exile-1':
+      card.abilityUsed = true;
+      queuePrompt(next, {
         type: 'exile-cards',
         faction,
         maxCount: 1,
         fromHand: true,
         fromDiscard: true,
         reason: `${def.name}: Exile up to 1 card from your hand or discard pile.`,
-      };
+      });
       break;
-    case 'ship-exile-discard':
-      card.abilityUsed = true;
-      next.prompt = {
-        type: 'exile-cards',
-        faction,
-        maxCount: 1,
-        fromHand: false,
-        fromDiscard: true,
-        reason: `${def.name}: Exile up to 1 card from your discard pile.`,
-      };
-      break;
-    case 'falcon-recover-unique':
-      card.abilityUsed = true;
-      next.prompt = {
-        type: 'recover-unique',
-        faction,
-        reason: 'Millennium Falcon: Return 1 Unique card from your discard pile to your hand.',
-      };
-      break;
-    case 'scry-own-deck-1': {
-      card.abilityUsed = true;
-      if (player.deck.length === 0 && player.discard.length > 0) {
-        player.deck = shuffle(player.discard, () => nextStateRandom(next));
-        player.discard = [];
-      }
-      const top = player.deck.pop();
-      if (top) {
-        next.canUndo = false;
-        next.prompt = {
-          type: 'scry-own-deck',
-          faction,
-          card: top,
-        };
+
+    case 'exile-self-for-force-1': {
+      const removed = removeCardFromPlayZones(player, card.uid);
+      if (removed) {
+        next.exiled.push(removed);
+        moveForce(next, faction, 1, `${def.name} exiled`);
+        addLog(next, faction, 'play', `${player.name} exiles ${def.name} → +1 Force!`);
       }
       break;
     }
-    case 'jawa-buy-galaxy-discard':
-      card.abilityUsed = true;
-      next.turnPool.resources -= 1;
-      next.prompt = {
+
+    case 'exile-self-deal-2':
+      queuePrompt(next, {
+        type: 'choose-damage-target',
+        faction,
+        damage: 2,
+        sourceName: def.name,
+        selfCardUidToExile: card.uid,
+      });
+      break;
+
+    case 'exile-self-repair-4': {
+      const removed = removeCardFromPlayZones(player, card.uid);
+      if (removed) {
+        next.exiled.push(removed);
+        repairBase(next, faction, 4, `${def.name} exiled`);
+      }
+      break;
+    }
+
+    case 'exile-self-jawa-buy':
+      queuePrompt(next, {
         type: 'jawa-buy-discard',
         faction,
-        maxCost: 4,
-      };
+        selfCardUidToExile: card.uid,
+      });
       break;
-    case 'exile-from-galaxy-row':
-      card.abilityUsed = true;
-      next.prompt = {
-        type: 'exile-galaxy-row',
+
+    case 'exile-self-exile-1':
+      queuePrompt(next, {
+        type: 'exile-cards',
+        faction,
+        maxCount: 1,
+        exactCount: 1,
+        fromHand: true,
+        fromDiscard: true,
+        selfCardUidToExile: card.uid,
+        reason: 'Kel Dor Mystic: Exile Kel Dor Mystic and 1 card from your hand or discard pile.',
+      });
+      break;
+
+    case 'exile-self-destroy-ship':
+      queuePrompt(next, {
+        type: 'destroy-capital-ship',
         faction,
         sourceName: def.name,
-      };
+        allowOppShips: true,
+        allowEnemyGalaxyShips: true,
+        allowAnyGalaxyShips: false,
+        selfCardUidToExile: card.uid,
+      });
       break;
+
     default:
       return state;
   }
@@ -1058,43 +1633,30 @@ export function getBaseAbilityAvailability(state: StarWarsDeckState): AbilityAva
   const baseDef = getBaseDef(player.activeBase.defId);
 
   if (player.activeBase.abilityUsed) {
-    return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
+    if (baseDef.abilityId === 'death-star-laser') {
+      return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
+    }
+    return { hasAbility: false, canUse: false, label: '' };
   }
 
-  switch (baseDef.abilityId) {
-    case 'sullust-exile': {
-      const canAfford = state.turnPool.resources >= 1;
-      const hasCard = player.hand.length + player.discard.length > 0;
-      return {
-        hasAbility: true,
-        canUse: !state.prompt && canAfford && hasCard,
-        label: 'Exile Card (1 Res)',
-        reason: !canAfford ? 'Needs 1 Resource' : !hasCard ? 'No cards to exile' : undefined,
-      };
-    }
-    case 'death-star-laser': {
-      const canAfford = state.turnPool.resources >= 4;
-      const hasTarget = opp.capitalShips.length > 0 || opp.activeBase !== null;
-      return {
-        hasAbility: true,
-        canUse: !state.prompt && canAfford && hasTarget,
-        label: opp.capitalShips.length > 0 ? 'Superlaser: Destroy Ship (4 Res)' : 'Superlaser: 4 Dmg (4 Res)',
-        reason: !canAfford ? 'Needs 4 Resources' : !hasTarget ? 'No valid target' : undefined,
-      };
-    }
-    case 'rodia-repair': {
-      const canAfford = state.turnPool.resources >= 2;
-      const damaged = player.activeBase.damage > 0;
-      return {
-        hasAbility: true,
-        canUse: !state.prompt && canAfford && damaged,
-        label: 'Repair 2 (2 Res)',
-        reason: !canAfford ? 'Needs 2 Resources' : !damaged ? 'Base is at full HP' : undefined,
-      };
-    }
-    default:
-      return { hasAbility: false, canUse: false, label: '' };
+  if (baseDef.abilityId === 'death-star-laser') {
+    const canAfford = state.turnPool.resources >= 4;
+    const hasShipTarget =
+      opp.capitalShips.length > 0 ||
+      state.galaxyRow.some((c) => getCardDef(c.defId).type === 'capital-ship');
+    return {
+      hasAbility: true,
+      canUse: !state.prompt && canAfford && hasShipTarget,
+      label: 'Superlaser: Destroy Ship (4 Res)',
+      reason: !canAfford
+        ? 'Needs 4 Resources'
+        : !hasShipTarget
+        ? 'No Capital Ship in play or Galaxy Row'
+        : undefined,
+    };
   }
+
+  return { hasAbility: false, canUse: false, label: '' };
 }
 
 export function activateBaseAbility(state: StarWarsDeckState): StarWarsDeckState {
@@ -1105,57 +1667,33 @@ export function activateBaseAbility(state: StarWarsDeckState): StarWarsDeckState
   const next = cloneState(state);
   const faction = next.activeFaction;
   const player = getPlayer(next, faction);
-  const opp = getOpponent(next, faction);
   if (!player.activeBase) return state;
   const baseDef = getBaseDef(player.activeBase.defId);
 
-  player.activeBase.abilityUsed = true;
-
-  switch (baseDef.abilityId) {
-    case 'sullust-exile':
-      next.turnPool.resources -= 1;
-      next.prompt = {
-        type: 'exile-cards',
-        faction,
-        maxCount: 1,
-        fromHand: true,
-        fromDiscard: true,
-        reason: 'Sullust: Exile 1 card from your hand or discard pile.',
-      };
-      break;
-    case 'death-star-laser':
-      next.turnPool.resources -= 4;
-      if (opp.capitalShips.length === 1) {
-        const [destroyed] = opp.capitalShips.splice(0, 1);
-        destroyed.damage = 0;
-        opp.discard.push(destroyed);
-        addLog(
-          next,
-          faction,
-          'combat',
-          `☄️ Death Star Superlaser vaporizes ${getCardDef(destroyed.defId).name}!`
-        );
-      } else if (opp.capitalShips.length > 1) {
-        next.prompt = {
-          type: 'destroy-enemy-ship',
-          faction,
-          sourceName: 'Death Star Superlaser',
-        };
-      } else {
-        dealDirectDamageToBase(next, faction, 4, 'Death Star Superlaser', false);
-      }
-      break;
-    case 'rodia-repair':
-      next.turnPool.resources -= 2;
-      repairBase(next, faction, 2, 'Rodia');
-      break;
-    default:
-      return state;
+  if (baseDef.abilityId === 'death-star-laser') {
+    player.activeBase.abilityUsed = true;
+    next.turnPool.resources -= 4;
+    // Always open explicit target modal (even when only 1 target exists!)
+    queuePrompt(next, {
+      type: 'destroy-capital-ship',
+      faction,
+      sourceName: 'Death Star Superlaser',
+      allowOppShips: true,
+      allowEnemyGalaxyShips: false,
+      allowAnyGalaxyShips: true,
+      resourceCostToRefundOnCancel: 4,
+      isBaseAbility: true,
+    });
+    next.version++;
+    return next;
   }
 
-  next.version++;
-  return next;
+  return state;
 }
+
+// =========================================================================
+// PROMPT RESOLVERS
+// =========================================================================
 
 export function resolveInquisitorChoice(
   state: StarWarsDeckState,
@@ -1163,8 +1701,8 @@ export function resolveInquisitorChoice(
 ): StarWarsDeckState {
   if (state.winner || state.prompt?.type !== 'choice-inquisitor') return state;
   const next = cloneState(state);
-  const { faction, cardUid, cardName } = next.prompt as Extract<
-    NonNullable<StarWarsDeckState['prompt']>,
+  const { faction, cardUid, cardName, amount } = next.prompt as Extract<
+    PendingPrompt,
     { type: 'choice-inquisitor' }
   >;
   const player = getPlayer(next, faction);
@@ -1173,18 +1711,88 @@ export function resolveInquisitorChoice(
   if (choice === 'attack') {
     const card = player.inPlay.find((c) => c.uid === cardUid);
     if (card) {
-      card.bonusAttack += 1;
+      card.bonusAttack += amount;
     } else {
-      next.turnPool.bonusAttack += 1;
+      next.turnPool.bonusAttack += amount;
     }
-    addLog(next, faction, 'play', `${cardName} chooses +1 Attack.`);
+    addLog(next, faction, 'play', `${cardName} chooses +${amount} Attack.`);
   } else if (choice === 'resource') {
-    next.turnPool.resources += 1;
-    addLog(next, faction, 'play', `${cardName} chooses +1 Resource.`);
+    next.turnPool.resources += amount;
+    addLog(next, faction, 'play', `${cardName} chooses +${amount} Resource${amount > 1 ? 's' : ''}.`);
   } else {
-    moveForce(next, faction, 1, cardName);
+    moveForce(next, faction, amount, cardName);
   }
 
+  flushPendingPrompts(next);
+  next.version++;
+  return next;
+}
+
+export function resolveChoiceResOrRepair(
+  state: StarWarsDeckState,
+  choice: 'resources' | 'repair'
+): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'choice-res-or-repair') return state;
+  const prompt = state.prompt;
+  const playerBefore = getPlayer(state, prompt.faction);
+  if (choice === 'repair' && (!playerBefore.activeBase || playerBefore.activeBase.damage <= 0)) {
+    return state;
+  }
+
+  const next = cloneState(state);
+  next.prompt = null;
+  if (choice === 'resources') {
+    next.turnPool.resources += prompt.resourcesAmount;
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `${prompt.cardName} chooses +${prompt.resourcesAmount} Resource${prompt.resourcesAmount > 1 ? 's' : ''}.`
+    );
+  } else {
+    repairBase(next, prompt.faction, prompt.repairAmount, prompt.cardName);
+  }
+
+  flushPendingPrompts(next);
+  next.version++;
+  return next;
+}
+
+export function resolveOpponentChoice(
+  state: StarWarsDeckState,
+  choice: 'discard' | 'bonus'
+): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'opponent-choice') return state;
+  const prompt = state.prompt;
+  const chooserBefore = getPlayer(state, prompt.faction);
+  if (choice === 'discard' && chooserBefore.hand.length === 0) return state;
+
+  const next = cloneState(state);
+  next.prompt = null;
+
+  if (choice === 'discard') {
+    forceOpponentDiscard(next, prompt.sourceFaction, 1, false, prompt.cardName);
+  } else {
+    if (prompt.kind === 'b-wing') {
+      const sourcePlayer = getPlayer(next, prompt.sourceFaction);
+      const card = sourcePlayer.inPlay.find((c) => c.uid === prompt.cardUid);
+      if (card) {
+        card.bonusAttack += 2;
+      } else {
+        next.turnPool.bonusAttack += 2;
+      }
+      addLog(
+        next,
+        prompt.faction,
+        'play',
+        `${getPlayer(next, prompt.faction).name} declines discard → ${prompt.cardName} gains +2 Attack!`
+      );
+    } else {
+      moveForce(next, prompt.sourceFaction, 1, `${prompt.cardName} (opponent declined discard)`);
+    }
+  }
+
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
@@ -1212,7 +1820,21 @@ export function resolveDiscardFromHand(
 
   next.prompt = null;
   addLog(next, prompt.faction, 'play', `${player.name} discards: ${discardedNames.join(', ')}.`);
-  flushPendingStartPrompts(next);
+
+  if (prompt.rewardDraw && prompt.rewardDraw > 0) {
+    const drawn = drawCards(next, prompt.faction, prompt.rewardDraw);
+    if (drawn > 0) {
+      addLog(next, prompt.faction, 'play', `Gozanti Cruiser → drew ${drawn} card.`);
+    }
+  }
+  if (prompt.rewardRepair && prompt.rewardRepair > 0) {
+    repairBase(next, prompt.faction, prompt.rewardRepair, 'C-ROC Cruiser');
+  }
+  if (prompt.triggerYavin4For) {
+    triggerYavin4IfActive(next, prompt.triggerYavin4For, discardedNames.length);
+  }
+
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
@@ -1225,6 +1847,10 @@ export function resolveExileCards(
   const prompt = state.prompt;
   const uniqueUids = Array.from(new Set(cardUids));
   if (uniqueUids.length > prompt.maxCount) return state;
+  // Note: if exactCount is required, allow empty [] as Cancel/Skip (refunding nothing / not triggering reward)
+  if (prompt.exactCount !== undefined && uniqueUids.length !== 0 && uniqueUids.length !== prompt.exactCount) {
+    return state;
+  }
 
   const next = cloneState(state);
   const player = getPlayer(next, prompt.faction);
@@ -1249,42 +1875,178 @@ export function resolveExileCards(
     exiledNames.push(getCardDef(removed.defId).name);
   }
 
+  if (exiledNames.length > 0 && prompt.selfCardUidToExile) {
+    const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
+    if (selfRemoved) {
+      next.exiled.push(selfRemoved);
+      exiledNames.unshift(getCardDef(selfRemoved.defId).name);
+    }
+  }
+
   next.prompt = null;
   if (exiledNames.length > 0) {
     addLog(next, prompt.faction, 'play', `${player.name} exiles: ${exiledNames.join(', ')}.`);
+    if (prompt.drawOnExile && prompt.drawOnExile > 0) {
+      const drawn = drawCards(next, prompt.faction, prompt.drawOnExile);
+      if (drawn > 0) {
+        addLog(
+          next,
+          prompt.faction,
+          'play',
+          `Jabba the Hutt → drew ${drawn} card${drawn > 1 ? 's' : ''}!`
+        );
+      }
+    }
   } else {
     addLog(next, prompt.faction, 'play', `${player.name} chose not to exile any cards.`);
   }
-  flushPendingStartPrompts(next);
+
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
 
+function finishCardAcquisition(
+  next: StarWarsDeckState,
+  faction: Faction,
+  card: CardInstance,
+  overrideDest?: 'discard' | 'hand' | 'top-of-deck',
+  overrideExileAtEndOfTurn?: boolean,
+  isPurchase = true
+): string {
+  const player = getPlayer(next, faction);
+  const def = getCardDef(card.defId);
+
+  if (overrideExileAtEndOfTurn) {
+    card.exileAtEndOfTurn = true;
+  }
+
+  let destLabel = 'discard';
+
+  // Fang Fighter printed ability: "When you purchase this unit, add it to your hand (and draw 1 card if the Force is with you)."
+  if (isPurchase && def.effect === 'on-purchase-to-hand-force-draw') {
+    player.hand.push(card);
+    destLabel = 'hand (Fang Fighter)';
+    if (hasForce(next, faction)) {
+      const d = drawCards(next, faction, 1);
+      if (d > 0) addLog(next, faction, 'buy', `Fang Fighter (Force) → drew 1 card!`);
+    }
+  } else if (overrideDest === 'hand') {
+    player.hand.push(card);
+    destLabel = card.exileAtEndOfTurn ? 'hand (exile EOT)' : 'hand';
+  } else if (overrideDest === 'top-of-deck') {
+    player.deck.push(card);
+    destLabel = 'top of deck';
+  } else if (next.turnPool.nextBuyToHand) {
+    next.turnPool.nextBuyToHand = false;
+    player.hand.push(card);
+    destLabel = 'hand';
+  } else if (
+    isPurchase &&
+    def.affiliation === 'neutral' &&
+    player.activeBase &&
+    getBaseDef(player.activeBase.defId).abilityId === 'jedha-neutral-hand-exile' &&
+    !player.activeBase.passiveUsedThisTurn
+  ) {
+    player.activeBase.passiveUsedThisTurn = true;
+    card.exileAtEndOfTurn = true;
+    player.hand.push(card);
+    destLabel = 'hand (Jedha · exile EOT)';
+  } else if (next.turnPool.nextBuyToTop) {
+    next.turnPool.nextBuyToTop = false;
+    player.deck.push(card);
+    destLabel = 'top of deck';
+  } else if (
+    isPurchase &&
+    player.activeBase &&
+    getBaseDef(player.activeBase.defId).abilityId === 'sullust-first-buy-top' &&
+    !player.activeBase.passiveUsedThisTurn
+  ) {
+    player.activeBase.passiveUsedThisTurn = true;
+    player.deck.push(card);
+    destLabel = 'top of deck (Sullust)';
+  } else {
+    player.discard.push(card);
+  }
+
+  if (isPurchase) {
+    next.turnPool.purchasedCountThisTurn += 1;
+  }
+
+  // Quarren Mercenary printed ability: "When you purchase this unit, exile 1 card (up to 2 if Force is with you)."
+  if (isPurchase && def.effect === 'on-purchase-exile-1-or-2') {
+    const maxExile = hasForce(next, faction) ? 2 : 1;
+    queuePrompt(next, {
+      type: 'exile-cards',
+      faction,
+      maxCount: maxExile,
+      fromHand: true,
+      fromDiscard: true,
+      reason: `Quarren Mercenary purchased: Exile up to ${maxExile} card${maxExile > 1 ? 's' : ''} from your hand or discard pile.`,
+    });
+  }
+
+  return destLabel;
+}
+
 export function resolveFreeAcquire(
   state: StarWarsDeckState,
-  cardUid: string | null
+  cardUid: string | null,
+  defer = false
 ): StarWarsDeckState {
   if (state.winner || state.prompt?.type !== 'free-acquire') return state;
   const prompt = state.prompt;
   const next = cloneState(state);
   const player = getPlayer(next, prompt.faction);
 
+  if (defer && prompt.canDefer) {
+    // Keep sourceCard.abilityUsed = false so player can trigger Leia/Tarkin later this turn!
+    next.prompt = null;
+    flushPendingPrompts(next);
+    next.version++;
+    return next;
+  }
+
+  // Mark source card ability as used (when picking a card or explicitly skipping)
+  if (prompt.sourceCardUid) {
+    const src =
+      player.inPlay.find((c) => c.uid === prompt.sourceCardUid) ??
+      player.capitalShips.find((c) => c.uid === prompt.sourceCardUid);
+    if (src) src.abilityUsed = true;
+  }
+
   if (cardUid) {
     const idx = next.galaxyRow.findIndex((c) => c.uid === cardUid);
     if (idx === -1) return state;
     const def = getCardDef(next.galaxyRow[idx].defId);
-    if (def.affiliation !== prompt.faction && def.affiliation !== 'neutral') return state;
+    if (!prompt.allowedAffiliations.includes(def.affiliation)) return state;
     if (prompt.maxCost !== null && def.cost > prompt.maxCost) return state;
 
     const [acquired] = next.galaxyRow.splice(idx, 1);
-    player.discard.push(acquired);
+    const isPurchase = !prompt.exileAtEndOfTurn; // Tarkin "Add to hand" is not a purchase; Leia/Mon Cala/Corellia are free purchases!
+    next.prompt = null;
+    const destLabel = finishCardAcquisition(
+      next,
+      prompt.faction,
+      acquired,
+      prompt.destination,
+      prompt.exileAtEndOfTurn,
+      isPurchase
+    );
     replenishGalaxyRow(next);
     next.canUndo = false;
-    addLog(next, prompt.faction, 'buy', `${player.name} acquires ${def.name} for free!`);
+    addLog(
+      next,
+      prompt.faction,
+      'buy',
+      `${prompt.sourceName}: ${player.name} takes ${def.name} for FREE (→ ${destLabel})!`
+    );
+  } else {
+    next.prompt = null;
+    addLog(next, prompt.faction, 'play', `${prompt.sourceName}: skipped free acquisition.`);
   }
 
-  next.prompt = null;
-  flushPendingStartPrompts(next);
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
@@ -1311,78 +2073,295 @@ export function resolveCoruscantScry(
     );
   }
   next.prompt = null;
-  flushPendingStartPrompts(next);
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
 
-export function resolveScryOwnDeck(
-  state: StarWarsDeckState,
-  discardIt: boolean
-): StarWarsDeckState {
-  if (state.winner || state.prompt?.type !== 'scry-own-deck') return state;
+export function resolveRevealGalaxyTop(state: StarWarsDeckState): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'reveal-galaxy-top') return state;
   const prompt = state.prompt;
   const next = cloneState(state);
-  const player = getPlayer(next, prompt.faction);
-  const card = prompt.card;
+  const def = getCardDef(prompt.card.defId);
+  const enemy = otherFaction(prompt.faction);
+  next.prompt = null;
 
-  if (discardIt) {
-    player.discard.push(card);
-    addLog(next, prompt.faction, 'play', `Scouted & discarded ${getCardDef(card.defId).name}.`);
+  if (def.affiliation === 'empire') {
+    next.galaxyDeck.push(prompt.card);
+    if (prompt.kind === 'scout-trooper') {
+      moveForce(next, prompt.faction, 1, `${prompt.sourceName} revealed ${def.name}`);
+    } else {
+      const drawn = drawCards(next, prompt.faction, 1);
+      addLog(
+        next,
+        prompt.faction,
+        'play',
+        `${prompt.sourceName} revealed ${def.name} (Empire) → drew ${drawn} card!`
+      );
+    }
+  } else if (def.affiliation === enemy) {
+    next.galaxyDiscard.push(prompt.card);
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `${prompt.sourceName} revealed enemy ${def.name} → discarded from Galaxy Deck!`
+    );
   } else {
-    player.deck.push(card);
-    addLog(next, prompt.faction, 'play', `Scouted & kept ${getCardDef(card.defId).name} on top of deck.`);
+    next.galaxyDeck.push(prompt.card);
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `${prompt.sourceName} revealed neutral ${def.name} → returned to top of Galaxy Deck.`
+    );
   }
-  next.prompt = null;
+
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
 
-export function resolveRecoverUnique(
+export function resolveJerjerrodScry(
   state: StarWarsDeckState,
-  cardUid: string | null
+  swapRowCardUid: string | null
 ): StarWarsDeckState {
-  if (state.winner || state.prompt?.type !== 'recover-unique') return state;
+  if (state.winner || state.prompt?.type !== 'jerjerrod-scry') return state;
   const prompt = state.prompt;
   const next = cloneState(state);
-  const player = getPlayer(next, prompt.faction);
+  next.prompt = null;
 
-  if (cardUid) {
-    const idx = player.discard.findIndex((c) => c.uid === cardUid);
+  if (swapRowCardUid && prompt.canSwap) {
+    const idx = next.galaxyRow.findIndex((c) => c.uid === swapRowCardUid);
     if (idx === -1) return state;
-    const def = getCardDef(player.discard[idx].defId);
-    if (!def.unique) return state;
-    const [card] = player.discard.splice(idx, 1);
-    player.hand.push(card);
-    addLog(next, prompt.faction, 'play', `Millennium Falcon returns ${def.name} to hand!`);
+    const swappedOut = next.galaxyRow[idx];
+    next.galaxyRow[idx] = prompt.card;
+    next.galaxyDeck.push(swappedOut);
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `Moff Jerjerrod swaps ${getCardDef(swappedOut.defId).name} onto top of Galaxy Deck for ${getCardDef(prompt.card.defId).name}!`
+    );
+  } else {
+    next.galaxyDeck.push(prompt.card);
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `Moff Jerjerrod scouts ${getCardDef(prompt.card.defId).name} and leaves it on top of Galaxy Deck.`
+    );
   }
 
-  next.prompt = null;
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
 
-export function resolveDestroyEnemyShip(
+export function resolvePeekOpponentHand(
   state: StarWarsDeckState,
-  shipUid: string
+  placeOnTopUid: string | null
 ): StarWarsDeckState {
-  if (state.winner || state.prompt?.type !== 'destroy-enemy-ship') return state;
+  if (state.winner || state.prompt?.type !== 'peek-opponent-hand') return state;
   const prompt = state.prompt;
   const next = cloneState(state);
   const opp = getOpponent(next, prompt.faction);
-  const idx = opp.capitalShips.findIndex((s) => s.uid === shipUid);
-  if (idx === -1) return state;
-
-  const [destroyed] = opp.capitalShips.splice(idx, 1);
-  destroyed.damage = 0;
-  opp.discard.push(destroyed);
-  addLog(
-    next,
-    prompt.faction,
-    'combat',
-    `💥 ${prompt.sourceName} destroys ${getCardDef(destroyed.defId).name}!`
-  );
   next.prompt = null;
+
+  if (placeOnTopUid && prompt.canPlaceOnTop) {
+    const idx = opp.hand.findIndex((c) => c.uid === placeOnTopUid);
+    if (idx === -1) return state;
+    const [removed] = opp.hand.splice(idx, 1);
+    opp.deck.push(removed);
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `${prompt.sourceName} places ${getCardDef(removed.defId).name} from ${opp.name}'s hand on top of their deck!`
+    );
+  } else {
+    addLog(next, prompt.faction, 'play', `${prompt.sourceName} scouts ${opp.name}'s hand.`);
+  }
+
+  flushPendingPrompts(next);
+  next.version++;
+  return next;
+}
+
+export function resolveRecoverDiscard(
+  state: StarWarsDeckState,
+  cardUid: string | null,
+  defer = false
+): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'recover-discard') return state;
+  const prompt = state.prompt;
+  const next = cloneState(state);
+  const player = getPlayer(next, prompt.faction);
+
+  if (defer && prompt.canDefer) {
+    next.prompt = null;
+    flushPendingPrompts(next);
+    next.version++;
+    return next;
+  }
+
+  if (prompt.sourceCardUid) {
+    const src = player.inPlay.find((c) => c.uid === prompt.sourceCardUid);
+    if (src) src.abilityUsed = true;
+  }
+
+  if (cardUid) {
+    const candidates = getRecoverCandidates(player, prompt.filter);
+    if (!candidates.some((c) => c.uid === cardUid)) return state;
+    const idx = player.discard.findIndex((c) => c.uid === cardUid);
+    if (idx === -1) return state;
+    const [card] = player.discard.splice(idx, 1);
+    player.hand.push(card);
+    addLog(
+      next,
+      prompt.faction,
+      'play',
+      `${prompt.sourceName} returns ${getCardDef(card.defId).name} from discard to hand!`
+    );
+  }
+
+  next.prompt = null;
+  flushPendingPrompts(next);
+  next.version++;
+  return next;
+}
+
+export function resolveDestroyCapitalShip(
+  state: StarWarsDeckState,
+  target: { zone: 'opp-play' | 'galaxy-row'; uid: string } | null
+): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'destroy-capital-ship') return state;
+  const prompt = state.prompt;
+  const next = cloneState(state);
+  const player = getPlayer(next, prompt.faction);
+  const opp = getOpponent(next, prompt.faction);
+
+  if (!target) {
+    // Cancelled — refund Death Star cost if applicable, keep card ability unused
+    if (prompt.resourceCostToRefundOnCancel) {
+      next.turnPool.resources += prompt.resourceCostToRefundOnCancel;
+    }
+    if (prompt.isBaseAbility && player.activeBase) {
+      player.activeBase.abilityUsed = false;
+    }
+    next.prompt = null;
+    flushPendingPrompts(next);
+    next.version++;
+    return next;
+  }
+
+  if (target.zone === 'opp-play') {
+    if (!prompt.allowOppShips) return state;
+    const idx = opp.capitalShips.findIndex((s) => s.uid === target.uid);
+    if (idx === -1) return state;
+    const [destroyed] = opp.capitalShips.splice(idx, 1);
+    destroyed.damage = 0;
+    opp.discard.push(destroyed);
+    addLog(
+      next,
+      prompt.faction,
+      'combat',
+      `💥 ${prompt.sourceName} destroys ${getCardDef(destroyed.defId).name}!`
+    );
+  } else {
+    const idx = next.galaxyRow.findIndex((c) => c.uid === target.uid);
+    if (idx === -1) return state;
+    const def = getCardDef(next.galaxyRow[idx].defId);
+    if (def.type !== 'capital-ship') return state;
+    const enemy = otherFaction(prompt.faction);
+    if (!prompt.allowAnyGalaxyShips && !(prompt.allowEnemyGalaxyShips && def.affiliation === enemy)) {
+      return state;
+    }
+    const [destroyed] = next.galaxyRow.splice(idx, 1);
+    next.galaxyDiscard.push(destroyed);
+    replenishGalaxyRow(next);
+    next.canUndo = false;
+    addLog(
+      next,
+      prompt.faction,
+      'combat',
+      `💥 ${prompt.sourceName} destroys ${def.name} in the Galaxy Row!`
+    );
+  }
+
+  if (prompt.selfCardUidToExile) {
+    const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
+    if (selfRemoved) {
+      next.exiled.push(selfRemoved);
+    }
+  }
+  if (prompt.sourceCardUid) {
+    const src = player.inPlay.find((c) => c.uid === prompt.sourceCardUid);
+    if (src) src.abilityUsed = true;
+  }
+
+  next.prompt = null;
+  flushPendingPrompts(next);
+  next.version++;
+  return next;
+}
+
+export function resolveChooseDamageTarget(
+  state: StarWarsDeckState,
+  target: { kind: 'base' } | { kind: 'ship'; uid: string } | null
+): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'choose-damage-target') return state;
+  const prompt = state.prompt;
+  const next = cloneState(state);
+  const player = getPlayer(next, prompt.faction);
+  const opp = getOpponent(next, prompt.faction);
+
+  if (!target) {
+    next.prompt = null;
+    flushPendingPrompts(next);
+    next.version++;
+    return next;
+  }
+
+  if (target.kind === 'base') {
+    if (!opp.activeBase) return state;
+    dealDirectDamageToBase(next, prompt.faction, prompt.damage, prompt.sourceName, false);
+  } else {
+    const idx = opp.capitalShips.findIndex((s) => s.uid === target.uid);
+    if (idx === -1) return state;
+    const ship = opp.capitalShips[idx];
+    const shipDef = getCardDef(ship.defId);
+    const shipHp = shipDef.hp ?? 3;
+    ship.damage += prompt.damage;
+    if (ship.damage >= shipHp) {
+      opp.capitalShips.splice(idx, 1);
+      ship.damage = 0;
+      opp.discard.push(ship);
+      addLog(
+        next,
+        prompt.faction,
+        'combat',
+        `💥 ${prompt.sourceName} deals ${prompt.damage} damage and destroys ${shipDef.name}!`
+      );
+    } else {
+      addLog(
+        next,
+        prompt.faction,
+        'combat',
+        `⚔️ ${prompt.sourceName} deals ${prompt.damage} damage to ${shipDef.name} (${ship.damage}/${shipHp}).`
+      );
+    }
+  }
+
+  if (prompt.selfCardUidToExile) {
+    const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
+    if (selfRemoved) {
+      next.exiled.push(selfRemoved);
+    }
+  }
+
+  next.prompt = null;
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
@@ -1400,26 +2379,54 @@ export function resolveJawaBuyDiscard(
     const idx = next.galaxyDiscard.findIndex((c) => c.uid === cardUid);
     if (idx === -1) return state;
     const def = getCardDef(next.galaxyDiscard[idx].defId);
-    if ((def.affiliation !== prompt.faction && def.affiliation !== 'neutral') || def.cost > prompt.maxCost) {
-      return state;
+    if (def.affiliation !== prompt.faction && def.affiliation !== 'neutral') return state;
+    const cost = getEffectivePurchaseCost(next, def.id);
+    if (next.turnPool.resources < cost) return state;
+
+    const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
+    if (selfRemoved) {
+      next.exiled.push(selfRemoved);
     }
+    next.turnPool.resources -= cost;
     const [card] = next.galaxyDiscard.splice(idx, 1);
-    player.discard.push(card);
-    addLog(next, prompt.faction, 'buy', `Jawa Scavenger salvages ${def.name} from Galaxy Discard!`);
+    next.prompt = null;
+    const destLabel = finishCardAcquisition(next, prompt.faction, card, undefined, false, true);
+    addLog(
+      next,
+      prompt.faction,
+      'buy',
+      `Jawa Scavenger (exiled) purchases ${def.name} from Galaxy Discard (${cost} Res → ${destLabel})!`
+    );
+  } else {
+    next.prompt = null;
   }
 
-  next.prompt = null;
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
 
 export function resolveExileGalaxyRow(
   state: StarWarsDeckState,
-  cardUid: string | null
+  cardUid: string | null,
+  defer = false
 ): StarWarsDeckState {
   if (state.winner || state.prompt?.type !== 'exile-galaxy-row') return state;
   const prompt = state.prompt;
   const next = cloneState(state);
+  const player = getPlayer(next, prompt.faction);
+
+  if (defer && prompt.canDefer) {
+    next.prompt = null;
+    flushPendingPrompts(next);
+    next.version++;
+    return next;
+  }
+
+  if (prompt.sourceCardUid) {
+    const src = player.inPlay.find((c) => c.uid === prompt.sourceCardUid);
+    if (src) src.abilityUsed = true;
+  }
 
   if (cardUid) {
     const idx = next.galaxyRow.findIndex((c) => c.uid === cardUid);
@@ -1432,14 +2439,52 @@ export function resolveExileGalaxyRow(
       next,
       prompt.faction,
       'play',
-      `${prompt.sourceName} clears ${getCardDef(removed.defId).name} from the Galaxy Row.`
+      `${prompt.sourceName} discards ${getCardDef(removed.defId).name} from the Galaxy Row.`
     );
   }
 
   next.prompt = null;
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
+
+export function resolveTatooineSwap(
+  state: StarWarsDeckState,
+  swap: { rowCardUid: string; discardCardUid: string } | null
+): StarWarsDeckState {
+  if (state.winner || state.prompt?.type !== 'tatooine-swap') return state;
+  const prompt = state.prompt;
+  const next = cloneState(state);
+
+  if (swap) {
+    const rIdx = next.galaxyRow.findIndex((c) => c.uid === swap.rowCardUid);
+    const dIdx = next.galaxyDiscard.findIndex((c) => c.uid === swap.discardCardUid);
+    if (rIdx === -1 || dIdx === -1) return state;
+    const dDef = getCardDef(next.galaxyDiscard[dIdx].defId);
+    if (dDef.affiliation !== 'rebel') return state;
+
+    const rowCard = next.galaxyRow[rIdx];
+    const discardCard = next.galaxyDiscard[dIdx];
+    next.galaxyRow[rIdx] = discardCard;
+    next.galaxyDiscard[dIdx] = rowCard;
+    addLog(
+      next,
+      prompt.faction,
+      'base',
+      `Tatooine swaps ${getCardDef(rowCard.defId).name} out for Rebel ${dDef.name}!`
+    );
+  }
+
+  next.prompt = null;
+  flushPendingPrompts(next);
+  next.version++;
+  return next;
+}
+
+// =========================================================================
+// PURCHASING
+// =========================================================================
 
 export function canPurchaseGalaxyCard(state: StarWarsDeckState, cardUid: string): boolean {
   if (state.winner || state.prompt) return false;
@@ -1463,39 +2508,7 @@ export function purchaseGalaxyCard(state: StarWarsDeckState, cardUid: string): S
   const cost = getEffectivePurchaseCost(next, card.defId);
   next.turnPool.resources -= cost;
 
-  let destLabel = 'discard';
-  if (next.turnPool.nextBuyToHand) {
-    next.turnPool.nextBuyToHand = false;
-    player.hand.push(card);
-    destLabel = 'hand';
-  } else if (
-    def.affiliation === 'neutral' &&
-    player.activeBase &&
-    getBaseDef(player.activeBase.defId).abilityId === 'jedha-neutral-hand' &&
-    !player.activeBase.passiveUsedThisTurn
-  ) {
-    player.activeBase.passiveUsedThisTurn = true;
-    player.hand.push(card);
-    destLabel = 'hand (Jedha)';
-  } else if (next.turnPool.nextBuyToTop) {
-    next.turnPool.nextBuyToTop = false;
-    player.deck.push(card);
-    destLabel = 'top of deck';
-  } else {
-    player.discard.push(card);
-  }
-
-  // Tatooine neutral rebate
-  if (
-    def.affiliation === 'neutral' &&
-    player.activeBase &&
-    getBaseDef(player.activeBase.defId).abilityId === 'tatooine-neutral-rebate' &&
-    !player.activeBase.passiveUsedThisTurn
-  ) {
-    player.activeBase.passiveUsedThisTurn = true;
-    next.turnPool.resources += 1;
-    addLog(next, faction, 'base', `Tatooine rebate → +1 Resource.`);
-  }
+  const destLabel = finishCardAcquisition(next, faction, card, undefined, false, true);
 
   replenishGalaxyRow(next);
   next.canUndo = false;
@@ -1519,42 +2532,16 @@ export function purchaseOuterRimPilot(state: StarWarsDeckState): StarWarsDeckSta
   if (!card) return state;
 
   next.turnPool.resources -= 2;
-
-  let destLabel = 'discard';
-  if (next.turnPool.nextBuyToHand) {
-    next.turnPool.nextBuyToHand = false;
-    player.hand.push(card);
-    destLabel = 'hand';
-  } else if (
-    player.activeBase &&
-    getBaseDef(player.activeBase.defId).abilityId === 'jedha-neutral-hand' &&
-    !player.activeBase.passiveUsedThisTurn
-  ) {
-    player.activeBase.passiveUsedThisTurn = true;
-    player.hand.push(card);
-    destLabel = 'hand (Jedha)';
-  } else if (next.turnPool.nextBuyToTop) {
-    next.turnPool.nextBuyToTop = false;
-    player.deck.push(card);
-    destLabel = 'top of deck';
-  } else {
-    player.discard.push(card);
-  }
-
-  if (
-    player.activeBase &&
-    getBaseDef(player.activeBase.defId).abilityId === 'tatooine-neutral-rebate' &&
-    !player.activeBase.passiveUsedThisTurn
-  ) {
-    player.activeBase.passiveUsedThisTurn = true;
-    next.turnPool.resources += 1;
-    addLog(next, faction, 'base', `Tatooine rebate → +1 Resource.`);
-  }
+  const destLabel = finishCardAcquisition(next, faction, card, undefined, false, true);
 
   addLog(next, faction, 'buy', `${player.name} purchases Outer Rim Pilot (2 Res → ${destLabel}).`);
   next.version++;
   return next;
 }
+
+// =========================================================================
+// COMBAT & GALAXY ROW TARGETING
+// =========================================================================
 
 export function getReadyUnitAttack(state: StarWarsDeckState, isTargetGalaxyRow: boolean): number {
   const player = getPlayer(state, state.activeFaction);
@@ -1575,6 +2562,26 @@ export function getReadyTotalAttack(state: StarWarsDeckState): number {
   return unitSum + shipSum + state.turnPool.bonusAttack;
 }
 
+export function isOrdMantellNeutralBountyReady(state: StarWarsDeckState): boolean {
+  const player = getPlayer(state, state.activeFaction);
+  return Boolean(
+    player.activeBase &&
+      getBaseDef(player.activeBase.defId).abilityId === 'ord-mantell-neutral-bounty' &&
+      !player.activeBase.passiveUsedThisTurn
+  );
+}
+
+export function canTargetGalaxyCardAffiliation(state: StarWarsDeckState, def: CardDef): boolean {
+  // Capital Ships in the Galaxy Row do NOT have a target value and cannot be bounty hunted/sabotaged!
+  if (def.type === 'capital-ship') return false;
+  const enemyFaction = otherFaction(state.activeFaction);
+  if (def.affiliation === enemyFaction) return true;
+  if (def.affiliation === 'neutral') {
+    return state.settings.allowAttackNeutral || isOrdMantellNeutralBountyReady(state);
+  }
+  return false;
+}
+
 export function canAttackGalaxyCard(
   state: StarWarsDeckState,
   targetUid: string,
@@ -1584,11 +2591,7 @@ export function canAttackGalaxyCard(
   const target = state.galaxyRow.find((c) => c.uid === targetUid);
   if (!target) return false;
   const def = getCardDef(target.defId);
-  const enemyFaction = otherFaction(state.activeFaction);
-  const validAffiliation =
-    def.affiliation === enemyFaction ||
-    (state.settings.allowAttackNeutral && def.affiliation === 'neutral');
-  if (!validAffiliation) return false;
+  if (!canTargetGalaxyCardAffiliation(state, def)) return false;
 
   const targetVal = def.targetValue ?? def.cost;
   const player = getPlayer(state, state.activeFaction);
@@ -1606,10 +2609,16 @@ export function canAttackGalaxyCard(
   return getReadyUnitAttack(state, true) >= targetVal;
 }
 
-/**
- * Picks a smart minimal set of ready Units whose attack meets or exceeds targetVal.
- * Prioritizes Bounty Hunter units (+2 vs Galaxy Row) first!
- */
+function isBountyTriggerUnit(def: CardDef): boolean {
+  return (
+    def.effect === 'on-defeat-row-draw-1' ||
+    def.effect === 'on-defeat-row-opp-discard-1' ||
+    def.effect === 'on-defeat-row-force-1' ||
+    def.effect === 'on-defeat-row-res-2' ||
+    def.effect === 'on-defeat-row-exile-1'
+  );
+}
+
 export function selectMinimalAttackersForRow(
   state: StarWarsDeckState,
   targetVal: number
@@ -1618,24 +2627,22 @@ export function selectMinimalAttackersForRow(
   const readyUnits = player.inPlay
     .filter((c) => !c.attacked && getEffectiveCardAttack(state, c, true) > 0)
     .sort((a, b) => {
-      const aBounty = getCardDef(a.defId).effect === 'bounty-bonus-attack-2' ? 1 : 0;
-      const bBounty = getCardDef(b.defId).effect === 'bounty-bonus-attack-2' ? 1 : 0;
-      if (bBounty !== aBounty) return bBounty - aBounty;
+      const aTrig = isBountyTriggerUnit(getCardDef(a.defId)) ? 1 : 0;
+      const bTrig = isBountyTriggerUnit(getCardDef(b.defId)) ? 1 : 0;
+      if (bTrig !== aTrig) return bTrig - aTrig;
       return getEffectiveCardAttack(state, a, true) - getEffectiveCardAttack(state, b, true);
     });
 
-  // Try exact/minimal sum with greedy smallest-overshoot subset (n is small, <= 12)
   let bestUids: string[] | null = null;
-  let bestSum = Infinity;
+  let bestScore = -Infinity;
   let bestUseBonus = false;
 
-  const search = (index: number, currentUids: string[], currentSum: number) => {
+  const search = (index: number, currentUids: string[], currentSum: number, triggerCount: number) => {
     if (currentSum >= targetVal) {
-      if (
-        currentSum < bestSum ||
-        (currentSum === bestSum && (!bestUids || currentUids.length < bestUids.length))
-      ) {
-        bestSum = currentSum;
+      // Strongly prefer including bounty-trigger units, then minimal overshoot, then fewer units
+      const score = triggerCount * 50 - (currentSum - targetVal) * 4 - currentUids.length;
+      if (score > bestScore) {
+        bestScore = score;
         bestUids = [...currentUids];
         bestUseBonus = false;
       }
@@ -1643,8 +2650,9 @@ export function selectMinimalAttackersForRow(
     }
     if (currentSum + state.turnPool.bonusAttack >= targetVal && state.turnPool.bonusAttack > 0) {
       const totalWithBonus = currentSum + state.turnPool.bonusAttack;
-      if (totalWithBonus < bestSum) {
-        bestSum = totalWithBonus;
+      const score = triggerCount * 50 - (totalWithBonus - targetVal) * 4 - currentUids.length - 0.5;
+      if (score > bestScore) {
+        bestScore = score;
         bestUids = [...currentUids];
         bestUseBonus = true;
       }
@@ -1652,16 +2660,16 @@ export function selectMinimalAttackersForRow(
     if (index >= readyUnits.length || currentUids.length >= 6) return;
     const u = readyUnits[index];
     const atk = getEffectiveCardAttack(state, u, true);
-    search(index + 1, [...currentUids, u.uid], currentSum + atk);
-    search(index + 1, currentUids, currentSum);
+    const trig = isBountyTriggerUnit(getCardDef(u.defId)) ? 1 : 0;
+    search(index + 1, [...currentUids, u.uid], currentSum + atk, triggerCount + trig);
+    search(index + 1, currentUids, currentSum, triggerCount);
   };
 
-  search(0, [], 0);
+  search(0, [], 0, 0);
   if (bestUids) {
     return { unitUids: bestUids, useBonusAttack: bestUseBonus };
   }
 
-  // Fallback: commit all ready units + bonus attack
   const allUids = readyUnits.map((u) => u.uid);
   const allSum = readyUnits.reduce((s, u) => s + getEffectiveCardAttack(state, u, true), 0);
   if (allSum + state.turnPool.bonusAttack >= targetVal) {
@@ -1706,9 +2714,13 @@ export function attackGalaxyCard(
     useBonus = auto.useBonusAttack;
   }
 
+  const committedUnits: CardInstance[] = [];
   for (const uid of chosenUids) {
     const unit = player.inPlay.find((c) => c.uid === uid);
-    if (unit) unit.attacked = true;
+    if (unit) {
+      unit.attacked = true;
+      committedUnits.push(unit);
+    }
   }
   if (useBonus) {
     next.turnPool.bonusAttack = 0;
@@ -1720,49 +2732,93 @@ export function attackGalaxyCard(
   replenishGalaxyRow(next);
   next.canUndo = false;
 
+  const isOrdMantellHit =
+    targetDef.affiliation === 'neutral' && isOrdMantellNeutralBountyReady(next);
+  if (isOrdMantellHit && player.activeBase) {
+    player.activeBase.passiveUsedThisTurn = true;
+  }
+
   const verb = faction === 'empire' ? 'Bounty Hunts' : 'Sabotages';
   const reward = targetDef.reward;
+  const rewardSummary = isOrdMantellHit
+    ? `Ord Mantell: +${targetDef.cost} Res`
+    : reward?.summary ?? (targetDef.affiliation === 'neutral' ? `+${Math.max(1, Math.floor(targetDef.cost / 2))} Res` : 'Cleared');
+
   addLog(
     next,
     faction,
     'combat',
-    `🎯 ${player.name} ${verb} ${targetDef.name} (Target ${targetVal}) → ${reward?.summary ?? 'Cleared'}.`
+    `🎯 ${player.name} ${verb} ${targetDef.name} (Target ${targetVal}) → ${rewardSummary}.`
   );
 
-  // Grant printed reward
-  if (reward) {
+  // Grant printed reward (or Ord Mantell / optional neutral reward)
+  if (isOrdMantellHit) {
+    next.turnPool.resources += targetDef.cost;
+  } else if (reward) {
     if (reward.resources) next.turnPool.resources += reward.resources;
     if (reward.force) moveForce(next, faction, reward.force, `${targetDef.name} reward`);
     if (reward.draw) drawCards(next, faction, reward.draw);
     if (reward.repair) repairBase(next, faction, reward.repair, `${targetDef.name} reward`);
+    if (reward.exileUpTo && reward.exileUpTo > 0) {
+      queuePrompt(next, {
+        type: 'exile-cards',
+        faction,
+        maxCount: reward.exileUpTo,
+        fromHand: true,
+        fromDiscard: true,
+        reason: `${targetDef.name} reward: Exile up to ${reward.exileUpTo} card${reward.exileUpTo > 1 ? 's' : ''} from your hand or discard pile.`,
+      });
+    }
+    if (reward.freeFactionPurchase) {
+      queuePrompt(next, {
+        type: 'free-acquire',
+        faction,
+        allowedAffiliations: [faction],
+        destination: 'discard',
+        maxCost: null,
+        sourceName: `${targetDef.name} Reward`,
+        reason: `${targetDef.name} reward: Purchase a ${faction === 'empire' ? 'Empire' : 'Rebel'} card from the galaxy row for free!`,
+      });
+    }
+  } else if (targetDef.affiliation === 'neutral') {
+    next.turnPool.resources += Math.max(1, Math.floor(targetDef.cost / 2));
   }
 
-  // Passive triggers on defeating a Galaxy Row card
-  const hasBoba = player.inPlay.some((c) => getCardDef(c.defId).effect === 'bounty-draw-1');
-  if (hasBoba) {
-    const drawn = drawCards(next, faction, 1);
-    if (drawn > 0) addLog(next, faction, 'play', `Boba Fett bounty trigger → drew 1 card!`);
-  }
-
-  const interdictors = player.capitalShips.filter(
-    (s) => getCardDef(s.defId).effect === 'ship-bounty-reward-1'
-  ).length;
-  if (interdictors > 0) {
-    next.turnPool.resources += interdictors;
-    addLog(next, faction, 'play', `Interdictor trigger → +${interdictors} Resource.`);
-  }
-
-  if (player.activeBase) {
-    const baseDef = getBaseDef(player.activeBase.defId);
-    if (baseDef.abilityId === 'kafrene-bounty-bonus') {
-      next.turnPool.resources += 1;
-      moveForce(next, faction, 1, 'Ring of Kafrene');
-      addLog(next, faction, 'base', `Ring of Kafrene trigger → +1 Resource & +1 Force.`);
-    } else if (baseDef.abilityId === 'yavin4-sabotage-dmg') {
-      dealDirectDamageToBase(next, faction, 2, 'Yavin 4 Sabotage', false);
+  // Unit-specific "When <this unit> defeats a target in the galaxy row" triggers
+  for (const unit of committedUnits) {
+    const uDef = getCardDef(unit.defId);
+    switch (uDef.effect) {
+      case 'on-defeat-row-draw-1': {
+        const d = drawCards(next, faction, 1);
+        if (d > 0) addLog(next, faction, 'play', `Boba Fett defeats a target → drew 1 card!`);
+        break;
+      }
+      case 'on-defeat-row-opp-discard-1':
+        forceOpponentDiscard(next, faction, 1, false, 'Cassian Andor');
+        break;
+      case 'on-defeat-row-force-1':
+        moveForce(next, faction, 1, 'Bossk bounty');
+        break;
+      case 'on-defeat-row-res-2':
+        next.turnPool.resources += 2;
+        addLog(next, faction, 'play', `Dengar defeats a target → +2 Resources!`);
+        break;
+      case 'on-defeat-row-exile-1':
+        queuePrompt(next, {
+          type: 'exile-cards',
+          faction,
+          maxCount: 1,
+          fromHand: true,
+          fromDiscard: true,
+          reason: 'IG-88 defeated a target: Exile up to 1 card from your hand or discard pile.',
+        });
+        break;
+      default:
+        break;
     }
   }
 
+  flushPendingPrompts(next);
   next.version++;
   return next;
 }
@@ -1799,7 +2855,6 @@ export function attackOpponent(
       next.turnPool.bonusAttack = 0;
     }
   } else {
-    // Commit all ready Units & Capital Ships with attack > 0
     for (const unit of player.inPlay) {
       if (!unit.attacked) {
         const atk = getEffectiveCardAttack(next, unit, false);
@@ -1829,9 +2884,10 @@ export function attackOpponent(
   if (totalAttack <= 0) return state;
 
   let remainingDmg = totalAttack;
-  const sourceSummary = committedNames.length <= 2 ? committedNames.join(' + ') : `${committedNames.length} attackers`;
+  const sourceSummary =
+    committedNames.length <= 2 ? committedNames.join(' + ') : `${committedNames.length} attackers`;
 
-  // Apply damage to Capital Ships first (targeted ship first, then any remaining ships in order)
+  // Apply damage to Capital Ships first (targeted ship first, then remaining ships)
   if (opp.capitalShips.length > 0) {
     const orderedIndices: number[] = [];
     if (targetShipUid) {
@@ -1899,6 +2955,40 @@ export function endTurn(state: StarWarsDeckState): StarWarsDeckState {
   const next = cloneState(state);
   const faction = next.activeFaction;
   const player = getPlayer(next, faction);
+
+  // Exile any temporary end-of-turn cards (Grand Moff Tarkin / Jedha) across all zones
+  const exiledEotNames: string[] = [];
+  const filterEot = (list: CardInstance[]): CardInstance[] => {
+    const kept: CardInstance[] = [];
+    for (const c of list) {
+      if (c.exileAtEndOfTurn) {
+        c.exileAtEndOfTurn = false;
+        c.attacked = false;
+        c.abilityUsed = false;
+        c.bonusAttack = 0;
+        c.damage = 0;
+        next.exiled.push(c);
+        exiledEotNames.push(getCardDef(c.defId).name);
+      } else {
+        kept.push(c);
+      }
+    }
+    return kept;
+  };
+
+  player.hand = filterEot(player.hand);
+  player.inPlay = filterEot(player.inPlay);
+  player.capitalShips = filterEot(player.capitalShips);
+  player.discard = filterEot(player.discard);
+
+  if (exiledEotNames.length > 0) {
+    addLog(
+      next,
+      faction,
+      'play',
+      `End of turn: Exiled temporary card${exiledEotNames.length > 1 ? 's' : ''}: ${exiledEotNames.join(', ')}.`
+    );
+  }
 
   // Move remaining hand and played units to discard (Capital Ships remain in play!)
   for (const c of player.hand) {

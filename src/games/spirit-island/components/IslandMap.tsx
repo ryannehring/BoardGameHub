@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import type { SetupChoreographyResult } from '../../../hub/useSetupChoreography';
 import { getIslandLayout } from '../engine/boards';
 import { getEffectiveDefend, isSacredSite, landMatchesInvaderCard } from '../engine/coreOps';
 import type { BoardId, GameState, LandState } from '../engine/types';
@@ -11,6 +12,7 @@ import './islandTable.css';
 
 interface IslandMapProps {
   state: GameState;
+  setupAnim?: SetupChoreographyResult;
   suppressTargetHighlight?: boolean;
   onLandClick: (landId: string) => void;
 }
@@ -103,7 +105,7 @@ function describeLand(land: LandState, state: GameState, marks: LandMark[]) {
   ].filter(Boolean).join(', ');
 }
 
-export function IslandMap({ state, suppressTargetHighlight, onLandClick }: IslandMapProps) {
+export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandClick }: IslandMapProps) {
   const prefix = useId();
   const { illustrated, toggle } = useTerrainArt();
   const feedback = useMapFeedback(state);
@@ -157,6 +159,10 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
         const name = land.boardId + land.landNumber + ', ' + terrain.label + ', ' + (land.isCoastal ? 'coastal' : 'inland') +
           (available ? ', available target' : '') + (source ? ', source land' : '');
         const description = describeLand(land, state, marks);
+        const boardIndex = Math.max(0, state.boards.indexOf(land.boardId));
+        const landStaggerIdx = ((land.landNumber - 1) + boardIndex * 2) % 8;
+        const marksSetupClass = setupAnim ? setupAnim.waveClass('invaders', 'drop') : '';
+        const marksSetupStyle = setupAnim ? setupAnim.itemStyle('invaders', landStaggerIdx, 32) : undefined;
         return <g key={id} className="si-map-land" data-land-id={id} role="button" tabIndex={0}
           aria-label={name} aria-description={description} aria-pressed={selected} onClick={() => onLandClick(id)}
           onFocus={() => setInspected(id)} onBlur={() => setInspected(null)}
@@ -179,8 +185,32 @@ export function IslandMap({ state, suppressTargetHighlight, onLandClick }: Islan
               {fullLabel && <tspan dx="3.3" className="si-land-terrain-name">{terrain.label}</tspan>}
               {land.isCoastal && <tspan className="si-coastal-glyph" dx="2">≈</tspan>}
             </text>
-            <BoardPieces layout={pieces[id]} />
-            <g transform="translate(0 23)"><LandMarks marks={marks} width={geom.pieceWidth} /></g>
+            <BoardPieces
+              layout={pieces[id]}
+              getPieceSetup={
+                setupAnim
+                  ? (piece, pieceIndex) => {
+                      const waveId =
+                        piece.kind === 'presence'
+                          ? 'presence'
+                          : piece.kind === 'dahan' || piece.kind === 'blight'
+                          ? 'dahan'
+                          : 'invaders';
+                      const cls = setupAnim.waveClass(waveId, 'drop');
+                      if (!cls) return undefined;
+                      return {
+                        className: cls,
+                        style: setupAnim.itemStyle(waveId, (landStaggerIdx + pieceIndex) % 8, 32),
+                      };
+                    }
+                  : undefined
+              }
+            />
+            <g transform="translate(0 23)">
+              <g className={marksSetupClass ? `si-piece-setup ${marksSetupClass}` : undefined} style={marksSetupStyle}>
+                <LandMarks marks={marks} width={geom.pieceWidth} />
+              </g>
+            </g>
           </g>
           <path className="si-land-focus" d={geom.path} pointerEvents="none" />
         </g>;

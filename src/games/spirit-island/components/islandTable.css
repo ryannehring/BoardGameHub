@@ -194,4 +194,8 @@
     top: 0; left: 134px; width: calc(100% - 134px); height: 100%;
   }
 }
+.si-piece-setup {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
 @media (prefers-reduced-motion: reduce) { .si-island-table .land-valid-target { animation: none; } }

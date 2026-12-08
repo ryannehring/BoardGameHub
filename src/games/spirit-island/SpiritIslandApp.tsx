@@ -114,9 +114,11 @@ interface SpiritIslandAppProps {
 
 const SI_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Charting Ocean & Island Boards…', delayMs: 0 },
-  { id: 'flow', label: 'Setting Invader Track, Fear & Blight…', delayMs: 360 },
-  { id: 'spirits', label: 'Awakening Island Spirits…', delayMs: 860 },
-  { id: 'hand', label: 'Preparing Turn Guidance & Power Hand…', delayMs: 1520 },
+  { id: 'dahan', label: 'Placing Dahan & Starting Blight…', delayMs: 360 },
+  { id: 'invaders', label: 'Placing Invaders & Island Tokens…', delayMs: 920 },
+  { id: 'presence', label: 'Placing Spirit Presence & Awakening Spirits…', delayMs: 1480 },
+  { id: 'flow', label: 'Setting Invader Track, Fear & Blight…', delayMs: 2020 },
+  { id: 'hand', label: 'Preparing Turn Guidance & Power Hand…', delayMs: 2440 },
 ];
 
 export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
@@ -857,6 +859,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           <div className="map-viewport">
             <IslandMap
               state={gameState}
+              setupAnim={setupAnim}
               suppressTargetHighlight={
                 isWaitingForOtherLanPlayer || needsToClaimSeat
               }
@@ -911,8 +914,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
               mutateShared((s) => beginUsePower(s, pid, kind, powerId));
             }}
             onZoomPower={(pid, cid) => inspectPlayerCard(pid, cid)}
-            setupClassName={setupAnim.waveClass('spirits', 'drop')}
-            setupStyle={setupAnim.itemStyle('spirits', idx, 120)}
+            setupClassName={setupAnim.waveClass('presence', 'drop')}
+            setupStyle={setupAnim.itemStyle('presence', idx, 110)}
           />
         ))}
 

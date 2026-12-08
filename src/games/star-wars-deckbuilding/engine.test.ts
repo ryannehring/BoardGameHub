@@ -10,17 +10,28 @@ import {
   chooseNextBase,
   createStarWarsDeckGame,
   endTurn,
-  getEffectivePurchaseCost,
+  getEffectiveCardAttack,
   getPlayer,
   hasForce,
   hasMaxForce,
   playCard,
   purchaseGalaxyCard,
   purchaseOuterRimPilot,
+  resolveChoiceResOrRepair,
+  resolveChooseDamageTarget,
+  resolveDestroyCapitalShip,
   resolveDiscardFromHand,
+  resolveExileCards,
   resolveFreeAcquire,
   resolveInquisitorChoice,
+  resolveOpponentChoice,
+  resolvePeekOpponentHand,
+  resolveRevealGalaxyTop,
 } from './engine';
+
+function mkCard(uid: string, defId: string) {
+  return { uid, defId, damage: 0, attacked: false, abilityUsed: false, bonusAttack: 0 };
+}
 
 describe('Star Wars: The Deckbuilding Game Engine', () => {
   it('has the complete Core Set catalog (90 Galaxy cards & 20 Bases)', () => {
@@ -40,7 +51,7 @@ describe('Star Wars: The Deckbuilding Game Engine', () => {
   });
 
   it('initializes accurately: Empire Turn 1, Force at +3 Rebel, 6 Galaxy Row cards, 10 Pilots', () => {
-    const state = createStarWarsDeckGame();
+    const state = createStarWarsDeckGame({ seed: 42 });
     expect(state.activeFaction).toBe('empire');
     expect(state.turn).toBe(1);
     expect(state.forceTrack).toBe(3);
@@ -64,296 +75,292 @@ describe('Star Wars: The Deckbuilding Game Engine', () => {
     expect(rebel.availableBaseIds).toHaveLength(9);
   });
 
-  it('awards +1 Resource at start of turn when holding Max Force', () => {
-    let state = createStarWarsDeckGame();
-    // Empire ends turn without shifting Force
-    state = endTurn(state);
+  it('Princess Leia purchases a Rebel card from the Galaxy Row for FREE and puts it on top of deck when Force is with you', () => {
+    let state = createStarWarsDeckGame({ seed: 101 });
+    state = endTurn(state); // Now Rebel turn, Force is +3 (Rebel holds Force!)
     expect(state.activeFaction).toBe('rebel');
-    // Force is still +3 (max Rebel), so Rebel starts Turn 2 with 1 Resource!
-    expect(state.turnPool.resources).toBe(1);
-  });
+    state.turnPool.resources = 0; // 0 Resources!
 
-  it('handles Inquisitor choice-one and shifts the Balance of the Force', () => {
-    let state = createStarWarsDeckGame();
-    const empire = getPlayer(state, 'empire');
-    // Put an Inquisitor directly into Empire hand
-    const inq = { uid: 'test-inq', defId: 'emp-inquisitor', damage: 0, attacked: false, abilityUsed: false, bonusAttack: 0 };
-    empire.hand.push(inq);
+    // Put Luke Skywalker (cost 8!) in Galaxy Row
+    state.galaxyRow[0] = mkCard('row-luke', 'reb-luke');
+    getPlayer(state, 'rebel').hand.push(mkCard('my-leia', 'reb-leia'));
 
-    state = playCard(state, 'test-inq');
-    expect(state.prompt?.type).toBe('choice-inquisitor');
-
-    state = resolveInquisitorChoice(state, 'force');
-    expect(state.prompt).toBeNull();
-    expect(state.forceTrack).toBe(2);
-  });
-
-  it('enforces Capital Ship shielding, overflow damage, and persistence across turns', () => {
-    let state = createStarWarsDeckGame();
-    const empire = getPlayer(state, 'empire');
-    const rebel = getPlayer(state, 'rebel');
-
-    // Give Rebel a Rebel Transport (3 HP) in play
-    rebel.capitalShips.push({
-      uid: 'ship-reb-1',
-      defId: 'reb-transport',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-    // Give Empire a Star Destroyer (4 Atk, 1 Res, 7 HP) and an AT-AT (6 Atk) in play
-    empire.capitalShips.push({
-      uid: 'ship-emp-1',
-      defId: 'emp-star-destroyer',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-    empire.inPlay.push({
-      uid: 'unit-atat',
-      defId: 'emp-at-at',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-
-    // Total attack = 4 + 6 = 10 -> 3 destroys Rebel Transport, 7 overflows onto Dantooine (8 HP -> 1 HP left!)
-    state = attackOpponent(state);
-    const updatedRebel = getPlayer(state, 'rebel');
-    expect(updatedRebel.capitalShips).toHaveLength(0);
-    expect(updatedRebel.discard.some((c) => c.uid === 'ship-reb-1')).toBe(true);
-    expect(updatedRebel.activeBase?.damage).toBe(7);
-
-    // End Empire turn -> Star Destroyer persists in Empire capitalShips!
-    state = endTurn(state);
-    expect(getPlayer(state, 'empire').capitalShips).toHaveLength(1);
-  });
-
-  it('prevents Capital Ships from attacking Galaxy Row cards, while Units can Bounty Hunt', () => {
-    let state = createStarWarsDeckGame();
-    const empire = getPlayer(state, 'empire');
-    // Put a Rebel X-wing (Target 2, Reward +1 Res, +1 Force) into Galaxy Row
-    state.galaxyRow[0] = {
-      uid: 'row-xwing',
-      defId: 'reb-x-wing',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    };
-    // Empire has only a Star Destroyer (4 Atk Capital Ship) and NO ready units
-    empire.inPlay = [];
-    empire.capitalShips = [
-      { uid: 'emp-sd', defId: 'emp-star-destroyer', damage: 0, attacked: false, abilityUsed: false, bonusAttack: 0 },
-    ];
-    expect(canAttackGalaxyCard(state, 'row-xwing')).toBe(false);
-
-    // Add a Death Trooper (3 Atk Unit) -> now Bounty Hunt succeeds on Target-3 X-Wing (+2 Res, +1 Force)!
-    empire.inPlay.push({
-      uid: 'emp-dt',
-      defId: 'emp-death-trooper',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-    expect(canAttackGalaxyCard(state, 'row-xwing')).toBe(true);
-
-    state = attackGalaxyCard(state, 'row-xwing');
-    expect(state.galaxyRow.some((c) => c.uid === 'row-xwing')).toBe(false);
-    expect(state.galaxyRow).toHaveLength(6);
-    expect(state.turnPool.resources).toBe(2);
-    expect(state.forceTrack).toBe(2);
-  });
-
-  it('supports Outer Rim Pilot purchase, exile for Force, and Imperial Carrier Fighter discount', () => {
-    let state = createStarWarsDeckGame();
-    state.turnPool.resources = 5;
-    const empire = getPlayer(state, 'empire');
-    empire.capitalShips.push({
-      uid: 'emp-carr',
-      defId: 'emp-carrier',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-
-    // TIE Interceptor costs 3, discounted to 2 by Imperial Carrier
-    expect(getEffectivePurchaseCost(state, 'emp-tie-interceptor')).toBe(2);
-    state.galaxyRow[0] = {
-      uid: 'row-int',
-      defId: 'emp-tie-interceptor',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    };
-    state = purchaseGalaxyCard(state, 'row-int');
-    expect(state.turnPool.resources).toBe(3);
-
-    // Buy Outer Rim Pilot (cost 2)
-    state = purchaseOuterRimPilot(state);
-    expect(state.turnPool.resources).toBe(1);
-    expect(state.outerRimPilots).toHaveLength(9);
-
-    // Play a pilot from hand and exile it for +1 Force
-    getPlayer(state, 'empire').hand.push({
-      uid: 'pilot-play',
-      defId: 'neu-outer-rim-pilot',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-    state = playCard(state, 'pilot-play');
-    expect(state.turnPool.resources).toBe(3); // +2 from Pilot
-    state = activateCardAbility(state, 'pilot-play');
-    expect(state.exiled.some((c) => c.uid === 'pilot-play')).toBe(true);
-    expect(state.forceTrack).toBe(2);
-  });
-
-  it('handles Base destruction, next Base choice (Mon Cala free buy), Hoth Shield, and 3-Base Victory', () => {
-    let state = createStarWarsDeckGame();
-    // Empire destroys Dantooine (8 HP) with Darth Vader + Stormtrooper
-    const empire = getPlayer(state, 'empire');
-    empire.inPlay.push({
-      uid: 'vader-1',
-      defId: 'emp-darth-vader',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 2,
-    });
-    state = attackOpponent(state);
-    expect(getPlayer(state, 'rebel').activeBase).toBeNull();
-    expect(getPlayer(state, 'rebel').destroyedBaseIds).toEqual(['base-dantooine']);
-
-    // Ensure Galaxy Row has a Rebel card for Mon Cala
-    state.galaxyRow[0] = {
-      uid: 'row-luke',
-      defId: 'reb-luke',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    };
-
-    // End Empire turn -> Rebel must choose next base!
-    state = endTurn(state);
-    expect(state.activeFaction).toBe('rebel');
-    expect(state.prompt?.type).toBe('choose-base');
-
-    // Choose Mon Cala -> triggers free acquire prompt!
-    state = chooseNextBase(state, 'base-mon-cala');
-    expect(getPlayer(state, 'rebel').activeBase?.defId).toBe('base-mon-cala');
+    state = playCard(state, 'my-leia');
+    // Leia immediately opens free-acquire prompt for Rebel cards -> top-of-deck!
     expect(state.prompt?.type).toBe('free-acquire');
+    if (state.prompt?.type === 'free-acquire') {
+      expect(state.prompt.allowedAffiliations).toEqual(['rebel']);
+      expect(state.prompt.destination).toBe('top-of-deck');
+    }
+    // Leia gave +2 Resources when played; buying Luke must cost 0 Resources!
+    expect(state.turnPool.resources).toBe(2);
 
     state = resolveFreeAcquire(state, 'row-luke');
     expect(state.prompt).toBeNull();
-    expect(getPlayer(state, 'rebel').discard.some((c) => c.uid === 'row-luke')).toBe(true);
+    expect(state.turnPool.resources).toBe(2); // Still 2 Resources — paid 0!
+    const rebelDeck = getPlayer(state, 'rebel').deck;
+    expect(rebelDeck[rebelDeck.length - 1].uid).toBe('row-luke'); // Placed on top of deck!
+  });
 
-    // Test Hoth Planetary Shield reducing first attack by 2
-    getPlayer(state, 'rebel').activeBase = {
-      defId: 'base-hoth',
-      damage: 0,
-      abilityUsed: false,
-      passiveUsedThisTurn: false,
-    };
-    state = endTurn(state); // Back to Empire
-    getPlayer(state, 'empire').inPlay.push({
-      uid: 'emp-hit-5',
-      defId: 'emp-at-at',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-    state = attackOpponent(state);
-    // 6 Atk - 2 Hoth shield = 4 damage
-    expect(getPlayer(state, 'rebel').activeBase?.damage).toBe(4);
+  it('never silently auto-resolves choice-one or single-target cards (Landing Craft, Luke, Y-Wing, Death Star)', () => {
+    let state = createStarWarsDeckGame({ seed: 77 });
+    // 1. Landing Craft when Empire base is at 0 damage STILL opens choice-res-or-repair!
+    getPlayer(state, 'empire').hand.push(mkCard('lc-1', 'emp-landing-craft'));
+    state = playCard(state, 'lc-1');
+    expect(state.prompt?.type).toBe('choice-res-or-repair');
+    // Attempting repair at 0 damage is rejected cleanly
+    expect(resolveChoiceResOrRepair(state, 'repair')).toBe(state);
+    // Explicitly choosing resources succeeds (+4 Res)
+    state = resolveChoiceResOrRepair(state, 'resources');
+    expect(state.prompt).toBeNull();
+    expect(state.turnPool.resources).toBe(4);
 
-    // Test Death Star Superlaser destroying enemy Capital Ship
+    // 2. Death Star Superlaser with exactly 1 enemy ship STILL opens explicit destroy-capital-ship prompt!
     getPlayer(state, 'empire').activeBase = {
       defId: 'base-death-star',
       damage: 0,
       abilityUsed: false,
       passiveUsedThisTurn: false,
     };
-    getPlayer(state, 'rebel').capitalShips.push({
-      uid: 'reb-mon-cal',
-      defId: 'reb-mon-calamari',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
-    });
-    state.turnPool.resources = 4;
+    getPlayer(state, 'rebel').capitalShips.push(mkCard('reb-ship-1', 'reb-mon-calamari'));
     state = activateBaseAbility(state);
+    expect(state.prompt?.type).toBe('destroy-capital-ship');
+    state = resolveDestroyCapitalShip(state, { zone: 'opp-play', uid: 'reb-ship-1' });
+    expect(state.prompt).toBeNull();
     expect(getPlayer(state, 'rebel').capitalShips).toHaveLength(0);
 
-    // Destroy 2 more Rebel bases -> Empire wins!
-    getPlayer(state, 'rebel').destroyedBaseIds = ['base-dantooine', 'base-mon-cala'];
-    getPlayer(state, 'rebel').activeBase!.damage = 12; // 2 HP left on Hoth
+    // 3. Luke Skywalker with exactly 1 enemy ship STILL opens explicit destroy-capital-ship prompt!
+    state = endTurn(state); // Rebel turn (Force is with Rebels)
+    getPlayer(state, 'empire').capitalShips.push(mkCard('emp-sd-1', 'emp-star-destroyer'));
+    getPlayer(state, 'rebel').hand.push(mkCard('reb-luke-1', 'reb-luke'));
+    state = playCard(state, 'reb-luke-1');
+    expect(state.prompt?.type).toBe('destroy-capital-ship');
+    state = resolveDestroyCapitalShip(state, { zone: 'opp-play', uid: 'emp-sd-1' });
+    expect(getPlayer(state, 'empire').capitalShips).toHaveLength(0);
+
+    // 4. Y-Wing exile with 0 enemy ships STILL opens explicit choose-damage-target prompt!
+    getPlayer(state, 'rebel').hand.push(mkCard('yw-1', 'reb-y-wing'));
+    state = playCard(state, 'yw-1');
+    state = activateCardAbility(state, 'yw-1');
+    expect(state.prompt?.type).toBe('choose-damage-target');
+    state = resolveChooseDamageTarget(state, { kind: 'base' });
+    expect(getPlayer(state, 'empire').activeBase?.damage).toBe(2);
+    expect(state.exiled.some((c) => c.uid === 'yw-1')).toBe(true);
+  });
+
+  it('computes dynamic Force & passive aura modifiers (Vader, Carrier, Piett, Baze, Endor)', () => {
+    let state = createStarWarsDeckGame({ seed: 12 });
+    const empire = getPlayer(state, 'empire');
+    const vader = mkCard('vader', 'emp-darth-vader');
+    const tie = mkCard('tie', 'emp-tie-fighter');
+    const carrier = mkCard('carrier', 'emp-carrier');
+    const piett = mkCard('piett', 'emp-piett');
+    const sd = mkCard('sd', 'emp-star-destroyer');
+    empire.inPlay.push(vader, tie, piett);
+    empire.capitalShips.push(carrier, sd);
+
+    // Force starts at +3 (Rebel), so Vader has 6 Atk; Carrier gives TIE +1 (3); Piett gives SD +1 (5)
+    expect(getEffectiveCardAttack(state, vader, false)).toBe(6);
+    expect(getEffectiveCardAttack(state, tie, false)).toBe(3);
+    expect(getEffectiveCardAttack(state, sd, false)).toBe(5);
+
+    // Flip Force to Empire (-1) -> Vader dynamically jumps to 10 Atk!
+    state.forceTrack = -1;
+    expect(getEffectiveCardAttack(state, vader, false)).toBe(10);
+
+    // Switch to Endor -> Stormtrooper (Trooper) and AT-AT (Vehicle) gain +1 Atk!
+    empire.activeBase = { defId: 'base-endor', damage: 0, abilityUsed: false, passiveUsedThisTurn: false };
+    const trooper = mkCard('tr', 'emp-stormtrooper');
+    const atat = mkCard('atat', 'emp-at-at');
+    empire.inPlay.push(trooper, atat);
+    expect(getEffectiveCardAttack(state, trooper, false)).toBe(3);
+    expect(getEffectiveCardAttack(state, atat, false)).toBe(7);
+
+    // Check Baze Malbus on Rebel turn with 2 destroyed Rebel bases -> 2 + 2 = 4 Atk!
+    state = endTurn(state);
+    const rebel = getPlayer(state, 'rebel');
+    rebel.destroyedBaseIds = ['base-dantooine', 'base-hoth'];
+    const baze = mkCard('baze', 'reb-baze');
+    rebel.inPlay.push(baze);
+    expect(getEffectiveCardAttack(state, baze, false)).toBe(4);
+  });
+
+  it('handles Tarkin & Jedha end-of-turn Exile, Fang Fighter & Quarren on-purchase triggers', () => {
+    let state = createStarWarsDeckGame({ seed: 55 });
+    state.galaxyRow[0] = mkCard('row-st', 'emp-stormtrooper');
+    getPlayer(state, 'empire').hand.push(mkCard('tarkin', 'emp-tarkin'));
+
+    state = playCard(state, 'tarkin');
+    expect(state.prompt?.type).toBe('free-acquire');
+    state = resolveFreeAcquire(state, 'row-st');
+    const borrowed = getPlayer(state, 'empire').hand.find((c) => c.uid === 'row-st');
+    expect(borrowed?.exileAtEndOfTurn).toBe(true);
+
+    // Play the borrowed Stormtrooper, then end turn -> must be EXILED, not discarded!
+    state = playCard(state, 'row-st');
+    state = endTurn(state);
+    expect(state.exiled.some((c) => c.uid === 'row-st')).toBe(true);
+    expect(getPlayer(state, 'empire').discard.some((c) => c.uid === 'row-st')).toBe(false);
+
+    // Rebel turn (Force is with Rebels): purchase Fang Fighter -> goes straight to hand + draws 1!
+    state.turnPool.resources = 10;
+    state.galaxyRow[0] = mkCard('row-fang', 'neu-fang');
+    const handBefore = getPlayer(state, 'rebel').hand.length;
+    state = purchaseGalaxyCard(state, 'row-fang');
+    expect(getPlayer(state, 'rebel').hand.some((c) => c.uid === 'row-fang')).toBe(true);
+    expect(getPlayer(state, 'rebel').hand.length).toBe(handBefore + 2); // Fang + 1 draw!
+
+    // Purchase Quarren Mercenary with Force -> opens exile-cards up to 2!
+    state.galaxyRow[1] = mkCard('row-quarren', 'neu-quarren');
+    state = purchaseGalaxyCard(state, 'row-quarren');
+    expect(state.prompt?.type).toBe('exile-cards');
+    if (state.prompt?.type === 'exile-cards') {
+      expect(state.prompt.maxCount).toBe(2);
+    }
+    state = resolveExileCards(state, []);
+    expect(state.prompt).toBeNull();
+  });
+
+  it('prevents attacking Capital Ships in Galaxy Row, supports Bounty/Sabotage & unit defeat triggers', () => {
+    let state = createStarWarsDeckGame({ seed: 99 });
+    const empire = getPlayer(state, 'empire');
+
+    // Capital Ship in Galaxy Row CANNOT be targeted by Bounty Hunt!
+    state.galaxyRow[0] = mkCard('row-moncal', 'reb-mon-calamari');
+    empire.inPlay.push(mkCard('emp-atat', 'emp-at-at'));
+    expect(canAttackGalaxyCard(state, 'row-moncal')).toBe(false);
+
+    // Unit (X-Wing, Target 3, Reward Gain 3 Res) CAN be targeted by Units (not Ships)
+    state.galaxyRow[1] = mkCard('row-xwing', 'reb-x-wing');
+    empire.inPlay = [mkCard('emp-bossk', 'neu-bossk')]; // 3 Atk + on-defeat gain 1 Force
+    empire.capitalShips = [mkCard('emp-sd', 'emp-star-destroyer')];
+    expect(canAttackGalaxyCard(state, 'row-xwing')).toBe(true);
+
+    const forceBefore = state.forceTrack;
+    state = attackGalaxyCard(state, 'row-xwing');
+    expect(state.turnPool.resources).toBe(3); // Printed X-Wing reward: Gain 3 Res
+    expect(state.forceTrack).toBe(forceBefore - 1); // Bossk trigger: +1 Empire Force!
+  });
+
+  it('handles Inquisitor/Lobot choices, B-Wing opponent choice, Scout Trooper reveal, and Jyn Erso peek', () => {
+    let state = createStarWarsDeckGame({ seed: 33 });
+    // Lobot gives +2!
+    getPlayer(state, 'empire').hand.push(mkCard('lobot-1', 'neu-lobot'));
+    state = playCard(state, 'lobot-1');
+    expect(state.prompt?.type).toBe('choice-inquisitor');
+    state = resolveInquisitorChoice(state, 'resource');
+    expect(state.turnPool.resources).toBe(2);
+
+    // Scout Trooper reveals top of Galaxy Deck with explicit confirmation modal
+    getPlayer(state, 'empire').hand.push(mkCard('scout-1', 'emp-scout-trooper'));
+    state = playCard(state, 'scout-1');
+    expect(state.prompt?.type).toBe('reveal-galaxy-top');
+    state = resolveRevealGalaxyTop(state);
+    expect(state.prompt).toBeNull();
+
+    // Rebel turn: B-Wing prompts opponent to choose discard OR +2 Atk!
+    state = endTurn(state);
+    getPlayer(state, 'rebel').hand.push(mkCard('bw-1', 'reb-b-wing'));
+    state = playCard(state, 'bw-1');
+    expect(state.prompt?.type).toBe('opponent-choice');
+    state = resolveOpponentChoice(state, 'bonus');
+    const bwing = getPlayer(state, 'rebel').inPlay.find((c) => c.uid === 'bw-1')!;
+    expect(getEffectiveCardAttack(state, bwing, false)).toBe(7); // 5 + 2!
+
+    // Jyn Erso peeks opponent's hand and puts 1 card on top of their deck while Force is with Rebels
+    getPlayer(state, 'rebel').hand.push(mkCard('jyn-1', 'reb-jyn'));
+    state = playCard(state, 'jyn-1');
+    expect(state.prompt?.type).toBe('peek-opponent-hand');
+    const targetOppUid = getPlayer(state, 'empire').hand[0].uid;
+    state = resolvePeekOpponentHand(state, targetOppUid);
+    const empDeck = getPlayer(state, 'empire').deck;
+    expect(empDeck[empDeck.length - 1].uid).toBe(targetOppUid);
+  });
+
+  it('handles Base destruction, Mon Cala free-to-hand, Hoth Shield, Outer Rim Pilot, and 3-Base Victory', () => {
+    let state = createStarWarsDeckGame({ seed: 88 });
+    // Outer Rim Pilot purchase & exile for Force
+    state.turnPool.resources = 2;
+    state = purchaseOuterRimPilot(state);
+    expect(state.outerRimPilots).toHaveLength(9);
+
+    // Destroy Dantooine (8 HP)
     getPlayer(state, 'empire').inPlay.push({
-      uid: 'finisher',
-      defId: 'emp-stormtrooper',
-      damage: 0,
-      attacked: false,
-      abilityUsed: false,
-      bonusAttack: 0,
+      ...mkCard('vader-1', 'emp-darth-vader'),
+      bonusAttack: 2,
     });
+    state = attackOpponent(state);
+    expect(getPlayer(state, 'rebel').activeBase).toBeNull();
+    expect(getPlayer(state, 'rebel').destroyedBaseIds).toEqual(['base-dantooine']);
+
+    // Rebel chooses Mon Cala -> free Rebel/Neutral card goes straight to HAND!
+    state.galaxyRow[0] = mkCard('row-luke', 'reb-luke');
+    state = endTurn(state);
+    expect(state.prompt?.type).toBe('choose-base');
+    state = chooseNextBase(state, 'base-mon-cala');
+    expect(state.prompt?.type).toBe('free-acquire');
+    state = resolveFreeAcquire(state, 'row-luke');
+    expect(getPlayer(state, 'rebel').hand.some((c) => c.uid === 'row-luke')).toBe(true);
+
+    // Test Hoth Shield (-2 on first attack) & 3-Base Victory
+    getPlayer(state, 'rebel').activeBase = {
+      defId: 'base-hoth',
+      damage: 0,
+      abilityUsed: false,
+      passiveUsedThisTurn: false,
+    };
+    state = endTurn(state);
+    getPlayer(state, 'empire').inPlay.push(mkCard('emp-atat', 'emp-at-at'));
+    state = attackOpponent(state);
+    expect(getPlayer(state, 'rebel').activeBase?.damage).toBe(4); // 6 - 2 Hoth shield
+
+    getPlayer(state, 'rebel').destroyedBaseIds = ['base-dantooine', 'base-mon-cala'];
+    getPlayer(state, 'rebel').activeBase!.damage = 12;
+    getPlayer(state, 'empire').inPlay.push(mkCard('finisher', 'emp-stormtrooper'));
     state = attackOpponent(state);
     expect(state.winner).toBe('empire');
   });
 
-  it('triggers opponent discard prompt at the start of their next turn (TIE Bomber)', () => {
-    let state = createStarWarsDeckGame();
-    getPlayer(state, 'empire').hand.push({
-      uid: 'bomber-1',
-      defId: 'emp-tie-bomber',
+  it('triggers Yavin 4 damage when opponent discards from hand during Rebel turn', () => {
+    let state = createStarWarsDeckGame({ seed: 64, empireAI: true, rebelAI: false });
+    state = endTurn(state); // Rebel turn
+    getPlayer(state, 'rebel').activeBase = {
+      defId: 'base-yavin4',
       damage: 0,
-      attacked: false,
       abilityUsed: false,
-      bonusAttack: 0,
-    });
-    state = playCard(state, 'bomber-1');
-    expect(getPlayer(state, 'rebel').pendingDiscardNextTurn).toBe(1);
-
-    state = endTurn(state);
-    expect(state.activeFaction).toBe('rebel');
-    expect(state.prompt?.type).toBe('discard-from-hand');
-    const cardToDiscard = getPlayer(state, 'rebel').hand[0].uid;
-    state = resolveDiscardFromHand(state, [cardToDiscard]);
-    expect(state.prompt).toBeNull();
-    expect(getPlayer(state, 'rebel').hand).toHaveLength(4);
+      passiveUsedThisTurn: false,
+    };
+    getPlayer(state, 'rebel').hand.push(mkCard('snow-1', 'reb-snowspeeder'));
+    state = playCard(state, 'snow-1');
+    // AI Empire immediately discards 1 card -> Yavin 4 immediately deals 2 damage to Lothal!
+    expect(getPlayer(state, 'empire').hand).toHaveLength(4);
+    expect(getPlayer(state, 'empire').activeBase?.damage).toBe(2);
   });
 
-  it('runs a full AI vs AI match to completion without stalling', () => {
-    let state = createStarWarsDeckGame({
-      empireAI: true,
-      rebelAI: true,
-      settings: { basePool: 'full', basesToWin: 3, allowAttackNeutral: false },
-    });
+  it('runs multiple full AI vs AI matches to completion without stalling', () => {
+    for (const seed of [101, 202, 303]) {
+      let state = createStarWarsDeckGame({
+        empireAI: true,
+        rebelAI: true,
+        settings: { basePool: 'full', basesToWin: 3, allowAttackNeutral: false },
+        seed,
+      });
 
-    let steps = 0;
-    const maxSteps = 2500;
-    while (!state.winner && steps < maxSteps) {
-      const next = takeAiStep(state);
-      expect(next).not.toBe(state);
-      state = next;
-      steps++;
-    }
+      let steps = 0;
+      const maxSteps = 3000;
+      while (!state.winner && steps < maxSteps) {
+        const next = takeAiStep(state);
+        expect(next).not.toBe(state);
+        state = next;
+        steps++;
+      }
 
-    expect(state.winner).not.toBeNull();
-    const loser = state.winner === 'empire' ? getPlayer(state, 'rebel') : getPlayer(state, 'empire');
-    expect(loser.destroyedBaseIds.length).toBe(3);
-    // Sanity check: every card instance has a valid defId
-    for (const c of state.galaxyRow) {
-      expect(getCardDef(c.defId)).toBeDefined();
+      expect(state.winner).not.toBeNull();
+      const loser = state.winner === 'empire' ? getPlayer(state, 'rebel') : getPlayer(state, 'empire');
+      expect(loser.destroyedBaseIds.length).toBe(3);
+      for (const c of state.galaxyRow) {
+        expect(getCardDef(c.defId)).toBeDefined();
+      }
     }
   });
 });

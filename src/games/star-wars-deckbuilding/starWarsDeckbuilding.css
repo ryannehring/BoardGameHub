@@ -3590,3 +3590,476 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
     animation: none !important;
   }
 }
+
+
+/* ==========================================================================
+   SINGLE-SCREEN DESKTOP TABLETOP, SIDEWAYS NEUTRAL (GREY) GALAXY ROW CARDS,
+   VISIBLE OPPONENT CARD STACKS & EXPLICIT CHOICE MODAL STYLING
+   ========================================================================== */
+
+/* --- Neutral (Grey) Cards & Sideways Galaxy Row Presentation --- */
+.sw-card.sw-aff-neutral {
+  border-color: rgba(148, 163, 184, 0.62);
+  background: linear-gradient(180deg, #252b34 0%, #14181f 100%);
+}
+
+.sw-live-pill.pill-eot {
+  background: rgba(180, 83, 9, 0.95);
+  border: 1px solid rgba(253, 224, 71, 0.78);
+  color: #fef08a;
+}
+
+.sw-galaxy-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.sw-galaxy-slot > .sw-card {
+  width: 100%;
+  min-width: 0;
+}
+
+.sw-card-img-wrap.is-sideways {
+  container-type: size;
+  aspect-ratio: 1.414;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  background: #0d121a;
+}
+
+.sw-card-face-img.is-rotated-sideways {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 100cqh;
+  height: 100cqw;
+  max-width: none;
+  max-height: none;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  object-fit: cover;
+  display: block;
+}
+
+.sw-pilot-stack-wrap {
+  position: relative;
+  border-left: 1px dashed rgba(148, 163, 184, 0.36);
+  padding-left: 8px;
+}
+
+.sw-pilot-stack-wrap .sw-pilot-remaining-badge {
+  position: absolute;
+  top: 4px;
+  left: 14px;
+  right: auto;
+  z-index: 9;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.7);
+  color: #e2e8f0;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+
+/* --- Visible Opponent Card Stacks (Hand Backs, Deck Stack, Clickable Discard) --- */
+.sw-opp-piles {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(148, 179, 209, 0.18);
+  flex-shrink: 0;
+}
+
+.sw-opp-pile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.sw-opp-hand-fan-mini {
+  position: relative;
+  width: 78px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sw-opp-mini-back {
+  position: absolute;
+  width: 40px;
+  height: 56px;
+  border-radius: 5px;
+  border: 1.25px solid rgba(148, 179, 209, 0.48);
+  background: linear-gradient(155deg, #1b283c 0%, #0d1522 100%);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.68);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sw-opp-mini-back.sw-aff-empire {
+  border-color: rgba(248, 113, 113, 0.58);
+  background: radial-gradient(circle at 50% 45%, rgba(185, 28, 28, 0.4), #13111c 76%);
+}
+
+.sw-opp-mini-back.sw-aff-rebel {
+  border-color: rgba(56, 189, 248, 0.58);
+  background: radial-gradient(circle at 50% 45%, rgba(2, 132, 199, 0.4), #0c1828 76%);
+}
+
+.sw-opp-card-frame {
+  position: relative;
+  z-index: 2;
+  width: 50px;
+  height: 68px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid rgba(148, 179, 209, 0.42);
+  background: linear-gradient(180deg, rgba(16, 27, 42, 0.94), rgba(8, 14, 24, 0.98));
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.68);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sw-opp-pile.sw-aff-empire .sw-opp-card-frame {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.sw-opp-pile.sw-aff-rebel .sw-opp-card-frame {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.sw-opp-pile.is-empty .sw-opp-card-frame {
+  border-style: dashed;
+  border-color: rgba(148, 179, 209, 0.28);
+  background: rgba(8, 14, 24, 0.52);
+}
+
+.sw-opp-pile.is-layered .sw-opp-card-frame {
+  box-shadow: 2px 2px 0 #1b283c, 0 6px 14px rgba(0, 0, 0, 0.7);
+}
+
+.sw-opp-pile.is-thick .sw-opp-card-frame {
+  box-shadow: 2px 2px 0 #1b283c, 4px 4px 0 #0f1927, 0 8px 16px rgba(0, 0, 0, 0.78);
+}
+
+.sw-opp-discard-pile {
+  cursor: pointer;
+}
+
+.sw-opp-discard-pile:hover .sw-opp-card-frame {
+  transform: translateY(-3px);
+  border-color: var(--gold-bright);
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.8), 0 0 14px rgba(232, 193, 112, 0.42);
+}
+
+.sw-opp-card-empty {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+}
+
+.sw-opp-pile-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(8, 14, 24, 0.94);
+  border: 1px solid rgba(148, 179, 209, 0.34);
+  color: #cbd5e1;
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sw-opp-pile-pill strong {
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.sw-opp-pile-pill.is-clickable {
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #bae6fd;
+}
+
+/* --- Explicit Choice Option Buttons --- */
+.sw-choice-option-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+}
+
+.sw-choice-option-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+/* --- Single-Screen Desktop Tabletop (Zero Scroll on 1280x800 & 1440x900+) --- */
+@media (min-width: 1024px) and (min-height: 700px) {
+  .sw-table-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .sw-flow-bar {
+    min-height: 44px;
+    padding: 4px 12px;
+    gap: 8px;
+  }
+
+  .sw-action-ribbon {
+    padding: 4px 12px;
+    gap: 8px;
+  }
+
+  .sw-arena-shell .sw-board-column {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 5px 12px 6px;
+  }
+
+  .sw-zone {
+    padding: 5px 8px;
+    border-radius: 9px;
+  }
+
+  .sw-strip-header {
+    margin-bottom: 4px;
+    font-size: 10px;
+  }
+
+  .sw-zone-opponent .sw-zone-row {
+    grid-template-columns: 270px 1fr auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .sw-zone-self .sw-zone-row {
+    grid-template-columns: 270px 1fr;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .sw-base-card {
+    padding: 5px 7px;
+    gap: 8px;
+  }
+
+  .sw-base-visual {
+    width: 96px;
+    gap: 3px;
+  }
+
+  .sw-base-img-frame {
+    width: 96px;
+  }
+
+  .sw-base-header {
+    gap: 4px;
+  }
+
+  .sw-base-title-group {
+    font-size: 12px;
+  }
+
+  .sw-base-ability-text {
+    font-size: 10px;
+    line-height: 1.24;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .sw-base-actions .btn {
+    padding: 2px 8px;
+    font-size: 10.5px;
+  }
+
+  .sw-empty-slot {
+    min-height: 52px;
+    padding: 6px;
+    font-size: 11px;
+  }
+
+  .sw-empty-slot.sw-empty-slot-compact {
+    min-height: 56px;
+  }
+
+  /* Compact Galaxy Row fitting all 6 cards + Outer Rim Pilot neatly in ~200-235px */
+  .sw-galaxy-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 7px;
+    overflow-x: visible;
+    padding-bottom: 0;
+    align-items: center;
+  }
+
+  .sw-galaxy-slot > .sw-card.sw-card-has-img {
+    max-width: clamp(112px, 11.4vw, 136px);
+    margin: 0 auto;
+  }
+
+  .sw-galaxy-slot > .sw-card.sw-card-has-img.sw-card-is-sideways,
+  .sw-galaxy-slot > .sw-card.sw-card-has-img.sw-card-is-ship {
+    max-width: 100%;
+  }
+
+  .sw-card.sw-card-has-img .sw-card-actions {
+    padding: 3px 4px;
+  }
+
+  .sw-card-actions .btn {
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  /* Compact Deployed Fleet & Played Units so playing cards never causes scrolling */
+  .sw-zone-self {
+    flex-shrink: 0;
+  }
+
+  .sw-zone-self .sw-cards-row {
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 1px;
+  }
+
+  .sw-card.sw-card-has-img.sw-card-play {
+    width: clamp(78px, 6.4vw, 94px);
+    min-width: 76px;
+  }
+
+  .sw-card.sw-card-has-img.sw-card-ship,
+  .sw-card.sw-card-has-img.sw-card-enemy-ship {
+    width: clamp(128px, 10.2vw, 156px);
+    min-width: 124px;
+  }
+
+  .sw-zone-opponent .sw-card.sw-card-has-img.sw-card-enemy-ship {
+    width: clamp(118px, 9.2vw, 142px);
+    min-width: 114px;
+  }
+
+  /* Compact Hand & Command Dock permanently visible at bottom of single-screen tabletop */
+  .sw-hand-dock {
+    padding: 5px 10px 6px;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .sw-meter {
+    padding: 2px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .sw-meter strong {
+    font-size: 12.5px;
+  }
+
+  .sw-hand-stage {
+    padding: 4px 6px 2px;
+    gap: 12px;
+  }
+
+  .sw-pile-stack {
+    width: clamp(58px, 4.8vw, 72px);
+    margin-bottom: 8px;
+  }
+
+  .sw-pile-label {
+    font-size: 9.5px;
+    padding: 1px 6px;
+    bottom: -7px;
+  }
+
+  .hub-hand-fan.sw-hand-fan {
+    --hf-lift-y: -30px;
+    --hf-hover-scale: 1.24;
+    --hf-selected-y: -32px;
+    --hf-selected-scale: 1.24;
+    min-height: clamp(122px, 16.5vh, 156px);
+    padding: 6px 16px 10px;
+  }
+
+  .hub-hand-fan.sw-hand-fan.is-empty {
+    min-height: 76px;
+  }
+
+  .sw-hand-fan .sw-fan-slot {
+    width: clamp(86px, 7.2vw, 110px);
+  }
+
+  .sw-hand-fan .sw-fan-slot.is-ship {
+    width: clamp(126px, 10vw, 152px);
+  }
+}
+
+/* Shorter desktop laptop screens (e.g. 1280x800, 1366x768) */
+@media (min-width: 1024px) and (min-height: 700px) and (max-height: 850px) {
+  .sw-galaxy-slot > .sw-card.sw-card-has-img {
+    max-width: clamp(104px, 10vw, 118px);
+  }
+
+  .sw-card.sw-card-has-img.sw-card-play {
+    width: 74px;
+    min-width: 72px;
+  }
+
+  .hub-hand-fan.sw-hand-fan {
+    min-height: 112px;
+    padding: 4px 14px 8px;
+  }
+
+  .sw-hand-fan .sw-fan-slot {
+    width: 82px;
+  }
+
+  .sw-hand-fan .sw-fan-slot.is-ship {
+    width: 118px;
+  }
+
+  .sw-pile-stack {
+    width: 56px;
+    margin-bottom: 6px;
+  }
+}
+
+/* Narrow desktop / tablet fallback for opponent piles */
+@media (max-width: 1023px) {
+  .sw-zone-opponent .sw-zone-row {
+    grid-template-columns: 1fr;
+  }
+  .sw-opp-piles {
+    border-left: none;
+    border-top: 1px solid rgba(148, 179, 209, 0.16);
+    padding-left: 0;
+    padding-top: 8px;
+    justify-content: flex-start;
+  }
+}

@@ -6,6 +6,7 @@ import {
   canEvacuate,
   canUndoCommand,
   CARD_DEFS,
+  chooseReconCard,
   createHothGame,
   deployUnit,
   discardRidgeCard,
@@ -19,6 +20,7 @@ import {
   lockOrders,
   moveUnit,
   passForAttrition,
+  playCampaign,
   playCommand,
   reachableHexes,
   rematch,
@@ -1162,6 +1164,207 @@ describe('Battle of Hoth', () => {
     if (!moved.ok) return;
     expect(canUndoCommand(moved.state)).toBe(false);
     expect(undoCommand(moved.state).ok).toBe(false);
+  });
+
+  it('heals every damaged infantry unit with Assistance, orders one of them, and reverts on undo', () => {
+    const state = fresh('scout-mission', 12);
+    state.players[0].hand = ['rebel:assistance:0'];
+    state.units = [
+      { id: 'inf1', side: 'rebel', kind: 'echo', col: 1, row: 5, figures: 1, medalValue: 1 },
+      { id: 'inf2', side: 'rebel', kind: 'echo', col: 4, row: 5, figures: 2, medalValue: 1 },
+      { id: 'infFull', side: 'rebel', kind: 'echo', col: 6, row: 5, figures: 3, medalValue: 1 },
+      { id: 'vehDamaged', side: 'rebel', kind: 'speeder', col: 2, row: 5, figures: 1, medalValue: 1 },
+      { id: 'emp1', side: 'empire', kind: 'snowtrooper', col: 4, row: 2, figures: 4, medalValue: 1 },
+    ];
+
+    const played = playCommand(state, 'rebel:assistance:0');
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+
+    // Both damaged infantry units gained +1 miniature; full-strength infantry & damaged vehicle untouched
+    expect(played.state.units.find((u) => u.id === 'inf1')?.figures).toBe(2);
+    expect(played.state.units.find((u) => u.id === 'inf2')?.figures).toBe(3);
+    expect(played.state.units.find((u) => u.id === 'infFull')?.figures).toBe(3);
+    expect(played.state.units.find((u) => u.id === 'vehDamaged')?.figures).toBe(1);
+    expect(played.state.assistedUnitIds.sort()).toEqual(['inf1', 'inf2']);
+
+    // Only one of the reinforced infantry units may be ordered
+    expect(toggleOrder(played.state, 'infFull').ok).toBe(false);
+    expect(toggleOrder(played.state, 'vehDamaged').ok).toBe(false);
+    const ordered = toggleOrder(played.state, 'inf1');
+    expect(ordered.ok).toBe(true);
+    if (!ordered.ok) return;
+    expect(toggleOrder(ordered.state, 'inf2').ok).toBe(false);
+
+    // Undo cleanly reverts all reinforced miniatures back to pre-play strength
+    const undone = undoCommand(ordered.state);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) return;
+    expect(undone.state.units.find((u) => u.id === 'inf1')?.figures).toBe(1);
+    expect(undone.state.units.find((u) => u.id === 'inf2')?.figures).toBe(2);
+    expect(undone.state.assistedUnitIds).toEqual([]);
+  });
+
+  it('ignores close combat terrain protections with Search and Destroy and Rout', () => {
+    // Search and Destroy: snowtrooper (3 base dice at range 1) vs echo in rocks (-1 normally -> 2 dice, ignored -> 3 dice)
+    const sdState = battleReady({
+      attackerId: 'snow',
+      terrain: { '4,5': 'rocks' },
+      dice: ['infantry', 'infantry', 'infantry'],
+      units: [
+        { id: 'snow', side: 'empire', kind: 'snowtrooper', col: 4, row: 4, figures: 4, medalValue: 1 },
+        { id: 'echo', side: 'rebel', kind: 'echo', col: 4, row: 5, figures: 3, medalValue: 1 },
+      ],
+    });
+    sdState.active = 1;
+    sdState.pendingCardId = 'empire:search-and-destroy:0';
+    const sdHit = attackUnit(sdState, 'snow', 'echo');
+    expect(sdHit.ok).toBe(true);
+    if (!sdHit.ok) return;
+    expect(sdHit.state.lastRoll?.faces).toHaveLength(3);
+    expect(sdHit.state.lastRoll?.hits).toBe(3);
+
+    // Rout: ignores target rocks terrain protection (-1 die) at range 2 (snowtrooper 2 base dice -> stays 2 instead of 1)
+    const routState = battleReady({
+      attackerId: 'snow',
+      terrain: { '4,5': 'rocks' },
+      dice: ['infantry', 'infantry'],
+      units: [
+        { id: 'snow', side: 'empire', kind: 'snowtrooper', col: 4, row: 3, figures: 4, medalValue: 1 },
+        { id: 'echo', side: 'rebel', kind: 'echo', col: 4, row: 5, figures: 3, medalValue: 1 },
+      ],
+    });
+    routState.active = 1;
+    routState.players[1].campaign = ['empire:rout:0'];
+    const armed = playCampaign(routState, 'empire:rout:0');
+    expect(armed.ok).toBe(true);
+    if (!armed.ok) return;
+    const routHit = attackUnit(armed.state, 'snow', 'echo');
+    expect(routHit.ok).toBe(true);
+    if (!routHit.ok) return;
+    expect(routHit.state.lastRoll?.faces).toHaveLength(2);
+    expect(routHit.state.routArmed).toBe(false);
+  });
+
+  it('lets Speeder Assault move before attacking and relocate 1 hex after attacking', () => {
+    const state = fresh('scout-mission', 15);
+    state.players[0].hand = ['rebel:speeder-assault:0'];
+    state.terrain = {};
+    state.units = [
+      { id: 'spd', side: 'rebel', kind: 'speeder', col: 4, row: 6, figures: 3, medalValue: 1 },
+      { id: 'emp', side: 'empire', kind: 'snowtrooper', col: 4, row: 3, figures: 4, medalValue: 1 },
+    ];
+    state.diceQueue = ['infantry', 'miss', 'miss', 'miss'];
+
+    const played = playCommand(state, 'rebel:speeder-assault:0');
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const picked = toggleOrder(played.state, 'spd');
+    expect(picked.ok).toBe(true);
+    if (!picked.ok) return;
+    const locked = lockOrders(picked.state);
+    expect(locked.ok).toBe(true);
+    if (!locked.ok) return;
+    // Speeder Assault must enter move phase (not skip movement!)
+    expect(locked.state.phase).toBe('move');
+    const moved = moveUnit(locked.state, 'spd', 4, 4);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    const toBattle = lockMovement(moved.state);
+    expect(toBattle.ok).toBe(true);
+    if (!toBattle.ok) return;
+    const fired = attackUnit(toBattle.state, 'spd', 'emp');
+    expect(fired.ok).toBe(true);
+    if (!fired.ok) return;
+    const toRelocate = endTurn(fired.state);
+    expect(toRelocate.ok).toBe(true);
+    if (!toRelocate.ok) return;
+    expect(toRelocate.state.phase).toBe('relocate');
+    const shifted = moveUnit(toRelocate.state, 'spd', 4, 5);
+    expect(shifted.ok).toBe(true);
+  });
+
+  it('draws 2 and keeps 1 card at the end of a Recon turn', () => {
+    const state = fresh('scout-mission', 21);
+    state.players[0].hand = ['rebel:recon-left:0'];
+    state.players[0].deck = ['rebel:direct-hq:0', 'rebel:assault-center:0'];
+    state.players[0].discard = [];
+    const flankUnit = state.units.find((u) => u.side === 'rebel' && sectionsOf(u.col, u.row).includes('left'))!;
+    const played = playCommand(state, 'rebel:recon-left:0');
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    const ordered = toggleOrder(played.state, flankUnit.id);
+    expect(ordered.ok).toBe(true);
+    if (!ordered.ok) return;
+    const locked = lockOrders(ordered.state);
+    expect(locked.ok).toBe(true);
+    if (!locked.ok) return;
+    const toBattle = lockMovement(locked.state);
+    expect(toBattle.ok).toBe(true);
+    if (!toBattle.ok) return;
+    const ended = endTurn(toBattle.state);
+    expect(ended.ok).toBe(true);
+    if (!ended.ok) return;
+    expect(ended.state.phase).toBe('pick-recon');
+    expect(ended.state.reconChoices).toHaveLength(2);
+
+    const keepUid = ended.state.reconChoices[0]!;
+    const dropUid = ended.state.reconChoices[1]!;
+    const kept = chooseReconCard(ended.state, keepUid);
+    expect(kept.ok).toBe(true);
+    if (!kept.ok) return;
+    expect(kept.state.players[0].hand).toContain(keepUid);
+    expect(kept.state.players[0].discard).toContain(dropUid);
+    expect(kept.state.active).toBe(1);
+    expect(kept.state.phase).toBe('play');
+  });
+
+  it('adds +1 close combat die for Combat Expertise and hits without extra retreats on Final Assault', () => {
+    const ceState = battleReady({
+      attackerId: 'echo',
+      dice: ['infantry', 'infantry', 'infantry', 'infantry'],
+      units: [
+        { id: 'echo', side: 'rebel', kind: 'echo', col: 4, row: 5, figures: 3, medalValue: 1 },
+        { id: 'snow', side: 'empire', kind: 'snowtrooper', col: 4, row: 4, figures: 4, medalValue: 1 },
+      ],
+    });
+    ceState.players[0].campaign = ['rebel:combat-experience:0'];
+    const armed = playCampaign(ceState, 'rebel:combat-experience:0');
+    expect(armed.ok).toBe(true);
+    if (!armed.ok) return;
+    const attacked = attackUnit(armed.state, 'echo', 'snow');
+    expect(attacked.ok).toBe(true);
+    if (!attacked.ok) return;
+    expect(attacked.state.lastRoll?.faces).toHaveLength(4);
+
+    // Final Assault scores hits on matching symbol or blast only (retreat faces do not retreat again)
+    const faState = battleReady({
+      attackerId: 'snow',
+      dice: ['retreat', 'infantry'],
+      units: [
+        { id: 'snow', side: 'empire', kind: 'snowtrooper', col: 4, row: 3, figures: 4, medalValue: 1 },
+        { id: 'echo', side: 'rebel', kind: 'echo', col: 4, row: 5, figures: 3, medalValue: 1 },
+      ],
+    });
+    faState.active = 1;
+    faState.players[1].campaign = ['empire:final-assault:0'];
+    faState.lastRoll = {
+      rollId: 1,
+      attackerId: 'snow',
+      targetId: 'echo',
+      attackerName: 'Snowtroopers',
+      targetName: 'Echo Troopers',
+      faces: ['retreat'],
+      hits: 0,
+      retreats: 1,
+      eliminated: false,
+    };
+    const fa = playCampaign(faState, 'empire:final-assault:0');
+    expect(fa.ok).toBe(true);
+    if (!fa.ok) return;
+    expect(fa.state.lastRoll?.hits).toBe(1);
+    expect(fa.state.lastRoll?.retreats).toBe(0);
+    expect(fa.state.units.find((u) => u.id === 'echo')?.row).toBe(5);
   });
 });
 

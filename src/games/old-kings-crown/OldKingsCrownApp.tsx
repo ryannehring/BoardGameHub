@@ -26,6 +26,11 @@ import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { chooseAiAction } from './ai';
 import {
   ALL_KINGDOM_CARDS,
@@ -228,6 +233,29 @@ function phaseLabel(state: OkcState): string {
   }
 }
 
+const OKC_SETUP_WAVES: readonly SetupWave[] = [
+  {
+    id: 'board',
+    label: 'Unfolding the Realm Map (3 Regions & 6 Locations)…',
+    delayMs: 0,
+  },
+  {
+    id: 'sites',
+    label: 'Stocking Sites of Power, Kingdom Deck & Great Road…',
+    delayMs: 440,
+  },
+  {
+    id: 'factions',
+    label: 'Raising Faction HQs & Influence Tracks…',
+    delayMs: 960,
+  },
+  {
+    id: 'hand',
+    label: 'Dealing Opening Faction Hand…',
+    delayMs: 1520,
+  },
+];
+
 export const OldKingsCrownApp: React.FC<GameAppProps> = ({
   onBackHome,
   initialRoomCode = null,
@@ -262,6 +290,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
   ]);
 
   const [gameState, setGameState] = useState<OkcState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [viewedPlayerId, setViewedPlayerId] = useState<string>('p1');
   const [inspectTarget, setInspectTarget] = useState<InspectTarget | null>(null);
   const [showCatalogModal, setShowCatalogModal] = useState<boolean>(false);
@@ -368,9 +397,43 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     setClashOrderDraft([]);
   }, [gameState?.phase, gameState?.activePlayerId, currentHumanPerspective?.id]);
 
-  // Automated AI Turn Loop (runs on host in LAN, or locally offline)
+  // Staged tabletop setup waves: Realm Map -> Sites & Great Road -> Faction HQs -> Opening Hand
+  const setupAnim = useSetupChoreography({
+    matchKey: gameState ? `${gameState.seed}-${setupRunSeq}` : null,
+    waves: OKC_SETUP_WAVES,
+    enabled: Boolean(
+      gameState && gameState.round === 1 && gameState.phase !== 'game_over',
+    ),
+    settleDurationMs: 560,
+  });
+
+  // Escape / Space skips staged setup choreography (unless typing in a form field)
   useEffect(() => {
-    if (!gameState || gameState.phase === 'game_over') return;
+    if (!setupAnim.isAnimating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== ' ') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setupAnim.skip();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
+
+  // Automated AI Turn Loop (runs on host in LAN, or locally offline; pauses during setup waves)
+  useEffect(() => {
+    if (!gameState || gameState.phase === 'game_over' || setupAnim.isAnimating) {
+      return;
+    }
     if (
       lan.roomId &&
       lan.lobby &&
@@ -384,7 +447,14 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
       dispatchAction(aiAct);
     }, 360);
     return () => window.clearTimeout(timer);
-  }, [gameState, dispatchAction, lan.roomId, lan.lobby, lan.clientId]);
+  }, [
+    gameState,
+    dispatchAction,
+    lan.roomId,
+    lan.lobby,
+    lan.clientId,
+    setupAnim.isAnimating,
+  ]);
 
   const startLocalOrAiMatch = useCallback(() => {
     const activeSeats = seats.slice(0, playerCount).map((s, idx) => ({
@@ -403,6 +473,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
       wildKingdomCount,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setPrivacyShieldDismissedFor(null);
     setGameState(next);
   }, [seats, playerCount, setupMode, maxRounds, wildKingdomCount, seedInput]);
@@ -446,6 +517,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
       wildKingdomCount,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     lan.startGame(created, seatOwnersMap);
   }, [lan, maxRounds, wildKingdomCount, seedInput]);
 
@@ -986,17 +1058,18 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
       : null;
 
   const isMyTurn =
-    (gameState.phase === 'spring_bids' && !me.bidCard && !me.bidResolved) ||
-    (gameState.phase === 'spring_region_cards' &&
-      !me.passedStep &&
-      !REGION_IDS.some((r) =>
-        gameState.regionCards[r].some(
-          (rc) => rc.ownerId === me.id && !rc.revealed,
-        ),
-      )) ||
-    (gameState.phase !== 'spring_bids' &&
-      gameState.phase !== 'spring_region_cards' &&
-      gameState.activePlayerId === me.id);
+    !setupAnim.isAnimating &&
+    ((gameState.phase === 'spring_bids' && !me.bidCard && !me.bidResolved) ||
+      (gameState.phase === 'spring_region_cards' &&
+        !me.passedStep &&
+        !REGION_IDS.some((r) =>
+          gameState.regionCards[r].some(
+            (rc) => rc.ownerId === me.id && !rc.revealed,
+          ),
+        )) ||
+      (gameState.phase !== 'spring_bids' &&
+        gameState.phase !== 'spring_region_cards' &&
+        gameState.activePlayerId === me.id));
 
   const handleQuickAssignRegions = () => {
     const sorted = [...me.hand].sort(
@@ -1011,6 +1084,8 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
 
   return (
     <div className="okc-root">
+      <SetupStageToast setup={setupAnim} />
+
       {/* Top Bar */}
       <div className="okc-topbar">
         <div className="okc-brand">
@@ -1023,7 +1098,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         </div>
 
         {/* Order Track & Scoreboard */}
-        <div className="okc-scoreboard">
+        <div className={`okc-scoreboard ${setupAnim.waveClass('factions', 'slide')}`}>
           {gameState.orderTrack.map((pid, orderIdx) => {
             const p = gameState.players.find((x) => x.id === pid)!;
             const fInfo = FACTIONS[p.faction];
@@ -1031,8 +1106,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             return (
               <div
                 key={p.id}
-                className={`okc-score-chip ${isActive ? 'active' : ''}`}
-                style={{ borderColor: fInfo.color }}
+                className={`okc-score-chip ${isActive ? 'active' : ''} ${setupAnim.waveClass('factions', 'drop')}`}
+                style={{
+                  borderColor: fInfo.color,
+                  ...setupAnim.itemStyle('factions', orderIdx, 70),
+                }}
                 onClick={() => setViewedPlayerId(p.id)}
                 title={`Click to inspect ${p.name}’s Player Board & Site of Power`}
               >
@@ -1383,7 +1461,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         {/* LEFT COLUMN: Great Road, Revealed Bids, Councils & Chronicle */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Great Road */}
-          <div className="okc-panel">
+          <div className={`okc-panel ${setupAnim.waveClass('sites', 'slide')}`}>
             <div className="okc-panel-header">
               <span className="okc-panel-title">
                 <Compass size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
@@ -1485,10 +1563,14 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   { slot: 1 as const, id: gameState.greatRoad[1], label: 'Road II' },
                   { slot: 2 as const, id: gameState.greatRoad[2], label: 'Road III' },
                 ] as const
-              ).map(({ slot, id, label }) => {
+              ).map(({ slot, id, label }, roadIdx) => {
                 if (!id) {
                   return (
-                    <div key={String(slot)} className="okc-road-card">
+                    <div
+                      key={String(slot)}
+                      className={`okc-road-card ${setupAnim.waveClass('sites', 'deal')}`}
+                      style={setupAnim.itemStyle('sites', roadIdx, 75)}
+                    >
                       <span style={{ fontSize: '0.72rem', opacity: 0.55 }}>
                         {label} — Empty
                       </span>
@@ -1499,7 +1581,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 const canTake =
                   gameState.phase === 'spring_resolve_bids' && isMyTurn;
                 return (
-                  <div key={String(slot)} className="okc-road-card">
+                  <div
+                    key={String(slot)}
+                    className={`okc-road-card ${setupAnim.waveClass('sites', 'deal')}`}
+                    style={setupAnim.itemStyle('sites', roadIdx, 75)}
+                  >
                     <div
                       style={{
                         display: 'flex',
@@ -1603,7 +1689,10 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* Three Councils */}
-          <div className="okc-panel">
+          <div
+            className={`okc-panel ${setupAnim.waveClass('sites', 'slide')}`}
+            style={setupAnim.itemStyle('sites', 1, 90)}
+          >
             <div className="okc-panel-header">
               <span className="okc-panel-title">
                 <Gavel size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
@@ -1793,8 +1882,8 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         </div>
 
         {/* CENTER COLUMN: The 3 Regions & 6 Locations Kingdom Map */}
-        <div className="okc-map-board">
-          {REGIONS.map((reg) => {
+        <div className={`okc-map-board ${setupAnim.waveClass('board', 'slide')}`}>
+          {REGIONS.map((reg, regIdx) => {
             const clashIdx = gameState.clashOrder
               ? gameState.clashOrder.indexOf(reg.id)
               : clashOrderDraft.indexOf(reg.id);
@@ -1815,7 +1904,8 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             return (
               <div
                 key={reg.id}
-                className={`okc-region-box ${isCurrentClash ? 'active-clash' : ''}`}
+                className={`okc-region-box ${isCurrentClash ? 'active-clash' : ''} ${setupAnim.waveClass('board', 'drop')}`}
+                style={setupAnim.itemStyle('board', regIdx, 95)}
                 onClick={() => {
                   if (
                     gameState.phase === 'summer_clash_order' &&
@@ -2368,6 +2458,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         {/* RIGHT COLUMN: Viewed Player Board, Occupied Kingdom Cards, Tactics & Site of Power */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="okc-panel">
+            <div className={setupAnim.waveClass('factions', 'slide')}>
             <div className="okc-panel-header">
               <span className="okc-panel-title">
                 {FACTIONS[viewedPlayer.faction].name} — {viewedPlayer.name}
@@ -2665,8 +2756,10 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 );
               })}
             </div>
+            </div>
 
             {/* Site of Power Shop */}
+            <div className={setupAnim.waveClass('sites', 'slide')}>
             <div
               style={{
                 fontSize: '0.74rem',
@@ -2678,7 +2771,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
               SITE OF POWER (SPEND 🔑 LORE)
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              {viewedPlayer.siteOfPowerCards.map((cid) => {
+              {viewedPlayer.siteOfPowerCards.map((cid, sopIdx) => {
                 const cDef = FACTION_CARDS[cid];
                 const canBuy =
                   isMyTurn &&
@@ -2688,6 +2781,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 return (
                   <div
                     key={cid}
+                    className={setupAnim.waveClass('sites', 'deal')}
                     style={{
                       padding: 4,
                       borderRadius: 8,
@@ -2698,6 +2792,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       flexDirection: 'column',
                       alignItems: 'center',
                       gap: 3,
+                      ...setupAnim.itemStyle('sites', sopIdx, 70),
                     }}
                   >
                     <FactionCardArt
@@ -2739,7 +2834,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 );
               })}
 
-              {viewedPlayer.siteOfPowerHqs.map((hid) => {
+              {viewedPlayer.siteOfPowerHqs.map((hid, hqIdx) => {
                 const hDef = HQ_CARDS[hid];
                 const canBuy =
                   viewedPlayer.id === me.id &&
@@ -2748,6 +2843,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 return (
                   <div
                     key={hid}
+                    className={setupAnim.waveClass('sites', 'deal')}
                     style={{
                       padding: 4,
                       borderRadius: 8,
@@ -2758,6 +2854,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       flexDirection: 'column',
                       alignItems: 'center',
                       gap: 3,
+                      ...setupAnim.itemStyle(
+                        'sites',
+                        viewedPlayer.siteOfPowerCards.length + hqIdx,
+                        70,
+                      ),
                     }}
                   >
                     <HqCardArt
@@ -2797,6 +2898,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   </div>
                 );
               })}
+            </div>
             </div>
           </div>
         </div>
@@ -3030,7 +3132,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
               {/* Flanking Deck + Fanned Hand + Discard/Lost Stacks */}
               <div className="okc-hand-dock">
                 {/* Left Flank: Draw Deck Stack */}
-                <div className="okc-pile-group">
+                <div className={`okc-pile-group ${setupAnim.waveClass('factions', 'slide')}`}>
                   <button
                     type="button"
                     className={`okc-pile-stack ${
@@ -3082,6 +3184,8 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       getCardLore(gameState, me, card),
                     )
                   }
+                  getSlotClassName={() => setupAnim.waveClass('hand', 'deal')}
+                  getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 70)}
                   getCardClassName={(card) => {
                     const assignedRegion = REGION_IDS.find(
                       (r) => regionDraft[r] === card.uid,

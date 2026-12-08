@@ -30,6 +30,11 @@ import { resolveGameSeed } from '../../hub/random';
 import { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   buyBlackMarketTile,
   canEndPlayerTurn,
   circularDieDistance,
@@ -104,12 +109,20 @@ interface PendingStorageWarn {
 
 const GAME_ID = 'castles-of-burgundy';
 
+const COB_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Unfolding Central Board & Estate Hex Grid…', delayMs: 0 },
+  { id: 'depots', label: 'Stocking Numbered Depots & Black Market…', delayMs: 360 },
+  { id: 'estates', label: 'Preparing Player Estates & Storage…', delayMs: 920 },
+  { id: 'dice', label: 'Setting Turn Order, Dice & Round Controls…', delayMs: 1500 },
+];
+
 export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
 }) => {
   // === ALL HOOKS AT TOP (NEVER AFTER EARLY RETURNS) ===
   const [gameState, setGameState] = useState<CobGameState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [setupMode, setSetupMode] = useState<'ai' | 'local' | 'lan'>(
     initialRoomCode ? 'lan' : 'ai'
   );
@@ -193,9 +206,39 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     };
   }, [gameState, lan.phase]);
 
-  // Close modals on Escape
+  // Staged tabletop setup waves: Central Board & Estate Hex Grid -> Depots & Black Market -> Estates & Storage -> Turn Order, Dice & Controls
+  const setupAnim = useSetupChoreography({
+    matchKey:
+      gameState && lan.phase !== 'lobby'
+        ? `${gameState.seed}-${setupRunSeq}`
+        : null,
+    waves: COB_SETUP_WAVES,
+    enabled: Boolean(
+      gameState &&
+        lan.phase !== 'lobby' &&
+        gameState.phaseIndex === 0 &&
+        gameState.roundInPhase === 1 &&
+        !gameState.gameOver
+    ),
+    settleDurationMs: 560,
+  });
+
+  // Escape/Space skips setup animation; Escape closes modals
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      if (!isEditable && setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         setStorageFullWarn(null);
         setInspectorTarget(null);
@@ -204,7 +247,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
 
   // Clear pre-grab warning if active player/turn changes
   useEffect(() => {
@@ -224,6 +267,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       setRoundAnim(null);
       return;
     }
+    // Wait for staged tabletop setup waves to finish before rolling the opening White Die
+    if (setupAnim.isAnimating) return;
     if (lastAnimatedRoundKeyRef.current === currentRoundKey) return;
     lastAnimatedRoundKeyRef.current = currentRoundKey;
 
@@ -310,11 +355,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       if (rafId1 !== null) cancelAnimationFrame(rafId1);
       if (rafId2 !== null) cancelAnimationFrame(rafId2);
     };
-  }, [currentRoundKey, gameState?.gameOver]);
+  }, [currentRoundKey, gameState?.gameOver, setupAnim.isAnimating]);
 
-  // Auto-run AI steps smoothly (wait briefly while the round-start die roll & goods flight plays)
+  // Auto-run AI steps smoothly (wait while setup waves or round-start die roll & goods flight plays)
   useEffect(() => {
-    if (!gameState || gameState.gameOver || lan.roomId) return;
+    if (!gameState || gameState.gameOver || lan.roomId || setupAnim.isAnimating) return;
     if (roundAnim && roundAnim.stage !== 'landed') return;
     const pendingAi =
       gameState.pending && getPlayer(gameState, gameState.pending.playerId).isAi;
@@ -325,7 +370,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       setGameState((prev) => (prev ? runCobAiStep(prev) : prev));
     }, 520);
     return () => clearTimeout(timer);
-  }, [gameState, lan.roomId, roundAnim]);
+  }, [gameState, lan.roomId, roundAnim, setupAnim.isAnimating]);
 
   // Auto-select first unused die and sync viewed estate on turn change (local/AI mode)
   useEffect(() => {
@@ -364,6 +409,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       })),
     ];
     const fresh = createCobGame({ players, totalPhases, seed: resolveGameSeed(seedInput) });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setViewedPlayerId(fresh.players[0].id);
     setUrlParams(GAME_ID, null);
@@ -379,6 +425,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       totalPhases,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setViewedPlayerId(fresh.players[0].id);
     setUrlParams(GAME_ID, null);
@@ -404,6 +451,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     fresh.players.forEach((p, idx) => {
       owners[p.id] = lan.lobby!.members[idx].clientId;
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(fresh, owners);
   };
 
@@ -968,6 +1016,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const actingPlayer = getPlayer(gameState, actingPlayerId);
   const canControlNow =
     !gameState.gameOver &&
+    !setupAnim.isAnimating &&
     !actingPlayer.isAi &&
     !needsSeatClaim &&
     (!lan.roomId || lan.controlledPlayerId === actingPlayerId);
@@ -1101,6 +1150,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
   return (
     <div className="cob-shell">
+      <SetupStageToast setup={setupAnim} />
+
       {/* 1. CARVED WOOD TOP UTILITY BAR */}
       <header className="cob-wood-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1222,7 +1273,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   : canReachDepot
                   ? 'reachable'
                   : ''
-              }`}
+              } ${setupAnim.waveClass('depots', 'drop')}`}
+              style={setupAnim.itemStyle('depots', num - 1, 70)}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1523,7 +1575,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         {/* LEFT COLUMN: DUCHIES & TURN ORDER + BLACK MARKET */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* Player Cards with DIGIDICED Mini 37-Hex Estate Previews */}
-          <div className="cob-parchment-panel" style={{ padding: 9 }}>
+          <div
+            className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'slide')}`}
+            style={{ padding: 9, ...setupAnim.itemStyle('dice', 0, 90) }}
+          >
             <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.07em', marginBottom: 6 }}>
               DUCHIES &amp; TURN ORDER (Click to Inspect)
             </div>
@@ -1613,10 +1668,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* TORN-PARCHMENT BLACK MARKET MAT */}
           <div
-            className="cob-parchment-panel"
+            className={`cob-parchment-panel ${setupAnim.waveClass('depots', 'drop')}`}
             style={{
               padding: 9,
               borderColor: canBuyBlackMarket ? '#8c1b27' : '#9c7444',
+              ...setupAnim.itemStyle('depots', 6, 70),
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -1710,7 +1766,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* VERTICAL PHASE A-E RIBBON + UPCOMING PHASE GOODS */}
-          <div className="cob-parchment-panel" style={{ padding: 9 }}>
+          <div
+            className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'slide')}`}
+            style={{ padding: 9, ...setupAnim.itemStyle('dice', 1, 90) }}
+          >
             <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em', marginBottom: 6 }}>
               PHASE TRACK &amp; UPCOMING GOODS
             </div>
@@ -1759,6 +1818,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
         {/* CENTER STAGE: GRAND FULL-HEIGHT CIRCULAR ESTATE BOARD */}
         <div
+          className={setupAnim.waveClass('board', 'slide')}
           style={{
             width: '100%',
             display: 'flex',
@@ -1783,13 +1843,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           {/* TOP RIGHT: ACTIVE PLAYER'S DICE TRAY + WORKER / END TURN CONTROLS */}
           <div
-            className="cob-parchment-panel"
+            className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'drop')}`}
             style={{
               padding: '9px 11px',
               borderColor: canControlNow ? '#8c1b27' : '#9c7444',
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
+              ...setupAnim.itemStyle('dice', 2, 90),
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -1894,12 +1955,13 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* RIGHT: 3 HEX TILE STORAGE COASTERS */}
           <div
-            className="cob-parchment-panel"
+            className={`cob-parchment-panel ${setupAnim.waveClass('estates', 'slide')}`}
             style={{
               padding: '8px 10px',
               display: 'flex',
               flexDirection: 'column',
               gap: 6,
+              ...setupAnim.itemStyle('estates', 0, 85),
             }}
           >
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 }}>
@@ -1992,7 +2054,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* GOODS STORAGE (3 SLOTS) */}
-          <div className="cob-parchment-panel" style={{ padding: 9 }}>
+          <div
+            className={`cob-parchment-panel ${setupAnim.waveClass('estates', 'slide')}`}
+            style={{ padding: 9, ...setupAnim.itemStyle('estates', 1, 85) }}
+          >
             <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
               {displayedPlayer.name.toUpperCase()}&apos;S GOODS ({displayedPlayer.goodsStorage.length}/3) — Click to Sell
             </div>
@@ -2112,7 +2177,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* Unlocked Knowledge Passives */}
-          <div className="cob-parchment-panel" style={{ padding: 9 }}>
+          <div
+            className={`cob-parchment-panel ${setupAnim.waveClass('estates', 'slide')}`}
+            style={{ padding: 9, ...setupAnim.itemStyle('estates', 2, 85) }}
+          >
             <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
               {displayedPlayer.name.toUpperCase()}&apos;S KNOWLEDGE ({activePassives.length})
             </div>

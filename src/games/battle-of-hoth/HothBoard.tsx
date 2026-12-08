@@ -68,6 +68,9 @@ export interface HothBoardProps {
   inspectedHexKey?: string | null;
   /** Synced with the Combat Dice Tray as each die highlights its effect */
   activeRollPulse?: { key: string; outcome: 'hit' | 'retreat' | 'miss' | 'rolling' } | null;
+  /** Optional staged tabletop setup wave class & per-unit stagger style for Layer 3 forces/structures */
+  unitsWaveClass?: string;
+  unitsItemStyle?: (index: number) => React.CSSProperties | undefined;
   onHoverHex: (key: string | null) => void;
   onHex: (col: number, row: number) => void;
 }
@@ -78,6 +81,8 @@ export const HothBoard: React.FC<HothBoardProps> = ({
   hoveredHexKey,
   inspectedHexKey,
   activeRollPulse,
+  unitsWaveClass,
+  unitsItemStyle,
   onHoverHex,
   onHex,
 }) => {
@@ -86,7 +91,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
     if ((state.phase === 'move' || state.phase === 'relocate') && selectedId) {
       const alreadyMoved =
         state.phase === 'relocate'
-          ? state.relocatedIds.includes(selectedId)
+          ? state.relocatedIds.includes(selectedId) || !state.attacked.includes(selectedId)
           : Boolean(state.moved[selectedId]);
       if (!alreadyMoved) {
         for (const hex of reachableHexes(state, selectedId)) {
@@ -122,11 +127,13 @@ export const HothBoard: React.FC<HothBoardProps> = ({
       return map;
     }
     if (state.aim === 'desperate') {
+      const requireOrdered = state.phase === 'move' || state.phase === 'battle';
       for (const u of state.units) {
         if (
           u.figures === 1 &&
           u.side === activeSide &&
-          UNIT_STATS[u.kind].unitClass === 'infantry'
+          UNIT_STATS[u.kind].unitClass === 'infantry' &&
+          (!requireOrdered || state.orderedIds.includes(u.id))
         ) {
           map.set(u.id, 'ready');
         }
@@ -184,7 +191,11 @@ export const HothBoard: React.FC<HothBoardProps> = ({
       for (const id of state.orderedIds) {
         const u = state.units.find((item) => item.id === id && item.figures > 0);
         if (!u) continue;
-        if (!state.relocatedIds.includes(id) && reachableHexes(state, id).length > 0) {
+        if (
+          state.attacked.includes(id) &&
+          !state.relocatedIds.includes(id) &&
+          reachableHexes(state, id).length > 0
+        ) {
           map.set(id, 'ready');
         } else {
           map.set(id, 'exhausted');
@@ -482,25 +493,39 @@ export const HothBoard: React.FC<HothBoardProps> = ({
       </g>
 
       {/* LAYER 3: STRUCTURES, OFFICER TOKENS & TABLETOP MINIATURES */}
-      {cells.map(({ col, row }) => {
-        const { x, y } = hexCenter(state, col, row);
-        const key = hexKey(col, row);
-        const unit = state.units.find((item) => item.col === col && item.row === row && item.figures > 0);
-        const structure = state.structures.find((item) => item.alive && item.col === col && item.row === row);
-        const officerHere = state.officer?.col === col && state.officer?.row === row;
-        if (!unit && !structure && !officerHere) return null;
-        const ordered = Boolean(unit && state.orderedIds.includes(unit.id));
-        const selected = unit?.id === selectedId;
-        const shot = Boolean((unit && targets.has(unit.id)) || (structure && targets.has(structure.id)));
+      {(() => {
+        let pieceIdx = 0;
+        return cells.map(({ col, row }) => {
+          const { x, y } = hexCenter(state, col, row);
+          const key = hexKey(col, row);
+          const unit = state.units.find((item) => item.col === col && item.row === row && item.figures > 0);
+          const structure = state.structures.find((item) => item.alive && item.col === col && item.row === row);
+          const officerHere = state.officer?.col === col && state.officer?.row === row;
+          if (!unit && !structure && !officerHere) return null;
+          const myPieceIdx = pieceIdx;
+          pieceIdx += 1;
+          const ordered = Boolean(unit && state.orderedIds.includes(unit.id));
+          const selected = unit?.id === selectedId;
+          const shot = Boolean((unit && targets.has(unit.id)) || (structure && targets.has(structure.id)));
 
-        return (
-          <g
-            key={`pieces_${key}`}
-            onClick={() => onHex(col, row)}
-            onMouseEnter={() => onHoverHex(key)}
-            onMouseLeave={() => onHoverHex(null)}
-            style={{ cursor: 'pointer' }}
-          >
+          return (
+            <g
+              key={`pieces_${key}`}
+              className={unitsWaveClass || undefined}
+              onClick={() => onHex(col, row)}
+              onMouseEnter={() => onHoverHex(key)}
+              onMouseLeave={() => onHoverHex(null)}
+              style={
+                unitsWaveClass
+                  ? {
+                      cursor: 'pointer',
+                      transformBox: 'fill-box',
+                      transformOrigin: 'center',
+                      ...unitsItemStyle?.(myPieceIdx),
+                    }
+                  : { cursor: 'pointer' }
+              }
+            >
             {/* Official Structure Artwork (Ion Cannon / Shield Generator) */}
             {structure && (
               <g>
@@ -560,8 +585,9 @@ export const HothBoard: React.FC<HothBoardProps> = ({
               />
             )}
           </g>
-        );
-      })}
+          );
+        });
+      })()}
 
       {/* Aiming Sightlines from Selected Unit to Legal Enemy Targets */}
       {selectedCenter &&

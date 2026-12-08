@@ -168,26 +168,29 @@ function getRibbonMessage(
 export const SteamLeftRibbon: React.FC<{
   state: GameState;
   controlledPlayerId: string | null;
-}> = ({ state, controlledPlayerId }) => {
+  setupClassName?: string;
+}> = ({ state, controlledPlayerId, setupClassName }) => {
   const [collapsed, setCollapsed] = useState(false);
   const { title, text } = getRibbonMessage(state, controlledPlayerId);
   return (
     <div className="si-left-ribbon" aria-live="polite">
-      {!collapsed && (
-        <div className="si-left-ribbon-card">
-          <div className="si-left-ribbon-title">{title}</div>
-          <div>{text}</div>
-        </div>
-      )}
-      <button
-        type="button"
-        className="si-ribbon-toggle"
-        onClick={() => setCollapsed((v) => !v)}
-        title={collapsed ? 'Show turn guidance' : 'Hide turn guidance'}
-        aria-label={collapsed ? 'Show turn guidance' : 'Hide turn guidance'}
-      >
-        {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
-      </button>
+      <div className={setupClassName} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        {!collapsed && (
+          <div className="si-left-ribbon-card">
+            <div className="si-left-ribbon-title">{title}</div>
+            <div>{text}</div>
+          </div>
+        )}
+        <button
+          type="button"
+          className="si-ribbon-toggle"
+          onClick={() => setCollapsed((v) => !v)}
+          title={collapsed ? 'Show turn guidance' : 'Hide turn guidance'}
+          aria-label={collapsed ? 'Show turn guidance' : 'Hide turn guidance'}
+        >
+          {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+        </button>
+      </div>
     </div>
   );
 };
@@ -203,6 +206,7 @@ export const SteamRightFlowDock: React.FC<{
   onAdvancePowers: () => void;
   onStepInvader: () => void;
   onAutoRunInvader: () => void;
+  setupClassName?: string;
 }> = ({
   state,
   controlledPlayerId,
@@ -212,6 +216,7 @@ export const SteamRightFlowDock: React.FC<{
   onAdvancePowers,
   onStepInvader,
   onAutoRunInvader,
+  setupClassName,
 }) => {
   const activePlayer = controlledPlayerId
     ? state.players.find((p) => p.id === controlledPlayerId) ?? state.players[state.activePlayerIndex]
@@ -230,66 +235,71 @@ export const SteamRightFlowDock: React.FC<{
 
   return (
     <div className="si-right-flow-dock">
-      {canActSpirit && activePlayer && (
-        <button
-          type="button"
-          className={`si-steam-cta ${activePlayer.readyForNextPhase ? 'secondary' : 'emerald'}`}
-          disabled={Boolean(state.pending)}
-          onClick={() => onToggleReady(activePlayer.id)}
-          title="Shortcut: Space"
-        >
-          {activePlayer.readyForNextPhase
-            ? 'Cancel Ready'
-            : state.players.length > 1
-            ? `Finish (${activePlayer.name})`
-            : 'Finish Playing Cards'}
-          <kbd className="si-kbd">Space</kbd>
-        </button>
-      )}
+      <div
+        className={setupClassName}
+        style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}
+      >
+        {canActSpirit && activePlayer && (
+          <button
+            type="button"
+            className={`si-steam-cta ${activePlayer.readyForNextPhase ? 'secondary' : 'emerald'}`}
+            disabled={Boolean(state.pending)}
+            onClick={() => onToggleReady(activePlayer.id)}
+            title="Shortcut: Space"
+          >
+            {activePlayer.readyForNextPhase
+              ? 'Cancel Ready'
+              : state.players.length > 1
+              ? `Finish (${activePlayer.name})`
+              : 'Finish Playing Cards'}
+            <kbd className="si-kbd">Space</kbd>
+          </button>
+        )}
 
-      {(state.phase === 'fast_powers' || state.phase === 'slow_powers') && (
-        <button
-          type="button"
-          className="si-steam-cta"
-          disabled={Boolean(state.pending)}
-          onClick={onAdvancePowers}
-          title="Shortcut: Space"
-        >
-          Finish Using Powers <kbd className="si-kbd">Space</kbd>
-        </button>
-      )}
-
-      {invaderStep && (
-        <>
+        {(state.phase === 'fast_powers' || state.phase === 'slow_powers') && (
           <button
             type="button"
             className="si-steam-cta"
             disabled={Boolean(state.pending)}
-            onClick={onStepInvader}
+            onClick={onAdvancePowers}
             title="Shortcut: Space"
           >
-            <Play size={14} /> {invaderStep.action} <kbd className="si-kbd">Space</kbd>
+            Finish Using Powers <kbd className="si-kbd">Space</kbd>
           </button>
-          <button
-            type="button"
-            className="si-steam-cta secondary"
-            disabled={Boolean(state.pending)}
-            onClick={onAutoRunInvader}
-            title="Auto-resolve Invader steps (pauses for choices) — Shortcut: A"
-          >
-            <FastForward size={13} /> Auto Invader <kbd className="si-kbd">A</kbd>
-          </button>
-        </>
-      )}
+        )}
 
-      <button
-        type="button"
-        className="si-steam-cta secondary"
-        onClick={onToggleHand}
-        title="Show or hide your Power Cards hand — Shortcut: H"
-      >
-        <Layers size={13} /> {handOpen ? 'Hide Hand' : 'Show Hand'} <kbd className="si-kbd">H</kbd>
-      </button>
+        {invaderStep && (
+          <>
+            <button
+              type="button"
+              className="si-steam-cta"
+              disabled={Boolean(state.pending)}
+              onClick={onStepInvader}
+              title="Shortcut: Space"
+            >
+              <Play size={14} /> {invaderStep.action} <kbd className="si-kbd">Space</kbd>
+            </button>
+            <button
+              type="button"
+              className="si-steam-cta secondary"
+              disabled={Boolean(state.pending)}
+              onClick={onAutoRunInvader}
+              title="Auto-resolve Invader steps (pauses for choices) — Shortcut: A"
+            >
+              <FastForward size={13} /> Auto Invader <kbd className="si-kbd">A</kbd>
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          className="si-steam-cta secondary"
+          onClick={onToggleHand}
+          title="Show or hide your Power Cards hand — Shortcut: H"
+        >
+          <Layers size={13} /> {handOpen ? 'Hide Hand' : 'Show Hand'} <kbd className="si-kbd">H</kbd>
+        </button>
+      </div>
     </div>
   );
 };
@@ -311,6 +321,8 @@ interface SteamFlowBarProps {
   onShowHotkeys?: () => void;
   onNewGame: () => void;
   onBackHome: () => void;
+  flowClassName?: string;
+  invadersClassName?: string;
 }
 
 function FlowInvaderCard({
@@ -363,6 +375,8 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
   onShowHotkeys,
   onNewGame,
   onBackHome,
+  flowClassName,
+  invadersClassName,
 }) => {
   const menuRef = useRef<HTMLDetailsElement>(null);
   const [copiedRoom, setCopiedRoom] = useState(false);
@@ -492,7 +506,7 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
       </div>
 
       {/* Center-Left: Blight, Fear Pool, Earned Fear Cards, Terror Level */}
-      <div className="si-flow-cluster">
+      <div className={`si-flow-cluster${flowClassName ? ` ${flowClassName}` : ''}`}>
         <button
           type="button"
           className={`si-flow-tile ${state.isBlightedIsland ? 'blighted' : 'healthy'}`}
@@ -545,7 +559,10 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
       </div>
 
       {/* Center: Invader Action Track (RAVAGE | BUILD | EXPLORE) */}
-      <div className="si-flow-invaders" aria-label="Invader cards">
+      <div
+        className={`si-flow-invaders${invadersClassName ? ` ${invadersClassName}` : ''}`}
+        aria-label="Invader cards"
+      >
         <FlowInvaderCard label="Ravage" card={state.ravageCard} current={sub === 'ravage'} />
         <FlowInvaderCard label="Build" card={state.buildCard} current={sub === 'build'} />
         <FlowInvaderCard
@@ -557,7 +574,7 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
       </div>
 
       {/* Center-Right: Minor & Major Power Decks + Adversary + Chronicle/Land toggles */}
-      <div className="si-flow-cluster">
+      <div className={`si-flow-cluster${flowClassName ? ` ${flowClassName}` : ''}`}>
         <div className="si-flow-deck" title={`Minor Power Deck: ${state.minorDeck.length} remaining`}>
           <div className="si-flow-deck-img">
             <img src={workshopMediaUrl('thumbs/1714ce4e')} alt="" style={{ opacity: 0.35 }} />

@@ -35,6 +35,11 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { takeAiDrillerStep } from './ai';
 import {
   getDrillerCardDef,
@@ -102,8 +107,16 @@ const DEFAULT_SEATS: LocalSeatDraft[] = [
   { name: 'Driller 4', mechId: 'vector', isAI: true },
 ];
 
+const DRILLERS_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Excavating 6-Floor Subterranean Mine…', delayMs: 0 },
+  { id: 'mine', label: 'Sealing Barriers, Seeding Crystals & Deploying Drillers…', delayMs: 420 },
+  { id: 'stands', label: 'Setting Future Sight Card Stands & Shop Upgrades…', delayMs: 960 },
+  { id: 'hand', label: 'Dealing Opening Fuel & Action Hand…', delayMs: 1520 },
+];
+
 export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [gameState, setGameState] = useState<DrillersState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
 
   // Setup state
   const [setupMode, setSetupMode] = useState<SetupMode>(initialRoomCode ? 'lan' : 'solo');
@@ -140,6 +153,14 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   const isLan = Boolean(lan.roomId);
 
+  // Staged tabletop setup animation
+  const setupAnim = useSetupChoreography({
+    matchKey: gameState ? `${gameState.seed}-${setupRunSeq}` : null,
+    waves: DRILLERS_SETUP_WAVES,
+    enabled: Boolean(gameState && gameState.round === 1 && !gameState.finished),
+    settleDurationMs: 560,
+  });
+
   // Automatically open Shop tab when entering Surfacing
   useEffect(() => {
     if (gameState?.phase === 'surfacing') {
@@ -147,9 +168,24 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     }
   }, [gameState?.phase]);
 
-  // Escape closes modals
+  // Escape/Space skips setup animation; Escape closes modals
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         setZoomedCard(null);
         setShowRepairModal(false);
@@ -159,7 +195,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
 
   const commitMove = useCallback(
     (updater: (prev: DrillersState) => DrillersState) => {
@@ -172,14 +208,14 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     [isLan, lan]
   );
 
-  // AI / MAYDAY step timer
+  // AI / MAYDAY step timer (paused while setup choreography is running)
   const aiTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (aiTimerRef.current) {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (!gameState || gameState.finished || isLan) return;
+    if (!gameState || gameState.finished || isLan || setupAnim.isAnimating) return;
     const active = getActivePlayer(gameState);
     if (!active.isAI) return;
 
@@ -193,9 +229,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
-  }, [gameState, isLan]);
+  }, [gameState, isLan, setupAnim.isAnimating]);
 
   const startOfflineGame = () => {
+    setSetupRunSeq((n) => n + 1);
     if (setupMode === 'solo') {
       const state = createDrillersGame({
         players: [{ id: 'p1', name: soloName, mechId: soloMech, isAI: false }],
@@ -240,6 +277,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       };
     });
     const initial = createDrillersGame({ players, seed: resolveGameSeed(seedInput) });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(initial, seatOwners);
   };
 
@@ -264,12 +302,12 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   }, [gameState, isLan, lan.controlledPlayerId]);
 
   const canActNow = useMemo(() => {
-    if (!gameState || gameState.finished) return false;
+    if (!gameState || gameState.finished || setupAnim.isAnimating) return false;
     const active = getActivePlayer(gameState);
     if (active.isAI) return false;
     if (isLan) return lan.controlledPlayerId === active.id;
     return true;
-  }, [gameState, isLan, lan.controlledPlayerId]);
+  }, [gameState, isLan, lan.controlledPlayerId, setupAnim.isAnimating]);
 
   // === LAN LOBBY ===
   if (isLan && lan.phase === 'lobby' && lan.lobby) {
@@ -668,7 +706,9 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     (isOps && viewerPlayer.dronesReady > 0);
 
   // Contextual guidance prompt (Spirit Island / CoB style)
-  const guidanceText = !isMyTurn
+  const guidanceText = setupAnim.isAnimating
+    ? `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`
+    : !isMyTurn
     ? `Waiting for ${activePlayer.name} (${activePlayer.isCorpBot ? 'MAYDAY Corp Bot running automated descent…' : 'taking turn…'})`
     : isOps
     ? viewerPlayer.floor === 0
@@ -680,6 +720,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   return (
     <div className="app-shell dr-table-shell">
+      <SetupStageToast setup={setupAnim} />
       {/* === 1. RIVETED INDUSTRIAL TOP BAR === */}
       <header className="dr-industrial-topbar">
         <div className="dr-topbar-left">
@@ -804,11 +845,15 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             }
             onBreakBarrier={(floorLevel) => commitMove((s) => breakBarrier(s, floorLevel))}
             onMineMineral={(floorLevel, idx) => commitMove((s) => mineMineral(s, floorLevel, idx))}
+            setupAnim={setupAnim}
           />
         </main>
 
         {/* RIGHT TABBED RAIL (Spirit Island style focused side column) */}
-        <aside className="dr-right-rail">
+        <aside
+          className={`dr-right-rail ${setupAnim.waveClass('stands', 'slide')}`}
+          style={setupAnim.itemStyle('stands', 1, 90)}
+        >
           <div className="dr-rail-tabs" role="tablist">
             <button
               type="button"
@@ -1001,7 +1046,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       {/* === 4. TACTILE BOTTOM MECH TABLEAU DOCK (Spirit Island inspired) === */}
       <footer className="dr-tableau-dock">
         {/* LEFT COLUMN: MECH IDENTITY, FUEL GAUGE, CARGO, PROGRESS TRACK, DRONES */}
-        <section className="dr-tableau-console">
+        <section
+          className={`dr-tableau-console ${setupAnim.waveClass('stands', 'slide')}`}
+          style={setupAnim.itemStyle('stands', 2, 90)}
+        >
           <div className="dr-console-identity">
             <div className="dr-portrait-frame" style={{ borderColor: mechDef.color }}>
               <MechIllustrationSvg mechId={viewerPlayer.mechId} size={46} />
@@ -1279,7 +1327,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   {/* Left Flanking Draw Deck Stack Badge */}
                   <button
                     type="button"
-                    className={`dr-pile-stack pile-deck ${viewerPlayer.deck.length === 0 ? 'is-empty' : ''}`}
+                    className={`dr-pile-stack pile-deck ${viewerPlayer.deck.length === 0 ? 'is-empty' : ''} ${setupAnim.waveClass('stands', 'slide')}`}
+                    style={setupAnim.itemStyle('stands', 3, 80)}
                     onClick={() => {
                       if (topDeckDef) setZoomedCard(topDeckDef);
                     }}
@@ -1309,6 +1358,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     isSelected={(card) => isUpkeep && gameState.holdUids.includes(card.uid)}
                     isPlayable={isCardPlayable}
                     isDim={(card) => !isCardPlayable(card)}
+                    getSlotClassName={() => setupAnim.waveClass('hand', 'deal')}
+                    getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 75)}
                     getCardClassName={(card) => {
                       const def = getDrillerCardDef(card.defId);
                       const isHeld = isUpkeep && gameState.holdUids.includes(card.uid);
@@ -1347,7 +1398,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     type="button"
                     className={`dr-pile-stack pile-discard ${
                       viewerPlayer.discard.length + viewerPlayer.played.length === 0 ? 'is-empty' : ''
-                    }`}
+                    } ${setupAnim.waveClass('stands', 'slide')}`}
+                    style={setupAnim.itemStyle('stands', 4, 80)}
                     onClick={() => setShowPilesModal(true)}
                     title={`Discard (${viewerPlayer.discard.length}) & Played This Turn (${viewerPlayer.played.length}) — click to inspect`}
                   >
@@ -1377,7 +1429,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </div>
 
           {/* PHYSICAL FUTURE SIGHT CARD STAND */}
-          <div className="dr-future-stand">
+          <div
+            className={`dr-future-stand ${setupAnim.waveClass('stands', 'drop')}`}
+            style={setupAnim.itemStyle('stands', 0, 90)}
+          >
             <div className="dr-stand-plaque">
               <Eye size={12} /> FUTURE SIGHT · TOP OF DECK
             </div>

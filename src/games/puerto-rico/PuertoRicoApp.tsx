@@ -48,6 +48,11 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
 import { resolveGameSeed } from '../../hub/random';
 import { useRoomMoves } from '../../hub/useRoomMoves';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { AnimatedActionCard, AnimatedBattleTarget } from '../../hub/animations';
 import type { GameAppProps } from '../../hub/types';
 import {
@@ -100,6 +105,13 @@ import {
 } from './PuertoRicoHelpCard';
 import './puertoRico.css';
 
+const PR_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Charting Caribbean Harbor & Supplies…', delayMs: 0 },
+  { id: 'roles', label: 'Dealing Governor Role Cards…', delayMs: 360 },
+  { id: 'harbor', label: 'Berthing Cargo Ships, Trading House & Plantations…', delayMs: 920 },
+  { id: 'estate', label: 'Opening Building Market & Governor Estates…', delayMs: 1520 },
+];
+
 export const PuertoRicoApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
@@ -108,6 +120,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const clientId = clientIdRef.current;
 
   const [state, setState] = useState<PuertoRicoState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
@@ -149,10 +162,38 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const [storageWarehousePicks, setStorageWarehousePicks] = useState<GoodType[]>([]);
   const [storageWindrosePick, setStorageWindrosePick] = useState<GoodType | null>(null);
 
-  // Escape closes modals & drawers
+  // Staged tabletop setup waves: Caribbean Harbor & Supplies -> Role Cards -> Cargo Ships/Trading House/Plantations -> Building Market & Estates
+  const setupAnim = useSetupChoreography({
+    matchKey:
+      state && lanPhase !== 'lobby'
+        ? `${state.seed}-${setupRunSeq}`
+        : null,
+    waves: PR_SETUP_WAVES,
+    enabled: Boolean(
+      state && lanPhase !== 'lobby' && state.round === 1 && state.phase !== 'game_over'
+    ),
+    settleDurationMs: 560,
+  });
+
+  // Escape/Space skips setup animation; Escape closes modals & drawers
   useEffect(() => {
-    if (!helpTarget && !showChronicle && inspectedPlayerIdx === null) return;
+    if (!setupAnim.isAnimating && !helpTarget && !showChronicle && inspectedPlayerIdx === null) {
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      if (!isEditable && setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         if (helpTarget) {
           setHelpTarget(null);
@@ -165,7 +206,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [helpTarget, showChronicle, inspectedPlayerIdx]);
+  }, [setupAnim.isAnimating, setupAnim.skip, helpTarget, showChronicle, inspectedPlayerIdx]);
 
   const controlledPlayerIndex = useMemo<number | null>(() => {
     if (!lanRoomId || !state) return null;
@@ -293,9 +334,9 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     setStorageWindrosePick(null);
   }, [state?.captainMeta?.inStorageSubphase, state?.activePlayerIndex]);
 
-  // Automated AI Governor turns
+  // Automated AI Governor turns (paused while setup choreography is animating)
   useEffect(() => {
-    if (!state || state.phase === 'game_over') return;
+    if (!state || state.phase === 'game_over' || setupAnim.isAnimating) return;
     const actor = state.players[currentActorIndex];
     if (!actor?.isAi) return;
     // In LAN mode, only seat 0 (host) drives AI turns
@@ -305,7 +346,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
       mutateShared((s) => runAiStep(s));
     }, 640);
     return () => clearTimeout(t);
-  }, [state, currentActorIndex, lanRoomId, controlledPlayerIndex, mutateShared]);
+  }, [state, currentActorIndex, lanRoomId, controlledPlayerIndex, mutateShared, setupAnim.isAnimating]);
 
   // === LOBBY & SETUP HANDLERS ===
   const handleSelectSetupMode = (mode: 'ai' | 'local' | 'lan') => {
@@ -342,6 +383,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
       players: playersCfg,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setState(created);
     setViewedPlayerIdx(0);
     setInspectedPlayerIdx(null);
@@ -424,7 +466,10 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
       seatMap
     );
     if (res.error) setErrorMsg(res.error);
-    else if (res.data) applyRoomSnapshot(res.data);
+    else if (res.data) {
+      setSetupRunSeq((n) => n + 1);
+      applyRoomSnapshot(res.data);
+    }
   };
 
   const handleCopyLink = () => {
@@ -454,6 +499,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     const cfg: PuertoRicoConfig = {
       players: state.players.map((p) => ({ name: p.name, isAi: p.isAi })),
     };
+    setSetupRunSeq((n) => n + 1);
     mutateShared(() => createPuertoRicoGame(cfg));
   };
 
@@ -1238,6 +1284,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const governorPlayer = state.players[state.governorIndex];
   const canControlCurrent =
     !needsSeatClaim &&
+    !setupAnim.isAnimating &&
     !activePlayer.isAi &&
     (lanRoomId === null || controlledPlayerIndex === currentActorIndex);
 
@@ -1329,6 +1376,8 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
 
   return (
     <div className="pr-shell">
+      <SetupStageToast setup={setupAnim} />
+
       {/* === 1. SLIM TOP FLOW BAR === */}
       <header className="pr-flowbar">
         <div className="pr-flow-left">
@@ -1371,7 +1420,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
         </div>
 
         {/* Supply Tracks */}
-        <div className="pr-flow-tracks">
+        <div className={`pr-flow-tracks ${setupAnim.waveClass('board', 'slide')}`}>
           <div
             className={`pr-track-chip${state.vpPool <= 12 ? ' is-low' : ''}`}
             title="Remaining Victory Point Chips (Game ends at 0!)"
@@ -1449,7 +1498,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
       )}
 
       {/* === 2. CONTEXTUAL ACTION RIBBON === */}
-      <div className="pr-ribbon-wrap">
+      <div className={`pr-ribbon-wrap ${setupAnim.waveClass('board', 'slide')}`}>
         <div className={`pr-action-ribbon${activePlayer.isAi ? ' is-ai' : ''}`}>
           <div className="pr-ribbon-lead">
             <div className="pr-ribbon-icon">
@@ -1701,7 +1750,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           </div>
 
           <div className="pr-role-strip">
-            {state.rolesInGame.map((rid) => {
+            {state.rolesInGame.map((rid, roleIdx) => {
               const def = ROLES[rid];
               const isAvailable = state.availableRoles.includes(rid);
               const isActiveRole = state.activeRole === rid;
@@ -1709,14 +1758,18 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
               const canPick = state.phase === 'select_role' && canControlCurrent && isAvailable;
 
               return (
-                <AnimatedActionCard
+                <div
                   key={rid}
-                  animState={isActiveRole ? 'acting' : 'idle'}
-                  animKey={state.lastActionEvent?.id}
-                  accentColor={def.accentColor}
-                  glowColor={`${def.accentColor}99`}
-                  activeBadge={isActiveRole ? 'ACTIVE' : null}
+                  className={setupAnim.waveClass('roles', 'deal')}
+                  style={setupAnim.itemStyle('roles', roleIdx, 70)}
                 >
+                  <AnimatedActionCard
+                    animState={isActiveRole ? 'acting' : 'idle'}
+                    animKey={state.lastActionEvent?.id}
+                    accentColor={def.accentColor}
+                    glowColor={`${def.accentColor}99`}
+                    activeBadge={isActiveRole ? 'ACTIVE' : null}
+                  >
                   <div
                     role={canPick ? 'button' : undefined}
                     tabIndex={canPick ? 0 : undefined}
@@ -1762,15 +1815,16 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                         <ZoomIn size={11} />
                       </button>
                     </div>
-                    <div className="pr-role-foot">
-                      <div className="pr-role-name">{def.name}</div>
-                      <div className="pr-role-priv">
-                        {def.privilegeSummary.slice(0, 48)}
-                        {def.privilegeSummary.length > 48 ? '…' : ''}
+                      <div className="pr-role-foot">
+                        <div className="pr-role-name">{def.name}</div>
+                        <div className="pr-role-priv">
+                          {def.privilegeSummary.slice(0, 48)}
+                          {def.privilegeSummary.length > 48 ? '…' : ''}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </AnimatedActionCard>
+                  </AnimatedActionCard>
+                </div>
               );
             })}
           </div>
@@ -1781,7 +1835,11 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           {/* LEFT PRIMARY COLUMN: OPPONENT ROSTER + YOUR ESTATE + BUILDING MARKET */}
           <div className="pr-primary-col">
             {/* Compact Opponent & Governor Summary Strip */}
-            <section className="pr-roster-strip" aria-label="Governors Overview">
+            <section
+              className={`pr-roster-strip ${setupAnim.waveClass('estate', 'slide')}`}
+              style={setupAnim.itemStyle('estate', 0, 90)}
+              aria-label="Governors Overview"
+            >
               {state.players.map((p, idx) => {
                 const isTurn = idx === currentActorIndex && state.phase !== 'game_over';
                 const isGov = idx === state.governorIndex;
@@ -1889,13 +1947,17 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                   ? state.lastActionEvent.badge
                   : null
               }
-              className="pr-board-hero"
+              className={`pr-board-hero ${setupAnim.waveClass('estate', 'drop')}`}
             >
               {renderEstateContents(viewedPlayer, viewedPlayerIdx, isMayorEditable, false)}
             </AnimatedBattleTarget>
 
             {/* 4-COLUMN ROYAL BUILDING MARKET */}
-            <section className="pr-panel pr-market-panel" aria-label="San Juan Building Market">
+            <section
+              className={`pr-panel pr-market-panel ${setupAnim.waveClass('estate', 'slide')}`}
+              style={setupAnim.itemStyle('estate', 1, 90)}
+              aria-label="San Juan Building Market"
+            >
               <div className="pr-section-head">
                 <span className="pr-section-title">
                   <Building2 size={13} /> San Juan Building Market (Columns 1–4)
@@ -2051,7 +2113,10 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           {/* RIGHT HARBOR COLUMN: CARGO SHIPS, TRADING HOUSE, COLONIST SHIP, PLANTATIONS, SUPPLY */}
           <aside className="pr-harbor-col" aria-label="San Juan Harbor & Markets">
             {/* 1. CARGO SHIPS HARBOR */}
-            <div className="pr-panel" style={{ padding: '10px 12px' }}>
+            <div
+              className={`pr-panel ${setupAnim.waveClass('harbor', 'drop')}`}
+              style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 0, 95) }}
+            >
               <div className="pr-section-head">
                 <span className="pr-section-title" style={{ color: '#7dd3fc' }}>
                   <Anchor size={12} /> Cargo Ships (Captain Harbor)
@@ -2231,7 +2296,10 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             </div>
 
             {/* 2. TRADING HOUSE (WITH OFFICIAL ART + DIRECT CLICK-TO-SELL) */}
-            <div className="pr-panel" style={{ padding: '10px 12px' }}>
+            <div
+              className={`pr-panel ${setupAnim.waveClass('harbor', 'drop')}`}
+              style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 1, 95) }}
+            >
               <div className="pr-trading-house-head">
                 <img
                   src={PR_ASSETS.tradingHouseCard}
@@ -2308,7 +2376,10 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             </div>
 
             {/* 3. COLONIST SHIP BERTH */}
-            <div className="pr-panel" style={{ padding: '10px 12px' }}>
+            <div
+              className={`pr-panel ${setupAnim.waveClass('harbor', 'slide')}`}
+              style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 2, 95) }}
+            >
               <div className="pr-colonist-berth">
                 <img src={PR_ASSETS.colonistShipCard} alt="Colonist Ship" />
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -2344,7 +2415,10 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             </div>
 
             {/* 4. FACE-UP PLANTATION & QUARRY MARKET */}
-            <div className="pr-panel" style={{ padding: '10px 12px' }}>
+            <div
+              className={`pr-panel ${setupAnim.waveClass('harbor', 'deal')}`}
+              style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 3, 95) }}
+            >
               <div className="pr-section-head">
                 <span className="pr-section-title" style={{ color: '#86efac' }}>
                   Plantation &amp; Quarry Market

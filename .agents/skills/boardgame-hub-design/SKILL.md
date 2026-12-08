@@ -19,6 +19,7 @@ Follow the canonical architecture and design philosophies in [tool.md](../../../
    * `GameMenu` (`src/hub/GameMenu.tsx`) for a clean Spirit-Island-style in-game topbar menu (LAN link, Seed copy, Rules/Help, Log, New Game, Home).
    * `CardHandFan` (`src/hub/CardHandFan.tsx`) for arched, jitter-free card hands.
    * `RollingDie` / `RollingCustomDie` (`src/hub/RollingDie.tsx`) for StrictMode-safe dice animations synced with board effects.
+   * `useSetupChoreography` + `SetupStageToast` (`src/hub/useSetupChoreography.tsx`) so new matches start on the base board and deal/drop pieces in staggered waves (with Skip, mid-game bypass, and reduced-motion support).
    * `useLanRoom` (`src/hub/useLanRoom.ts`) + `createRng` / `SeedInputRow` (`src/hub/random.ts`, `src/hub/SeedControls.tsx`) for deterministic LAN-ready multiplayer.
 3. **Apply the 3-Tier Tabletop Layout & Unified Inspector**:
    * Slim sticky top Flow Bar (`GameMenu` + Chronicle drawer toggle badge) + Contextual Prompt/Action Ribbon + full-width interactive board (no permanent log sidebars; collapse rival boards into clickable summary cards).

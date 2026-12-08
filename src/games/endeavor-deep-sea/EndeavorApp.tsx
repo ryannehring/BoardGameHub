@@ -24,6 +24,11 @@ import { GameMenu } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { takeAiStep } from './ai';
 import {
   DISC_ART,
@@ -133,6 +138,13 @@ const PHASE_STEPS: { id: 'recruit' | 'reassign' | 'activation'; label: string }[
   { id: 'activation', label: 'Action' },
 ];
 
+const ENDEAVOR_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Charting Modular Ocean Grid…', delayMs: 0 },
+  { id: 'zones', label: 'Placing Depth Zones, Submersibles & Impact Board…', delayMs: 380 },
+  { id: 'tray', label: 'Stocking Specialist Tray & Research Journals…', delayMs: 960 },
+  { id: 'crew', label: 'Assembling Institute Crew & Opening Discs…', delayMs: 1540 },
+];
+
 export const EndeavorDeepSeaApp: React.FC<{
   initialRoomCode: string | null;
   onBackHome: () => void;
@@ -150,6 +162,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   // Active game state & UI selections
   const [game, setGame] = useState<EndeavorState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [selectedVesselId, setSelectedVesselId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'institute' | 'tray' | 'journals' | 'impact'>('institute');
@@ -189,12 +202,20 @@ export const EndeavorDeepSeaApp: React.FC<{
   const actor = game ? activeActor(game) : null;
   const actorPlayer = actor != null ? game?.players[actor] : undefined;
 
+  // Staged tabletop setup animation
+  const setupAnim = useSetupChoreography({
+    matchKey: game ? `${game.seed}-${setupRunSeq}` : null,
+    waves: ENDEAVOR_SETUP_WAVES,
+    enabled: Boolean(game && game.round === 1 && game.phase !== 'game-over'),
+    settleDurationMs: 560,
+  });
+
   const canActLocally = useMemo(() => {
-    if (!game || game.phase === 'game-over' || actor == null) return false;
+    if (!game || game.phase === 'game-over' || actor == null || setupAnim.isAnimating) return false;
     if (actorPlayer?.ai) return false;
     if (!isLan) return true;
     return myLanSeat === actor;
-  }, [game, actor, actorPlayer, isLan, myLanSeat]);
+  }, [game, actor, actorPlayer, isLan, myLanSeat, setupAnim.isAnimating]);
 
   const viewerSeat = useMemo<number>(() => {
     if (!game) return 0;
@@ -206,9 +227,24 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   const topPending = game?.pending[0] ?? null;
 
-  // Global Escape key handler to close modals, log drawer, or selections
+  // Global Escape/Space key handler: skip setup animation; Escape closes modals, log drawer, or selections
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (zoomSpec) {
         setZoomSpec(null);
@@ -232,7 +268,7 @@ export const EndeavorDeepSeaApp: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [zoomSpec, helpTarget, logOpen, discoverPickDepths.length, selectedDiscoverZone]);
+  }, [zoomSpec, helpTarget, logOpen, discoverPickDepths.length, selectedDiscoverZone, setupAnim.isAnimating, setupAnim.skip]);
 
   // Auto-switch helpful tab when a specific prompt arrives
   useEffect(() => {
@@ -265,9 +301,9 @@ export const EndeavorDeepSeaApp: React.FC<{
     }
   }, [game, actor, selectedVesselId, selectedZoneId]);
 
-  // AI step timer (host-driven in LAN rooms)
+  // AI step timer (host-driven in LAN rooms; paused while setup animates)
   useEffect(() => {
-    if (!game || game.phase === 'game-over') return;
+    if (!game || game.phase === 'game-over' || setupAnim.isAnimating) return;
     if (isLan && !isLanHost) return;
     const seat = activeActor(game);
     if (seat == null || !game.players[seat]?.ai) return;
@@ -292,7 +328,7 @@ export const EndeavorDeepSeaApp: React.FC<{
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, isLan, isLanHost, lan]);
+  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating]);
 
   const dispatch = useCallback(
     (action: GameAction) => {
@@ -473,6 +509,7 @@ export const EndeavorDeepSeaApp: React.FC<{
     }));
     setNote('');
     setLogOpen(false);
+    setSetupRunSeq((n) => n + 1);
     setGame(
       createGame({
         players: list,
@@ -532,6 +569,7 @@ export const EndeavorDeepSeaApp: React.FC<{
       coopDifficulty: diffSetting,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(initial, owners);
   }
 
@@ -1103,6 +1141,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   return (
     <div className="eds">
+      <SetupStageToast setup={setupAnim} />
       {/* ===== SLIM TOP FLOW BAR WITH SHARED <GameMenu theme="maritime" /> ===== */}
       <header className="eds-flowbar">
         <div className="eds-flow-left">
@@ -1269,7 +1308,11 @@ export const EndeavorDeepSeaApp: React.FC<{
           <div className="eds-prompt-top">
             <div className="eds-prompt-lead">
               <span className="eds-prompt-pulse" aria-hidden="true" />
-              <strong>{promptSummary(game)}</strong>
+              <strong>
+                {setupAnim.isAnimating
+                  ? `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`
+                  : promptSummary(game)}
+              </strong>
               {note ? <span className="eds-err">{note}</span> : null}
             </div>
 
@@ -1366,9 +1409,11 @@ export const EndeavorDeepSeaApp: React.FC<{
           {!canActLocally ? (
             <div className="eds-prompt-sub">
               <span className="eds-muted">
-                {actorPlayer?.ai
-                  ? `${actorPlayer.name} (AI) is executing expedition orders…`
-                  : `Waiting for ${actorPlayer?.name ?? 'other player'}…`}
+                {setupAnim.isAnimating
+                  ? 'Setting up expedition table…'
+                  : actorPlayer?.ai
+                    ? `${actorPlayer.name} (AI) is executing expedition orders…`
+                    : `Waiting for ${actorPlayer?.name ?? 'other player'}…`}
               </span>
             </div>
           ) : (
@@ -1820,14 +1865,17 @@ export const EndeavorDeepSeaApp: React.FC<{
           <div className="eds-stage">
             {/* Compact Horizontal Crew Status Strip */}
             <section className="eds-crew-strip" aria-label="Institutes overview">
-              {game.players.map((p) => {
+              {game.players.map((p, pIdx) => {
                 const sc = liveScores.find((s) => s.seat === p.id);
                 const isAct = actor === p.id;
                 return (
                   <article
                     key={p.id}
-                    className={`eds-pcard ${isAct ? 'is-turn' : ''} ${p.passed ? 'is-passed' : ''}`}
-                    style={{ '--fc': FACTION_META[p.faction].color } as React.CSSProperties}
+                    className={`eds-pcard ${isAct ? 'is-turn' : ''} ${p.passed ? 'is-passed' : ''} ${setupAnim.waveClass('crew', 'slide')}`}
+                    style={{
+                      ...setupAnim.itemStyle('crew', pIdx, 80),
+                      ['--fc' as string]: FACTION_META[p.faction].color,
+                    }}
                   >
                     <header className="eds-pcard-head">
                       <img src={DISC_ART[p.faction]} alt="" className="eds-pcard-emblem" />
@@ -1863,7 +1911,7 @@ export const EndeavorDeepSeaApp: React.FC<{
             </section>
 
             {/* HERO: MODULAR 5x5 OCEAN MAP */}
-            <section className="eds-ocean-panel">
+            <section className={`eds-ocean-panel ${setupAnim.waveClass('board', 'slide')}`}>
               <div className="eds-ocean-head">
                 <div className="eds-ocean-title">
                   <Compass size={15} />
@@ -1903,7 +1951,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                         <small>{DEPTH_NAMES[depth].split(' ')[0]}</small>
                       </div>
                       {Array.from({ length: scenario.columns }, (_, col) => {
-                        const placed = game.zones.find((z) => z.depth === depth && z.col === col);
+                        const placedIdx = game.zones.findIndex((z) => z.depth === depth && z.col === col);
+                        const placed = placedIdx >= 0 ? game.zones[placedIdx] : undefined;
                         if (placed) {
                           const isTravelTarget = Boolean(
                             activeTravelStep && reachableZoneIds.has(placed.zoneId)
@@ -1922,6 +1971,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                               highlightTravel={isTravelTarget}
                               highlightLaunch={isLaunchTarget}
                               zoneActions={directActions}
+                              className={setupAnim.waveClass('zones', 'drop')}
+                              style={setupAnim.itemStyle('zones', placedIdx, 75)}
                               onSelect={() => {
                                 if (isLaunchTarget) {
                                   dispatch({ type: 'choose-launch', zoneId: placed.zoneId });
@@ -2055,7 +2106,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
             {/* LOWER WORKSPACE: MY INSTITUTE (CardHandFan) / SPECIALIST TRAY / JOURNALS / IMPACT BOARD */}
             <section className="eds-subpanel">
-              <div className="eds-subtabs">
+              <div className={`eds-subtabs ${setupAnim.waveClass('tray', 'slide')}`}>
                 <button
                   type="button"
                   className={activeTab === 'institute' ? 'eds-tab is-on' : 'eds-tab'}
@@ -2142,7 +2193,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                     })}
                   </div>
 
-                  <div className="eds-res-bar">
+                  <div className={`eds-res-bar ${setupAnim.waveClass('crew', 'slide')}`}>
                     <div className="eds-res-pill">
                       <span>Staging Discs</span>
                       <div className="eds-disc-row">
@@ -2205,6 +2256,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                         getKey={(sp) => sp.uid}
                         ariaLabel="Your Specialists"
                         className="eds-spec-fan"
+                        getSlotClassName={() => setupAnim.waveClass('crew', 'deal')}
+                        getSlotStyle={(_, idx) => setupAnim.itemStyle('crew', idx, 75)}
                         maxStepDeg={2.8}
                         maxHalfSpreadDeg={9}
                         arcDepth={1.6}
@@ -2307,6 +2360,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                           getKey={(j) => j.defId}
                           ariaLabel="Published Journals"
                           className="eds-journal-fan"
+                          getSlotClassName={() => setupAnim.waveClass('crew', 'deal')}
+                          getSlotStyle={(_, idx) => setupAnim.itemStyle('crew', idx, 75)}
                           maxStepDeg={2.2}
                           maxHalfSpreadDeg={6}
                           arcDepth={1.2}
@@ -2371,6 +2426,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                             getKey={(sp) => sp.id}
                             ariaLabel={`Tier ${tier} Specialists`}
                             className="eds-tray-fan"
+                            getSlotClassName={() => setupAnim.waveClass('tray', 'deal')}
+                            getSlotStyle={(_, idx) => setupAnim.itemStyle('tray', idx, 65)}
                             maxStepDeg={2.2}
                             maxHalfSpreadDeg={6}
                             arcDepth={1.1}
@@ -2415,6 +2472,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                         getKey={(x) => `${x.pi}-${x.pocket[0] ?? 'empty'}`}
                         ariaLabel="Tier 5 Specialists"
                         className="eds-tray-fan"
+                        getSlotClassName={() => setupAnim.waveClass('tray', 'deal')}
+                        getSlotStyle={(_, idx) => setupAnim.itemStyle('tray', idx, 65)}
                         maxStepDeg={2.2}
                         maxHalfSpreadDeg={6}
                         arcDepth={1.1}
@@ -2469,6 +2528,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                       getKey={(jId) => jId}
                       ariaLabel="Available Journals"
                       className="eds-journal-fan"
+                      getSlotClassName={() => setupAnim.waveClass('tray', 'deal')}
+                      getSlotStyle={(_, idx) => setupAnim.itemStyle('tray', idx, 65)}
                       maxStepDeg={2.4}
                       maxHalfSpreadDeg={7}
                       arcDepth={1.3}
@@ -2488,7 +2549,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
               {/* TAB 4: IMPACT BOARD & MISSION GOALS */}
               {activeTab === 'impact' && (
-                <div className="eds-impact-tab">
+                <div className={`eds-impact-tab ${setupAnim.waveClass('zones', 'slide')}`}>
                   <ImpactBoardView
                     state={game}
                     canPick={Boolean(canActLocally && topPending?.kind === 'impact')}

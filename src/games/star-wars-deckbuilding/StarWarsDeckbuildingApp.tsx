@@ -29,6 +29,11 @@ import { GameMenu } from '../../hub/GameMenu';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { takeAiStep } from './ai';
 import { BaseCardView, CompactForceMeter, DeckCardView, FactionEmblem, PlanetOrb } from './CardView';
 import { baseImageUrl, cardImageUrl, getBaseDef, getCardDef, otherFaction } from './data';
@@ -165,12 +170,21 @@ function computeBaseDamagePreview(
     : `−${afterShips} HP (${baseRem - afterShips} left)`;
 }
 
+const SWDB_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Preparing Galactic Arena…', delayMs: 0 },
+  { id: 'bases', label: 'Deploying Starting Bases (Lothal & Dantooine)', delayMs: 260 },
+  { id: 'tracks', label: 'Setting Balance of the Force & Outer Rim Pilots', delayMs: 680 },
+  { id: 'galaxy', label: 'Dealing the 6-Card Galaxy Row…', delayMs: 1060 },
+  { id: 'hand', label: 'Drawing 5-Card Opening Hand…', delayMs: 1680 },
+];
+
 export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
 }) => {
   const [gameState, setGameState] = useState<StarWarsDeckState | null>(null);
   const [undoStack, setUndoStack] = useState<StarWarsDeckState[]>([]);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
 
   // Setup state
   const [setupMode, setSetupMode] = useState<SetupMode>(initialRoomCode ? 'lan' : 'ai');
@@ -303,14 +317,22 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     setSelectedAttackers([]);
   }, [isLan, undoStack]);
 
-  // AI step timer (runs smoothly step-by-step when active player is AI)
+  // Staged tabletop setup animation: base board -> bases -> Force & decks -> Galaxy Row -> opening hand
+  const setupAnim = useSetupChoreography({
+    matchKey: gameState ? `${gameState.seed}-${setupRunSeq}` : null,
+    waves: SWDB_SETUP_WAVES,
+    enabled: Boolean(gameState && gameState.turn === 1 && !gameState.winner),
+    settleDurationMs: 620,
+  });
+
+  // AI step timer (runs smoothly step-by-step when active player is AI, waiting for setup waves to finish)
   const aiTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (aiTimerRef.current) {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (!gameState || gameState.winner || isLan) return;
+    if (!gameState || gameState.winner || isLan || setupAnim.isAnimating) return;
     const activePlayer = getPlayer(gameState, gameState.activeFaction);
     const promptOwnerIsAI = gameState.prompt
       ? getPlayer(gameState, gameState.prompt.faction).isAI
@@ -328,7 +350,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
-  }, [gameState, isLan]);
+  }, [gameState, isLan, setupAnim.isAnimating]);
 
   // Determine viewing perspective (which faction sits at the bottom of the screen)
   const viewerFaction: Faction = useMemo(() => {
@@ -345,7 +367,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   }, [gameState, isLan, lan.controlledPlayerId]);
 
   const canActNow = useMemo(() => {
-    if (!gameState || gameState.winner) return false;
+    if (!gameState || gameState.winner || setupAnim.isAnimating) return false;
     const actingFaction = gameState.prompt ? gameState.prompt.faction : gameState.activeFaction;
     const actingPlayer = getPlayer(gameState, actingFaction);
     if (actingPlayer.isAI) return false;
@@ -353,7 +375,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       return lan.controlledPlayerId === actingFaction;
     }
     return privacyHandoffFor === null;
-  }, [gameState, isLan, lan.controlledPlayerId, privacyHandoffFor]);
+  }, [gameState, isLan, lan.controlledPlayerId, privacyHandoffFor, setupAnim.isAnimating]);
 
   const isMyTurn = Boolean(gameState && gameState.activeFaction === viewerFaction && canActNow);
 
@@ -363,9 +385,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     return myPlayer.hand.some((c) => getCardDef(c.defId).effect !== 'choice-inquisitor');
   }, [gameState, isMyTurn, viewerFaction]);
 
-  // Global keyboard shortcuts: Escape closes modals/drawers/selections; P triggers Play All
+  // Global keyboard shortcuts: Escape/Space skips setup animation; Escape closes modals/drawers; P triggers Play All
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         if (helpOpen) {
           setHelpOpen(false);
@@ -429,6 +456,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     gameState,
     canPlayAnySimple,
     commitMove,
+    setupAnim.isAnimating,
+    setupAnim.skip,
   ]);
 
   // Start local / vs-AI game
@@ -441,6 +470,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       settings,
       seed: freshRematch ? generateCryptoSeed() : resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setUndoStack([]);
     setSelectedAttackers([]);
     setPrivacyHandoffFor(null);
@@ -1081,6 +1111,13 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
   // Contextual Action Ribbon message
   const actionRibbonInfo: { badge: string; tone: 'gold' | 'combat' | 'action' | 'ready' | 'wait'; text: string } = (() => {
+    if (setupAnim.isAnimating) {
+      return {
+        badge: `SETUP ${setupAnim.stepNumber}/${setupAnim.totalSteps}`,
+        tone: 'gold',
+        text: `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`,
+      };
+    }
     if (gameState.winner) {
       return {
         badge: 'VICTORY',
@@ -1151,6 +1188,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
   return (
     <div className="app-shell sw-table-shell">
+      <SetupStageToast setup={setupAnim} />
+
       {/* === SLIM SPIRIT-ISLAND-STYLE TOP FLOW BAR === */}
       <header className="top-bar sw-flow-bar">
         <div className="sw-flow-left">
@@ -1163,7 +1202,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           </span>
         </div>
 
-        <div className="sw-flow-center">
+        <div className={`sw-flow-center ${setupAnim.waveClass('tracks', 'slide')}`}>
           <CompactForceMeter
             forceTrack={gameState.forceTrack}
             activeFaction={gameState.activeFaction}
@@ -1338,33 +1377,38 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           {/* 1. OPPONENT BASE + DEFENDING CAPITAL SHIPS */}
           <section className="sw-zone sw-zone-opponent">
             <div className="sw-zone-row">
-              <BaseCardView
-                baseState={oppPlayer.activeBase}
-                faction={oppFaction}
-                playerName={oppPlayer.name}
-                destroyedCount={oppPlayer.destroyedBaseIds.length}
-                basesToWin={basesToWin}
-                isOpponent
-                canAttackBase={canAttackOppBase}
-                attackPreview={selectedAttackForBase}
-                damagePreviewLabel={oppBaseDamagePreview}
-                shipsBlocking={oppPlayer.capitalShips.length}
-                hothShieldActive={oppHothShieldActive}
-                hitFlash={combatFeedback?.targetKey === 'opp-base'}
-                onAttackBase={() => {
-                  const preview = oppBaseDamagePreview ?? `${selectedAttackForBase} Atk`;
-                  commitMove((s) =>
-                    attackOpponent(s, selectedAttackers.length > 0 ? selectedAttackers : undefined)
-                  );
-                  setSelectedAttackers([]);
-                  triggerCombatFeedback(
-                    `Assault on ${oppBaseDef?.name ?? 'Enemy Base'}: ${preview}`,
-                    'combat',
-                    'opp-base'
-                  );
-                }}
-                onExpandBase={(def) => openInspector({ kind: 'base', def })}
-              />
+              <div
+                className={setupAnim.waveClass('bases', 'drop')}
+                style={setupAnim.itemStyle('bases', 0, 140)}
+              >
+                <BaseCardView
+                  baseState={oppPlayer.activeBase}
+                  faction={oppFaction}
+                  playerName={oppPlayer.name}
+                  destroyedCount={oppPlayer.destroyedBaseIds.length}
+                  basesToWin={basesToWin}
+                  isOpponent
+                  canAttackBase={canAttackOppBase}
+                  attackPreview={selectedAttackForBase}
+                  damagePreviewLabel={oppBaseDamagePreview}
+                  shipsBlocking={oppPlayer.capitalShips.length}
+                  hothShieldActive={oppHothShieldActive}
+                  hitFlash={combatFeedback?.targetKey === 'opp-base'}
+                  onAttackBase={() => {
+                    const preview = oppBaseDamagePreview ?? `${selectedAttackForBase} Atk`;
+                    commitMove((s) =>
+                      attackOpponent(s, selectedAttackers.length > 0 ? selectedAttackers : undefined)
+                    );
+                    setSelectedAttackers([]);
+                    triggerCombatFeedback(
+                      `Assault on ${oppBaseDef?.name ?? 'Enemy Base'}: ${preview}`,
+                      'combat',
+                      'opp-base'
+                    );
+                  }}
+                  onExpandBase={(def) => openInspector({ kind: 'base', def })}
+                />
+              </div>
 
               <div className="sw-ships-strip">
                 <div className="sw-strip-header">
@@ -1466,7 +1510,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             </div>
 
             <div className="sw-galaxy-grid">
-              {gameState.galaxyRow.map((card) => {
+              {gameState.galaxyRow.map((card, rowIdx) => {
                 const def = getCardDef(card.defId);
                 const effCost = getEffectivePurchaseCost(gameState, card.defId);
                 const isBuyableFaction = def.affiliation === myFaction || def.affiliation === 'neutral';
@@ -1482,49 +1526,57 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     : selectedUnitOnly && canAttackGalaxyCard(gameState, card.uid, selectedAttackers));
 
                 return (
-                  <DeckCardView
+                  <div
                     key={card.uid}
-                    instance={card}
-                    variant="galaxy"
-                    effectiveCost={effCost}
-                    canBuy={canBuy}
-                    canAttackRow={canAtk}
-                    attackVerb={attackVerb}
-                    onBuy={
-                      isBuyableFaction
-                        ? () => {
-                            commitMove((s) => purchaseGalaxyCard(s, card.uid), false);
-                            triggerCombatFeedback(`Acquired ${def.name} (${effCost} Res)`, 'buy');
-                          }
-                        : undefined
-                    }
-                    onAttackRow={
-                      isAttackableFaction
-                        ? () => {
-                            commitMove(
-                              (s) =>
-                                attackGalaxyCard(
-                                  s,
-                                  card.uid,
-                                  selectedAttackers.length > 0 ? selectedAttackers : undefined
-                                ),
-                              false
-                            );
-                            setSelectedAttackers([]);
-                            triggerCombatFeedback(
-                              `${attackVerb}: ${def.name}${def.reward ? ` → ${def.reward.summary}` : ''}`,
-                              'combat'
-                            );
-                          }
-                        : undefined
-                    }
-                    onExpand={(d, inst) => openInspector({ kind: 'card', def: d, instance: inst })}
-                  />
+                    className={setupAnim.waveClass('galaxy', 'deal')}
+                    style={setupAnim.itemStyle('galaxy', rowIdx, 75)}
+                  >
+                    <DeckCardView
+                      instance={card}
+                      variant="galaxy"
+                      effectiveCost={effCost}
+                      canBuy={canBuy}
+                      canAttackRow={canAtk}
+                      attackVerb={attackVerb}
+                      onBuy={
+                        isBuyableFaction
+                          ? () => {
+                              commitMove((s) => purchaseGalaxyCard(s, card.uid), false);
+                              triggerCombatFeedback(`Acquired ${def.name} (${effCost} Res)`, 'buy');
+                            }
+                          : undefined
+                      }
+                      onAttackRow={
+                        isAttackableFaction
+                          ? () => {
+                              commitMove(
+                                (s) =>
+                                  attackGalaxyCard(
+                                    s,
+                                    card.uid,
+                                    selectedAttackers.length > 0 ? selectedAttackers : undefined
+                                  ),
+                                false
+                              );
+                              setSelectedAttackers([]);
+                              triggerCombatFeedback(
+                                `${attackVerb}: ${def.name}${def.reward ? ` → ${def.reward.summary}` : ''}`,
+                                'combat'
+                              );
+                            }
+                          : undefined
+                      }
+                      onExpand={(d, inst) => openInspector({ kind: 'card', def: d, instance: inst })}
+                    />
+                  </div>
                 );
               })}
 
               {/* Outer Rim Pilot Stack */}
-              <div className="sw-pilot-stack-wrap">
+              <div
+                className={`sw-pilot-stack-wrap ${setupAnim.waveClass('tracks', 'slide')}`}
+                style={setupAnim.itemStyle('tracks', 1, 90)}
+              >
                 <DeckCardView
                   def={getCardDef('neu-outer-rim-pilot')}
                   variant="galaxy"
@@ -1545,23 +1597,28 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           {/* 3. YOUR BASE + CAPITAL SHIPS + PLAYED UNITS */}
           <section className="sw-zone sw-zone-self">
             <div className="sw-zone-row">
-              <BaseCardView
-                baseState={myPlayer.activeBase}
-                faction={myFaction}
-                playerName={myPlayer.name}
-                destroyedCount={myPlayer.destroyedBaseIds.length}
-                basesToWin={basesToWin}
-                isOpponent={false}
-                hothShieldActive={Boolean(
-                  myPlayer.activeBase &&
-                    getBaseDef(myPlayer.activeBase.defId).abilityId === 'hoth-shield'
-                )}
-                abilityLabel={myBaseAbility.hasAbility ? myBaseAbility.label : undefined}
-                abilityEnabled={myBaseAbility.canUse}
-                abilityReason={myBaseAbility.reason}
-                onActivateBase={() => commitMove((s) => activateBaseAbility(s))}
-                onExpandBase={(def) => openInspector({ kind: 'base', def })}
-              />
+              <div
+                className={setupAnim.waveClass('bases', 'drop')}
+                style={setupAnim.itemStyle('bases', 1, 140)}
+              >
+                <BaseCardView
+                  baseState={myPlayer.activeBase}
+                  faction={myFaction}
+                  playerName={myPlayer.name}
+                  destroyedCount={myPlayer.destroyedBaseIds.length}
+                  basesToWin={basesToWin}
+                  isOpponent={false}
+                  hothShieldActive={Boolean(
+                    myPlayer.activeBase &&
+                      getBaseDef(myPlayer.activeBase.defId).abilityId === 'hoth-shield'
+                  )}
+                  abilityLabel={myBaseAbility.hasAbility ? myBaseAbility.label : undefined}
+                  abilityEnabled={myBaseAbility.canUse}
+                  abilityReason={myBaseAbility.reason}
+                  onActivateBase={() => commitMove((s) => activateBaseAbility(s))}
+                  onExpandBase={(def) => openInspector({ kind: 'base', def })}
+                />
+              </div>
 
               <div className="sw-play-area">
                 <div className="sw-strip-header">
@@ -1718,7 +1775,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               {/* Left Flanking Stack: Draw Deck */}
               <button
                 type="button"
-                className={`sw-pile-stack sw-pile-deck sw-aff-${myFaction} ${
+                className={`sw-pile-stack sw-pile-deck sw-aff-${myFaction} ${setupAnim.waveClass('tracks', 'slide')} ${
                   myPlayer.deck.length === 0
                     ? 'is-empty'
                     : myPlayer.deck.length > 4
@@ -1727,6 +1784,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     ? 'is-layered'
                     : ''
                 }`}
+                style={setupAnim.itemStyle('tracks', 2, 80)}
                 onClick={() => setPileView('my-deck')}
                 title={`Draw Deck (${myPlayer.deck.length} cards) — click to inspect`}
               >
@@ -1762,8 +1820,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 isDim={() => !(isMyTurn && !gameState.prompt)}
                 getSlotClassName={(card) => {
                   const def = getCardDef(card.defId);
-                  return `sw-fan-slot ${def.type === 'capital-ship' ? 'is-ship' : 'is-unit'}`;
+                  return [
+                    'sw-fan-slot',
+                    def.type === 'capital-ship' ? 'is-ship' : 'is-unit',
+                    setupAnim.waveClass('hand', 'deal'),
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
                 }}
+                getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 70)}
                 getCardClassName={(card) => {
                   const def = getCardDef(card.defId);
                   const isPlayable = isMyTurn && !gameState.prompt;
@@ -1800,7 +1865,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               {/* Right Flanking Stack: Discard Pile */}
               <button
                 type="button"
-                className={`sw-pile-stack sw-pile-discard sw-aff-${myFaction} ${
+                className={`sw-pile-stack sw-pile-discard sw-aff-${myFaction} ${setupAnim.waveClass('tracks', 'slide')} ${
                   myPlayer.discard.length === 0
                     ? 'is-empty'
                     : myPlayer.discard.length > 4

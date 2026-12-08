@@ -26,6 +26,11 @@ import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   ActionDieView,
   CharacterCardSprite,
   EVENT_DIE_META,
@@ -114,12 +119,36 @@ type MapActionMode =
   | { type: 'muster'; dieId: string; nation: NationId; unitType: 'regular' | 'elite' | 'leader'; firstRegionId: string | null }
   | null;
 
+const WOTR_SETUP_WAVES: readonly SetupWave[] = [
+  {
+    id: 'board',
+    label: 'Unrolling the Middle-earth 105-Region Map…',
+    delayMs: 0,
+  },
+  {
+    id: 'tracks',
+    label: 'Setting Political Track, Fellowship & Hunt Box…',
+    delayMs: 440,
+  },
+  {
+    id: 'dice',
+    label: 'Preparing Action Dice Pools & Elven Rings…',
+    delayMs: 980,
+  },
+  {
+    id: 'hands',
+    label: 'Dealing Opening Character & Strategy Hands…',
+    delayMs: 1560,
+  },
+];
+
 export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
 }) => {
   // === ALL HOOKS AT TOP (NO HOOKS BELOW EARLY RETURNS) ===
   const [state, setState] = useState<WotrState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
 
   // Setup state
   const [setupMode, setSetupMode] = useState<SetupMode>(initialRoomCode ? 'lan' : 'ai');
@@ -161,8 +190,31 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
   const isLan = Boolean(lan.roomId);
 
+  // Staged tabletop setup waves: Middle-earth map -> Political/Fellowship tracks -> Action Dice & Rings -> Opening Hands
+  const setupAnim = useSetupChoreography({
+    matchKey: state ? `${state.seed ?? 'wotr'}-${setupRunSeq}` : null,
+    waves: WOTR_SETUP_WAVES,
+    enabled: Boolean(state && state.round === 1 && !state.winner),
+    settleDurationMs: 560,
+  });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         setZoomModal(null);
         setShowRulesModal(false);
@@ -173,7 +225,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
 
   // Auto-select first unused die for active side
   useEffect(() => {
@@ -201,14 +253,14 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     setHuntAllocDraft((prev) => Math.max(min, Math.min(max, prev || Math.max(min, 1))));
   }, [state?.phase, state?.round]);
 
-  // AI execution loop
+  // AI execution loop (pauses while setup waves animate)
   const aiTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (aiTimerRef.current) {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (!state || isLan) return;
+    if (!state || isLan || setupAnim.isAnimating) return;
     const aiSide = getAiActingSide(state);
     if (!aiSide) return;
 
@@ -222,7 +274,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
-  }, [state, isLan]);
+  }, [state, isLan, setupAnim.isAnimating]);
 
   const commitMove = useCallback(
     (updater: (prev: WotrState) => WotrState) => {
@@ -249,6 +301,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       shadowAi: setupMode === 'ai' && humanSide !== 'shadow',
       seed: freshRematch ? generateCryptoSeed() : resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setSelectedRegionId('rivendell');
     setMapActionMode(null);
     setState(fresh);
@@ -270,6 +323,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       shadowAi: false,
       seed: lobbySeed,
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(initial, {
       fp: fpMem.clientId,
       shadow: shMem.clientId,
@@ -299,12 +353,12 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
   const canControlSide = useCallback(
     (side: Side): boolean => {
-      if (!state || state.winner) return false;
+      if (!state || state.winner || setupAnim.isAnimating) return false;
       if (state.players[side].isAi) return false;
       if (isLan) return lan.controlledPlayerId === side;
       return true;
     },
-    [state, isLan, lan.controlledPlayerId]
+    [state, isLan, lan.controlledPlayerId, setupAnim.isAnimating]
   );
 
   // Compute highlighted target regions on the Middle-earth map based on mapActionMode!
@@ -840,6 +894,8 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
   return (
     <div className="wotr-shell">
+      <SetupStageToast setup={setupAnim} />
+
       {/* === TOP COMMAND BAR === */}
       <header className="wotr-topbar">
         <div className="wotr-brand">
@@ -1057,7 +1113,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
             )}
           </div>
 
-          <div className="wotr-map-viewport">
+          <div className={`wotr-map-viewport ${setupAnim.waveClass('board', 'slide')}`}>
             <div
               className="wotr-map-canvas"
               style={{
@@ -1073,7 +1129,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
               {/* Fellowship Token on Map or Mordor Track */}
               <div
-                className={`wotr-fellowship-marker ${state.fellowship.revealed ? 'is-revealed' : ''}`}
+                className={`wotr-fellowship-marker ${state.fellowship.revealed ? 'is-revealed' : ''} ${setupAnim.waveClass('tracks', 'drop')}`}
                 style={{ left: `${fellowshipPos.x}%`, top: `${fellowshipPos.y}%` }}
               >
                 {fellowshipPos.label}
@@ -1283,7 +1339,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                     type="button"
                     className={`wotr-deck-stack is-${viewerSide} ${
                       viewerPlayer.characterDeck.length === 0 ? 'is-empty' : ''
-                    }`}
+                    } ${setupAnim.waveClass('hands', 'slide')}`}
                     onClick={() => {
                       setRulesTab('cards');
                       setCardDeckFilter(viewerSide);
@@ -1325,6 +1381,8 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                         (!isActionTurnForViewer && state.phase === 'action_resolution')
                       );
                     }}
+                    getSlotClassName={() => setupAnim.waveClass('hands', 'deal')}
+                    getSlotStyle={(_, idx) => setupAnim.itemStyle('hands', idx, 75)}
                     getCardClassName={(cid) => {
                       const def = EVENT_CARD_BY_ID[cid];
                       const playableNow =
@@ -1411,7 +1469,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                     type="button"
                     className={`wotr-deck-stack is-${viewerSide} ${
                       viewerPlayer.strategyDeck.length === 0 ? 'is-empty' : ''
-                    }`}
+                    } ${setupAnim.waveClass('hands', 'slide')}`}
                     onClick={() => {
                       setRulesTab('cards');
                       setCardDeckFilter(viewerSide);
@@ -1843,7 +1901,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* 2. ACTION DICE, HUNT BOX & ELVEN RINGS */}
-          <div className="wotr-panel">
+          <div className={`wotr-panel ${setupAnim.waveClass('dice', 'slide')}`}>
             <div className="wotr-panel-title">
               <span>ACTION DICE &amp; HUNT BOX</span>
               <span style={{ color: '#fca5a5' }}>👁️ {getShadowEyesInHuntBox(state)} Hunt Eyes</span>
@@ -1912,7 +1970,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                   ELVEN RINGS OF POWER
                 </span>
                 <div style={{ display: 'flex', gap: 5 }}>
-                  {state.rings.map((r) => {
+                  {state.rings.map((r, ringIdx) => {
                     const usable =
                       state.phase === 'action_resolution' &&
                       !state.ringUsedThisTurn &&
@@ -1923,6 +1981,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       <button
                         key={r.id}
                         type="button"
+                        className={setupAnim.waveClass('dice', 'drop')}
                         disabled={!usable}
                         onClick={() => setRingPickerId(ringPickerId === r.id ? null : r.id)}
                         title={`${r.name} — Owner: ${
@@ -1943,6 +2002,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                           background: ringPickerId === r.id ? 'rgba(250,204,21,0.25)' : 'rgba(15,23,42,0.8)',
                           color: '#f8fafc',
                           cursor: usable ? 'pointer' : 'default',
+                          ...setupAnim.itemStyle('dice', ringIdx, 75),
                         }}
                       >
                         <img
@@ -2028,7 +2088,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           )}
 
           {/* 4. POLITICAL TRACK & RESERVES */}
-          <div className="wotr-panel">
+          <div className={`wotr-panel ${setupAnim.waveClass('tracks', 'slide')}`}>
             <div className="wotr-panel-title">POLITICAL TRACK &amp; RESERVES</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {([...FP_NATIONS, ...SHADOW_NATIONS] as NationId[]).map((nid) => {
@@ -2086,7 +2146,10 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* 5. FELLOWSHIP & CHARACTERS */}
-          <div className="wotr-panel">
+          <div
+            className={`wotr-panel ${setupAnim.waveClass('tracks', 'slide')}`}
+            style={setupAnim.itemStyle('tracks', 1, 90)}
+          >
             <div className="wotr-panel-title">
               <span>FELLOWSHIP &amp; HEROES</span>
               <button

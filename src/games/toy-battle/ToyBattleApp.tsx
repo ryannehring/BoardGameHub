@@ -51,6 +51,11 @@ import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   getTroopBackUrl,
   getTroopImageUrl,
   MEDAL_IMAGE_URL,
@@ -88,6 +93,13 @@ interface ToyBattleAppProps {
   onBackHome: () => void;
 }
 
+const TOY_BATTLE_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Preparing Wooden Table & Terrain Map…', delayMs: 0 },
+  { id: 'hud', label: 'Setting Medal Track, Terrain Intel & Opponent Squad…', delayMs: 320 },
+  { id: 'bases', label: 'Deploying HQ Bases & Terrain Board…', delayMs: 780 },
+  { id: 'rack', label: 'Filling Reserve Bag & Opening Toy Rack…', delayMs: 1420 },
+];
+
 function isValidTerrainId(val: unknown): val is TerrainId {
   return (
     typeof val === 'string' && Object.prototype.hasOwnProperty.call(TERRAINS, val)
@@ -124,6 +136,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
   // Game & LAN state
   const [state, setState] = useState<ToyBattleState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
@@ -211,12 +224,21 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     setState
   );
 
+  // Staged tabletop setup animation: board -> hud -> bases -> rack
+  const setupAnim = useSetupChoreography({
+    matchKey: state ? `${state.seed}-${setupRunSeq}` : null,
+    waves: TOY_BATTLE_SETUP_WAVES,
+    enabled: Boolean(state && state.turn === 1 && state.winnerIndex === null),
+    settleDurationMs: 560,
+  });
+
   // Derived gameplay flags (computed before effects so keyboard shortcuts stay clean)
   const needsSeatClaim = Boolean(
     state && lanRoomId && controlledPlayerIndex === null
   );
   const canControlCurrent = Boolean(
     state &&
+      !setupAnim.isAnimating &&
       state.winnerIndex === null &&
       !state.players[state.currentPlayerIndex].isAi &&
       !needsSeatClaim &&
@@ -244,7 +266,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     return out;
   }, [state]);
 
-  // Keyboard shortcuts: Escape deselects / closes modals; D draws when legal
+  // Keyboard shortcuts: Escape/Space skips setup animation; Escape deselects / closes modals; D draws when legal
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -253,6 +275,16 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         Boolean(target?.isContentEditable);
+
+      if (
+        setupAnim.isAnimating &&
+        !isTyping &&
+        (e.key === 'Escape' || e.key === ' ')
+      ) {
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
 
       if (e.key === 'Escape') {
         if (helpContext) {
@@ -297,6 +329,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     selectedTileId,
     canDrawNow,
     mutateShared,
+    setupAnim.isAnimating,
+    setupAnim.skip,
   ]);
 
   // Poll active Toy Battle LAN rooms on Setup screen
@@ -423,9 +457,9 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     return () => window.clearTimeout(timer);
   }, [state]);
 
-  // Automatic AI Bot turns in Solo vs AI mode (host-guarded if ever in LAN)
+  // Automatic AI Bot turns in Solo vs AI mode (host-guarded if ever in LAN, paused while setup waves animate)
   useEffect(() => {
-    if (!state || state.winnerIndex !== null) return;
+    if (!state || state.winnerIndex !== null || setupAnim.isAnimating) return;
     if (lanRoomId && lobbyState?.hostClientId !== clientId) return;
     const curr = state.players[state.currentPlayerIndex];
     if (!curr.isAi) return;
@@ -433,7 +467,14 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       mutateShared((s) => takeAiTurn(s));
     }, 680);
     return () => window.clearTimeout(t);
-  }, [state, lanRoomId, lobbyState?.hostClientId, clientId, mutateShared]);
+  }, [
+    state,
+    lanRoomId,
+    lobbyState?.hostClientId,
+    clientId,
+    mutateShared,
+    setupAnim.isAnimating,
+  ]);
 
   // === LOBBY & SETUP ACTIONS ===
   const handleCreateLobby = async () => {
@@ -561,7 +602,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       owners
     );
     if (res.error) setErrorMsg(res.error);
-    else if (res.data) applyRoomSnapshot(res.data);
+    else if (res.data) {
+      setSetupRunSeq((n) => n + 1);
+      applyRoomSnapshot(res.data);
+    }
   };
 
   const handleLeaveOrReset = async () => {
@@ -591,6 +635,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       seed: generateCryptoSeed(),
     });
     setSelectedTileId(null);
+    setSetupRunSeq((n) => n + 1);
     mutateShared(() => fresh);
   };
 
@@ -977,6 +1022,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 className="tb-btn tb-btn-gold tb-btn-full"
                 onClick={() => {
                   setUrlParams('toy-battle', null);
+                  setSetupRunSeq((n) => n + 1);
                   setState(
                     createToyBattleGame({
                       terrainId: selectedTerrain,
@@ -1037,6 +1083,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 className="tb-btn tb-btn-gold tb-btn-full"
                 onClick={() => {
                   setUrlParams('toy-battle', null);
+                  setSetupRunSeq((n) => n + 1);
                   setState(
                     createToyBattleGame({
                       terrainId: selectedTerrain,
@@ -1359,6 +1406,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       className="tb-shell tb-stage-shell"
       style={{ backgroundImage: `url(${TABLE_BG_URL})` }}
     >
+      <SetupStageToast setup={setupAnim} />
       {/* === 1. SLIM TOP FLOW BAR === */}
       <header className="tb-flowbar">
         <div className="tb-flow-left">
@@ -1394,7 +1442,11 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         </div>
 
         {/* Center Medal Scoreboard with real MEDAL_IMAGE_URL coins & HQ threat */}
-        <div className="tb-flow-scores" aria-label="Medal progress">
+        <div
+          className={`tb-flow-scores ${setupAnim.waveClass('hud', 'slide')}`}
+          style={setupAnim.itemStyle('hud', 0, 90)}
+          aria-label="Medal progress"
+        >
           {[0, 1].map((idx) => {
             const p = state.players[idx as 0 | 1];
             const isBlue = idx === 0;
@@ -1515,7 +1567,9 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       {/* === 2. FULL-BLEED TABLETOP CANVAS === */}
       <main className="tb-tabletop">
         {/* FLOATING CONTEXTUAL PROMPT RIBBON */}
-        <div className={`tb-prompt-ribbon is-${promptRibbon.tone}`}>
+        <div
+          className={`tb-prompt-ribbon is-${promptRibbon.tone} ${setupAnim.waveClass('bases', 'slide')}`}
+        >
           <div className="tb-prompt-text">
             {state.pending ? (
               <Sparkles size={15} className="tb-prompt-icon" />
@@ -1549,7 +1603,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         </div>
 
         {/* LEFT FLOATING HUD POD: Terrain Power & Quick Battle Feed */}
-        <aside className="tb-corner-hud tb-corner-left">
+        <aside
+          className={`tb-corner-hud tb-corner-left ${setupAnim.waveClass('hud', 'slide')}`}
+          style={setupAnim.itemStyle('hud', 1, 90)}
+        >
           <button
             type="button"
             className="tb-hud-card tb-terrain-hud-btn"
@@ -1587,7 +1644,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         </aside>
 
         {/* RIGHT FLOATING HUD POD: Opponent Squad Intel */}
-        <aside className="tb-corner-hud tb-corner-right">
+        <aside
+          className={`tb-corner-hud tb-corner-right ${setupAnim.waveClass('hud', 'slide')}`}
+          style={setupAnim.itemStyle('hud', 2, 90)}
+        >
           <div
             className={`tb-hud-card tb-opp-card ${
               oppPlayerIndex === 0 ? 'is-blue' : 'is-red'
@@ -1654,7 +1714,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         </aside>
 
         {/* CENTER HERO: ILLUSTRATED TERRAIN BOARD */}
-        <div className="tb-board-stage">
+        <div className={`tb-board-stage ${setupAnim.waveClass('bases', 'drop')}`}>
           <ToyBattleBoard
             state={state}
             deployTargets={deployTargets}
@@ -1708,7 +1768,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         >
           <div className="hub-hand-dock tb-dock-inner">
             {/* LEFT WING: DRAW 2 TROOPS RESERVE BAG */}
-            <div className="tb-dock-wing tb-wing-left">
+            <div
+              className={`tb-dock-wing tb-wing-left ${setupAnim.waveClass('rack', 'slide')}`}
+              style={setupAnim.itemStyle('rack', 0, 75)}
+            >
               <button
                 type="button"
                 className={`tb-draw-bag-btn${canDrawFromDock ? ' is-ready' : ''}`}
@@ -1771,6 +1834,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 maxDropPx={16}
                 mobileLayout="scroll"
                 ariaLabel={`${dockPlayer.name} fanned troops`}
+                getSlotClassName={() => setupAnim.waveClass('rack', 'deal')}
+                getSlotStyle={(_, idx) => setupAnim.itemStyle('rack', idx, 70)}
                 empty={
                   <div className="tb-rack-empty">
                     Rack empty — draw from Reserve [D]!
@@ -1904,7 +1969,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
             </div>
 
             {/* RIGHT WING: DISCARD PILE */}
-            <div className="tb-dock-wing tb-wing-right">
+            <div
+              className={`tb-dock-wing tb-wing-right ${setupAnim.waveClass('rack', 'slide')}`}
+              style={setupAnim.itemStyle('rack', 1, 75)}
+            >
               <button
                 type="button"
                 className={`tb-discard-pile-btn${

@@ -1,0 +1,184 @@
+/* ==========================================================================
+   BoardGameHub — Shared Staged Tabletop Setup Choreography
+   Reveals the base board first, then drops/deals pieces in delayed waves.
+   ========================================================================== */
+
+.hub-setup-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translateY(-14px) scale(0.93);
+  visibility: hidden;
+}
+
+.hub-setup-drop {
+  animation: hubSetupDrop 460ms cubic-bezier(0.22, 1.18, 0.36, 1) var(--hub-stagger, 0ms) both;
+}
+
+.hub-setup-deal {
+  animation: hubSetupDeal 420ms cubic-bezier(0.2, 1.12, 0.34, 1) var(--hub-stagger, 0ms) both;
+}
+
+.hub-setup-slide {
+  animation: hubSetupSlide 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--hub-stagger, 0ms) both;
+}
+
+@keyframes hubSetupDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scale(1.06);
+    filter: brightness(1.35);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.99);
+    filter: brightness(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes hubSetupDeal {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, -26px, 0) rotate(-4.5deg) scale(0.86);
+    filter: brightness(1.22);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(2px, 2px, 0) rotate(0.6deg) scale(1.015);
+    filter: brightness(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes hubSetupSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Floating Tabletop Setup Toast */
+.hub-setup-toast {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 14px;
+  border-radius: 999px;
+  background: rgba(12, 16, 30, 0.92);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 22px rgba(250, 204, 21, 0.16);
+  backdrop-filter: blur(8px);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  animation: hubSetupSlide 220ms ease-out both;
+}
+
+.hub-setup-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: 0 0 10px #facc15;
+  flex-shrink: 0;
+  animation: hubSetupPulse 900ms ease-in-out infinite;
+}
+
+@keyframes hubSetupPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.65; }
+}
+
+.hub-setup-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hub-setup-toast-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.hub-setup-toast-step {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.hub-setup-toast-bar {
+  width: 190px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.hub-setup-toast-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #facc15);
+  transition: width 260ms ease-out;
+}
+
+.hub-setup-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.hub-setup-skip-btn:hover {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fff;
+}
+
+.hub-setup-skip-btn:focus-visible {
+  outline: 2px solid #facc15;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-setup-hidden,
+  .hub-setup-drop,
+  .hub-setup-deal,
+  .hub-setup-slide,
+  .hub-setup-toast,
+  .hub-setup-toast-dot {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}

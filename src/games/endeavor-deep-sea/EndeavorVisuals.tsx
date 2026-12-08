@@ -391,6 +391,8 @@ export const OceanZoneTile: React.FC<{
   onDirectJournal?: (siteId: string, journalId: string, stepIndex: number) => void;
   onZoom: (spec: ZoomSpec) => void;
   onInspect?: () => void;
+  className?: string;
+  style?: React.CSSProperties;
 }> = ({
   state,
   placed,
@@ -405,6 +407,8 @@ export const OceanZoneTile: React.FC<{
   onDirectJournal,
   onZoom,
   onInspect,
+  className,
+  style,
 }) => {
   const def = zoneById(placed.zoneId);
   const vesselsHere = state.players.flatMap((p) =>
@@ -436,9 +440,11 @@ export const OceanZoneTile: React.FC<{
         selected ? 'is-selected' : '',
         highlightTravel || highlightLaunch ? 'is-target' : '',
         hasDirectSiteAction ? 'is-actionable' : '',
+        className ?? '',
       ]
         .filter(Boolean)
         .join(' ')}
+      style={style}
       onClick={onSelect}
       role="button"
       tabIndex={0}

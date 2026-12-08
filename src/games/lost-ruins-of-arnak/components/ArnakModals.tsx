@@ -467,8 +467,14 @@ export const SupplyAssistantsBox: React.FC<{
   canPick?: boolean;
   onPick?: (idx: number) => void;
   onHover: (img: string | null, caption?: string) => void;
-}> = ({ state, canPick, onPick, onHover }) => (
-  <div className="arnak-assistants-dock" aria-label="Available Assistants">
+  setupClassName?: string;
+  setupStyle?: React.CSSProperties;
+}> = ({ state, canPick, onPick, onHover, setupClassName, setupStyle }) => (
+  <div
+    className={`arnak-assistants-dock${setupClassName ? ` ${setupClassName}` : ''}`}
+    style={setupStyle}
+    aria-label="Available Assistants"
+  >
     <div className="arnak-assistants-grid">
       {state.board.assistantStacks.map((stack, i) => {
         const top = stack[0];

@@ -16,6 +16,11 @@ import {
 import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { takeAiTurn } from './ai';
 import {
   AID_TIES_ART,
@@ -71,6 +76,29 @@ function randomRoomCode(): string {
   return out;
 }
 
+const REBIRTH_SETUP_WAVES: readonly SetupWave[] = [
+  {
+    id: 'board',
+    label: 'Unfurling the Scotland / Ireland Hex Map…',
+    delayMs: 0,
+  },
+  {
+    id: 'landmarks',
+    label: 'Placing Cathedrals, Castles & Public Missions…',
+    delayMs: 420,
+  },
+  {
+    id: 'clans',
+    label: 'Preparing Clan Scoreboard & Tile Supply…',
+    delayMs: 960,
+  },
+  {
+    id: 'tile',
+    label: 'Drawing Opening Clan Tile…',
+    delayMs: 1520,
+  },
+];
+
 export const RebirthApp: React.FC<{
   initialRoomCode: string | null;
   onBackHome: () => void;
@@ -83,6 +111,7 @@ export const RebirthApp: React.FC<{
 
   // Active game state
   const [game, setGame] = useState<RebirthState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [selectedHandIdx, setSelectedHandIdx] = useState(0);
   const [showReserve, setShowReserve] = useState(false);
   const [seenSeat, setSeenSeat] = useState<number | null>(null);
@@ -109,6 +138,39 @@ export const RebirthApp: React.FC<{
   });
 
   const isLan = Boolean(lan.roomId);
+
+  // Staged tabletop setup waves: Hex Map -> Landmarks & Missions -> Clans & Supply -> Opening Tile
+  const setupAnim = useSetupChoreography({
+    matchKey: game ? `${game.seed ?? game.rngSeed}-${setupRunSeq}` : null,
+    waves: REBIRTH_SETUP_WAVES,
+    enabled: Boolean(
+      game && game.phase !== 'game-over' && game.lastPlacedHex === null && game.log.length <= 1
+    ),
+    settleDurationMs: 560,
+  });
+
+  // Escape / Space skips setup choreography (unless typing in a form field)
+  useEffect(() => {
+    if (!setupAnim.isAnimating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== ' ') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setupAnim.skip();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
+
   const isLanHost = Boolean(isLan && lan.lobby && lan.lobby.hostClientId === lan.clientId);
   const myLanSeat = useMemo<number | null>(() => {
     if (!isLan || lan.controlledPlayerId == null) return null;
@@ -120,11 +182,11 @@ export const RebirthApp: React.FC<{
   const activePlayer = game ? game.players[activeSeat] : undefined;
 
   const canActLocally = useMemo(() => {
-    if (!game || game.phase === 'game-over' || !activePlayer) return false;
+    if (!game || game.phase === 'game-over' || !activePlayer || setupAnim.isAnimating) return false;
     if (activePlayer.ai) return false;
     if (!isLan) return true;
     return myLanSeat === activeSeat;
-  }, [game, activePlayer, isLan, myLanSeat, activeSeat]);
+  }, [game, activePlayer, isLan, myLanSeat, activeSeat, setupAnim.isAnimating]);
 
   const humanCount = useMemo(
     () => (game ? game.players.filter((p) => !p.ai).length : 0),
@@ -169,9 +231,9 @@ export const RebirthApp: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [zoom]);
 
-  // AI turn driver (host-only in LAN)
+  // AI turn driver (host-only in LAN; pauses during setup waves)
   useEffect(() => {
-    if (!game || game.phase === 'game-over') return;
+    if (!game || game.phase === 'game-over' || setupAnim.isAnimating) return;
     if (isLan && !isLanHost) return;
     const p = game.players[game.activePlayer];
     if (!p?.ai) return;
@@ -193,7 +255,7 @@ export const RebirthApp: React.FC<{
       else setGame((cur) => (cur ? step(cur) : cur));
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, isLan, isLanHost, lan]);
+  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating]);
 
   const dispatch = useCallback(
     (action: RebirthAction) => {
@@ -241,6 +303,7 @@ export const RebirthApp: React.FC<{
   }
 
   function startLocal() {
+    setSetupRunSeq((n) => n + 1);
     setSeenSeat(null);
     setNote('');
     setGame(
@@ -291,6 +354,7 @@ export const RebirthApp: React.FC<{
 
     const chosenMap = (lan.lobby.settings?.mapId as MapId | undefined) ?? mapId;
     const initial = createGame({ players, mapId: chosenMap, seed: resolveGameSeed(seedInput) });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(initial, owners);
   }
 
@@ -657,6 +721,8 @@ export const RebirthApp: React.FC<{
 
   return (
     <div className="rb">
+      <SetupStageToast setup={setupAnim} />
+
       <header className="rb-top">
         <button
           type="button"
@@ -731,7 +797,7 @@ export const RebirthApp: React.FC<{
             <div className="rb-board-col">
               {/* Ireland Public Mission Strip above the board */}
               {game.mapId === 'ireland' ? (
-                <section className="rb-public-missions">
+                <section className={`rb-public-missions ${setupAnim.waveClass('landmarks', 'slide')}`}>
                   <div className="rb-pm-head">
                     <span className="rb-kicker">
                       Ireland Public Missions ({game.publicMissions.length})
@@ -741,7 +807,7 @@ export const RebirthApp: React.FC<{
                     </span>
                   </div>
                   <div className="rb-pm-row">
-                    {game.publicMissions.map((pm) => {
+                    {game.publicMissions.map((pm, pmIdx) => {
                       const def = irelandMissionById(pm.missionId);
                       const canDouble =
                         game.phase === 'pick-double-mission' &&
@@ -751,7 +817,8 @@ export const RebirthApp: React.FC<{
                       return (
                         <div
                           key={pm.missionId}
-                          className={`rb-pm-card ${canDouble ? 'is-pickable' : ''}`}
+                          className={`rb-pm-card ${canDouble ? 'is-pickable' : ''} ${setupAnim.waveClass('landmarks', 'deal')}`}
+                          style={setupAnim.itemStyle('landmarks', pmIdx, 60)}
                           onClick={() =>
                             canDouble && dispatch({ type: 'pick-double-mission', missionId: pm.missionId })
                           }
@@ -815,7 +882,7 @@ export const RebirthApp: React.FC<{
                 </section>
               ) : null}
 
-              <div className="rb-board-frame">
+              <div className={`rb-board-frame ${setupAnim.waveClass('board', 'slide')}`}>
                 <img src={BOARD_ART[game.mapId]} alt={map.name} className="rb-board-img" />
 
                 <button
@@ -829,7 +896,7 @@ export const RebirthApp: React.FC<{
 
                 {/* Hex Interactive Layer */}
                 <div className="rb-hex-layer">
-                  {map.hexes.map((hex) => {
+                  {map.hexes.map((hex, hexIdx) => {
                     const placed = game.board[hex.id];
                     const isLegal = legalHexSet.has(hex.id);
                     const isLast = game.lastPlacedHex === hex.id;
@@ -842,11 +909,12 @@ export const RebirthApp: React.FC<{
                       return (
                         <div
                           key={hex.id}
-                          className={`rb-landmark is-${hex.terrain}`}
+                          className={`rb-landmark is-${hex.terrain} ${setupAnim.waveClass('landmarks', 'drop')}`}
                           style={{
                             left: `${hex.xPct}%`,
                             top: `${hex.yPct}%`,
                             width: `${map.hexRadiusPct}%`,
+                            ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
                           }}
                           title={
                             hex.terrain === 'tower' && towerBonus
@@ -1007,7 +1075,7 @@ export const RebirthApp: React.FC<{
                     </button>
                   </div>
                 ) : (
-                  <div className="rb-active-hand">
+                  <div className={`rb-active-hand ${setupAnim.waveClass('tile', 'slide')}`}>
                     <span className="rb-kicker">
                       {viewerPlayer.hand.length > 1
                         ? 'Draw-3 Tower Active — Choose 1 Tile to Place'
@@ -1018,7 +1086,8 @@ export const RebirthApp: React.FC<{
                         <button
                           key={`${kind}-${idx}`}
                           type="button"
-                          className={`rb-hand-tile ${selectedHandIdx === idx ? 'is-selected' : ''}`}
+                          className={`rb-hand-tile ${selectedHandIdx === idx ? 'is-selected' : ''} ${setupAnim.waveClass('tile', 'deal')}`}
+                          style={setupAnim.itemStyle('tile', idx, 80)}
                           onClick={() => setSelectedHandIdx(idx)}
                         >
                           <img src={tileArt(viewerPlayer.clan, kind)} alt={tileLabel(kind)} />
@@ -1033,7 +1102,7 @@ export const RebirthApp: React.FC<{
                 )}
 
                 {/* Peek at private set-aside Clan Board tiles */}
-                <div className="rb-reserve-wrap">
+                <div className={`rb-reserve-wrap ${setupAnim.waveClass('clans', 'slide')}`}>
                   <button
                     type="button"
                     className="rb-btn rb-btn-xs"
@@ -1059,17 +1128,20 @@ export const RebirthApp: React.FC<{
               </section>
 
               {/* Clan Scoreboard */}
-              <section className="rb-card rb-scores-card">
+              <section className={`rb-card rb-scores-card ${setupAnim.waveClass('clans', 'slide')}`}>
                 <span className="rb-kicker">Clans &amp; Live Scores</span>
                 <div className="rb-clan-scores">
-                  {game.players.map((p) => {
+                  {game.players.map((p, pIdx) => {
                     const castles = Object.values(game.castleOwners).filter((o) => o === p.id).length;
                     const milestone = p.score >= 300 ? 300 : p.score >= 200 ? 200 : p.score >= 100 ? 100 : null;
                     return (
                       <div
                         key={p.id}
-                        className={`rb-srow ${p.id === activeSeat ? 'is-turn' : ''}`}
-                        style={{ '--cc': CLAN_META[p.clan].color } as React.CSSProperties}
+                        className={`rb-srow ${p.id === activeSeat ? 'is-turn' : ''} ${setupAnim.waveClass('clans', 'drop')}`}
+                        style={{
+                          ...({ '--cc': CLAN_META[p.clan].color } as React.CSSProperties),
+                          ...setupAnim.itemStyle('clans', pIdx, 75),
+                        }}
                       >
                         <img src={tileArt(p.clan, 'back')} alt="" className="rb-srow-tok" />
                         <div className="rb-srow-info">
@@ -1102,7 +1174,7 @@ export const RebirthApp: React.FC<{
               </section>
 
               {/* Private Missions (Scotland Cathedrals or Ireland Private Tower) */}
-              <section className="rb-card rb-missions-card">
+              <section className={`rb-card rb-missions-card ${setupAnim.waveClass('landmarks', 'slide')}`}>
                 <div className="rb-missions-head">
                   <span className="rb-kicker">
                     <Sparkles size={12} /> Your Private Missions ({viewerPlayer.privateMissions.length})

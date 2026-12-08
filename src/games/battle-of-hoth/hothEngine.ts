@@ -43,6 +43,7 @@ export type HothPhase =
   | 'strike'
   | 'fleet'
   | 'pick-discard'
+  | 'pick-recon'
   | 'deploy'
   | 'ridge-discard'
   | 'over';
@@ -185,11 +186,15 @@ export interface CardDef {
   moveAfterAttack?: number;
   extraAttacks?: number;
   ignoreTerrain?: boolean;
+  /** Ignore target terrain defense protections in close combat (range 1). */
+  ignoreCloseTerrainProtection?: boolean;
   retreatsAsBlasts?: boolean;
   diePenalty?: number;
   doubleOrder?: boolean;
-  heal?: 'figure' | 'full';
+  heal?: 'figure' | 'full' | 'all-infantry';
   reducedOnly?: boolean;
+  /** When drawing at end of turn, draw 2 cards, keep 1, and discard the other. */
+  reconDraw?: boolean;
   adjacentDie?: boolean;
   concentrated?: boolean;
   fleet?: boolean;
@@ -198,7 +203,7 @@ export interface CardDef {
     targets: number;
     retreatHits: boolean;
     ignoreTerrain: boolean;
-    then: 'play' | 'end';
+    then: 'play' | 'move' | 'battle' | 'end';
   };
   campaign?:
     | 'combat-experience'
@@ -246,10 +251,11 @@ const SECTION_CARDS: CardDef[] = SECTIONS.flatMap((section) => {
     {
       id: `recon-${section}`,
       name: `Recon ${title}`,
-      text: `Order 1 unit in the ${section} section.`,
+      text: `Order 1 unit in the ${section} section. When drawing a new command card, draw 2, choose 1, and discard the other.`,
       group: 'section',
       copies: 1,
       factions: BOTH,
+      reconDraw: true,
       slots: [{ section, count: 1 }],
     },
   ];
@@ -318,13 +324,12 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'speeder-assault',
     name: 'Speeder Assault',
-    text: 'Order up to 2 vehicles. They attack from where they stand, then each may move 1 hex.',
+    text: 'Order up to 2 vehicle units. These units may move 1 hex after attacking. If none remain, order 1 unit of your choice.',
     group: 'tactic',
     copies: 1,
     factions: ['rebel'],
     unitClass: 'vehicle',
     fallbackAny: true,
-    noMove: true,
     moveAfterAttack: 1,
     slots: [{ section: 'any', count: 2 }],
   },
@@ -382,12 +387,11 @@ const TACTIC_CARDS: CardDef[] = [
   {
     id: 'search-and-destroy',
     name: 'Search and Destroy',
-    text: 'Order up to 2 units. Each may move 2 extra hexes and still attack.',
+    text: 'Order up to 2 units of your choice. These units ignore all terrain protections for their close combat attacks.',
     group: 'tactic',
     copies: 1,
     factions: ['empire'],
-    extraMove: 2,
-    battleAfterExtra: true,
+    ignoreCloseTerrainProtection: true,
     slots: [{ section: 'any', count: 2 }],
   },
   {
@@ -417,13 +421,14 @@ const GENERAL_CARDS: CardDef[] = [
   {
     id: 'assistance',
     name: 'Assistance',
-    text: 'Order 1 reduced unit. It regains 1 figure, up to its starting strength.',
+    text: 'Add 1 infantry miniature to each infantry unit that has suffered losses. Then order one of these units. If you do not command any infantry units, order 1 unit of your choice.',
     group: 'general',
     copies: 1,
     factions: ['rebel'],
     leader: 'leia',
-    heal: 'figure',
-    reducedOnly: true,
+    unitClass: 'infantry',
+    fallbackAny: true,
+    heal: 'all-infantry',
     slots: [{ section: 'any', count: 1 }],
   },
   {
@@ -640,19 +645,18 @@ const GENERAL_CARDS: CardDef[] = [
 export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'combat-experience',
-    name: 'Combat Experience',
-    text: 'Play instead of an order. Activate every friendly unit. Each rolls 1 extra die in close combat.',
+    name: 'Combat Expertise',
+    text: 'Before rolling your dice: your units roll 1 additional die for their close combat attacks this turn.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
     campaign: 'combat-experience',
-    closeCombatDie: 1,
-    slots: [{ section: 'any', count: 1, all: true }],
+    slots: [],
   },
   {
     id: 'air-support',
     name: 'Air Support',
-    text: 'Roll 2 dice against one enemy unit. Terrain does not protect it. Then play an order.',
+    text: 'At any time during your turn: select any enemy unit and roll 2 dice against it. This attack ignores terrain protections.',
     group: 'campaign',
     copies: 1,
     factions: ['rebel'],
@@ -723,7 +727,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'final-assault',
     name: 'Final Assault',
-    text: 'When an enemy retreats and survives, roll 2 more dice against that unit.',
+    text: 'If an enemy is forced to retreat, roll 2 dice against this unit. Score hits on matching symbols or blasts. Terrain protections are ignored.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -733,7 +737,7 @@ export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'rout',
     name: 'Rout',
-    text: 'Your next attack ignores terrain. Units still block line of sight.',
+    text: 'Before rolling your dice: when attacking, one unit ignores terrain protections.',
     group: 'campaign',
     copies: 1,
     factions: ['empire'],
@@ -842,7 +846,7 @@ export interface StrikeState {
   targetsLeft: number;
   retreatHits: boolean;
   ignoreTerrain: boolean;
-  then: 'play' | 'end';
+  then: 'play' | 'move' | 'battle' | 'end';
   struck: string[];
 }
 
@@ -890,7 +894,12 @@ export interface HothState {
   shotTargets: string[];
   relocatedIds: string[];
   unbuffedIds: string[];
+  /** Unit ids reinforced by Princess Leia's Assistance card this turn (reversible on undo). */
+  assistedUnitIds: string[];
+  /** Drawn cards awaiting a Keep-1-of-2 choice after playing a Recon card. */
+  reconChoices: string[];
   desperateId: string | null;
+  combatExpertiseArmed: boolean;
   rerollArmed: boolean;
   routArmed: boolean;
   scoutArmed: boolean;
@@ -1114,6 +1123,8 @@ function cloneState(state: HothState): HothState {
     shotTargets: [...state.shotTargets],
     relocatedIds: [...state.relocatedIds],
     unbuffedIds: [...state.unbuffedIds],
+    assistedUnitIds: [...(state.assistedUnitIds ?? [])],
+    reconChoices: [...(state.reconChoices ?? [])],
     strike: state.strike ? { ...state.strike, struck: [...state.strike.struck] } : null,
     log: state.log.map((line) => ({ ...line })),
     lastRoll: state.lastRoll ? { ...state.lastRoll, faces: [...state.lastRoll.faces] } : null,
@@ -1291,8 +1302,12 @@ function effectiveSlots(state: HothState, card: CardDef): OrderSlot[] {
 function slotMatches(state: HothState, unit: FieldUnit, slot: OrderSlot, card: CardDef): boolean {
   if (state.bareOrder) {
     if (UNIT_STATS[unit.kind].unitClass !== 'infantry') return false;
-  } else if (!state.fallbackOrder && !matchesRestriction(unit, card)) {
-    return false;
+  } else if (!state.fallbackOrder) {
+    if (card.heal === 'all-infantry' && state.assistedUnitIds.length > 0) {
+      if (!state.assistedUnitIds.includes(unit.id)) return false;
+    } else if (!matchesRestriction(unit, card)) {
+      return false;
+    }
   }
   const section = slot.section === 'any' ? (state.chosenSection ?? 'any') : slot.section;
   if (section !== 'any' && !sectionsOf(unit.col, unit.row).includes(section)) return false;
@@ -1538,6 +1553,7 @@ function attackDice(
   let dice = base;
   if (card?.extraDie) dice += card.extraDie;
   if (card?.closeCombatDie && distance <= 1) dice += card.closeCombatDie;
+  if (state.combatExpertiseArmed && distance <= 1) dice += 1;
   if (card?.adjacentDie) dice += adjacentAllies(state, attacker);
   if (card?.concentrated && target) {
     dice += Math.min(2, state.shotTargets.filter((id) => id === target.id).length);
@@ -1546,8 +1562,12 @@ function attackDice(
   if (card?.diePenalty) dice -= card.diePenalty;
   const attackerClass = UNIT_STATS[attacker.kind].unitClass;
   const stand = terrainAt(state, attacker.col, attacker.row);
-  if ((stand === 'building' || stand === 'wreckage') && attackerClass === 'vehicle') dice -= 2;
-  const protectedTarget = !target || target.kind !== 'atat';
+  if (!card?.ignoreTerrain && (stand === 'building' || stand === 'wreckage') && attackerClass === 'vehicle') {
+    dice -= 2;
+  }
+  const ignoreProtection =
+    state.routArmed || Boolean(card?.ignoreCloseTerrainProtection && distance <= 1);
+  const protectedTarget = !ignoreProtection && (!target || target.kind !== 'atat');
   if (protectedTarget) {
     if (ground === 'ridge' && stand !== 'ridge') dice -= 1;
     if (ground === 'rocks' || ground === 'building' || ground === 'wreckage') {
@@ -1582,7 +1602,7 @@ export function canShootFrom(
   if (card?.noAttack) return false;
   const dist = hexDistance({ col, row }, target);
   if (attackDice(state, attacker, target, dist, terrainAt(state, target.col, target.row)) <= 0) return false;
-  const ignore = Boolean(card?.ignoreTerrain) || state.routArmed;
+  const ignore = Boolean(card?.ignoreTerrain);
   return hasLineOfSight(state, { col, row }, target, ignore);
 }
 
@@ -1593,7 +1613,7 @@ function canShootStructure(state: HothState, attacker: FieldUnit, structure: Fie
   const dist = hexDistance(attacker, structure);
   const ground = terrainAt(state, structure.col, structure.row);
   if (attackDice(state, attacker, null, dist, ground) <= 0) return false;
-  const ignore = Boolean(card?.ignoreTerrain) || state.routArmed;
+  const ignore = Boolean(card?.ignoreTerrain);
   return hasLineOfSight(state, attacker, structure, ignore);
 }
 
@@ -1950,7 +1970,10 @@ export function createHothGame(options: CreateHothOptions): HothState {
     shotTargets: [],
     relocatedIds: [],
     unbuffedIds: [],
+    assistedUnitIds: [],
+    reconChoices: [],
     desperateId: null,
+    combatExpertiseArmed: false,
     rerollArmed: false,
     routArmed: false,
     scoutArmed: false,
@@ -2002,7 +2025,7 @@ function describeOrders(state: HothState): string {
 
 function applyHeal(state: HothState): void {
   const card = pendingDef(state);
-  if (!card?.heal || state.fallbackOrder || state.bareOrder) return;
+  if (!card?.heal || card.heal === 'all-infantry' || state.fallbackOrder || state.bareOrder) return;
   for (const id of state.orderedIds) {
     if (state.unbuffedIds.includes(id)) continue;
     const unit = unitById(state, id);
@@ -2047,6 +2070,8 @@ export function playCommand(state: HothState, cardUid: string): StepResult {
   next.attacked = [];
   next.shotTargets = [];
   next.relocatedIds = [];
+  next.assistedUnitIds = [];
+  next.reconChoices = [];
   next.bareOrder = false;
   next.fallbackOrder = needsFallback(next, def);
   next.aim = null;
@@ -2071,6 +2096,28 @@ export function playCommand(state: HothState, cardUid: string): StepResult {
   if (next.fallbackOrder) {
     next.phase = 'order';
     pushLog(next, 'The required unit type is gone. Order 1 unit. The order bonus is skipped.');
+    return ok(next);
+  }
+  if (def.heal === 'all-infantry') {
+    const healedIds: string[] = [];
+    for (const unit of living(next, actor.side)) {
+      const stats = UNIT_STATS[unit.kind];
+      if (stats.unitClass !== 'infantry') continue;
+      if (unit.figures < stats.figures) {
+        unit.figures = Math.min(stats.figures, unit.figures + 1);
+        healedIds.push(unit.id);
+      }
+    }
+    next.assistedUnitIds = healedIds;
+    if (healedIds.length > 0) {
+      pushLog(
+        next,
+        `Assistance adds 1 infantry miniature to ${healedIds.length} damaged infantry unit${healedIds.length === 1 ? '' : 's'}. Order one of them.`
+      );
+    } else {
+      pushLog(next, 'No infantry unit has suffered losses. Order 1 infantry unit.');
+    }
+    next.phase = 'order';
     return ok(next);
   }
   if (def.pickSection) {
@@ -2174,6 +2221,13 @@ export function undoCommand(state: HothState): StepResult {
     const scoutUid = 'empire:field-scout:0';
     if (!actor.campaign.includes(scoutUid)) actor.campaign.push(scoutUid);
   }
+  if (next.assistedUnitIds.length > 0) {
+    for (const id of next.assistedUnitIds) {
+      const unit = unitById(next, id);
+      if (unit && unit.figures > 1) unit.figures -= 1;
+    }
+    next.assistedUnitIds = [];
+  }
   next.phase = 'play';
   next.pendingCardId = null;
   next.chosenSection = null;
@@ -2208,6 +2262,7 @@ export function moveUnit(state: HothState, unitId: string, col: number, row: num
   if (state.phase !== 'move' && state.phase !== 'relocate') return fail('Movement is closed.');
   if (!state.orderedIds.includes(unitId)) return fail('That unit was not ordered.');
   if (state.phase === 'relocate') {
+    if (!state.attacked.includes(unitId)) return fail('Only units that attacked may relocate.');
     if (state.relocatedIds.includes(unitId)) return fail('That unit already shifted.');
   } else if (state.moved[unitId]) return fail('That unit already moved.');
   const dest = reachableHexes(state, unitId).find((hex) => hex.col === col && hex.row === row);
@@ -2532,15 +2587,19 @@ export function attackUnit(state: HothState, attackerId: string, targetId: strin
   return ok(next);
 }
 
-function drawOne(state: HothState, player: HothPlayer): void {
+function popDeckCard(state: HothState, player: HothPlayer): string | null {
   if (player.deck.length === 0) {
-    if (player.discard.length === 0) return;
+    if (player.discard.length === 0) return null;
     const rng = makeRng(state.rngSeed);
     player.deck = shuffle(player.discard, rng);
     player.discard = [];
     state.rngSeed = rng.seed();
   }
-  const drawn = player.deck.pop();
+  return player.deck.pop() ?? null;
+}
+
+function drawOne(state: HothState, player: HothPlayer): void {
+  const drawn = popDeckCard(state, player);
   if (drawn) player.hand.push(drawn);
 }
 
@@ -2553,7 +2612,10 @@ function clearTurn(state: HothState): void {
   state.shotTargets = [];
   state.relocatedIds = [];
   state.unbuffedIds = [];
+  state.assistedUnitIds = [];
+  state.reconChoices = [];
   state.desperateId = null;
+  state.combatExpertiseArmed = false;
   state.rerollArmed = false;
   state.routArmed = false;
   state.scoutArmed = false;
@@ -2993,6 +3055,53 @@ function offerDiscardPick(state: HothState): boolean {
   return true;
 }
 
+function offerReconDraw(state: HothState, wasRecon: boolean): boolean {
+  if (!wasRecon || state.specialOrders) return false;
+  const player = state.players[state.active];
+  const drawn: string[] = [];
+  const first = popDeckCard(state, player);
+  if (first) drawn.push(first);
+  const second = popDeckCard(state, player);
+  if (second) drawn.push(second);
+  if (drawn.length === 0) return false;
+  if (drawn.length === 1) {
+    player.hand.push(drawn[0]!);
+    passTurn(state, false);
+    return true;
+  }
+  if (player.isAi) {
+    const ranked = [...drawn].sort((a, b) => scoreCard(state, b) - scoreCard(state, a));
+    const keep = ranked[0]!;
+    const drop = ranked[1]!;
+    player.hand.push(keep);
+    player.discard.push(drop);
+    pushLog(state, `${player.name} draws 2 for Recon, keeps ${cardDef(keep).name}, and discards ${cardDef(drop).name}.`);
+    passTurn(state, false);
+    return true;
+  }
+  state.reconChoices = drawn;
+  state.phase = 'pick-recon';
+  pushLog(state, `${player.name} draws 2 orders for Recon. Choose 1 to keep.`);
+  return true;
+}
+
+export function chooseReconCard(state: HothState, cardUid: string): StepResult {
+  if (state.phase !== 'pick-recon') return fail('No Recon draw is pending.');
+  if (!state.reconChoices.includes(cardUid)) return fail('Choose one of the 2 drawn orders.');
+  const next = cloneState(state);
+  const actor = next.players[next.active];
+  const dropped = next.reconChoices.filter((uid) => uid !== cardUid);
+  actor.hand.push(cardUid);
+  actor.discard.push(...dropped);
+  next.reconChoices = [];
+  pushLog(
+    next,
+    `${actor.name} keeps ${cardDef(cardUid).name}${dropped[0] ? ` and discards ${cardDef(dropped[0]).name}` : ''}.`
+  );
+  passTurn(next, false);
+  return ok(next);
+}
+
 export function endTurn(state: HothState): StepResult {
   if (state.phase !== 'battle' && state.phase !== 'relocate') {
     return fail('Resolve attacks, or pass, before ending the turn.');
@@ -3004,12 +3113,20 @@ export function endTurn(state: HothState): StepResult {
     next.breakthroughUsed = true;
   }
   const card = pendingDef(next);
-  if (next.phase === 'battle' && card?.moveAfterAttack && !next.bareOrder && !next.fallbackOrder) {
+  if (
+    next.phase === 'battle' &&
+    card?.moveAfterAttack &&
+    !next.bareOrder &&
+    !next.fallbackOrder &&
+    next.attacked.length > 0
+  ) {
     next.phase = 'relocate';
-    pushLog(next, 'Ordered units may each move 1 hex.');
+    pushLog(next, 'Ordered units that attacked may each move 1 hex.');
     return ok(next);
   }
+  const wasRecon = Boolean(card?.reconDraw && !next.bareOrder);
   if (offerDiscardPick(next)) return ok(next);
+  if (offerReconDraw(next, wasRecon)) return ok(next);
   passTurn(next, true);
   return ok(next);
 }
@@ -3045,10 +3162,13 @@ function finishStrike(state: HothState): void {
     state.phase = 'over';
     return;
   }
-  if (then === 'play') {
-    state.pendingCardId = null;
-    state.phase = 'play';
-    pushLog(state, 'The strike is over. Play an order.');
+  if (then === 'play' || then === 'move' || then === 'battle') {
+    if (then === 'play') state.pendingCardId = null;
+    state.phase = then;
+    pushLog(
+      state,
+      then === 'play' ? 'The strike is over. Play an order.' : 'Air Support complete. Continue your turn.'
+    );
     return;
   }
   if (offerDiscardPick(state)) return;
@@ -3067,14 +3187,21 @@ export function resolveStrike(state: HothState, targetId: string): StepResult {
   if (!victim || !plan) return fail('That unit is not on the field.');
   const faces = rollFaces(next, plan.dice);
   const unitClass = UNIT_STATS[victim.kind].unitClass;
-  let hits = 0;
-  let retreatFlags = 0;
+  const rolled = { faces: [...faces], hits: 0, retreatFlags: 0 };
   for (const face of faces) {
-    if (plan.retreatHits && face === 'retreat') hits += 1;
-    else if (faceHits(face, unitClass)) hits += 1;
-    else if (face === 'retreat') retreatFlags += 1;
+    if (plan.retreatHits && face === 'retreat') rolled.hits += 1;
+    else if (faceHits(face, unitClass)) rolled.hits += 1;
+    else if (face === 'retreat') rolled.retreatFlags += 1;
   }
-  const damage = applyDamage(next, victim, hits, plan.retreatHits ? 0 : retreatFlags, activePlayer(next).side, null);
+  if (victim.kind === 'atat') confirmWalker(next, rolled, victim.figures);
+  const damage = applyDamage(
+    next,
+    victim,
+    rolled.hits,
+    plan.retreatHits ? 0 : rolled.retreatFlags,
+    activePlayer(next).side,
+    null
+  );
   const targetName = UNIT_STATS[victim.kind].name;
   plan.struck = [...plan.struck, targetId];
   plan.targetsLeft -= 1;
@@ -3082,16 +3209,16 @@ export function resolveStrike(state: HothState, targetId: string): StepResult {
     rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId: 'strike',
     targetId,
-    attackerName: next.pendingCardId ? cardDef(next.pendingCardId).name : 'Strike',
+    attackerName: next.pendingCardId ? cardDef(next.pendingCardId).name : 'Air Support',
     targetName,
-    faces,
-    hits,
+    faces: rolled.faces,
+    hits: rolled.hits,
     retreats: damage.retreated,
     eliminated: damage.eliminated,
   };
   pushLog(
     next,
-    `${next.lastRoll.attackerName} rolls ${faces.join(', ')} against ${targetName}: ${hits} hit${hits === 1 ? '' : 's'}.`
+    `${next.lastRoll.attackerName} rolls ${rolled.faces.join(', ')} against ${targetName}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}.`
   );
   if (next.winner !== null) {
     next.phase = 'over';
@@ -3139,6 +3266,9 @@ export function chooseAimTarget(state: HothState, unitId: string): StepResult {
     if (UNIT_STATS[unit.kind].unitClass !== 'infantry' || unit.figures !== 1) {
       return fail('Choose an infantry unit with 1 figure left.');
     }
+    if ((state.phase === 'move' || state.phase === 'battle') && !state.orderedIds.includes(unitId)) {
+      return fail('Choose an ordered infantry unit with 1 figure left.');
+    }
   }
   const next = cloneState(state);
   const chosen = unitById(next, unitId);
@@ -3153,7 +3283,6 @@ export function chooseAimTarget(state: HothState, unitId: string): StepResult {
   }
   next.aim = null;
   next.aimCard = null;
-  next.phase = 'play';
   return ok(next);
 }
 
@@ -3167,28 +3296,25 @@ export function playCampaign(state: HothState, cardUid: string): StepResult {
   const kind = def.campaign;
 
   if (kind === 'combat-experience') {
-    if (state.phase !== 'play') return fail('Play this instead of an order.');
+    if (state.phase !== 'move' && state.phase !== 'battle') {
+      return fail('Play Combat Expertise before rolling your dice.');
+    }
     const next = cloneState(state);
     spendCampaign(next, cardUid);
-    next.pendingCardId = cardUid;
-    next.orderedIds = [];
-    next.moved = {};
-    next.attacked = [];
-    next.shotTargets = [];
-    next.fallbackOrder = false;
-    next.bareOrder = false;
-    pushLog(next, `${player.name} plays ${def.name}.`);
-    fillOrders(next, def);
+    next.combatExpertiseArmed = true;
+    pushLog(next, `${player.name} plays ${def.name}: +1 die on close combat attacks this turn.`);
     return ok(next);
   }
   if (kind === 'air-support') {
-    if (state.phase !== 'play') return fail('Play this before your order.');
+    if (state.phase !== 'play' && state.phase !== 'move' && state.phase !== 'battle') {
+      return fail('Play Air Support during your turn.');
+    }
     if (!living(state).some((unit) => unit.side !== player.side)) return fail('No enemy is left to strike.');
     const next = cloneState(state);
     spendCampaign(next, cardUid);
-    next.pendingCardId = cardUid;
+    if (state.phase === 'play') next.pendingCardId = cardUid;
     next.phase = 'strike';
-    next.strike = { dice: 2, targetsLeft: 1, retreatHits: false, ignoreTerrain: true, then: 'play', struck: [] };
+    next.strike = { dice: 2, targetsLeft: 1, retreatHits: false, ignoreTerrain: true, then: state.phase, struck: [] };
     pushLog(next, `${player.name} calls air support.`);
     return ok(next);
   }
@@ -3208,7 +3334,9 @@ export function playCampaign(state: HothState, cardUid: string): StepResult {
     return ok(next);
   }
   if (kind === 'desperate') {
-    if (state.phase !== 'play') return fail('Play this before your order.');
+    if (state.phase !== 'play' && state.phase !== 'move' && state.phase !== 'battle') {
+      return fail('Play Desperate Stand during your turn.');
+    }
     const next = cloneState(state);
     next.aim = 'desperate';
     next.aimCard = cardUid;
@@ -3267,21 +3395,25 @@ export function playCampaign(state: HothState, cardUid: string): StepResult {
   spendCampaign(next, cardUid);
   const faces = rollFaces(next, 2);
   const unitClass = UNIT_STATS[target.kind].unitClass;
-  const hits = faces.filter((face) => faceHits(face, unitClass)).length;
-  const retreatFlags = faces.filter((face) => face === 'retreat').length;
-  const damage = applyDamage(next, target, hits, retreatFlags, player.side, null);
+  const rolled = {
+    faces: [...faces],
+    hits: faces.filter((face) => faceHits(face, unitClass)).length,
+    retreatFlags: 0,
+  };
+  if (target.kind === 'atat') confirmWalker(next, rolled, target.figures);
+  const damage = applyDamage(next, target, rolled.hits, 0, player.side, null);
   next.lastRoll = {
     rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId: 'final-assault',
     targetId: victim.id,
     attackerName: 'Final Assault',
     targetName: UNIT_STATS[target.kind].name,
-    faces,
-    hits,
+    faces: rolled.faces,
+    hits: rolled.hits,
     retreats: damage.retreated,
     eliminated: damage.eliminated,
   };
-  pushLog(next, `Final Assault rolls ${faces.join(', ')}: ${hits} hit${hits === 1 ? '' : 's'}.`);
+  pushLog(next, `Final Assault rolls ${rolled.faces.join(', ')}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}.`);
   return ok(next);
 }
 
@@ -3541,7 +3673,7 @@ export function takeAiTurn(state: HothState): HothState {
     }
     if (next.phase === 'relocate') {
       for (const id of [...next.orderedIds]) {
-        if (next.relocatedIds.includes(id)) continue;
+        if (!next.attacked.includes(id) || next.relocatedIds.includes(id)) continue;
         const dest = bestDestination(next, id);
         if (!dest) continue;
         const moved = moveUnit(next, id, dest.col, dest.row);
@@ -3550,6 +3682,15 @@ export function takeAiTurn(state: HothState): HothState {
       const ended = endTurn(next);
       if (!ended.ok) return next;
       next = ended.state;
+      continue;
+    }
+    if (next.phase === 'pick-recon') {
+      const ranked = [...next.reconChoices].sort((a, b) => scoreCard(next, b) - scoreCard(next, a));
+      const choice = ranked[0];
+      if (!choice) return next;
+      const picked = chooseReconCard(next, choice);
+      if (!picked.ok) return next;
+      next = picked.state;
       continue;
     }
     if (next.phase === 'pick-discard') {

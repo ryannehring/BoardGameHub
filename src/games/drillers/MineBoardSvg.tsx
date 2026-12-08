@@ -8,6 +8,7 @@ import {
   Pickaxe,
   Sparkles,
 } from 'lucide-react';
+import type { SetupChoreographyResult } from '../../hub/useSetupChoreography';
 import { MINERAL_INFO, MINERAL_ORDER } from './data';
 import { MechIllustrationSvg, MineralGemSvg, MineralPricePlaque } from './DrillerArt';
 import { getMineralSellPrice } from './engine';
@@ -25,6 +26,7 @@ export interface MineBoardViewProps {
   onDrillCorridor: (floorLevel: number, corridorId: string) => void;
   onBreakBarrier: (floorLevel: number) => void;
   onMineMineral: (floorLevel: number, mineralIndex: number) => void;
+  setupAnim?: Pick<SetupChoreographyResult, 'waveClass' | 'itemStyle'>;
 }
 
 export const MineBoardView: React.FC<MineBoardViewProps> = ({
@@ -37,6 +39,7 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
   onDrillCorridor,
   onBreakBarrier,
   onMineMineral,
+  setupAnim,
 }) => {
   const activePlayer = state.players[state.activePlayerIndex];
 
@@ -75,11 +78,16 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
         </div>
 
         <div className="dr-shaft-mechs">
-          {mechsHere.map((p) => (
+          {mechsHere.map((p, mechIdx) => (
             <div
               key={p.id}
-              className={`dr-shaft-mech-fig ${p.id === activePlayer.id ? 'is-active-turn' : ''}`}
-              style={{ '--mech-color': p.color } as React.CSSProperties}
+              className={`dr-shaft-mech-fig ${p.id === activePlayer.id ? 'is-active-turn' : ''} ${
+                setupAnim ? setupAnim.waveClass('mine', 'drop') : ''
+              }`}
+              style={{
+                ...setupAnim?.itemStyle('mine', mechIdx, 90),
+                ['--mech-color' as string]: p.color,
+              }}
               title={`${p.name} (${p.floor === 0 ? 'Surface' : `Floor ${p.floor}`})`}
             >
               <MechIllustrationSvg mechId={p.mechId} isCorpBot={p.isCorpBot} size={38} />
@@ -103,7 +111,7 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
   };
 
   return (
-    <div className="dr-mine-board">
+    <div className={`dr-mine-board ${setupAnim ? setupAnim.waveClass('board', 'slide') : ''}`}>
       {/* === SURFACE HEADFRAME & MARKET EXCHANGE (FLOOR 0) === */}
       <div className={`dr-strata-row dr-strata-surface ${viewerPlayer.floor === 0 ? 'is-active-floor' : ''}`}>
         {renderShaftCell(0, true)}
@@ -195,7 +203,10 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
             {renderShaftCell(floor.level, floor.revealed)}
 
             {!floor.revealed && floor.barrier ? (
-              <div className="dr-barrier-chamber">
+              <div
+                className={`dr-barrier-chamber ${setupAnim ? setupAnim.waveClass('mine', 'slide') : ''}`}
+                style={setupAnim?.itemStyle('mine', floor.level, 80)}
+              >
                 <div className="dr-hazard-trim" aria-hidden="true" />
                 <div className="dr-barrier-content">
                   <div className="dr-barrier-emblem">
@@ -249,8 +260,13 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                             key={`${m}-${idx}`}
                             type="button"
                             disabled={!canMine}
-                            className={`dr-ore-token ${canMine ? 'is-mineable' : ''}`}
-                            style={{ '--gem-color': MINERAL_INFO[m].color } as React.CSSProperties}
+                            className={`dr-ore-token ${canMine ? 'is-mineable' : ''} ${
+                              setupAnim ? setupAnim.waveClass('mine', 'drop') : ''
+                            }`}
+                            style={{
+                              ...setupAnim?.itemStyle('mine', idx, 70),
+                              ['--gem-color' as string]: MINERAL_INFO[m].color,
+                            }}
                             title={
                               canMine
                                 ? `Extract ${MINERAL_INFO[m].name} (1 Drill)`
@@ -269,7 +285,7 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
 
                 {/* 3 Excavatable Corridor Tiles */}
                 <div className="dr-corridor-grid">
-                  {floor.corridors.map((c) => {
+                  {floor.corridors.map((c, corrIdx) => {
                     const canDrill =
                       isOps && isHere && !c.excavated && state.pool.drills >= c.drillCost;
                     return (
@@ -279,7 +295,8 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                         disabled={!canDrill}
                         className={`dr-corridor-plaque ${c.excavated ? 'is-excavated' : ''} ${
                           canDrill ? 'is-drillable' : ''
-                        }`}
+                        } ${setupAnim ? setupAnim.waveClass('mine', 'deal') : ''}`}
+                        style={setupAnim?.itemStyle('mine', corrIdx, 75)}
                         onClick={() => onDrillCorridor(floor.level, c.id)}
                       >
                         <div className="dr-corridor-head">

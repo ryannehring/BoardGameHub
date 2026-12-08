@@ -52,6 +52,11 @@ import { GameMenu } from '../../hub/GameMenu';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   AnimatedActionCard,
   AnimatedBattleTarget,
   BATTLE_ACTION_THEME,
@@ -92,6 +97,13 @@ interface TagTeamAppProps {
 const OFFICIAL_FIRST_P1: [FighterId, FighterId] = ['joan', 'ching-shih'];
 const OFFICIAL_FIRST_P2: [FighterId, FighterId] = ['bodvar', 'wong-fei-hung'];
 
+const TAG_TEAM_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Preparing Fighting Ring Arena…', delayMs: 0 },
+  { id: 'fighters', label: 'Entering Tag Team Fighters…', delayMs: 320 },
+  { id: 'decks', label: 'Dealing Starting Fight Decks…', delayMs: 920 },
+  { id: 'stage', label: 'Ready for Round 1 Clash!', delayMs: 1480 },
+];
+
 function isFighterKnockedOut(f: FighterRuntimeState, shownHp: number): boolean {
   if (f.aflameTokens >= 5) return true;
   if (f.fighterId === 'the-fey-folk' && f.feySprites) {
@@ -108,6 +120,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const clientId = clientIdRef.current;
 
   const [state, setState] = useState<TagTeamState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
@@ -329,9 +342,22 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     clashSteps,
   ]);
 
-  // Auto-Fight waits for EVERY animated step in the current clash to finish before advancing to the next turn!
+  // Staged tabletop setup animation: board -> fighters -> decks -> stage
+  const setupAnim = useSetupChoreography({
+    matchKey: state ? `${state.seed}-${setupRunSeq}` : null,
+    waves: TAG_TEAM_SETUP_WAVES,
+    enabled: Boolean(
+      state &&
+        state.round === 1 &&
+        state.fightTurnIndex === 0 &&
+        state.phase !== 'game_over'
+    ),
+    settleDurationMs: 560,
+  });
+
+  // Auto-Fight waits for EVERY animated step in the current clash (and setup waves) to finish before advancing!
   useEffect(() => {
-    if (!autoFighting || !state) return;
+    if (!autoFighting || !state || setupAnim.isAnimating) return;
     if (
       state.phase !== 'fight' ||
       state.winnerIndex !== null ||
@@ -351,15 +377,38 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       mutateShared((s) => resolveNextClash(s));
     }, pauseBetweenTurnsMs);
     return () => clearTimeout(t);
-  }, [autoFighting, state, mutateShared, clashPlayer.isPlaying, clashPlayer.speed]);
+  }, [
+    autoFighting,
+    state,
+    mutateShared,
+    clashPlayer.isPlaying,
+    clashPlayer.speed,
+    setupAnim.isAnimating,
+  ]);
 
   const needsSeatClaim = Boolean(
     lanRoomId && lanPhase === 'playing' && controlledPlayerIndex === null
   );
 
-  // Global keyboard shortcuts: Escape closes modals/drawers/selections; Space/Enter advances clash
+  // Global keyboard shortcuts: Escape/Space skips setup animation; Escape closes modals/drawers/selections; Space/Enter advances clash
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
+
       if (e.key === 'Escape') {
         if (inspectTarget) {
           e.preventDefault();
@@ -427,6 +476,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     needsSeatClaim,
     clashPlayer,
     mutateShared,
+    setupAnim.isAnimating,
+    setupAnim.skip,
   ]);
 
   // === LOBBY & SETUP HANDLERS ===
@@ -581,6 +632,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     const res = await startLanLobbyGame(lanRoomId, clientId, fresh, owners);
     if (res.error) setErrorMsg(res.error);
     else if (res.data) {
+      setSetupRunSeq((n) => n + 1);
       applyRoomSnapshot(res.data);
     }
   };
@@ -622,6 +674,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       ],
       seed: generateCryptoSeed(),
     };
+    setSetupRunSeq((n) => n + 1);
     mutateShared(() => createTagTeamGame(cfg));
   };
 
@@ -678,6 +731,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     };
     setLanRoomId(null);
     setLanPhase(null);
+    setSetupRunSeq((n) => n + 1);
     setState(createTagTeamGame(cfg));
   };
 
@@ -1704,12 +1758,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         title={def.specialSummary}
         className={`tt-fighter-card${isActive ? ' is-active' : ''}${
           isKo ? ' is-ko' : ''
-        }`}
+        } ${setupAnim.waveClass('fighters', 'drop')}`}
         style={
           {
             '--tt-fighter-color': def.color,
             borderColor: vfxBorder,
             boxShadow: vfxShadow,
+            ...setupAnim.itemStyle('fighters', sideIdx * 2 + fighterIdx, 110),
           } as React.CSSProperties
         }
       >
@@ -1920,7 +1975,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       (lanRoomId === null || controlledPlayerIndex === sideIdx);
 
     return (
-      <div className={`tt-deck-panel${canSeeHidden ? ' is-mine' : ''}`}>
+      <div
+        className={`tt-deck-panel${canSeeHidden ? ' is-mine' : ''} ${setupAnim.waveClass('decks', 'slide')}`}
+        style={setupAnim.itemStyle('decks', sideIdx, 110)}
+      >
         <div className="tt-deck-head">
           <span>
             {player.name}’s Fight Deck ({player.fightDeck.length})
@@ -1957,6 +2015,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             overlapPx={4}
             mobileLayout="scroll"
             ariaLabel={`${player.name} Fight Deck`}
+            getSlotClassName={() => setupAnim.waveClass('decks', 'deal')}
+            getSlotStyle={(_, i) => setupAnim.itemStyle('decks', sideIdx * 2 + i, 80)}
             isSelected={(_, i) =>
               state.phase === 'fight' && state.fightTurnIndex - 1 === i
             }
@@ -2087,7 +2147,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           : 'Both fighters flip simultaneously—watch attacks, blocks, and triggers step through.';
 
       return (
-        <div className="tt-prompt-ribbon">
+        <div className={`tt-prompt-ribbon ${setupAnim.waveClass('stage', 'slide')}`}>
           <div className="tt-prompt-main">
             <span className="tt-prompt-icon">
               <Swords size={16} />
@@ -2104,7 +2164,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={needsSeatClaim}
+                  disabled={needsSeatClaim || setupAnim.isAnimating}
                   onClick={() => {
                     if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
                     mutateShared((s) => resolveNextClash(s));
@@ -2116,7 +2176,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 <button
                   type="button"
                   className={`btn ${autoFighting ? 'btn-danger' : 'btn-accent'}`}
-                  disabled={needsSeatClaim}
+                  disabled={needsSeatClaim || setupAnim.isAnimating}
                   onClick={() => setAutoFighting((v) => !v)}
                 >
                   <FastForward size={14} />{' '}
@@ -2235,6 +2295,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
   return (
     <div className="app-shell tt-arena-shell">
+      <SetupStageToast setup={setupAnim} />
       {/* Slim Top Flow Bar (~60px) */}
       <header className="tt-flowbar">
         <div className="tt-flowbar-left">
@@ -2573,7 +2634,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 );
               })()
             ) : (
-              <div className="tt-clash-empty">
+              <div className={`tt-clash-empty ${setupAnim.waveClass('stage', 'drop')}`}>
                 <div className="tt-clash-empty-emblem">
                   <Swords size={26} />
                 </div>

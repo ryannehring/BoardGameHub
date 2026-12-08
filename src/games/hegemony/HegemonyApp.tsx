@@ -40,6 +40,11 @@ import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { runHegemonyAiStep } from './ai';
 import {
   CAPITALIST_WEALTH_THRESHOLDS,
@@ -99,6 +104,13 @@ const ROLES_FOR_COUNT: Record<2 | 3 | 4, RoleId[]> = {
 const ALL_INDUSTRIES: Industry[] = ['agriculture', 'luxury', 'healthcare', 'education', 'media'];
 const MARKET_GOODS: MarketGoodType[] = ['food', 'luxury', 'health', 'education'];
 
+const HEGEMONY_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Preparing Nation Board & Politics Table…', delayMs: 0 },
+  { id: 'policies', label: 'Setting Starting Policies & Class Boards…', delayMs: 360 },
+  { id: 'economy', label: 'Opening Companies, Public Services & Markets…', delayMs: 920 },
+  { id: 'hand', label: 'Dealing Action Cards & Opening Hand…', delayMs: 1520 },
+];
+
 function getCardEffectBadges(card: HegemonyCard): string[] {
   const badges: string[] = [];
   for (const eff of card.effects) {
@@ -157,6 +169,7 @@ function getCardEffectBadges(card: HegemonyCard): string[] {
 
 export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [gameState, setGameState] = useState<HegemonyState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [setupMode, setSetupMode] = useState<'solo' | 'local' | 'lan'>(initialRoomCode ? 'lan' : 'solo');
   const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(4);
   const [soloRole, setSoloRole] = useState<RoleId>('working');
@@ -249,9 +262,39 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     setVoteInfBid(0);
   }, [gameState?.activeElection?.policyId, gameState?.activeElection?.targetSection, lan.roomId, lan.controlledPlayerId]);
 
-  // Smooth AI stepping in local/solo mode
+  // Staged tabletop setup animation: board -> policies -> economy -> hand
+  const setupAnim = useSetupChoreography({
+    matchKey: gameState ? `${gameState.seed}-${setupRunSeq}` : null,
+    waves: HEGEMONY_SETUP_WAVES,
+    enabled: Boolean(gameState && gameState.round === 1 && gameState.phase !== 'game_over'),
+    settleDurationMs: 560,
+  });
+
+  // Escape / Space skips setup animation when no form input is focused
   useEffect(() => {
-    if (!gameState || gameState.phase === 'game_over' || lan.roomId) return;
+    if (!setupAnim.isAnimating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== ' ') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setupAnim.skip();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
+
+  // Smooth AI stepping in local/solo mode (paused while setup waves animate)
+  useEffect(() => {
+    if (!gameState || gameState.phase === 'game_over' || lan.roomId || setupAnim.isAnimating) return;
     if (gameState.activeElection) return;
     if (gameState.phase !== 'action') return;
     const role = getActiveRole(gameState);
@@ -261,7 +304,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       setGameState((prev) => (prev ? runHegemonyAiStep(prev) : prev));
     }, 520);
     return () => clearTimeout(timer);
-  }, [gameState, lan.roomId]);
+  }, [gameState, lan.roomId, setupAnim.isAnimating]);
 
   const { mutateShared } = lan;
 
@@ -287,6 +330,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       seats,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setUrlParams(GAME_ID, null);
   };
@@ -305,6 +349,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       seats,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setUrlParams(GAME_ID, null);
   };
@@ -328,6 +373,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       seats,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(fresh, owners);
   };
 
@@ -762,6 +808,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const activePlayer = gameState.players[activeRole];
   const myLanRole = lan.roomId ? (lan.controlledPlayerId as RoleId | null) : null;
   const canControlActive =
+    !setupAnim.isAnimating &&
     gameState.phase === 'action' &&
     !gameState.activeElection &&
     !activePlayer.isAi &&
@@ -794,7 +841,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     Boolean(selectedCard) &&
     (activeRole === 'working' || activeRole === 'middle');
 
-  const renderCompanyCard = (co: CompanyInstance) => {
+  const renderCompanyCard = (co: CompanyInstance, idx: number) => {
     const op = isCompanyOperational(co);
     const indMeta = INDUSTRY_META[co.industry];
     const goodMeta = GOOD_META[co.produces];
@@ -844,8 +891,9 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         key={co.uid}
         className={`heg-company-card${op ? ' is-operational' : ''}${co.strike ? ' is-struck' : ''}${
           !co.active ? ' is-inactive' : ''
-        }`}
+        } ${setupAnim.waveClass('economy', 'drop')}`}
         style={{
+          ...setupAnim.itemStyle('economy', idx, 65),
           borderColor: canDropWorker ? '#fde047' : undefined,
           boxShadow: canDropWorker ? '0 0 14px rgba(250, 204, 21, 0.5)' : undefined,
         }}
@@ -1080,6 +1128,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   return (
     <div className="heg-shell">
+      <SetupStageToast setup={setupAnim} />
       {/* TOP BAR WITH SHARED SPIRIT-ISLAND-STYLE MENU */}
       <header className="heg-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
@@ -1276,7 +1325,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {POLICY_ORDER.map((pid) => {
+              {POLICY_ORDER.map((pid, polIdx) => {
                 const def = POLICY_DEFS[pid];
                 const cur = gameState.policies[pid];
                 const adj = getAdjacentSections(cur);
@@ -1284,8 +1333,13 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 return (
                   <div
                     key={pid}
-                    className="heg-policy-row"
-                    style={{ '--pol-color': def.color } as React.CSSProperties}
+                    className={`heg-policy-row ${setupAnim.waveClass('policies', 'slide')}`}
+                    style={
+                      {
+                        '--pol-color': def.color,
+                        ...setupAnim.itemStyle('policies', polIdx, 55),
+                      } as React.CSSProperties
+                    }
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, fontWeight: 800 }}>
                       <span>
@@ -1361,7 +1415,10 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </div>
 
           {/* VOTING BAG & PUBLIC SERVICES */}
-          <div className="heg-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div
+            className={`heg-panel ${setupAnim.waveClass('economy', 'slide')}`}
+            style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, ...setupAnim.itemStyle('economy', 0, 80) }}
+          >
             <div className="heg-section-title">
               <span>
                 <Vote size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
@@ -1486,7 +1543,18 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         {/* CENTER HERO STAGE: ECONOMY SECTORS + UNEMPLOYED + FOREIGN MARKET */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* FOREIGN MARKET STRIP */}
-          <div className="heg-panel" style={{ padding: '9px 11px', display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+          <div
+            className={`heg-panel ${setupAnim.waveClass('economy', 'slide')}`}
+            style={{
+              padding: '9px 11px',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 12,
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              ...setupAnim.itemStyle('economy', 1, 80),
+            }}
+          >
             <div>
               <div className="heg-section-title" style={{ marginBottom: 4 }}>FOREIGN EXPORT OFFERS</div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1602,7 +1670,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </div>
 
           {/* UNEMPLOYED WORKERS POOL */}
-          <div className="heg-panel" style={{ padding: 10 }}>
+          <div className={`heg-panel ${setupAnim.waveClass('economy', 'slide')}`} style={{ padding: 10, ...setupAnim.itemStyle('economy', 2, 80) }}>
             <div className="heg-section-title" style={{ marginBottom: 6 }}>
               <span>
                 <Users size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
@@ -1656,18 +1724,20 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           {/* 4-CLASS STANDINGS */}
           <div className="heg-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
             <div className="heg-section-title">CLASS STANDINGS</div>
-            {gameState.turnOrder.map((r) => {
+            {gameState.turnOrder.map((r, roleIdx) => {
               const p = gameState.players[r];
               const rm = ROLE_META[r];
               const isAct = r === activeRole && gameState.phase === 'action';
               return (
                 <div
                   key={r}
+                  className={setupAnim.waveClass('policies', 'drop')}
                   style={{
                     padding: '7px 9px',
                     borderRadius: 8,
                     background: rm.bg,
                     border: `1.5px solid ${isAct ? '#fde047' : rm.color}`,
+                    ...setupAnim.itemStyle('policies', roleIdx, 85),
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1722,7 +1792,10 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
           {/* ACTIVE PLAYER COMMAND CONSOLE */}
           {gameState.phase === 'action' && (
-            <div className="heg-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div
+              className={`heg-panel ${setupAnim.waveClass('hand', 'slide')}`}
+              style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 9 }}
+            >
               <div className="heg-section-title">
                 <span style={{ color: activeRoleMeta.accent }}>
                   {activePlayer.name.toUpperCase()} — ACTIONS
@@ -2168,7 +2241,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 {/* Left Flanking Pile: Class Draw Deck */}
                 <button
                   type="button"
-                  className={`heg-pile-stack${viewedPlayer.deck.length > 0 ? ' has-depth' : ''}`}
+                  className={`heg-pile-stack${viewedPlayer.deck.length > 0 ? ' has-depth' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
+                  style={setupAnim.itemStyle('hand', 0, 70)}
                   onClick={() => setPileModal('deck')}
                   title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} cards)`}
                 >
@@ -2192,6 +2266,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   isSelected={(card) => canControlActive && selectedCard?.id === card.id}
                   isPlayable={() => canControlActive}
                   isDim={() => !canControlActive}
+                  getSlotClassName={() => setupAnim.waveClass('hand', 'deal')}
+                  getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 65)}
                   empty={<div className="heg-hand-empty">No action cards remaining in hand this round.</div>}
                   renderItem={(card, idx) => {
                     const isPlayable = canControlActive;
@@ -2238,7 +2314,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 {/* Right Flanking Pile: Discard Pile */}
                 <button
                   type="button"
-                  className={`heg-pile-stack${viewedPlayer.discard.length > 1 ? ' has-depth' : ''}`}
+                  className={`heg-pile-stack${viewedPlayer.discard.length > 1 ? ' has-depth' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
+                  style={setupAnim.itemStyle('hand', 1, 70)}
                   onClick={() => setPileModal('discard')}
                   title={`${viewedPlayer.name}'s Discard Pile (${viewedPlayer.discard.length} cards) — click to inspect`}
                 >

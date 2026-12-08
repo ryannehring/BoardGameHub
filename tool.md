@@ -39,7 +39,15 @@ This skill defines the visual language, interaction architecture, shared primiti
   * **Avoid nested `<button>` elements**: Place card/tile inspect triggers as sibling overlay buttons inside a relative container (or use `e.stopPropagation()` on a non-nested trigger) to keep DOM semantics valid and accessible.
   * **Official Reference Sheets inside the Menu**: When official Workshop player aids exist, include them as optimized WebP images in a modal triggered from `<GameMenu />`.
 
-### 1.4 Choreographed Feedback (Dice, Cards & Combat)
+### 1.4 Choreographed Feedback (Setup Waves, Dice, Cards & Combat)
+* **Staged Tabletop Setup Waves (`useSetupChoreography`)**: When a new match starts, don't pop the entire pre-populated board into existence in a single static frame. Start with the **base board/table canvas** (Wave 0) and reveal game components in crisp, delayed waves (~1.8–2.4s total):
+  1. **Wave 0 (`board`)**: Empty table / base map frame settles in.
+  2. **Wave 1 (`bases` / `landmarks`)**: Starting bases, HQs, citadels, or scenario tiles drop into place (`.hub-setup-drop`).
+  3. **Wave 2 (`tracks` / `decks`)**: Global tracks (Force, Fear, Round, Supply) and reserve decks slide in (`.hub-setup-slide`).
+  4. **Wave 3 (`market` / `pieces`)**: Market rows, depots, units, or ocean zones deal/place sequentially with per-item stagger (`.hub-setup-deal` + `itemStyle`).
+  5. **Wave 4 (`hand` / `tokens`)**: Opening player hand fans out card-by-card into `CardHandFan` before Turn 1 unlocks.
+  * Always render `<SetupStageToast />`, pause AI timers while `setupAnim.isAnimating`, skip immediately on `Space`/`Escape` (ignoring focused inputs) or clicking `Skip`, skip automatically when joining a mid-game LAN turn (`turn > 1` / `round > 1`), and skip automatically under `prefers-reduced-motion: reduce`.
+  * **Layout tip**: Apply `waveClass` on an inner wrapper when an element uses `transform: translateY(-50%)` for centering (so CSS keyframe transforms don't override centering), and set `transformBox: 'fill-box'` on animated SVG `<g>` layers.
 * **Fanned Card Hands (`CardHandFan`)**: Render hands in a gentle parabolic arc with spring lift on hover/keyboard focus, zero click-focus stickiness, and automatic mobile flattening.
 * **Staged Dice & Combat Reveals**: Don't silently mutate numbers when dice roll. Tumble dice visibly (`RollingDie` / `RollingCustomDie`), reveal outcomes sequentially, and pulse the affected board space (`activeRollPulse` in Hoth, `RoundAnimState` `rolling → flying → landed` in Castles of Burgundy) so players immediately see *what rolled* and *what effect it triggered*.
 * **Respect `prefers-reduced-motion`**: Keep animations snappy or instant when reduced motion is enabled, and make sure every `useEffect` timer cleans up safely under React 18 StrictMode.
@@ -59,6 +67,7 @@ Always check `src/hub/` before writing bespoke infrastructure:
 | **Game Menu** | `src/hub/GameMenu.tsx` + `gameMenu.css` | Spirit-Island-style popover menu with 10 themes (`forest`, `burgundy`, `maritime`, `ice`, `arena`, `arcade`, `temple`, `galactic`, `industrial`, `wonderland`), LAN room status + 1-click invite link copy, 1-click Seed copy, custom `actions[]`, `infoItems[]`, New Game / Leave Room, and Back to Hub. |
 | **Fanned Card Hand** | `src/hub/CardHandFan.tsx` + `cardHandFan.css` | Symmetrical fan rotation, parabolic drop, auto overlap by hand size, non-jittery hover/focus-visible lift (`CardHandSlot` outer frame + inner lift), mobile wrap/scroll fallback. |
 | **Animated Dice** | `src/hub/RollingDie.tsx` + `rollingDie.css` | `RollingDie` (1–6 pips) & `RollingCustomDie` (custom icon/image faces) with `rollKey`, `delayMs`, `durationMs`, landing bounce, and StrictMode-safe cleanup. |
+| **Staged Setup Waves** | `src/hub/useSetupChoreography.tsx` + `setupChoreography.css` | `useSetupChoreography` hook + `<SetupStageToast />` revealing the base board first, then dropping bases/landmarks, sliding tracks/decks, and dealing market/hand cards in staggered waves (StrictMode-safe, skippable, reduced-motion-aware). |
 | **Combat FX** | `src/hub/BattleEffects.tsx` + `battleAnimations.css` | Reusable hit flashes, floating damage/retreat callouts, and battle choreography helpers. |
 | **Seeded RNG & UI** | `src/hub/random.ts` + `SeedControls.tsx` | `createRng(seed)`, `resolveGameSeed(input)`, `shuffleWithRng`, `<SeedInputRow />`, `<SeedBadge />` for deterministic replays & bug repros. |
 | **LAN Multiplayer** | `src/hub/useLanRoom.ts` + `lanSync.ts` | Auto-join `?room=CODE`, SSE real-time state sync, lobby creation/joining, seat claiming (`claimSeat`), and `mutateShared(fn)` for synchronized moves. |
@@ -75,6 +84,7 @@ When building or upgrading a specific pattern, copy the proven structure from th
 * **Unified legal-target highlighting (`BoardTargets` + `BoardHandlers`)** → Study `src/games/lost-ruins-of-arnak/components/ArnakBoard.tsx` and `LostRuinsOfArnakApp.tsx`.
 * **Deluxe SVG hex board + staged round/dice animation + Icon Guide modal** → Study `src/games/castles-of-burgundy/EstateBoard.tsx`, `CobIcons.tsx`, and `CastlesOfBurgundyApp.tsx`.
 * **Visual scenario picker + sculpted miniature meeples + sequential combat dice + contextual unit/terrain help card** → Study `src/games/battle-of-hoth/HothApp.tsx`, `HothBoard.tsx`, and `HothHelpCard.tsx`.
+* **Staged tabletop setup waves (base board → bases → tracks → Galaxy Row → fanned opening hand)** → Study `SWDB_SETUP_WAVES` and `useSetupChoreography` in `src/games/star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx`.
 
 ---
 
@@ -135,7 +145,7 @@ src/games/<game-id>/
 4. **Build the Visual Tabletop UI**:
    * Setup screen: visual hero banner, mode tabs (`Solo / AI`, `Local`, `LAN`), visual scenario/faction pickers, `<SeedInputRow />`.
    * In-game topbar: slim status/score bar + `<GameMenu theme="..." seed={...} lan={...} />`.
-   * Board: interactive glowing targets, tactile SVG/WebP pieces/meeples, animated dice (`RollingDie`), fanned card hand (`CardHandFan`), contextual inspector/help card.
+   * Board: staged tabletop setup waves (`useSetupChoreography` + `<SetupStageToast />`), interactive glowing targets, tactile SVG/WebP pieces/meeples, animated dice (`RollingDie`), fanned card hand (`CardHandFan`), contextual inspector/help card.
    * Wire `useLanRoom<State>` for instant LAN play (`?game=<id>&room=<CODE>`).
 5. **Register in the Hub**:
    * Export `GameModule` in `src/games/<game-id>/index.ts` (including `coverImage`, `genreGroup`, `architectureSummary`, `features`) and add to `GAME_REGISTRY` in `src/games/registry.ts`.

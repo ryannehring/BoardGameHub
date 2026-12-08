@@ -28,6 +28,11 @@ import { CardHandFan } from '../../hub/CardHandFan';
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import './arnak.css';
 import {
   BOARD_URL,
@@ -106,6 +111,13 @@ export const ARNAK_GAME_ID = 'lost-ruins-of-arnak';
 const ALL_COLORS: PlayerColor[] = ['red', 'blue', 'yellow', 'green'];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
+const ARNAK_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Charting Bird Temple & Island Vista…', delayMs: 0 },
+  { id: 'tracks', label: 'Preparing Research Track, Temple & Supply…', delayMs: 360 },
+  { id: 'market', label: 'Dealing Card Row & Expedition Assistants…', delayMs: 900 },
+  { id: 'player', label: 'Pitching Player Camp, HUD & Opening Hand…', delayMs: 1520 },
+];
+
 type PayCallback = (pay: PaymentSpec) => void;
 
 export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
@@ -114,6 +126,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 }) => {
   // === TOP-LEVEL HOOKS ===
   const [gameState, setGameState] = useState<ArnakState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [setupMode, setSetupMode] = useState<'solo' | 'ai' | 'local' | 'lan'>(
     initialRoomCode ? 'lan' : 'ai'
   );
@@ -216,9 +229,35 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     };
   }, [gameState, lan.phase]);
 
-  // Escape closes modals / overlays / drawers
+  // Staged tabletop setup waves: Bird Temple & Island Vista -> Research Track & Supply -> Card Row & Assistants -> Player Tent, HUD & Opening Hand
+  const setupAnim = useSetupChoreography({
+    matchKey:
+      gameState && lan.phase !== 'lobby'
+        ? `${gameState.seed}-${setupRunSeq}`
+        : null,
+    waves: ARNAK_SETUP_WAVES,
+    enabled: Boolean(
+      gameState && lan.phase !== 'lobby' && gameState.round === 1 && !gameState.gameOver
+    ),
+    settleDurationMs: 560,
+  });
+
+  // Escape/Space skips setup animation; Escape closes modals / overlays / drawers
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      if (!isEditable && setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key === 'Escape') {
         setPayModal(null);
         setFocusTarget(null);
@@ -230,7 +269,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
 
   // Reset multi-step sub-selections when pending or turn changes
   useEffect(() => {
@@ -248,9 +287,9 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     }
   }, [gameState?.turn.player, gameState?.round, lan.roomId]);
 
-  // Auto-step AI or Solo Rival
+  // Auto-step AI or Solo Rival (paused while setup choreography is animating)
   useEffect(() => {
-    if (!gameState || gameState.gameOver || lan.roomId) return;
+    if (!gameState || gameState.gameOver || lan.roomId || setupAnim.isAnimating) return;
     if (gameState.rivalTurn) {
       const timer = setTimeout(() => {
         setGameState((prev) => (prev ? runRivalTurn(prev) : prev));
@@ -282,7 +321,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       });
     }, 520);
     return () => clearTimeout(timer);
-  }, [gameState, lan.roomId]);
+  }, [gameState, lan.roomId, setupAnim.isAnimating]);
 
   // Dispatch player move (works seamlessly for both local & LAN)
   const dispatchAction = useCallback(
@@ -315,6 +354,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       soloDifficulty: soloDiff,
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setViewedPlayerIdx(0);
     setUrlParams(ARNAK_GAME_ID, null);
@@ -334,6 +374,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       ],
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setViewedPlayerIdx(0);
     setUrlParams(ARNAK_GAME_ID, null);
@@ -348,6 +389,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       })),
       seed: resolveGameSeed(seedInput),
     });
+    setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setViewedPlayerIdx(0);
     setUrlParams(ARNAK_GAME_ID, null);
@@ -384,6 +426,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     fresh.players.forEach((p, idx) => {
       owners[p.id] = lan.lobby!.members[idx].clientId;
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(fresh, owners);
   };
 
@@ -428,6 +471,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     gameState &&
       !gameState.gameOver &&
       !gameState.rivalTurn &&
+      !setupAnim.isAnimating &&
       activePlayer &&
       !activePlayer.isAi &&
       !needsSeatClaim &&
@@ -1416,8 +1460,10 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   return (
     <div className="arnak-shell arnak-game">
+      <SetupStageToast setup={setupAnim} />
+
       {/* Lush Atmospheric Painted Island Valley Backdrop */}
-      <div className="arnak-world-bg">
+      <div className={`arnak-world-bg ${setupAnim.waveClass('board', 'slide')}`}>
         <IslandVistaBg />
       </div>
 
@@ -1505,7 +1551,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       {/* Main 3-Column Steam Tabletop Workspace */}
       <div className="arnak-table">
         {/* LEFT COLUMN: Opponents Stack (Top) + Expanded Active/Viewed Player Camp (Bottom) */}
-        <aside className="arnak-left-hud">
+        <aside className={`arnak-left-hud ${setupAnim.waveClass('player', 'slide')}`}>
           <div className="arnak-opponents-stack">
             {opponentIndices.map((idx) => (
               <PlayerHudCard
@@ -1546,20 +1592,28 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
         {/* CENTER COLUMN: Market Row + Floating Island Sites + Bottom Fanned Hand */}
         <main className="arnak-center-col">
-          <ArnakMarketRow state={gameState} targets={boardTargets} handlers={boardHandlers} />
+          <ArnakMarketRow
+            state={gameState}
+            targets={boardTargets}
+            handlers={boardHandlers}
+            setupClassName={setupAnim.waveClass('market', 'slide')}
+            cardSetupClassName={setupAnim.waveClass('market', 'deal')}
+            getCardSetupStyle={(slotIdx) => setupAnim.itemStyle('market', slotIdx, 65)}
+          />
 
           <ArnakBoard
             state={gameState}
             targets={boardTargets}
             handlers={boardHandlers}
             freshSite={freshSite}
+            setupClassName={setupAnim.waveClass('board', 'slide')}
           />
 
           {/* Bottom Fanned Hand Dock (ss_1!) */}
           <div className="arnak-hand-dock">
             {/* Draw Deck Stack */}
             <div
-              className="arnak-pile-stack"
+              className={`arnak-pile-stack ${setupAnim.waveClass('player', 'slide')}`}
               onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
               title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} cards)`}
             >
@@ -1593,6 +1647,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                     : 'Not your turn';
                   return Boolean(playErr && !def.passAlt);
                 }}
+                getSlotClassName={() => setupAnim.waveClass('player', 'deal')}
+                getSlotStyle={(_, idx) => setupAnim.itemStyle('player', idx, 70)}
                 getCardClassName={(c) => {
                   const def = cardDef(c.id);
                   const playErr = canAct
@@ -1639,7 +1695,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
             {/* Played Cards Stack */}
             <div
-              className="arnak-pile-stack"
+              className={`arnak-pile-stack ${setupAnim.waveClass('player', 'slide')}`}
               onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
               title={`Played this round (${viewedPlayer.play.length} cards) — click to inspect`}
             >
@@ -1674,16 +1730,23 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
         {/* RIGHT COLUMN: Bird Temple Research Track + Assistants Dock + END TURN */}
         <aside className="arnak-right-col">
-          <ArnakResearchTrack state={gameState} targets={boardTargets} handlers={boardHandlers} />
+          <ArnakResearchTrack
+            state={gameState}
+            targets={boardTargets}
+            handlers={boardHandlers}
+            setupClassName={setupAnim.waveClass('tracks', 'drop')}
+          />
 
           <SupplyAssistantsBox
             state={gameState}
             canPick={canAct && gameState.pending?.type === 'pickAssistant'}
             onPick={(idx) => handleAnswer({ kind: 'assistant', index: idx })}
             onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+            setupClassName={setupAnim.waveClass('market', 'slide')}
+            setupStyle={setupAnim.itemStyle('market', 6, 65)}
           />
 
-          <div className="arnak-controls-bar">
+          <div className={`arnak-controls-bar ${setupAnim.waveClass('player', 'slide')}`}>
             <button
               type="button"
               className="arnak-round-btn"

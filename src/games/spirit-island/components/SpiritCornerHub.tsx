@@ -65,6 +65,8 @@ interface SpiritCornerHubProps {
   onToggleReady: (playerId: string) => void;
   onBeginUsePower: (playerId: string, kind: 'card' | 'innate', powerId: string) => void;
   onZoomPower: (playerId: string, cardId: string) => void;
+  setupClassName?: string;
+  setupStyle?: React.CSSProperties;
 }
 
 export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
@@ -82,6 +84,8 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
   onToggleReady,
   onBeginUsePower,
   onZoomPower,
+  setupClassName,
+  setupStyle,
 }) => {
   const [growthCollapsed, setGrowthCollapsed] = useState(false);
   const spirit = SPIRITS[player.spiritId];
@@ -105,8 +109,8 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
 
   return (
     <div
-      className={`si-corner-hub ${position}`}
-      style={{ '--spirit-color': player.color } as React.CSSProperties}
+      className={`si-corner-hub ${position}${setupClassName ? ` ${setupClassName}` : ''}`}
+      style={{ '--spirit-color': player.color, ...setupStyle } as React.CSSProperties}
       aria-label={`${player.name} (${spirit.name})`}
     >
       {/* Circular Spirit Portrait Medallion + Orbital Elements */}

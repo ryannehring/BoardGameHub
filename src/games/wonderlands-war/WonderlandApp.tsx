@@ -27,6 +27,12 @@ import { GameMenu } from '../../hub/GameMenu';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupChoreographyResult,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   BOARD_ART,
   FACTION_CARD_ART,
   FACTION_FIG_ART,
@@ -82,6 +88,13 @@ import {
 import './wonderland.css';
 
 const FACTIONS: FactionId[] = ['alice', 'hatter', 'queen', 'jabberwock', 'cheshire'];
+
+const WONDERLAND_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Unfolding Wonderland Storybook Table…', delayMs: 0 },
+  { id: 'regions', label: 'Revealing 5 Battle Regions & VP Tiles…', delayMs: 380 },
+  { id: 'tea', label: 'Setting the Tea Party Table & Wonderlandian Market…', delayMs: 940 },
+  { id: 'hand', label: 'Dealing Faction Leaders, Secret Quests & War Bags…', delayMs: 1520 },
+];
 
 const ROMAN_ROUND: Record<number, string> = {
   1: 'I',
@@ -217,6 +230,7 @@ export const WonderlandApp: React.FC<{
   const [rows, setRows] = useState<SeatRow[]>(() => freshRows(3, true));
   const [editingSeat, setEditingSeat] = useState(0);
   const [game, setGame] = useState<WonderState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [seen, setSeen] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [splitCount, setSplitCount] = useState(1);
@@ -264,15 +278,23 @@ export const WonderlandApp: React.FC<{
 
   const isLanHost = Boolean(isLan && lan.lobby && lan.lobby.hostClientId === lan.clientId);
 
+  // Staged tabletop setup animation
+  const setupAnim = useSetupChoreography({
+    matchKey: game ? `${game.seed}-${setupRunSeq}` : null,
+    waves: WONDERLAND_SETUP_WAVES,
+    enabled: Boolean(game && game.round === 1 && game.phase !== 'game-over'),
+    settleDurationMs: 560,
+  });
+
   const actor = game ? actorSeat(game) : null;
   const actorPlayer = actor != null ? game?.players[actor] : undefined;
 
   const canActLocally = useMemo(() => {
-    if (!game || game.phase === 'game-over' || actor == null) return false;
+    if (!game || game.phase === 'game-over' || actor == null || setupAnim.isAnimating) return false;
     if (actorPlayer?.ai) return false;
     if (!isLan) return true;
     return myLanSeat === actor;
-  }, [game, actor, actorPlayer, isLan, myLanSeat]);
+  }, [game, actor, actorPlayer, isLan, myLanSeat, setupAnim.isAnimating]);
 
   const humanCount = useMemo(
     () => (game ? game.players.filter((p) => !p.ai).length : 0),
@@ -387,9 +409,24 @@ export const WonderlandApp: React.FC<{
     return () => window.clearTimeout(timer);
   }, [game]);
 
-  // Global Escape key: close help card / zoom modal / chronicle drawer / active selection
+  // Global Escape/Space: skip setup animation; Escape closes help card / zoom modal / chronicle drawer / active selection
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (helpTarget) {
         setHelpTarget(null);
@@ -405,11 +442,11 @@ export const WonderlandApp: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [helpTarget, zoomItem, logOpen, picked, forgeId]);
+  }, [helpTarget, zoomItem, logOpen, picked, forgeId, setupAnim.isAnimating, setupAnim.skip]);
 
-  // AI turn driver (in LAN, only the host drives AI turns so clients never collide)
+  // AI turn driver (in LAN, only the host drives AI turns so clients never collide; paused while setup animates)
   useEffect(() => {
-    if (!game || game.phase === 'game-over') return;
+    if (!game || game.phase === 'game-over' || setupAnim.isAnimating) return;
     if (isLan && !isLanHost) return;
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
@@ -434,7 +471,7 @@ export const WonderlandApp: React.FC<{
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, isLan, isLanHost, lan]);
+  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating]);
 
   const act = useCallback(
     (action: Action) => {
@@ -573,6 +610,7 @@ export const WonderlandApp: React.FC<{
     setPicked(null);
     setLogOpen(false);
     setNote('');
+    setSetupRunSeq((n) => n + 1);
     setGame(createGame({ players: rows.slice(0, count), seed: resolveGameSeed(seedInput) }));
   }
 
@@ -617,6 +655,7 @@ export const WonderlandApp: React.FC<{
 
     setNote('');
     const initial = createGame({ players, seed: resolveGameSeed(seedInput) });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(initial, seatOwners);
   }
 
@@ -1120,6 +1159,7 @@ export const WonderlandApp: React.FC<{
 
   return (
     <div className="ww ww-active">
+      <SetupStageToast setup={setupAnim} />
       {/* 1. SLIM TOP FLOW BAR */}
       <header className="ww-flowbar">
         <div className="ww-flow-left">
@@ -1290,6 +1330,11 @@ export const WonderlandApp: React.FC<{
           armRefill={armRefill}
           setArmRefill={setArmRefill}
           canAct={canActLocally}
+          setupLabel={
+            setupAnim.isAnimating
+              ? `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`
+              : null
+          }
           act={act}
           note={note}
           onHelp={setHelpTarget}
@@ -1297,7 +1342,7 @@ export const WonderlandApp: React.FC<{
       ) : null}
 
       {/* 3. BOARD-FIRST STORYBOOK TABLETOP */}
-      <div className="ww-play">
+      <div className={`ww-play ${setupAnim.waveClass('board', 'slide')}`}>
         {game.phase === 'game-over' ? (
           <ScoreSheet
             game={game}
@@ -1330,6 +1375,7 @@ export const WonderlandApp: React.FC<{
                   game={game}
                   picked={picked}
                   locked={!canActLocally}
+                  setupAnim={setupAnim}
                   onPick={(index) => {
                     if (!canActLocally) return;
                     if (game.pending?.kind === 'poison') {
@@ -1348,6 +1394,7 @@ export const WonderlandApp: React.FC<{
               <RegionStrip
                 game={game}
                 locked={!canActLocally}
+                setupAnim={setupAnim}
                 onRegion={(region) => {
                   if (!canActLocally) return;
                   chooseRegion(game, region, splitCount, act);
@@ -1372,6 +1419,8 @@ export const WonderlandApp: React.FC<{
                     overlapPx={viewerHandItems.length <= 3 ? 6 : -8}
                     ariaLabel="Player hand and quests"
                     className="ww-fan-hand"
+                    getSlotClassName={() => setupAnim.waveClass('hand', 'deal')}
+                    getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 75)}
                     renderItem={(item) => (
                       <button
                         type="button"
@@ -1399,7 +1448,9 @@ export const WonderlandApp: React.FC<{
                 </section>
 
                 {game.market.length > 0 ? (
-                  <section className={`ww-market ${canActLocally && game.pending?.kind === 'wonder' ? 'is-active-pick' : ''}`}>
+                  <section
+                    className={`ww-market ${canActLocally && game.pending?.kind === 'wonder' ? 'is-active-pick' : ''} ${setupAnim.waveClass('tea', 'slide')}`}
+                  >
                     <div className="ww-market-head">
                       <span className="ww-kicker">Wonderlandian Market</span>
                       <small>{game.wonderDeck.length} left in deck</small>
@@ -1413,6 +1464,8 @@ export const WonderlandApp: React.FC<{
                       overlapPx={6}
                       ariaLabel="Wonderlandian Market"
                       className="ww-fan-market"
+                      getSlotClassName={() => setupAnim.waveClass('tea', 'deal')}
+                      getSlotStyle={(_, idx) => setupAnim.itemStyle('tea', idx, 75)}
                       renderItem={(cardItem) => (
                         <WonderCardView
                           wonder={cardItem}
@@ -1431,7 +1484,7 @@ export const WonderlandApp: React.FC<{
 
             {/* Compact Right Player Rail */}
             <aside className="ww-rail">
-              {game.players.map((player) => {
+              {game.players.map((player, playerIdx) => {
                 const score = breakdown(game, player.id);
                 const counts = bagCounts(player);
                 const isTurn = player.id === actor;
@@ -1444,8 +1497,11 @@ export const WonderlandApp: React.FC<{
                 return (
                   <article
                     key={player.id}
-                    className={`ww-who ${isTurn ? 'is-turn' : ''}`}
-                    style={{ '--fc': FACTION_COLOR[player.faction] } as React.CSSProperties}
+                    className={`ww-who ${isTurn ? 'is-turn' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
+                    style={{
+                      ...setupAnim.itemStyle('hand', playerIdx, 80),
+                      ['--fc' as string]: FACTION_COLOR[player.faction],
+                    }}
                   >
                     <header className="ww-who-head">
                       <button
@@ -1673,6 +1729,7 @@ function PromptRibbon({
   armRefill,
   setArmRefill,
   canAct,
+  setupLabel,
   act,
   note,
   onHelp,
@@ -1687,6 +1744,7 @@ function PromptRibbon({
   armRefill: boolean;
   setArmRefill: (v: boolean) => void;
   canAct: boolean;
+  setupLabel?: string | null;
   act: (action: Action) => void;
   note: string;
   onHelp: (target: HelpTarget) => void;
@@ -1717,7 +1775,7 @@ function PromptRibbon({
             />
           ) : null}
           <div>
-            <p className="ww-ribbon-text">{contextualPrompt(game, picked)}</p>
+            <p className="ww-ribbon-text">{setupLabel ?? contextualPrompt(game, picked)}</p>
             {picked != null && card ? (
               <p className="ww-ribbon-detail">
                 <strong>{card.label}:</strong> {describe(card)}
@@ -1732,7 +1790,9 @@ function PromptRibbon({
         </div>
 
         <div className="ww-ribbon-actions">
-          {aiTurn ? (
+          {setupLabel ? (
+            <span className="ww-wait-pill">Setting up table…</span>
+          ) : aiTurn ? (
             <span className="ww-wait-pill">
               {actorPlayer ? `${actorPlayer.name} (AI) is thinking…` : 'AI is choosing…'}
             </span>
@@ -2052,12 +2112,14 @@ function TeaTable({
   game,
   picked,
   locked,
+  setupAnim,
   onPick,
   onZoom,
 }: {
   game: WonderState;
   picked: number | null;
   locked: boolean;
+  setupAnim?: Pick<SetupChoreographyResult, 'waveClass' | 'itemStyle'>;
   onPick: (index: number) => void;
   onZoom: (item: ZoomItem) => void;
 }) {
@@ -2067,7 +2129,7 @@ function TeaTable({
   const ccw = active ? moveDir(active.faction) === -1 : false;
 
   return (
-    <div className="ww-table ww-tea-stage">
+    <div className={`ww-table ww-tea-stage ${setupAnim ? setupAnim.waveClass('tea', 'slide') : ''}`}>
       <div className="ww-tea-backdrop" aria-hidden="true">
         <img src={TEA_TABLE_ART} alt="" />
         <div className="ww-tea-scrim" />
@@ -2311,11 +2373,13 @@ function WarTable({
 function RegionStrip({
   game,
   locked,
+  setupAnim,
   onRegion,
   onInspectRegion,
 }: {
   game: WonderState;
   locked: boolean;
+  setupAnim?: Pick<SetupChoreographyResult, 'waveClass' | 'itemStyle'>;
   onRegion: (region: RegionId) => void;
   onInspectRegion: (region: RegionId) => void;
 }) {
@@ -2338,7 +2402,7 @@ function RegionStrip({
 
   return (
     <div className="ww-regions">
-      {REGION_ORDER.map((region) => {
+      {REGION_ORDER.map((region, regionIdx) => {
         const quiet = game.closed === region;
         const tile = game.tiles[region];
         const castleSeat = game.pending?.kind === 'castle' ? game.pending.seat : null;
@@ -2350,7 +2414,11 @@ function RegionStrip({
         const clickable = choosing && !quiet && !castleBlocked && !locked;
 
         return (
-          <div key={region} className="ww-region-cell">
+          <div
+            key={region}
+            className={`ww-region-cell ${setupAnim ? setupAnim.waveClass('regions', 'drop') : ''}`}
+            style={setupAnim?.itemStyle('regions', regionIdx, 85)}
+          >
             <button
               type="button"
               className={[

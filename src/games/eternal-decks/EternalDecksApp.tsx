@@ -36,6 +36,11 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   COLOR_HEX,
   COLOR_NAME,
   ED_ASSETS,
@@ -77,6 +82,13 @@ import type {
 import './eternal.css';
 
 const GAME_ID = 'eternal-decks';
+
+const ETERNAL_DECKS_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Unfolding Ouroboros Table & Revival Altar…', delayMs: 0 },
+  { id: 'lanes', label: 'Laying 3 Woodblock Field Lanes…', delayMs: 380 },
+  { id: 'eternals', label: 'Placing Sleeping Eternals & Flowing River…', delayMs: 940 },
+  { id: 'hand', label: 'Dealing Opening Woodblock Hand…', delayMs: 1520 },
+];
 
 const ENERGY: Record<Color, string> = {
   red: 'Passion',
@@ -253,6 +265,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [drafts, setDrafts] = useState<SeatDraft[]>(() => draftsFor(2));
   const [seedInput, setSeedInput] = useState('');
   const [game, setGame] = useState<EternalState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [seen, setSeen] = useState<number | null>(null);
 
   // LAN setup state
@@ -306,9 +319,43 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     };
   }, [game, lan.phase]);
 
-  // Global Escape hotkey: close modals/drawers or clear selection / Jewel Forge
+  const isFreshInitialState = Boolean(
+    game &&
+      !game.outcome &&
+      game.log.length <= 1 &&
+      game.stageCards === 0 &&
+      game.river.length === 0 &&
+      game.rows.top.cards.length === 0 &&
+      game.rows.mid.cards.length === 0 &&
+      game.rows.bot.cards.length === 0
+  );
+
+  // Staged tabletop setup animation (bypasses automatically on mid-game LAN joins)
+  const setupAnim = useSetupChoreography({
+    matchKey: game ? `${game.seed}-${setupRunSeq}` : null,
+    waves: ETERNAL_DECKS_SETUP_WAVES,
+    enabled: isFreshInitialState,
+    settleDurationMs: 560,
+  });
+
+  // Global Escape/Space: skip setup animation; Escape closes modals/drawers or clears selection / Jewel Forge
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setupAnim.skip();
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (helpTarget) {
         setHelpTarget(null);
@@ -328,7 +375,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [helpTarget, showDiscard, zoomBoard, showLog, jewelOn, selectedId]);
+  }, [helpTarget, showDiscard, zoomBoard, showLog, jewelOn, selectedId, setupAnim.isAnimating, setupAnim.skip]);
 
   const myLanSeat =
     lan.roomId && lan.controlledPlayerId != null ? Number(lan.controlledPlayerId) : null;
@@ -349,6 +396,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const canAct = Boolean(
     game &&
       !game.outcome &&
+      !setupAnim.isAnimating &&
       actor != null &&
       actorPlayer &&
       !actorPlayer.ai &&
@@ -371,9 +419,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setJewelRecipe(null);
   }, [game?.active, game?.pending?.kind, game?.outcome]);
 
-  // Smooth AI partner turns (local/solo mode)
+  // Smooth AI partner turns (local/solo mode; paused while setup animates)
   useEffect(() => {
-    if (!game || game.outcome || lan.roomId) return;
+    if (!game || game.outcome || lan.roomId || setupAnim.isAnimating) return;
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -400,7 +448,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [game, lan.roomId]);
+  }, [game, lan.roomId, setupAnim.isAnimating]);
 
   function showPrivate(seat: number): boolean {
     if (!game) return false;
@@ -442,6 +490,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       seed: resolveGameSeed(seedInput),
     });
     const humans = next.players.filter((player) => !player.ai);
+    setSetupRunSeq((n) => n + 1);
     setGame(next);
     setSeen(humans.length === 1 ? humans[0]!.id : null);
     setNote('');
@@ -463,6 +512,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     members.forEach((m, idx) => {
       owners[String(idx)] = m.clientId;
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(next, owners);
   }
 
@@ -1042,7 +1092,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     ? 'is-ability'
     : '';
 
-  const ribbonTag = game.outcome
+  const ribbonTag = setupAnim.isAnimating
+    ? `SETUP ${setupAnim.stepNumber}/${setupAnim.totalSteps}`
+    : game.outcome
     ? game.outcome === 'win'
       ? 'VICTORY'
       : 'STAGE ENDED'
@@ -1064,7 +1116,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     ? 'AI TURN'
     : 'YOUR TURN';
 
-  const ribbonPromptText = aiThinking
+  const ribbonPromptText = setupAnim.isAnimating
+    ? `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`
+    : aiThinking
     ? `${actorPlayer?.name ?? 'Partner'} is planning a play…`
     : game.pending
     ? promptLine(game)
@@ -1082,6 +1136,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   return (
     <div className="ed" data-testid="ed-root">
+      <SetupStageToast setup={setupAnim} />
       {/* SLIM TOP FLOW BAR */}
       <header className="ed-topbar">
         <div className="ed-topbar-left">
@@ -1529,7 +1584,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </div>
 
           {/* FULL-WIDTH BOARD-FIRST TABLETOP WORKSPACE */}
-          <main className="ed-workspace">
+          <main className={`ed-workspace ${setupAnim.waveClass('board', 'slide')}`}>
             {/* OUTCOME BANNER */}
             {game.outcome && (
               <div
@@ -1658,7 +1713,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
             {/* 3 ILLUSTRATED FIELD LANES */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-              {ROW_IDS.map((rowId) => {
+              {ROW_IDS.map((rowId, rowIdx) => {
                 const row = game.rows[rowId];
                 const faces = selected && !choosing && canAct ? legalFaces(game, selected, rowId) : [];
                 const canPlayHere = faces.length > 0;
@@ -1678,7 +1733,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     key={rowId}
                     className={`ed-lane${canPlayHere || isWakingRow || isCampChoice ? ' is-legal' : ''}${
                       blockReason && !row.closed ? ' is-blocked' : ''
-                    }${row.closed ? ' is-closed' : ''}`}
+                    }${row.closed ? ' is-closed' : ''} ${setupAnim.waveClass('lanes', 'slide')}`}
+                    style={setupAnim.itemStyle('lanes', rowIdx, 100)}
                   >
                     {/* Official Field Rule Card (Clickable to inspect in EternalHelpCard) */}
                     <div>
@@ -1861,14 +1917,15 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             : 'Lap 4 → Camp Mark!'}
                         </span>
                       ) : (
-                        game.sleeping[rowId].map((etId) => {
+                        game.sleeping[rowId].map((etId, etIdx) => {
                           const et = ETERNAL_BY_ID[etId];
                           const wakeClick = isWakingRow && canAct;
                           return (
                             <button
                               key={etId}
                               type="button"
-                              className={`ed-sleeping-card${wakeClick ? ' is-waking' : ''}`}
+                              className={`ed-sleeping-card${wakeClick ? ' is-waking' : ''} ${setupAnim.waveClass('eternals', 'drop')}`}
+                              style={setupAnim.itemStyle('eternals', rowIdx * 3 + etIdx, 70)}
                               title={
                                 wakeClick
                                   ? `Click to Awaken ${et.name}! (${et.curse})`
@@ -1917,7 +1974,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               <div
                 className={`ed-river-bar${
                   riverClickable ? (riverFatal ? ' is-danger-target' : ' is-target') : ''
-                }`}
+                } ${setupAnim.waveClass('eternals', 'slide')}`}
+                style={setupAnim.itemStyle('eternals', 1, 90)}
               >
                 <div style={{ minWidth: 112 }}>
                   <div className="ed-section-label" style={{ color: '#7dd3fc' }}>
@@ -1998,7 +2056,10 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               </div>
 
               {/* TEAMMATES & COMMUNICATION DISCS STRIP */}
-              <div className="ed-panel ed-teammates-panel">
+              <div
+                className={`ed-panel ed-teammates-panel ${setupAnim.waveClass('eternals', 'slide')}`}
+                style={setupAnim.itemStyle('eternals', 2, 90)}
+              >
                 <div className="ed-section-label">
                   <span>
                     <Users size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
@@ -2135,7 +2196,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       <div
                         className={`ed-pile-stack is-deck${
                           viewerPlayer.deck.length > 0 ? ' has-cards' : ' is-empty'
-                        }`}
+                        } ${setupAnim.waveClass('hand', 'slide')}`}
                         title={`${viewerPlayer.name}'s Draw Deck (${viewerPlayer.deck.length} cards remaining)`}
                       >
                         {viewerPlayer.deck.length > 0 ? (
@@ -2163,6 +2224,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       isSelected={isCardMarked}
                       isPlayable={isCardPlayable}
                       isDim={(card) => !isCardPlayable(card)}
+                      getSlotClassName={() => setupAnim.waveClass('hand', 'deal')}
+                      getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 75)}
                       getCardClassName={(card) => {
                         const marked = isCardMarked(card);
                         return [
@@ -2236,7 +2299,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       type="button"
                       className={`ed-pile-stack is-discard is-clickable${
                         game.discard.length > 0 ? ' has-cards' : ' is-empty'
-                      }`}
+                      } ${setupAnim.waveClass('hand', 'slide')}`}
                       onClick={() => setShowDiscard(true)}
                       title={`Shared Discard Pile (${game.discard.length} cards${
                         discardedRareCount > 0 ? `, including ${discardedRareCount} Rare` : ''

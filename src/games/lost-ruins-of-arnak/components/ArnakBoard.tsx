@@ -157,7 +157,10 @@ export const ArnakMarketRow: React.FC<{
   state: ArnakState;
   targets: BoardTargets;
   handlers: BoardHandlers;
-}> = ({ state, targets, handlers }) => {
+  setupClassName?: string;
+  cardSetupClassName?: string;
+  getCardSetupStyle?: (slotIdx: number) => React.CSSProperties | undefined;
+}> = ({ state, targets, handlers, setupClassName, cardSetupClassName, getCardSetupStyle }) => {
   const b = state.board;
   const rowSlotSet = new Set(targets.rowSlots ?? []);
   const staffIndex = Math.min(Math.max(state.round, 1), 5);
@@ -171,7 +174,8 @@ export const ArnakMarketRow: React.FC<{
     return (
       <div
         key={`mkt-${slotIdx}-${id}`}
-        className={`arnak-market-card ab-fresh ${def.kind === 'artifact' ? 'artifact' : 'item'} ${isBuyable ? 'buyable' : ''}`}
+        className={`arnak-market-card ab-fresh ${def.kind === 'artifact' ? 'artifact' : 'item'} ${isBuyable ? 'buyable' : ''}${cardSetupClassName ? ` ${cardSetupClassName}` : ''}`}
+        style={getCardSetupStyle?.(slotIdx)}
         onMouseEnter={hover(
           cardImageUrl(id),
           `${def.name} (${def.cost} ${def.kind === 'artifact' ? 'Compasses' : 'Coins'}, ${def.points} VP) — ${def.text}`
@@ -192,7 +196,10 @@ export const ArnakMarketRow: React.FC<{
   };
 
   return (
-    <div className="arnak-market-row" aria-label="Card market and moon staff">
+    <div
+      className={`arnak-market-row${setupClassName ? ` ${setupClassName}` : ''}`}
+      aria-label="Card market and moon staff"
+    >
       <button
         type="button"
         className="arnak-deck-pill"
@@ -238,7 +245,8 @@ export const ArnakBoard: React.FC<{
   targets: BoardTargets;
   handlers: BoardHandlers;
   freshSite?: number | null;
-}> = ({ state, targets, handlers, freshSite }) => {
+  setupClassName?: string;
+}> = ({ state, targets, handlers, freshSite, setupClassName }) => {
   const b = state.board;
   const discoverSet = new Set(targets.discover ?? []);
   const siteSet = new Set(targets.sites ?? []);
@@ -456,7 +464,10 @@ export const ArnakBoard: React.FC<{
   const tier0 = b.sites.slice(0, 5);
 
   return (
-    <div className="arnak-board" aria-label="Arnak island expedition sites">
+    <div
+      className={`arnak-board${setupClassName ? ` ${setupClassName}` : ''}`}
+      aria-label="Arnak island expedition sites"
+    >
       <div className="arnak-site-tier tier-2">{tier2.map(renderSite)}</div>
       <div className="arnak-site-tier tier-1u">{tier1Upper.map(renderSite)}</div>
       <div className="arnak-site-tier tier-1l">{tier1Lower.map(renderSite)}</div>
@@ -481,7 +492,8 @@ export const ArnakResearchTrack: React.FC<{
   state: ArnakState;
   targets: BoardTargets;
   handlers: BoardHandlers;
-}> = ({ state, targets, handlers }) => {
+  setupClassName?: string;
+}> = ({ state, targets, handlers, setupClassName }) => {
   const b = state.board;
   const researchTargets = targets.research ?? [];
   const templeSet = new Set(targets.temple ?? []);
@@ -519,7 +531,10 @@ export const ArnakResearchTrack: React.FC<{
   const templeTarget = researchTargets.find((t) => t.dest === 'temple');
 
   return (
-    <div className="arnak-research-panel" aria-label="Bird Temple Research Track">
+    <div
+      className={`arnak-research-panel${setupClassName ? ` ${setupClassName}` : ''}`}
+      aria-label="Bird Temple Research Track"
+    >
       {/* Temple Header Artwork + Pixel-Aligned 11 / 6 / 2 Temple Tiles */}
       <div className="arnak-temple-header">
         <BirdTempleArt fit="meet" />

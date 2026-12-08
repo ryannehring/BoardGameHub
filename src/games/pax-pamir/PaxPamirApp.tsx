@@ -22,6 +22,11 @@ import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import type { GameAppProps } from '../../hub/types';
 import {
   ALL_BORDERS,
@@ -366,6 +371,7 @@ function AfghanistanClothMap({
   highlightBorders,
   selectedBorder,
   onSelectBorder,
+  className,
 }: {
   game: PamirState;
   highlightRegions: Set<RegionId>;
@@ -374,9 +380,10 @@ function AfghanistanClothMap({
   highlightBorders: Set<string>;
   selectedBorder: string;
   onSelectBorder?: (border: string) => void;
+  className?: string;
 }) {
   return (
-    <div className="pp-cloth-map" data-testid="pp-cloth-map">
+    <div className={`pp-cloth-map${className ? ` ${className}` : ''}`} data-testid="pp-cloth-map">
       <div className="pp-cloth-header">
         <span className="pp-cloth-title">
           <MapPin size={14} /> Political Map of 19th-Century Afghanistan
@@ -556,6 +563,29 @@ function AfghanistanClothMap({
   );
 }
 
+const PAMIR_SETUP_WAVES: readonly SetupWave[] = [
+  {
+    id: 'board',
+    label: 'Unfurling the Woven Afghanistan Cloth Map…',
+    delayMs: 0,
+  },
+  {
+    id: 'market',
+    label: 'Dealing the Painted Bazaar Market (12 Opening Cards)…',
+    delayMs: 420,
+  },
+  {
+    id: 'courts',
+    label: 'Setting Player Courts, Rupees & Cylinders…',
+    delayMs: 1040,
+  },
+  {
+    id: 'dock',
+    label: 'Preparing Action Dock & Court Chronicle…',
+    delayMs: 1560,
+  },
+];
+
 export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [setupMode, setSetupMode] = useState<'local' | 'lan'>(initialRoomCode ? 'lan' : 'local');
   const [count, setCount] = useState(2);
@@ -573,6 +603,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [lanFillAi, setLanFillAi] = useState(false);
 
   const [game, setGame] = useState<PamirState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [seen, setSeen] = useState(0);
   const [note, setNote] = useState('');
   const [help, setHelp] = useState(false);
@@ -614,6 +645,36 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     };
   }, []);
 
+  // Staged tabletop setup waves: Cloth Map -> Bazaar Market -> Player Courts -> Action Dock & Chronicle
+  const setupAnim = useSetupChoreography({
+    matchKey: game ? `${game.seed}-${setupRunSeq}` : null,
+    waves: PAMIR_SETUP_WAVES,
+    enabled: Boolean(game && !game.over && game.checks === 0 && game.log.length <= 2),
+    settleDurationMs: 560,
+  });
+
+  // Escape / Space skips setup animation (unless typing in a form field)
+  useEffect(() => {
+    if (!setupAnim.isAnimating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== ' ') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setupAnim.skip();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
+
   const inLanGame = Boolean(lan.roomId && game);
   const myLanSeat = useMemo<number | null>(() => {
     if (!inLanGame || !lan.controlledPlayerId) return null;
@@ -636,7 +697,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   );
   const aiThinking = Boolean(game && !game.over && actorPlayer?.ai);
   const isMyLanTurn = !inLanGame || (myLanSeat != null && myLanSeat === actor);
-  const canAct = Boolean(game && !game.over && actorPlayer && !actorPlayer.ai && !curtain && isMyLanTurn);
+  const canAct = Boolean(
+    game && !game.over && !setupAnim.isAnimating && actorPlayer && !actorPlayer.ai && !curtain && isMyLanTurn
+  );
 
   const viewer = useMemo(() => {
     if (!game) return 0;
@@ -661,10 +724,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setBuildBorder('');
   }, [game?.active, game?.pending?.pile, game?.actionsTaken, game?.over]);
 
-  // AI turn driver (in LAN, only host drives AI turns to avoid double-execution)
+  // AI turn driver (in LAN, only host drives AI turns to avoid double-execution; pauses during setup waves)
   const isLanHost = Boolean(lan.lobby && lan.lobby.hostClientId === lan.clientId) || !inLanGame;
   useEffect(() => {
-    if (!game || game.over) return;
+    if (!game || game.over || setupAnim.isAnimating) return;
     if (inLanGame && !isLanHost) return;
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
@@ -692,7 +755,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, inLanGame, isLanHost, lan]);
+  }, [game, inLanGame, isLanHost, lan, setupAnim.isAnimating]);
 
   function tell(message: string) {
     window.setTimeout(() => {
@@ -732,6 +795,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       count === 1
         ? [listed[0]!, { name: 'Table opponent', ai: true, loyalty: opponentLoyalty }]
         : listed;
+    setSetupRunSeq((n) => n + 1);
     setGame(createGame({ players, seed: resolveGameSeed(seedInput) }));
     setSeen(0);
     setNote('');
@@ -759,6 +823,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     members.forEach((m, idx) => {
       owners[String(idx)] = m.clientId;
     });
+    setSetupRunSeq((n) => n + 1);
     await lan.startGame(initial, owners);
   }
 
@@ -1303,6 +1368,8 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   return (
     <div className="pp" data-testid="pp-root">
+      <SetupStageToast setup={setupAnim} />
+
       <header className="pp-top is-playing">
         <div className="pp-brand">
           <p className="pp-kicker">Pax Pamir · 2nd Edition</p>
@@ -1446,10 +1513,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             highlightBorders={highlightBorders}
             selectedBorder={roadChoice || buildBorder}
             onSelectBorder={handleMapBorderClick}
+            className={setupAnim.waveClass('board', 'slide')}
           />
 
           {/* 2. Official Painted Bazaar Market Board */}
-          <div className="pp-section-head">
+          <div className={`pp-section-head ${setupAnim.waveClass('market', 'slide')}`}>
             <span className="pp-section-label">Bazaar Market</span>
             <span className="pp-fine">
               {game.favored === 'military'
@@ -1458,7 +1526,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             </span>
           </div>
           <div
-            className="pp-market-board"
+            className={`pp-market-board ${setupAnim.waveClass('market', 'slide')}`}
             style={{ backgroundImage: `url(${PAMIR_ASSETS.marketBoard})` }}
           >
             <div className="pp-market">
@@ -1476,12 +1544,17 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       const tainted = Boolean(card && game.tainted.includes(card.id));
                       const affordable = (actorPlayer?.rupees ?? 0) >= purchaseCost(game, row, col);
                       const disabled = !canAct || !coreLeft || !card || tainted || !affordable;
+                      const marketSlotIdx = row * 6 + col;
+                      const slotStagger = setupAnim.itemStyle('market', marketSlotIdx, 48);
                       return (
                         <button
                           key={row}
                           type="button"
-                          className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''}`}
-                          style={isCourt(card) ? { ['--ribbon' as string]: COALITION_HEX[card.loyalty] } : undefined}
+                          className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''} ${setupAnim.waveClass('market', 'deal')}`}
+                          style={{
+                            ...(isCourt(card) ? { ['--ribbon' as string]: COALITION_HEX[card.loyalty] } : undefined),
+                            ...slotStagger,
+                          }}
                           data-testid={`pp-buy-${row}-${col}`}
                           disabled={disabled}
                           onClick={() => act({ type: 'purchase', row, col })}
@@ -1503,7 +1576,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </div>
 
           {/* 3. Action Dock — Positioned prominently between Market and Courts/Hand */}
-          <footer className="pp-dock" data-testid="pp-dock">
+          <footer className={`pp-dock ${setupAnim.waveClass('dock', 'slide')}`} data-testid="pp-dock">
             <div className="pp-dock-top">
               <div>
                 <p className="pp-dock-prompt" data-testid="pp-prompt">
@@ -2017,19 +2090,22 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           ) : null}
 
           {/* 5. All Player Courts */}
-          <div className="pp-section-head">
+          <div className={`pp-section-head ${setupAnim.waveClass('courts', 'slide')}`}>
             <span className="pp-section-label">Courts of the Realm</span>
             <span className="pp-fine">Select any of your court cards to trigger Tax, Gift, Build, Move, Battle, or Betray</span>
           </div>
-          <div className="pp-courts">
+          <div className={`pp-courts ${setupAnim.waveClass('courts', 'slide')}`}>
             {game.players.map((person, seat) => {
               const discarding = canAct && game.pending?.pile === 'court' && seat === actor;
               const isActiveSeat = seat === actor;
               return (
                 <section
                   key={person.id}
-                  className={`pp-court-panel${isActiveSeat ? ' is-active-seat' : ''}`}
-                  style={{ ['--seat-hex' as string]: COALITION_HEX[person.loyalty] }}
+                  className={`pp-court-panel${isActiveSeat ? ' is-active-seat' : ''} ${setupAnim.waveClass('courts', 'drop')}`}
+                  style={{
+                    ['--seat-hex' as string]: COALITION_HEX[person.loyalty],
+                    ...setupAnim.itemStyle('courts', seat, 80),
+                  }}
                 >
                   <div className="pp-court-header">
                     <div className="pp-court-identity">
@@ -2103,7 +2179,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
         </main>
 
         {showLog ? (
-          <aside className="pp-panel pp-chronicle">
+          <aside
+            className={`pp-panel pp-chronicle ${setupAnim.waveClass('dock', 'slide')}`}
+            style={setupAnim.itemStyle('dock', 1, 90)}
+          >
             <div className="pp-chronicle-head">
               <span className="pp-section-label" style={{ margin: 0 }}>Court Chronicle</span>
               <button type="button" className="pp-icon-btn" onClick={() => setShowLog(false)} title="Hide chronicle">

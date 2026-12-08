@@ -43,6 +43,11 @@ import { CardHandFan } from '../../hub/CardHandFan';
 import { resolveGameSeed } from '../../hub/random';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
+import {
   AnimatedBattleTarget,
   RollingCustomDie,
   type CustomDieOutcome,
@@ -75,6 +80,7 @@ import {
   cardDef,
   cardLabel,
   chooseAimTarget,
+  chooseReconCard,
   chooseSection,
   confirmFleet,
   createHothGame,
@@ -125,6 +131,13 @@ interface HothAppProps {
   initialRoomCode: string | null;
   onBackHome: () => void;
 }
+
+const HOTH_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Preparing Hoth Hex Battlefield…', delayMs: 0 },
+  { id: 'units', label: 'Deploying Scenario Forces & Structures…', delayMs: 320 },
+  { id: 'hud', label: 'Setting Flow Bar, Medals & Campaign Support…', delayMs: 920 },
+  { id: 'hand', label: 'Dealing Opening Command Hand…', delayMs: 1520 },
+];
 
 const ALL_HOTH_DIE_FACES: readonly DieFace[] = [
   'infantry',
@@ -307,10 +320,16 @@ function campaignReady(state: HothState, uid: string): boolean {
   if (kind === 'special-orders') {
     return state.phase === 'play' && state.players[state.active].discard.length > 0;
   }
-  if (kind === 'combat-experience' || kind === 'air-support' || kind === 'reserve' || kind === 'desperate') {
-    return state.phase === 'play';
+  if (kind === 'reserve') return state.phase === 'play';
+  if (kind === 'air-support') {
+    return state.phase === 'play' || state.phase === 'move' || state.phase === 'battle';
   }
-  if (kind === 'reroll') return state.phase === 'move' || state.phase === 'battle';
+  if (kind === 'desperate') {
+    return state.phase === 'play' || state.phase === 'move' || state.phase === 'battle';
+  }
+  if (kind === 'combat-experience' || kind === 'reroll') {
+    return state.phase === 'move' || state.phase === 'battle';
+  }
   if (kind === 'scout') return state.phase === 'order';
   if (kind === 'incursion' || kind === 'rout') return state.phase === 'battle';
   if (state.phase !== 'battle' || !state.lastRoll || state.lastRoll.retreats <= 0) return false;
@@ -322,6 +341,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const clientId = clientIdRef.current;
 
   const [state, setState] = useState<HothState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
@@ -542,14 +562,44 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     );
   }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
 
+  // Staged tabletop setup animation: board -> units -> hud -> hand
+  const setupAnim = useSetupChoreography({
+    matchKey: state ? `${state.seed}-${setupRunSeq}` : null,
+    waves: HOTH_SETUP_WAVES,
+    enabled: Boolean(state && state.turn === 1 && state.phase !== 'over'),
+    settleDurationMs: 560,
+  });
+
+  // Escape / Space skips setup animation when no form input is focused
   useEffect(() => {
-    if (!state || state.phase === 'over') return;
+    if (!setupAnim.isAnimating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== ' ') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setupAnim.skip();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [setupAnim.isAnimating, setupAnim.skip]);
+
+  useEffect(() => {
+    if (!state || state.phase === 'over' || setupAnim.isAnimating) return;
     if (!state.players[state.active].isAi) return;
     // Wait while the current combat dice roll & die-by-die effect highlight finishes!
     if (rollStage === 'rolling' || rollStage === 'highlighting') return;
     const timer = setTimeout(() => mutateShared((current) => takeAiTurn(current)), 650);
     return () => clearTimeout(timer);
-  }, [state, mutateShared, rollStage]);
+  }, [state, mutateShared, rollStage, setupAnim.isAnimating]);
 
   useEffect(() => {
     setSelectedUnitId(null);
@@ -665,6 +715,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     setPreviewUnitKind(null);
     setHandOpenOverride(null);
     setUndoStack([]);
+    setSetupRunSeq((n) => n + 1);
     setState(
       createHothGame({
         scenarioId,
@@ -771,7 +822,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       p_2: second.clientId,
     });
     if (res.error) setErrorMsg(res.error);
-    else if (res.data) applyRoomSnapshot(res.data);
+    else if (res.data) {
+      setSetupRunSeq((n) => n + 1);
+      applyRoomSnapshot(res.data);
+    }
   };
 
   const handleLeave = async () => {
@@ -1372,7 +1426,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const revealKey = ridgeSeat === null ? turnKey : `ridge:${state.turn}:${state.ridgeDiscardSide}`;
   const iAmActive = lanRoomId ? controlled === seat : !acting.isAi;
   const covered = passAndPlay && revealedKey !== revealKey && state.phase !== 'over';
-  const canAct = iAmActive && !covered && state.phase !== 'over';
+  const canAct = iAmActive && !covered && state.phase !== 'over' && !setupAnim.isAnimating;
   const playable = new Set(playableCardIds(state));
   const limit = orderLimit(state);
   const viewerPlayer = covered
@@ -1484,6 +1538,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       ? 'Select up to 3 Command Cards to discard & redraw (+1 extra card).'
       : state.phase === 'pick-discard'
       ? 'Pick 1 Command Card from your discard pile.'
+      : state.phase === 'pick-recon'
+      ? 'Recon draw: choose 1 of the 2 drawn Command Cards to keep (the other is discarded).'
       : state.phase === 'deploy'
       ? state.deploy?.kind === 'atat'
         ? 'Click a green hex adjacent to an AT-AT to deploy Snowtroopers (or Skip).'
@@ -1496,7 +1552,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     state.phase === 'play' ||
     state.phase === 'choose-section' ||
     state.phase === 'fleet' ||
-    state.phase === 'pick-discard'
+    state.phase === 'pick-discard' ||
+    state.phase === 'pick-recon'
       ? 0
       : state.phase === 'order'
       ? 1
@@ -1578,24 +1635,32 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   };
 
   const isPickDiscardMode = canAct && state.phase === 'pick-discard';
+  const isPickReconMode = canAct && state.phase === 'pick-recon';
   const isFleetMode = canAct && state.phase === 'fleet';
   const isRidgeDiscardMode = canAct && state.phase === 'ridge-discard';
   const isPlayMode = canAct && state.phase === 'play';
   const isCardFocusPhase =
+    setupAnim.isAnimating ||
     covered ||
     isPlayMode ||
     isFleetMode ||
     isRidgeDiscardMode ||
     isPickDiscardMode ||
+    isPickReconMode ||
     state.phase === 'over';
   const isHandExpanded = handOpenOverride !== null ? handOpenOverride : isCardFocusPhase;
-  const dockOwner = isPickDiscardMode
-    ? actor
-    : isRidgeDiscardMode
-    ? acting
-    : viewerPlayer ?? acting;
+  const dockOwner =
+    isPickDiscardMode || isPickReconMode
+      ? actor
+      : isRidgeDiscardMode
+      ? acting
+      : viewerPlayer ?? acting;
   const dockSide = dockOwner.side;
-  const dockCards = isPickDiscardMode ? actor.discard : dockOwner.hand;
+  const dockCards = isPickReconMode
+    ? state.reconChoices
+    : isPickDiscardMode
+    ? actor.discard
+    : dockOwner.hand;
   const dockFanItems: Array<{
     uid: string;
     playable: boolean;
@@ -1657,6 +1722,17 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               onClick: () => commit(takeDiscard(state, uid)),
             };
           }
+          if (isPickReconMode) {
+            return {
+              uid,
+              playable: true,
+              blocked: false,
+              selected: false,
+              tag: 'KEEP',
+              tagTone: 'gold',
+              onClick: () => commit(chooseReconCard(state, uid)),
+            };
+          }
           return {
             uid,
             playable: false,
@@ -1679,6 +1755,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     ? 'RIDGE LOST · DISCARD 1 CARD'
     : isPickDiscardMode
     ? 'RECOVER 1 FROM DISCARD'
+    : isPickReconMode
+    ? 'RECON · KEEP 1 OF 2 DRAWN'
     : !iAmActive && state.phase !== 'over'
     ? `WAITING FOR ${acting.name.toUpperCase()}…`
     : state.phase === 'over'
@@ -1686,7 +1764,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     : 'STANDBY · HOVER TO INSPECT';
   const dockStatusTone = isRidgeDiscardMode
     ? ' is-warn'
-    : isPlayMode || isFleetMode || isPickDiscardMode
+    : isPlayMode || isFleetMode || isPickDiscardMode || isPickReconMode
     ? ' is-action'
     : '';
   const showActiveCommandBanner = Boolean(
@@ -1694,6 +1772,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       state.phase !== 'play' &&
       state.phase !== 'fleet' &&
       state.phase !== 'pick-discard' &&
+      state.phase !== 'pick-recon' &&
       state.phase !== 'ridge-discard'
   );
   const canUseCampaignPanel =
@@ -1708,6 +1787,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
   return (
     <div className="hoth-shell hoth-shell-live">
+      <SetupStageToast setup={setupAnim} />
       {/* SLIM TOP BAR */}
       <header className="hoth-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
@@ -1726,7 +1806,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           </div>
         </div>
 
-        <div className="hoth-phase-strip">
+        <div
+          className={`hoth-phase-strip ${setupAnim.waveClass('hud', 'slide')}`}
+          style={setupAnim.itemStyle('hud', 0, 80)}
+        >
           {['1. Command', '2. Orders', '3. Move', '4. Battle'].map((lbl, idx) => (
             <span
               key={lbl}
@@ -1737,7 +1820,16 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           ))}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+        <div
+          className={setupAnim.waveClass('hud', 'slide')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 7,
+            flexWrap: 'wrap',
+            ...setupAnim.itemStyle('hud', 1, 80),
+          }}
+        >
           {state.players.map((player) => (
             <div
               key={player.id}
@@ -1850,13 +1942,18 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             hoveredHexKey={hoveredHexKey}
             inspectedHexKey={showHelpPopover ? pinnedHexKey : null}
             activeRollPulse={activeRollPulse}
+            unitsWaveClass={setupAnim.waveClass('units', 'drop')}
+            unitsItemStyle={(idx) => setupAnim.itemStyle('units', idx, 45)}
             onHoverHex={setHoveredHexKey}
             onHex={onHex}
           />
         </div>
 
         {/* FLOATING TOP-CENTER TURN PROMPT & ACTION PILL */}
-        <div className="hoth-floating-action-bar">
+        <div
+          className={`hoth-floating-action-bar ${setupAnim.waveClass('hud', 'slide')}`}
+          style={setupAnim.itemStyle('hud', 2, 80)}
+        >
           {showActiveCommandBanner && state.pendingCardId && (
             <button
               type="button"
@@ -1992,6 +2089,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => {
+                  setSetupRunSeq((n) => n + 1);
                   setUndoStack([]);
                   mutateShared((current) => rematch(current));
                 }}
@@ -2007,7 +2105,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           state.airTokens > 0 ||
           (state.setup.scenarioId === 'outpost-attack' && !state.airUsed) ||
           state.respawnNow + state.respawnNext > 0) && (
-          <div className="hoth-board-counters">
+          <div
+            className={`hoth-board-counters ${setupAnim.waveClass('hud', 'slide')}`}
+            style={setupAnim.itemStyle('hud', 3, 80)}
+          >
             {SCENARIO_BY_ID[state.setup.scenarioId].ion && (
               <span className="hoth-legend-chip is-rebel">
                 ⚡ Ion {state.ionCharge}/{SCENARIO_BY_ID[state.setup.scenarioId].ion?.need}
@@ -2377,7 +2478,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           )}
 
           {/* Compact Floating Control Pill */}
-          <div className="hoth-floating-bar">
+          <div className={`hoth-floating-bar ${setupAnim.waveClass('hand', 'slide')}`}>
             <div className="hoth-dock-title">
               <img src={HOTH_EMBLEM_IMG[dockSide]} alt={dockSide} />
               <span>
@@ -2412,7 +2513,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           <div className="hoth-floating-stage">
             {/* Adjacent Draw Deck Pile */}
             <div
-              className={`hoth-pile-stack is-deck${dockDeckCount > 1 ? ' has-depth' : ''}`}
+              className={`hoth-pile-stack is-deck${dockDeckCount > 1 ? ' has-depth' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
+              style={setupAnim.itemStyle('hand', 0, 70)}
               title={`${dockOwner.name}'s Command Deck (${dockDeckCount} remaining)`}
             >
               <div
@@ -2436,8 +2538,14 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               isPlayable={(card) => card.playable}
               isDim={(card) => !card.playable}
               getSlotClassName={(card) =>
-                card.blocked ? 'hoth-fan-slot is-blocked' : 'hoth-fan-slot'
+                [
+                  card.blocked ? 'hoth-fan-slot is-blocked' : 'hoth-fan-slot',
+                  setupAnim.waveClass('hand', 'deal'),
+                ]
+                  .filter(Boolean)
+                  .join(' ')
               }
+              getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 70)}
               empty={
                 covered ? (
                   <div className="hoth-covered-wrap">
@@ -2453,7 +2561,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                         maxStepDeg={4.0}
                         maxHalfSpreadDeg={12}
                         arcDepth={2.2}
-                        getSlotClassName={() => 'hoth-covered-slot'}
+                        getSlotClassName={() =>
+                          ['hoth-covered-slot', setupAnim.waveClass('hand', 'deal')]
+                            .filter(Boolean)
+                            .join(' ')
+                        }
+                        getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 70)}
                         renderItem={() => (
                           <div className="hoth-covered-back">
                             <div className="hoth-pile-surface is-card-back">
@@ -2546,7 +2659,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               type="button"
               className={`hoth-pile-stack is-discard${dockDiscard.length > 1 ? ' has-depth' : ''}${
                 dockDiscard.length > 0 && !covered ? ' is-clickable' : ''
-              }`}
+              } ${setupAnim.waveClass('hand', 'slide')}`}
+              style={setupAnim.itemStyle('hand', 1, 70)}
               disabled={dockDiscard.length === 0 || covered}
               onClick={() => {
                 if (dockDiscard.length > 0 && !covered) setShowDiscardModal(true);

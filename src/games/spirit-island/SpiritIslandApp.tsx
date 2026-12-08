@@ -76,6 +76,11 @@ import {
   updateLobbySettings,
 } from '../../hub/lanSync';
 import { useRoomMoves } from '../../hub/useRoomMoves';
+import {
+  SetupStageToast,
+  useSetupChoreography,
+  type SetupWave,
+} from '../../hub/useSetupChoreography';
 import { SPIRITS } from './engine/spirits';
 
 const HOTKEYS: [string[], string][] = [
@@ -107,11 +112,19 @@ interface SpiritIslandAppProps {
   onBackHome: () => void;
 }
 
+const SI_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'board', label: 'Charting Ocean & Island Boards…', delayMs: 0 },
+  { id: 'flow', label: 'Setting Invader Track, Fear & Blight…', delayMs: 360 },
+  { id: 'spirits', label: 'Awakening Island Spirits…', delayMs: 860 },
+  { id: 'hand', label: 'Preparing Turn Guidance & Power Hand…', delayMs: 1520 },
+];
+
 export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   initialRoomCode,
   onBackHome,
 }) => {
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [hasSaved, setHasSaved] = useState<boolean>(() =>
     Boolean(loadGameFromStorage())
   );
@@ -406,6 +419,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     const res = await startLanLobbyGame(lanRoomId, clientId, fresh, owners);
     if (res.error) setLobbyError(res.error);
     else if (res.data) {
+      setSetupRunSeq((n) => n + 1);
       applyRoomSnapshot(res.data, true);
     }
   };
@@ -437,6 +451,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     setLobbyState(null);
     setSeatOwners({});
     setUrlParams('spirit-island', null);
+    setSetupRunSeq((n) => n + 1);
     setGameState(createGame(config));
   };
 
@@ -498,6 +513,23 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     if (atTable) window.scrollTo({ top: 0, behavior: 'instant' });
   }, [atTable]);
 
+  // Staged tabletop setup waves: Ocean/Island -> Invader Track, Fear & Blight -> Spirits -> Ribbon & Hand
+  const setupAnim = useSetupChoreography({
+    matchKey:
+      atTable && gameState
+        ? `${gameState.seed ?? 'si'}-${gameState.boards.join('')}-${setupRunSeq}`
+        : null,
+    waves: SI_SETUP_WAVES,
+    enabled: Boolean(
+      atTable &&
+        gameState &&
+        gameState.turn === 1 &&
+        gameState.phase === 'spirit_phase' &&
+        !gameState.winner
+    ),
+    settleDurationMs: 560,
+  });
+
   // ---------------------------------------------------------------- Keyboard shortcuts
   // The handler is rebuilt every render (so it always sees fresh state) and read through a ref
   // by a single window listener.
@@ -508,6 +540,12 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+
+    if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+      e.preventDefault();
+      setupAnim.skip();
+      return;
+    }
 
     const toggleDetails = (selector: string) => {
       const el = document.querySelector<HTMLDetailsElement>(selector);
@@ -758,6 +796,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
 
   return (
     <div className="app-shell si-game si-steam">
+      <SetupStageToast setup={setupAnim} />
+
       {lanRoomId && lobbyError && (
         <p role="alert" className="room-action-error" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 80 }}>
           {lobbyError}
@@ -813,7 +853,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         </div>
 
         {/* Full-Bleed Island Map */}
-        <div className="si-ocean-map-wrap">
+        <div className={`si-ocean-map-wrap ${setupAnim.waveClass('board', 'slide')}`}>
           <div className="map-viewport">
             <IslandMap
               state={gameState}
@@ -871,6 +911,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
               mutateShared((s) => beginUsePower(s, pid, kind, powerId));
             }}
             onZoomPower={(pid, cid) => inspectPlayerCard(pid, cid)}
+            setupClassName={setupAnim.waveClass('spirits', 'drop')}
+            setupStyle={setupAnim.itemStyle('spirits', idx, 120)}
           />
         ))}
 
@@ -878,6 +920,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         <SteamLeftRibbon
           state={gameState}
           controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
+          setupClassName={setupAnim.waveClass('hand', 'slide')}
         />
 
         {/* Right Edge Floating Phase Action Button + Show/Hide Hand */}
@@ -893,6 +936,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           onAdvancePowers={() => mutateShared((s) => advanceFromPowersPhase(s))}
           onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
           onAutoRunInvader={handleAutoRunInvader}
+          setupClassName={setupAnim.waveClass('hand', 'slide')}
         />
 
         {/* On-Demand Floating Land Inspector / Chronicle Popovers */}
@@ -925,6 +969,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         onShowHotkeys={() => setShowHotkeys(true)}
         onNewGame={handleLeaveLobby}
         onBackHome={onBackHome}
+        flowClassName={setupAnim.waveClass('flow', 'slide')}
+        invadersClassName={setupAnim.waveClass('flow', 'deal')}
       />
 
       {/* Expandable Full Parchment Spirit Board Overlay (si_3.jpg) */}

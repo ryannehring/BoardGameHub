@@ -40,11 +40,11 @@
   grid-template-rows: 60px minmax(0, 1fr);
   background-color: var(--tt-bg-deep);
   background-image:
-    radial-gradient(ellipse 85% 55% at 50% 42%, rgba(234, 88, 12, 0.18) 0%, rgba(124, 45, 18, 0.08) 42%, transparent 74%),
-    linear-gradient(180deg, rgba(14, 9, 20, 0.82) 0%, rgba(16, 11, 24, 0.88) 48%, rgba(10, 7, 16, 0.96) 100%),
-    url('/assets/hub/cover_tagteam.webp');
+    radial-gradient(ellipse 85% 55% at 50% 42%, rgba(234, 88, 12, 0.16) 0%, rgba(124, 45, 18, 0.08) 42%, transparent 74%),
+    linear-gradient(180deg, rgba(14, 9, 20, 0.80) 0%, rgba(16, 11, 24, 0.86) 48%, rgba(10, 7, 16, 0.94) 100%),
+    url('/assets/tag-team/arena-bg.webp');
   background-size: cover;
-  background-position: center top;
+  background-position: center 22%;
   color: var(--tt-text);
 }
 
@@ -1270,10 +1270,10 @@
   min-height: 100dvh;
   background-color: var(--tt-bg-deep);
   background-image:
-    linear-gradient(180deg, rgba(14, 9, 20, 0.78) 0%, rgba(13, 9, 20, 0.94) 44%, rgba(9, 7, 14, 0.98) 100%),
-    url('/assets/hub/cover_tagteam.webp');
+    linear-gradient(180deg, rgba(14, 9, 20, 0.76) 0%, rgba(13, 9, 20, 0.92) 44%, rgba(9, 7, 14, 0.97) 100%),
+    url('/assets/tag-team/arena-bg.webp');
   background-size: cover;
-  background-position: center top;
+  background-position: center 22%;
   background-attachment: fixed;
   color: var(--tt-text);
   padding: 18px 16px 36px;
@@ -1301,10 +1301,10 @@
   border-radius: 16px;
   overflow: hidden;
   background:
-    linear-gradient(105deg, rgba(18, 10, 22, 0.93) 0%, rgba(44, 18, 22, 0.78) 55%, rgba(18, 10, 24, 0.88) 100%),
-    url('/assets/hub/cover_tagteam.webp');
+    linear-gradient(105deg, rgba(16, 10, 22, 0.90) 0%, rgba(36, 16, 22, 0.72) 55%, rgba(16, 10, 24, 0.84) 100%),
+    url('/assets/tag-team/arena-bg.webp');
   background-size: cover;
-  background-position: center 28%;
+  background-position: center 24%;
   border: 1.5px solid rgba(251, 146, 60, 0.45);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
   display: flex;

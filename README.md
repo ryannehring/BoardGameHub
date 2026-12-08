@@ -67,7 +67,9 @@ In Spirit Island, select an adversary or enable the Branch & Claw token powers d
         └── drillers/               # Drillers (CGE) module + engine + MAYDAY solo bot + tests
 ```
 
-## Adding a New Board Game
+## Adding or Upgrading a Board Game
+
+See **[`tool.md`](./tool.md)** (also auto-discovered as an agent workspace skill at [`.agents/skills/boardgame-hub-design/SKILL.md`](./.agents/skills/boardgame-hub-design/SKILL.md)) for the full design philosophy, flagship blueprints (Spirit Island, Lost Ruins of Arnak, Castles of Burgundy, Battle of Hoth), shared Hub primitives (`GameMenu`, `CardHandFan`, `RollingDie`, `useLanRoom`, `SeedControls`), WebP asset pipeline, and verification checklist.
 
 1. **Create a game folder** at `src/games/<your-game>/`:
    - Put your rules engine, types, tests, and `<YourGame>App.tsx` (accepting `GameAppProps`: `{ initialRoomCode, onBackHome }`) inside the folder.

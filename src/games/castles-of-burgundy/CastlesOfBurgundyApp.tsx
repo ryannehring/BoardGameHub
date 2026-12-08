@@ -96,6 +96,12 @@ interface RoundAnimState {
   };
 }
 
+interface PendingStorageWarn {
+  tile: HexTile;
+  actionSummary: string;
+  confirm: () => void;
+}
+
 const GAME_ID = 'castles-of-burgundy';
 
 export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
@@ -141,6 +147,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const [viewedPlayerId, setViewedPlayerId] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState<boolean>(false);
   const [inspectorTarget, setInspectorTarget] = useState<InspectorTarget | null>(null);
+  const [storageFullWarn, setStorageFullWarn] = useState<PendingStorageWarn | null>(null);
   const setInspectedTile = useCallback((tile: HexTile | null) => {
     setInspectorTarget(tile ? { kind: 'tile', tile } : null);
   }, []);
@@ -190,6 +197,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setStorageFullWarn(null);
         setInspectorTarget(null);
         setShowHelp(false);
       }
@@ -197,6 +205,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Clear pre-grab warning if active player/turn changes
+  useEffect(() => {
+    setStorageFullWarn(null);
+  }, [gameState?.currentTurnIndex, gameState?.phaseIndex, gameState?.roundInPhase, gameState?.pending?.type]);
 
   const { mutateShared } = lan;
 
@@ -1005,6 +1018,20 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     activePlayer.silverlings >= 2;
   const hasOpenMarkets = hasKnowledge(activePlayer, 6);
 
+  const attemptGrabTile = (
+    player: CobPlayerState,
+    tile: HexTile,
+    actionSummary: string,
+    execute: () => void
+  ) => {
+    const storageIsFull = player.storage.every((slot) => slot !== null);
+    if (storageIsFull) {
+      setStorageFullWarn({ tile, actionSummary, confirm: execute });
+      return;
+    }
+    execute();
+  };
+
   const handleDepotTileClick = (depotNum: 1 | 2 | 3 | 4 | 5 | 6, tile: HexTile) => {
     if (!canControlNow) {
       setInspectedTile(tile);
@@ -1012,25 +1039,37 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     }
     if (isBuildingTake && gameState.pending?.type === 'building_take_tile') {
       if (gameState.pending.allowedCategories.includes(tile.category)) {
-        mutateShared((s) => resolveBuildingTakeTile(s, actingPlayer.id, depotNum, tile.id));
+        attemptGrabTile(actingPlayer, tile, 'Building Free Take', () =>
+          mutateShared((s) => resolveBuildingTakeTile(s, actingPlayer.id, depotNum, tile.id))
+        );
         return;
       }
       setInspectedTile(tile);
       return;
     }
     if (canBuyBlackMarket && hasOpenMarkets && buyWithSilverMode) {
-      mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, depotNum, tile.id));
-      setBuyWithSilverMode(false);
+      attemptGrabTile(activePlayer, tile, '2 Silverlings (Open Markets)', () => {
+        mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, depotNum, tile.id));
+        setBuyWithSilverMode(false);
+      });
       return;
     }
     if (isCastleFree) {
-      mutateShared((s) => useDieTakeTile(s, actingPlayer.id, 'castle_free', depotNum, tile.id));
+      attemptGrabTile(actingPlayer, tile, 'Castle Free Action', () =>
+        mutateShared((s) => useDieTakeTile(s, actingPlayer.id, 'castle_free', depotNum, tile.id))
+      );
       return;
     }
     if (!gameState.pending && activeDie) {
       const wNeeded = getWorkersNeededForDie(activePlayer, activeDie.value, depotNum, 'depot');
       if (activePlayer.workers >= wNeeded) {
-        mutateShared((s) => useDieTakeTile(s, activePlayer.id, activeDie.id, depotNum, tile.id));
+        const costLabel =
+          wNeeded > 0
+            ? `Die ${activeDie.value} + ${wNeeded} Worker${wNeeded === 1 ? '' : 's'}`
+            : `Die ${activeDie.value}`;
+        attemptGrabTile(activePlayer, tile, costLabel, () =>
+          mutateShared((s) => useDieTakeTile(s, activePlayer.id, activeDie.id, depotNum, tile.id))
+        );
         return;
       }
     }
@@ -1626,7 +1665,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       type="button"
                       onClick={() => {
                         if (canBuyBlackMarket) {
-                          mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, 'black', tile.id));
+                          attemptGrabTile(activePlayer, tile, '2 Silverlings (Black Market)', () =>
+                            mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, 'black', tile.id))
+                          );
                         } else {
                           setInspectedTile(tile);
                         }
@@ -2162,6 +2203,111 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
         </div>
       </div>
+
+      {/* PRE-GRAB STORAGE FULL WARNING POPUP */}
+      {storageFullWarn && !isStorageReplace && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 112 }}
+          onClick={() => setStorageFullWarn(null)}
+        >
+          <div
+            className="cob-parchment-panel"
+            style={{ width: '92%', maxWidth: 520, padding: 20 }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cob-storage-warn-title"
+          >
+            <div className="cob-burgundy-ribbon" style={{ padding: '8px 14px', marginBottom: 12 }}>
+              <h2 id="cob-storage-warn-title" className="font-display" style={{ margin: 0, fontSize: 19 }}>
+                Storage Full (3/3) — Discard Warning
+              </h2>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: '#3b2412', lineHeight: 1.45 }}>
+              All 3 of your estate storage slots are already full. Grabbing{' '}
+              <strong style={{ color: '#6d141c' }}>{describeTile(storageFullWarn.tile)}</strong>{' '}
+              ({storageFullWarn.actionSummary}) will force you to <strong>discard 1 stored tile</strong>.
+              Are you sure you want to grab it?
+            </p>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 18,
+                flexWrap: 'wrap',
+                marginBottom: 16,
+              }}
+            >
+              <div
+                className="cob-parchment-inset"
+                style={{
+                  padding: '10px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#7a1520', textTransform: 'uppercase' }}>
+                  Incoming 4th Tile
+                </span>
+                <HexTileSvg tile={storageFullWarn.tile} size={68} selected />
+                <span style={{ fontSize: 11, fontWeight: 700, color: '#3b2412', maxWidth: 130, textAlign: 'center' }}>
+                  {describeTile(storageFullWarn.tile)}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#6b4c2e', textTransform: 'uppercase' }}>
+                  Current Storage (3/3)
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {actingPlayer.storage.map((st, idx) => (
+                    <div
+                      key={idx}
+                      className="cob-parchment-inset"
+                      style={{
+                        padding: 6,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 3,
+                      }}
+                    >
+                      {st && <HexTileSvg tile={st} size={50} />}
+                      <span style={{ fontSize: 10, fontWeight: 700, color: '#6b4c2e' }}>
+                        Slot {idx + 1}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="cob-btn-parchment"
+                onClick={() => setStorageFullWarn(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="cob-btn-burgundy"
+                onClick={() => {
+                  const run = storageFullWarn.confirm;
+                  setStorageFullWarn(null);
+                  run();
+                }}
+              >
+                Yes, Grab &amp; Choose Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* STORAGE FULL REPLACEMENT MODAL */}
       {isStorageReplace && gameState.pending?.type === 'storage_replace' && (

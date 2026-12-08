@@ -4,6 +4,7 @@ import {
   attackUnit,
   callAirSupport,
   canEvacuate,
+  canUndoCommand,
   CARD_DEFS,
   createHothGame,
   deployUnit,
@@ -20,11 +21,13 @@ import {
   passForAttrition,
   playCommand,
   reachableHexes,
+  rematch,
   SCENARIOS,
   sectionsOf,
   skipDeploy,
   takeAiTurn,
   toggleOrder,
+  undoCommand,
   type DieFace,
   type FieldUnit,
   type HothState,
@@ -1068,6 +1071,97 @@ describe('Battle of Hoth', () => {
     if (!battle.ok) return;
     const closed = finishBattle(battle.state);
     expect(closed.players[0].hand.length).toBe(before + 2);
+  });
+
+  it('supports disabling campaign support cards and selecting custom subsets per side', () => {
+    const disabled = createHothGame({
+      scenarioId: 'scout-mission',
+      rebelName: 'Rebels',
+      empireName: 'Empire',
+      aiSide: 'none',
+      campaignEnabled: false,
+      seed: 101,
+    });
+    expect(disabled.players[0].campaign).toEqual([]);
+    expect(disabled.players[1].campaign).toEqual([]);
+    const disabledRematch = rematch(disabled);
+    expect(disabledRematch.players[0].campaign).toEqual([]);
+    expect(disabledRematch.players[1].campaign).toEqual([]);
+
+    const custom = createHothGame({
+      scenarioId: 'scout-mission',
+      rebelName: 'Rebels',
+      empireName: 'Empire',
+      aiSide: 'none',
+      campaignEnabled: true,
+      rebelCampaignIds: ['air-support', 'reserve-forces', 'invalid-id'],
+      empireCampaignIds: ['rout'],
+      seed: 102,
+    });
+    expect(custom.players[0].campaign).toEqual(['rebel:air-support:0', 'rebel:reserve-forces:0']);
+    expect(custom.players[1].campaign).toEqual(['empire:rout:0']);
+    const customRematch = rematch(custom);
+    expect(customRematch.players[0].campaign).toEqual(['rebel:air-support:0', 'rebel:reserve-forces:0']);
+    expect(customRematch.players[1].campaign).toEqual(['empire:rout:0']);
+  });
+
+  it('allows undoing a played card until orders are locked in', () => {
+    const state = fresh('scout-mission', 2);
+    state.players[0].hand = ['rebel:raid-right:0', 'rebel:assault-left:0'];
+
+    // 1. Standard order card: undoable before Lock Orders, blocked after Lock Orders
+    const played = playCommand(state, 'rebel:raid-right:0');
+    expect(played.ok).toBe(true);
+    if (!played.ok) return;
+    expect(played.state.phase).toBe('order');
+    expect(canUndoCommand(played.state)).toBe(true);
+
+    const rightUnit = played.state.units.find((u) => u.side === 'rebel' && u.col >= 6);
+    expect(rightUnit).toBeTruthy();
+    if (!rightUnit) return;
+    const toggled = toggleOrder(played.state, rightUnit.id);
+    expect(toggled.ok).toBe(true);
+    if (!toggled.ok) return;
+    expect(toggled.state.orderedIds).toEqual([rightUnit.id]);
+    expect(canUndoCommand(toggled.state)).toBe(true);
+
+    const undone = undoCommand(toggled.state);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) return;
+    expect(undone.state.phase).toBe('play');
+    expect(undone.state.pendingCardId).toBeNull();
+    expect(undone.state.orderedIds).toEqual([]);
+    expect(undone.state.players[0].hand).toContain('rebel:raid-right:0');
+
+    // Once locked in, undo is rejected
+    const locked = lockOrders(toggled.state);
+    expect(locked.ok).toBe(true);
+    if (!locked.ok) return;
+    expect(canUndoCommand(locked.state)).toBe(false);
+    expect(undoCommand(locked.state).ok).toBe(false);
+
+    // 2. Auto-filled all-slot card (Assault Left): undoable before moving, blocked after moving
+    const assault = playCommand(undone.state, 'rebel:assault-left:0');
+    expect(assault.ok).toBe(true);
+    if (!assault.ok) return;
+    expect(assault.state.phase).toBe('move');
+    expect(canUndoCommand(assault.state)).toBe(true);
+
+    const assaultUndone = undoCommand(assault.state);
+    expect(assaultUndone.ok).toBe(true);
+    if (!assaultUndone.ok) return;
+    expect(assaultUndone.state.phase).toBe('play');
+    expect(assaultUndone.state.players[0].hand).toContain('rebel:assault-left:0');
+
+    // Once a unit moves, undo is locked out
+    const moverId = assault.state.orderedIds[0];
+    const dest = reachableHexes(assault.state, moverId)[0];
+    expect(dest).toBeTruthy();
+    const moved = moveUnit(assault.state, moverId, dest.col, dest.row);
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(canUndoCommand(moved.state)).toBe(false);
+    expect(undoCommand(moved.state).ok).toBe(false);
   });
 });
 

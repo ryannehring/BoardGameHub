@@ -571,6 +571,8 @@
 
 /* 3. MAIN WORKSPACE: MINE BOARD + TABBED RIGHT RAIL */
 .dr-main-stage {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(310px, 26vw, 375px);
   flex: 1 1 0;
@@ -1352,12 +1354,15 @@
 }
 
 /* ==========================================================================
-   4. BOTTOM TACTILE MECH TABLEAU DOCK (Spirit Island inspired)
+   4. BOTTOM TACTILE MECH TABLEAU DOCK (Steam Digital Board Game Fan Dock)
    ========================================================================== */
 .dr-tableau-dock {
+  position: relative;
+  z-index: 30;
+  overflow: visible;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: clamp(330px, 31vw, 430px) minmax(0, 1fr);
+  grid-template-columns: clamp(320px, 30vw, 420px) minmax(0, 1fr);
   gap: 14px;
   padding: 9px 14px;
   border-top: 2px solid #b58d4d;
@@ -1368,6 +1373,8 @@
 }
 
 .dr-tableau-console {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -1627,19 +1634,25 @@
   font-weight: 700;
 }
 
-/* === RIGHT COLUMN: HAND SHELF + FUTURE SIGHT STAND === */
+/* === RIGHT COLUMN: FANNED HAND DOCK + FUTURE SIGHT STAND === */
 .dr-tableau-cards {
+  position: relative;
+  z-index: 5;
+  overflow: visible;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 172px;
+  grid-template-columns: minmax(0, 1fr) 168px;
   gap: 12px;
   min-width: 0;
   align-items: stretch;
 }
 
 .dr-hand-shelf {
+  position: relative;
+  z-index: 6;
+  overflow: visible;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1647,10 +1660,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.06em;
   color: #f3cd7a;
+  flex-wrap: wrap;
+}
+
+.dr-shelf-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .dr-shelf-header em {
@@ -1658,6 +1680,13 @@
   color: #a7f3d0;
   font-weight: 600;
   letter-spacing: normal;
+}
+
+.dr-shelf-hint {
+  color: #b7a994;
+  font-weight: 600;
+  letter-spacing: normal;
+  font-size: 10.5px;
 }
 
 .dr-shelf-piles {
@@ -1669,12 +1698,269 @@
   letter-spacing: normal;
 }
 
-.dr-hand-cards-strip {
+/* Tactile Fanned Card Hand Dock + Flanking Industrial Pile Stacks */
+.dr-hand-dock {
+  position: relative;
+  z-index: 8;
+  overflow: visible;
+  flex: 1;
   display: flex;
-  gap: 9px;
-  overflow-x: auto;
-  padding: 2px 2px 4px;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 4px 2px;
+  min-height: 194px;
+}
+
+.dr-pile-stack {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 92px;
+  margin-bottom: 10px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1.5px solid #8a6c40;
+  background: linear-gradient(160deg, #332c24 0%, #1b1713 100%);
+  box-shadow:
+    2px 3px 0 #1f1a15,
+    4px 6px 0 #110e0b,
+    0 9px 18px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 224, 160, 0.25);
+  color: #f5ebd6;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dr-pile-stack:hover {
+  transform: translateY(-4px);
+  border-color: #fbbf24;
+  box-shadow:
+    2px 5px 0 #1f1a15,
+    4px 9px 0 #110e0b,
+    0 12px 22px rgba(0, 0, 0, 0.8),
+    0 0 16px rgba(245, 158, 11, 0.36);
+}
+
+.dr-pile-stack.is-empty {
+  border-style: dashed;
+  border-color: #594b39;
+  opacity: 0.74;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.dr-pile-plate {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 5.5px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 214, 128, 0.03) 0px,
+      rgba(255, 214, 128, 0.03) 4px,
+      transparent 4px,
+      transparent 10px
+    ),
+    radial-gradient(circle at 50% 35%, #2f2820 0%, #161310 100%);
+}
+
+.dr-pile-hazard-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0px,
+    #f59e0b 5px,
+    #1c1917 5px,
+    #1c1917 10px
+  );
+  opacity: 0.85;
+}
+
+.dr-pile-icon {
+  color: #f3cd7a;
+  opacity: 0.9;
+}
+
+.dr-pile-big-num {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fef3c7;
+  line-height: 1;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+}
+
+.dr-pile-art-thumb {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dr-pile-art-thumb .dr-card-art-svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.78;
+}
+
+.dr-pile-thumb-count {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(16, 13, 10, 0.72) 0%, rgba(16, 13, 10, 0.25) 100%);
+  font-size: 17px;
+  font-weight: 900;
+  color: #fef3c7;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+}
+
+.dr-pile-label {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #2b241c 0%, #16120e 100%);
+  border: 1px solid #b58d4d;
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.7);
+}
+
+.dr-pile-played-chip {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 4;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #38bdf8 0%, #0369a1 100%);
+  border: 1px solid #bae6fd;
+  color: #f0f9ff;
+  font-size: 9.5px;
+  font-weight: 900;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+}
+
+/* Symmetrical Fanned Hand Container (uses shared hub CardHandFan) */
+.dr-hand-fan {
+  --hf-lift-y: -30px;
+  --hf-hover-scale: 1.15;
+  --hf-selected-y: -20px;
+  --hf-selected-scale: 1.06;
+  --hf-selected-hover-y: -30px;
+  --hf-selected-hover-scale: 1.15;
+  --hf-dim-filter: brightness(0.72) saturate(0.74);
+  --hf-hover-filter: brightness(1.06) saturate(1.05);
+  z-index: 6;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 10px 8px;
+}
+
+.dr-hand-fan.is-empty {
   align-items: stretch;
+  padding: 0;
+}
+
+.dr-hand-fan .hub-hand-slot {
+  width: clamp(138px, 10.6vw, 156px);
+}
+
+.dr-fan-card {
+  border-radius: 10px;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.72);
+}
+
+.dr-hand-fan .hub-hand-slot[data-playable='true'] > .dr-fan-card {
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.76),
+    0 0 0 1.5px rgba(245, 198, 86, 0.56),
+    0 0 14px rgba(245, 158, 11, 0.2);
+}
+
+.dr-hand-fan .hub-hand-slot[data-playable='true'] > .dr-fan-card.kind-damage {
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.76),
+    0 0 0 1.5px rgba(251, 113, 133, 0.65),
+    0 0 14px rgba(244, 63, 94, 0.24);
+}
+
+.dr-hand-fan .hub-hand-slot[data-dim='true'] > .dr-fan-card {
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.65);
+}
+
+.dr-hand-fan .hub-hand-slot:hover > .dr-fan-card,
+.dr-hand-fan .hub-hand-slot:has(:focus-visible) > .dr-fan-card {
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.88),
+    0 0 0 2.5px #fbbf24,
+    0 0 28px rgba(245, 158, 11, 0.65);
+}
+
+.dr-hand-fan .hub-hand-slot[data-selected='true'] > .dr-fan-card.is-held {
+  box-shadow:
+    0 16px 32px rgba(0, 0, 0, 0.82),
+    0 0 0 2.5px #34d399,
+    0 0 24px rgba(52, 211, 153, 0.58);
+}
+
+.dr-hand-fan .hub-hand-slot:hover > .dr-fan-card.is-held,
+.dr-hand-fan .hub-hand-slot:has(:focus-visible) > .dr-fan-card.is-held {
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.88),
+    0 0 0 2.5px #34d399,
+    0 0 28px rgba(52, 211, 153, 0.72);
+}
+
+.dr-fan-card .dr-tcard-hand {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 160, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.58);
+}
+
+.dr-fan-card .dr-tcard.is-clickable:hover,
+.dr-fan-card .dr-tcard.is-held {
+  transform: none;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 160, 0.28);
+}
+
+.dr-hand-fan .hub-hand-slot:hover > .dr-fan-card .dr-tcard-hand,
+.dr-hand-fan .hub-hand-slot:has(:focus-visible) > .dr-fan-card .dr-tcard-hand {
+  border-color: #fde047;
+}
+
+.dr-fan-card.is-held .dr-tcard-hand,
+.dr-hand-fan .hub-hand-slot:hover > .dr-fan-card.is-held .dr-tcard-hand,
+.dr-hand-fan .hub-hand-slot:has(:focus-visible) > .dr-fan-card.is-held .dr-tcard-hand {
+  border-color: #34d399;
 }
 
 .dr-empty-shelf {
@@ -1683,14 +1969,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  text-align: center;
+  padding: 12px;
   border-radius: 9px;
   border: 1.5px dashed #594b39;
+  background: rgba(14, 11, 8, 0.45);
   color: #a69884;
   font-size: 12.5px;
 }
 
 /* PHYSICAL FUTURE SIGHT CARD STAND */
 .dr-future-stand {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -2111,8 +2402,14 @@
 
 /* === RESPONSIVE === */
 @media (max-width: 1120px) {
+  .app-shell.dr-table-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
   .dr-main-stage {
     grid-template-columns: 1fr;
+    overflow: visible;
   }
   .dr-right-rail {
     max-height: 280px;
@@ -2130,6 +2427,75 @@
   }
   .dr-tableau-cards {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .dr-shelf-hint {
+    display: none;
+  }
+  .dr-hand-dock {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 0;
+    padding: 4px 0;
+  }
+  .dr-hand-fan {
+    order: 1;
+    flex-basis: 100%;
+    align-items: stretch;
+    padding: 2px 0;
+  }
+  .dr-pile-stack {
+    order: 2;
+    width: auto;
+    height: auto;
+    margin-bottom: 0;
+    padding: 4px 10px;
+    flex-direction: row;
+    gap: 6px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+  }
+  .dr-pile-plate {
+    width: auto;
+    height: auto;
+    flex-direction: row;
+    background: none;
+    overflow: visible;
+  }
+  .dr-pile-hazard-bar,
+  .dr-pile-art-thumb .dr-card-art-svg {
+    display: none;
+  }
+  .dr-pile-art-thumb {
+    width: auto;
+    height: auto;
+  }
+  .dr-pile-thumb-count {
+    position: static;
+    background: none;
+    font-size: 12px;
+  }
+  .dr-pile-big-num {
+    font-size: 12px;
+  }
+  .dr-pile-label {
+    position: static;
+    transform: none;
+    border: none;
+    background: none;
+    box-shadow: none;
+    padding: 0;
+    font-size: 10px;
+  }
+  .dr-pile-played-chip {
+    position: static;
+    margin-left: 2px;
+  }
+  .dr-hand-fan .hub-hand-slot {
+    width: clamp(144px, 44vw, 168px);
   }
 }
 

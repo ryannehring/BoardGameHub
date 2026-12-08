@@ -88,10 +88,12 @@
 }
 
 .wotr-left-col {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  overflow: visible;
   border-right: 1px solid rgba(212, 175, 95, 0.25);
 }
 
@@ -114,6 +116,7 @@
   overflow: auto;
   background: #0a1018;
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -243,15 +246,558 @@
   border-color: #fde047;
 }
 
-.wotr-hand-strip {
+/* ==========================================================================
+   PLAYER EVENT CARD HAND — TACTILE FANNED HAND DOCK
+   ========================================================================== */
+.wotr-hand-dock {
+  position: relative;
+  z-index: 30;
+  overflow: visible;
+  flex-shrink: 0;
+  padding: 6px 14px 10px;
+  background:
+    radial-gradient(ellipse 68% 120% at 50% 100%, rgba(196, 154, 72, 0.14) 0%, rgba(20, 16, 12, 0) 70%),
+    linear-gradient(180deg, rgba(20, 17, 14, 0.96) 0%, rgba(11, 10, 11, 0.99) 100%);
+  border-top: 1px solid rgba(212, 175, 95, 0.38);
+  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.52);
+}
+
+.wotr-hand-dock.is-fp {
+  background:
+    radial-gradient(ellipse 64% 115% at 50% 100%, rgba(212, 175, 95, 0.16) 0%, rgba(30, 58, 138, 0.08) 42%, rgba(11, 12, 16, 0) 72%),
+    linear-gradient(180deg, rgba(18, 20, 26, 0.96) 0%, rgba(10, 12, 17, 0.99) 100%);
+  border-top-color: rgba(212, 175, 95, 0.44);
+}
+
+.wotr-hand-dock.is-shadow {
+  background:
+    radial-gradient(ellipse 64% 115% at 50% 100%, rgba(185, 28, 28, 0.2) 0%, rgba(120, 53, 15, 0.08) 42%, rgba(12, 9, 10, 0) 72%),
+    linear-gradient(180deg, rgba(24, 14, 14, 0.96) 0%, rgba(12, 8, 9, 0.99) 100%);
+  border-top-color: rgba(220, 68, 68, 0.48);
+}
+
+.wotr-hand-crest {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 7px 12px;
-  background: linear-gradient(180deg, rgba(13, 19, 29, 0.96) 0%, rgba(8, 12, 19, 0.99) 100%);
-  border-top: 1px solid rgba(212, 175, 95, 0.28);
-  overflow-x: auto;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #e7d4a6;
+}
+
+.wotr-hand-crest-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(18, 15, 12, 0.86);
+  border: 1px solid rgba(212, 175, 95, 0.34);
+  color: #f5d68a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.wotr-hand-dock.is-shadow .wotr-hand-crest-pill {
+  border-color: rgba(220, 72, 72, 0.45);
+  color: #fecaca;
+}
+
+.wotr-hand-crest-pill.is-over-limit {
+  background: rgba(153, 27, 27, 0.72);
+  border-color: #f87171;
+  color: #fef2f2;
+}
+
+.wotr-hand-crest-meta {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #b7ad9a;
+  text-transform: none;
+}
+
+.wotr-hand-dock-inner {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 16px;
+  overflow: visible;
+}
+
+.wotr-deck-stack {
+  position: relative;
+  width: 58px;
+  height: 103px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1.5px solid rgba(212, 175, 95, 0.44);
+  background: #17120e;
+  box-shadow:
+    2px 2px 0 rgba(48, 37, 25, 0.9),
+    4px 4px 0 rgba(18, 13, 10, 0.95),
+    0 10px 20px rgba(0, 0, 0, 0.72);
+  cursor: pointer;
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  overflow: visible;
+}
+
+.wotr-deck-stack.is-shadow {
+  border-color: rgba(220, 72, 72, 0.48);
+  box-shadow:
+    2px 2px 0 rgba(62, 22, 22, 0.9),
+    4px 4px 0 rgba(20, 9, 10, 0.95),
+    0 10px 20px rgba(0, 0, 0, 0.76);
+}
+
+.wotr-deck-stack:hover {
+  transform: translateY(-4px);
+  border-color: #f5d68a;
+  box-shadow:
+    2px 2px 0 rgba(68, 52, 32, 0.92),
+    4px 4px 0 rgba(22, 16, 11, 0.95),
+    0 12px 24px rgba(0, 0, 0, 0.8),
+    0 0 14px rgba(245, 214, 138, 0.35);
+}
+
+.wotr-deck-stack.is-shadow:hover {
+  border-color: #f87171;
+  box-shadow:
+    2px 2px 0 rgba(88, 28, 28, 0.92),
+    4px 4px 0 rgba(24, 10, 10, 0.95),
+    0 12px 24px rgba(0, 0, 0, 0.82),
+    0 0 14px rgba(239, 68, 68, 0.4);
+}
+
+.wotr-deck-stack.is-empty {
+  opacity: 0.45;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+.wotr-deck-stack img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 5.5px;
+  display: block;
+}
+
+.wotr-deck-stack-label {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  padding: 1.5px 7px;
+  border-radius: 99px;
+  background: #17120d;
+  border: 1px solid rgba(212, 175, 95, 0.65);
+  color: #f8e3b0;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.75);
+}
+
+.wotr-deck-stack.is-shadow .wotr-deck-stack-label {
+  background: #1c0f10;
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+.wotr-hand-fan {
+  --hf-lift-y: -30px;
+  --hf-hover-scale: 1.15;
+  --hf-selected-y: -32px;
+  --hf-selected-scale: 1.16;
+  --hf-selected-hover-y: -34px;
+  --hf-selected-hover-scale: 1.17;
+  --hf-dim-filter: brightness(0.68) saturate(0.75);
+  --hf-hover-filter: brightness(1.06) saturate(1.06);
+  min-height: 142px;
+  padding: 4px 22px 8px;
+  flex: 1 1 auto;
+}
+
+.wotr-hand-fan.is-modal {
+  --hf-lift-y: -26px;
+  --hf-hover-scale: 1.14;
+  min-height: 172px;
+  padding: 36px 26px 16px;
+}
+
+.wotr-hand-empty {
+  align-self: center;
+  padding: 12px 18px;
+  border-radius: 9px;
+  background: rgba(18, 15, 12, 0.78);
+  border: 1px dashed rgba(212, 175, 95, 0.34);
+  font-size: 12px;
+  color: #c5bca9;
+  text-align: center;
+  max-width: 480px;
+}
+
+.wotr-hand-fan .wotr-fan-card {
+  width: clamp(78px, 6.2vw, 94px);
+  aspect-ratio: 100 / 178;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1.5px solid rgba(212, 175, 95, 0.48);
+  background: #1a140f;
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.8),
+    inset 0 0 0 1px rgba(245, 214, 138, 0.2);
+}
+
+.wotr-hand-fan.is-modal .wotr-fan-card {
+  width: clamp(88px, 7.6vw, 104px);
+}
+
+.wotr-fan-card-surface {
+  position: absolute;
+  inset: 0;
+  border-radius: 6.5px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.wotr-fan-card.is-fp {
+  border-color: rgba(212, 175, 95, 0.56);
+}
+
+.wotr-fan-card.is-shadow {
+  border-color: rgba(220, 72, 72, 0.56);
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.84),
+    inset 0 0 0 1px rgba(248, 113, 113, 0.22);
+}
+
+.wotr-fan-card.is-playable.is-fp {
+  border-color: #f5d68a;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.82),
+    0 0 0 1.5px rgba(245, 214, 138, 0.78),
+    0 0 16px rgba(74, 222, 128, 0.42);
+}
+
+.wotr-fan-card.is-playable.is-shadow {
+  border-color: #fca5a5;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.84),
+    0 0 0 1.5px rgba(248, 113, 113, 0.84),
+    0 0 16px rgba(245, 158, 11, 0.44);
+}
+
+.wotr-hand-fan .hub-hand-slot:hover > .wotr-fan-card.is-fp,
+.wotr-hand-fan .hub-hand-slot:has(:focus-visible) > .wotr-fan-card.is-fp {
+  border-color: #fde68a;
+  box-shadow:
+    0 20px 38px rgba(0, 0, 0, 0.9),
+    0 0 0 2.5px #f5d68a,
+    0 0 24px rgba(245, 214, 138, 0.56);
+}
+
+.wotr-hand-fan .hub-hand-slot:hover > .wotr-fan-card.is-shadow,
+.wotr-hand-fan .hub-hand-slot:has(:focus-visible) > .wotr-fan-card.is-shadow {
+  border-color: #fca5a5;
+  box-shadow:
+    0 20px 38px rgba(0, 0, 0, 0.92),
+    0 0 0 2.5px #f87171,
+    0 0 24px rgba(220, 38, 38, 0.62);
+}
+
+.wotr-hand-fan .hub-hand-slot:hover > .wotr-fan-card.is-discard-card,
+.wotr-hand-fan .hub-hand-slot:has(:focus-visible) > .wotr-fan-card.is-discard-card {
+  border-color: #fb7185;
+  box-shadow:
+    0 20px 38px rgba(0, 0, 0, 0.92),
+    0 0 0 2.5px #ef4444,
+    0 0 24px rgba(239, 68, 68, 0.68);
+}
+
+.wotr-hand-fan .hub-hand-slot[data-selected='true'] > .wotr-fan-card.is-fp {
+  border-color: #fef08a;
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.92),
+    0 0 0 3px #facc15,
+    0 0 28px rgba(250, 204, 21, 0.68);
+}
+
+.wotr-hand-fan .hub-hand-slot[data-selected='true'] > .wotr-fan-card.is-shadow {
+  border-color: #fecaca;
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.94),
+    0 0 0 3px #f87171,
+    0 0 28px rgba(239, 68, 68, 0.72);
+}
+
+.wotr-fan-card-art {
+  width: 100%;
+  height: 100%;
+  border-radius: 6.5px;
+  display: block;
+}
+
+.wotr-fan-badge-row {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.wotr-deck-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.78);
+}
+
+.wotr-deck-badge.is-character.is-fp {
+  background: rgba(23, 37, 84, 0.92);
+  border: 1px solid #93c5fd;
+  color: #dbeafe;
+}
+
+.wotr-deck-badge.is-strategy.is-fp {
+  background: rgba(66, 44, 16, 0.92);
+  border: 1px solid #f5d68a;
+  color: #fef3c7;
+}
+
+.wotr-deck-badge.is-character.is-shadow {
+  background: rgba(127, 29, 29, 0.94);
+  border: 1px solid #fca5a5;
+  color: #fee2e2;
+}
+
+.wotr-deck-badge.is-strategy.is-shadow {
+  background: rgba(41, 27, 18, 0.94);
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+}
+
+.wotr-die-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(12, 10, 9, 0.88);
+  border: 1px solid rgba(212, 175, 95, 0.55);
+  font-size: 10px;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.78);
+}
+
+.wotr-fan-card-footer {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.wotr-fan-play-btn {
+  pointer-events: auto;
+  border: 1px solid rgba(254, 240, 138, 0.85);
+  border-radius: 99px;
+  padding: 2px 8px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  color: #fefce8;
+  background: linear-gradient(180deg, #16a34a 0%, #14532d 100%);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.82);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.wotr-fan-play-btn:hover {
+  transform: scale(1.06);
+  filter: brightness(1.12);
+}
+
+.wotr-fan-play-btn.is-discard {
+  border-color: rgba(254, 202, 202, 0.88);
+  background: linear-gradient(180deg, #dc2626 0%, #7f1d1d 100%);
+}
+
+.wotr-fan-combat-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(12, 10, 9, 0.92);
+  border: 1px solid rgba(245, 214, 138, 0.65);
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.82);
+}
+
+/* Floating Middle-earth Parchment Preview / Quick-Action Ribbon */
+.wotr-card-preview-bar {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 75;
+  width: min(680px, calc(100% - 24px));
+  padding: 9px 12px;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, rgba(28, 22, 17, 0.97) 0%, rgba(15, 13, 13, 0.98) 100%);
+  border: 1.5px solid rgba(212, 175, 95, 0.58);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.84), 0 0 18px rgba(212, 175, 95, 0.16);
+  color: #f4efe4;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wotr-card-preview-bar.is-shadow {
+  background:
+    linear-gradient(180deg, rgba(34, 17, 17, 0.97) 0%, rgba(16, 10, 11, 0.98) 100%);
+  border-color: rgba(248, 113, 113, 0.58);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.88), 0 0 18px rgba(220, 38, 38, 0.22);
+}
+
+.wotr-card-preview-bar.is-hover-only {
+  pointer-events: none;
+}
+
+.wotr-card-preview-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wotr-card-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fde68a;
+}
+
+.wotr-card-preview-bar.is-shadow .wotr-card-preview-title {
+  color: #fecaca;
+}
+
+.wotr-card-preview-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.38;
+}
+
+.wotr-card-preview-box {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(10, 12, 18, 0.65);
+  border: 1px solid rgba(212, 175, 95, 0.22);
+  color: #e7e1d3;
+}
+
+.wotr-card-preview-box strong {
+  display: block;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.wotr-card-preview-box.is-event strong {
+  color: #93c5fd;
+}
+
+.wotr-card-preview-box.is-combat strong {
+  color: #fca5a5;
+}
+
+.wotr-modal-card-readout {
+  margin-top: 4px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(14, 16, 22, 0.82);
+  border: 1px solid rgba(212, 175, 95, 0.34);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e7e1d3;
+}
+
+/* Responsive fallback (<= 900px flattens the fanned hand) */
+@media (max-width: 900px) {
+  .wotr-hand-dock {
+    padding: 6px 8px 8px;
+  }
+
+  .wotr-hand-dock-inner {
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+  }
+
+  .wotr-deck-stack {
+    width: 44px;
+    height: 76px;
+    margin-bottom: 4px;
+  }
+
+  .wotr-hand-fan,
+  .wotr-hand-fan.is-modal {
+    order: -1;
+    flex-basis: 100%;
+    min-height: 0;
+    padding: 12px 6px 8px;
+  }
+
+  .wotr-hand-fan .wotr-fan-card,
+  .wotr-hand-fan.is-modal .wotr-fan-card {
+    width: 78px;
+  }
+
+  .wotr-card-preview-bar {
+    width: calc(100% - 12px);
+  }
+
+  .wotr-card-preview-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .wotr-right-col {

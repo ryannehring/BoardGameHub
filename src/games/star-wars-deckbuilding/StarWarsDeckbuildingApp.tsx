@@ -25,6 +25,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { GameAppProps } from '../../hub/types';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
@@ -117,6 +118,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const [rulesTab, setRulesTab] = useState<'rules' | 'cards' | 'bases'>('rules');
   const [cardFilter, setCardFilter] = useState<'all' | 'empire' | 'rebel' | 'neutral'>('all');
   const [multiSelectUids, setMultiSelectUids] = useState<string[]>([]);
+  const [failedDiscardUrl, setFailedDiscardUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -771,6 +773,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     !gameState.prompt &&
     myPlayer.hand.some((c) => getCardDef(c.defId).effect !== 'choice-inquisitor');
 
+  const handCount = myPlayer.hand.length;
+
+  const topDiscard =
+    myPlayer.discard.length > 0 ? myPlayer.discard[myPlayer.discard.length - 1] : null;
+  const topDiscardDef = topDiscard ? getCardDef(topDiscard.defId) : null;
+  const showDiscardImg = Boolean(
+    topDiscardDef?.imageUrl && failedDiscardUrl !== topDiscardDef.imageUrl
+  );
+
   return (
     <div className="app-shell sw-table-shell">
       {/* === TOP COMMAND BAR === */}
@@ -1138,7 +1149,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           </section>
 
           {/* 4. HAND & TURN COMMAND DOCK */}
-          <section className="sw-hand-dock">
+          <section className={`sw-hand-dock is-${myFaction}`}>
             <div className="sw-dock-bar">
               <div className="sw-pool-meters">
                 <div className="sw-meter sw-meter-res">
@@ -1163,20 +1174,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               </div>
 
               <div className="sw-dock-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setPileView('my-deck')}
-                >
-                  <Layers size={13} /> Deck ({myPlayer.deck.length})
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setPileView('my-discard')}
-                >
-                  <Eye size={13} /> Discard ({myPlayer.discard.length})
-                </button>
+                <span className="sw-hand-count-pill" title="Cards currently in your hand">
+                  <Layers size={12} /> Hand <strong>{handCount}</strong>
+                </span>
                 <button
                   type="button"
                   className="btn btn-accent btn-sm"
@@ -1199,28 +1199,141 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               </div>
             </div>
 
-            <div className="sw-hand-cards">
-              {myPlayer.hand.length === 0 ? (
-                <div className="sw-empty-slot">
-                  {isMyTurn ? 'Hand empty — finish purchases/attacks, then click End Turn.' : 'Waiting for opponent…'}
+            <div className="sw-hand-stage">
+              {/* Left Flanking Stack: Draw Deck */}
+              <button
+                type="button"
+                className={`sw-pile-stack sw-pile-deck sw-aff-${myFaction} ${
+                  myPlayer.deck.length === 0
+                    ? 'is-empty'
+                    : myPlayer.deck.length > 4
+                    ? 'is-thick'
+                    : myPlayer.deck.length > 1
+                    ? 'is-layered'
+                    : ''
+                }`}
+                onClick={() => setPileView('my-deck')}
+                title={`Draw Deck (${myPlayer.deck.length} cards) — click to inspect`}
+              >
+                <div className="sw-pile-card-frame sw-card-back">
+                  {myPlayer.deck.length > 0 ? (
+                    <div className="sw-card-back-inner">
+                      <FactionEmblem affiliation={myFaction} size={24} />
+                      <span className="sw-card-back-sub">DRAW</span>
+                    </div>
+                  ) : (
+                    <div className="sw-pile-empty-face">
+                      <Layers size={15} />
+                      <span>Empty</span>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                myPlayer.hand.map((card) => (
-                  <DeckCardView
-                    key={card.uid}
-                    instance={card}
-                    variant="hand"
-                    dimmed={!isMyTurn || Boolean(gameState.prompt)}
-                    onClick={
-                      isMyTurn && !gameState.prompt
-                        ? () => commitMove((s) => playCard(s, card.uid))
-                        : undefined
-                    }
-                    onInspect={(d, inst) => setInspected({ kind: 'card', def: d, instance: inst })}
-                    onExpand={(d, inst) => setExpanded({ kind: 'card', def: d, instance: inst })}
-                  />
-                ))
-              )}
+                <span className="sw-pile-label">
+                  Deck <strong>{myPlayer.deck.length}</strong>
+                </span>
+              </button>
+
+              {/* Center: Tactile Fanned Hand (shared hub CardHandFan) */}
+              <CardHandFan
+                className={`sw-hand-fan ${handCount === 0 ? 'is-empty' : ''}`}
+                items={myPlayer.hand}
+                getKey={(card) => card.uid}
+                mobileLayout="scroll"
+                ariaLabel="Your hand"
+                isSelected={(card) =>
+                  expanded?.kind === 'card' && expanded.instance?.uid === card.uid
+                }
+                isPlayable={() => isMyTurn && !gameState.prompt}
+                isDim={() => !(isMyTurn && !gameState.prompt)}
+                getSlotClassName={(card) => {
+                  const def = getCardDef(card.defId);
+                  return `sw-fan-slot ${def.type === 'capital-ship' ? 'is-ship' : 'is-unit'}`;
+                }}
+                getCardClassName={(card) => {
+                  const def = getCardDef(card.defId);
+                  const isPlayable = isMyTurn && !gameState.prompt;
+                  return [
+                    'sw-fan-card',
+                    `sw-aff-${def.affiliation}`,
+                    def.type === 'capital-ship' ? 'is-ship' : 'is-unit',
+                    isPlayable ? 'playable' : 'dim',
+                  ].join(' ');
+                }}
+                empty={
+                  <div className="sw-hand-empty-pill">
+                    {isMyTurn
+                      ? 'Hand empty — finish purchases or attacks, then click End Turn.'
+                      : 'Waiting for opponent…'}
+                  </div>
+                }
+                renderItem={(card) => {
+                  const isPlayable = isMyTurn && !gameState.prompt;
+                  return (
+                    <DeckCardView
+                      instance={card}
+                      variant="hand"
+                      dimmed={!isPlayable}
+                      onClick={
+                        isPlayable ? () => commitMove((s) => playCard(s, card.uid)) : undefined
+                      }
+                      onInspect={(d, inst) =>
+                        setInspected({ kind: 'card', def: d, instance: inst })
+                      }
+                      onExpand={(d, inst) =>
+                        setExpanded({ kind: 'card', def: d, instance: inst })
+                      }
+                    />
+                  );
+                }}
+              />
+
+              {/* Right Flanking Stack: Discard Pile */}
+              <button
+                type="button"
+                className={`sw-pile-stack sw-pile-discard sw-aff-${myFaction} ${
+                  myPlayer.discard.length === 0
+                    ? 'is-empty'
+                    : myPlayer.discard.length > 4
+                    ? 'is-thick'
+                    : myPlayer.discard.length > 1
+                    ? 'is-layered'
+                    : ''
+                }`}
+                onClick={() => setPileView('my-discard')}
+                onMouseEnter={() => {
+                  if (topDiscard && topDiscardDef) {
+                    setInspected({ kind: 'card', def: topDiscardDef, instance: topDiscard });
+                  }
+                }}
+                title={`Discard Pile (${myPlayer.discard.length} cards)${
+                  topDiscardDef ? ` — Top: ${topDiscardDef.name}` : ''
+                } — click to inspect`}
+              >
+                <div className="sw-pile-card-frame">
+                  {showDiscardImg && topDiscardDef?.imageUrl ? (
+                    <img
+                      src={topDiscardDef.imageUrl}
+                      alt={topDiscardDef.name}
+                      draggable={false}
+                      onError={() => setFailedDiscardUrl(topDiscardDef.imageUrl ?? null)}
+                      className="sw-pile-top-img"
+                    />
+                  ) : topDiscardDef ? (
+                    <div className="sw-pile-fallback">
+                      <FactionEmblem affiliation={topDiscardDef.affiliation} size={18} />
+                      <span>{topDiscardDef.name}</span>
+                    </div>
+                  ) : (
+                    <div className="sw-pile-empty-face">
+                      <Eye size={15} />
+                      <span>Empty</span>
+                    </div>
+                  )}
+                </div>
+                <span className="sw-pile-label">
+                  Discard <strong>{myPlayer.discard.length}</strong>
+                </span>
+              </button>
             </div>
           </section>
         </main>

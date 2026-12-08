@@ -19,13 +19,21 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
-import { ActionDieView, CharacterCardSprite, EventCardSprite } from './WotrCardArt';
-import { EVENT_CARDS, EVENT_CARD_BY_ID } from './cardsData';
+import {
+  ActionDieView,
+  CharacterCardSprite,
+  EVENT_DIE_META,
+  EventCardArtLayer,
+  EventCardSprite,
+  isCharacterDeck,
+} from './WotrCardArt';
+import { DECK_SHEET_URLS, EVENT_CARDS, EVENT_CARD_BY_ID } from './cardsData';
 import {
   COMPANIONS,
   MINIONS,
@@ -134,6 +142,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [rulesTab, setRulesTab] = useState<'rules' | 'characters' | 'cards'>('rules');
   const [cardDeckFilter, setCardDeckFilter] = useState<'all' | 'fp' | 'shadow'>('all');
+  const [selectedHandCardId, setSelectedHandCardId] = useState<string | null>(null);
+  const [hoveredHandCardId, setHoveredHandCardId] = useState<string | null>(null);
+  const [hoveredModalCardId, setHoveredModalCardId] = useState<string | null>(null);
 
   const lan = useLanRoom<WotrState>({
     gameType: 'war-of-the-ring',
@@ -157,6 +168,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         setShowRulesModal(false);
         setMapActionMode(null);
         setRingPickerId(null);
+        setSelectedHandCardId(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -216,6 +228,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     (updater: (prev: WotrState) => WotrState) => {
       setMapActionMode(null);
       setRingPickerId(null);
+      setSelectedHandCardId(null);
+      setHoveredHandCardId(null);
+      setHoveredModalCardId(null);
       if (isLan) {
         lan.mutateShared((prev) => updater(prev));
         return;
@@ -1133,59 +1148,292 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
             </div>
           </div>
 
-          {/* BOTTOM HAND STRIP */}
-          <div className="wotr-hand-strip">
-            <div style={{ minWidth: 115, flexShrink: 0 }}>
-              <div style={{ fontSize: 10.5, fontWeight: 900, color: '#f5d68a', letterSpacing: '0.06em' }}>
-                {viewerSide === 'fp' ? '🛡️ FP HAND' : '👁️ SHADOW HAND'}
-              </div>
-              <div style={{ fontSize: 11.5, color: '#cbd5e1' }}>
-                {myHand.length} / 6 cards
-              </div>
-              <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>
-                Strat Deck: {state.players[viewerSide].strategyDeck.length} • Char Deck:{' '}
-                {state.players[viewerSide].characterDeck.length}
-              </div>
-            </div>
+          {/* BOTTOM FANNED EVENT CARD HAND DOCK */}
+          {(() => {
+            const viewerPlayer = state.players[viewerSide];
+            const charDeckKey = viewerSide === 'fp' ? 'fp_character' : 'sh_character';
+            const stratDeckKey = viewerSide === 'fp' ? 'fp_strategy' : 'sh_strategy';
+            const isActionTurnForViewer =
+              state.phase === 'action_resolution' &&
+              state.activeSide === viewerSide &&
+              canActActiveSide;
+            const effectiveSelectedId =
+              selectedHandCardId && myHand.includes(selectedHandCardId)
+                ? selectedHandCardId
+                : null;
+            const previewCardId =
+              hoveredHandCardId && myHand.includes(hoveredHandCardId)
+                ? hoveredHandCardId
+                : effectiveSelectedId;
+            const previewDef = previewCardId ? EVENT_CARD_BY_ID[previewCardId] : null;
+            const previewIsSelected =
+              previewCardId !== null && previewCardId === effectiveSelectedId;
+            const previewPlayable =
+              previewCardId !== null &&
+              isActionTurnForViewer &&
+              activeDie !== null &&
+              canPlayEventCardWithDie(state, activeDie, previewCardId);
 
-            {myHand.length === 0 ? (
-              <div style={{ fontSize: 12, color: '#94a3b8', padding: '12px 6px' }}>
-                No Event cards in hand — roll/use a Palantír Event die to draw cards, or draw 2 at the start of next round.
-              </div>
-            ) : (
-              myHand.map((cid) => {
-                const playableNow =
-                  state.phase === 'action_resolution' &&
-                  state.activeSide === viewerSide &&
-                  canActActiveSide &&
-                  activeDie !== null &&
-                  canPlayEventCardWithDie(state, activeDie, cid);
-
-                return (
-                  <div key={cid} style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'center' }}>
-                    <EventCardSprite
-                      cardId={cid}
-                      width={78}
-                      highlighted={playableNow}
-                      onClick={() => setZoomModal({ kind: 'event', cardId: cid })}
-                    />
-                    {playableNow && activeDie && (
-                      <button
-                        type="button"
-                        className="btn btn-success btn-sm"
-                        style={{ padding: '2px 7px', fontSize: 10 }}
-                        onClick={() =>
-                          commitMove((s) => actionPlayEventCard(s, activeDie.id, cid))
-                        }
-                      >
-                        Play Card
-                      </button>
-                    )}
+            return (
+              <div className={`wotr-hand-dock is-${viewerSide}`}>
+                {/* Floating Parchment Card Readout & Quick-Action Bar */}
+                {previewDef && previewCardId && (
+                  <div
+                    className={`wotr-card-preview-bar is-${previewDef.side} ${
+                      previewIsSelected ? '' : 'is-hover-only'
+                    }`}
+                  >
+                    <div className="wotr-card-preview-top">
+                      <div className="wotr-card-preview-title">
+                        <span
+                          className={`wotr-deck-badge ${
+                            isCharacterDeck(previewDef.deck) ? 'is-character' : 'is-strategy'
+                          } is-${previewDef.side}`}
+                        >
+                          {isCharacterDeck(previewDef.deck) ? '✦ Character' : '⚜ Strategy'}
+                        </span>
+                        <span>{previewDef.name}</span>
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            color: '#cbd5e1',
+                          }}
+                        >
+                          {EVENT_DIE_META[previewDef.eventIcon].glyph}{' '}
+                          {EVENT_DIE_META[previewDef.eventIcon].label}
+                        </span>
+                      </div>
+                      {previewIsSelected && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {previewPlayable && activeDie && (
+                            <button
+                              type="button"
+                              className="btn btn-success btn-sm"
+                              style={{ padding: '2px 9px', fontSize: 11 }}
+                              onClick={() =>
+                                commitMove((s) =>
+                                  actionPlayEventCard(s, activeDie.id, previewCardId)
+                                )
+                              }
+                            >
+                              Play Event Card
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '2px 8px', fontSize: 11 }}
+                            onClick={() => setZoomModal({ kind: 'event', cardId: previewCardId })}
+                          >
+                            Full Zoom
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '2px 6px', fontSize: 11 }}
+                            onClick={() => setSelectedHandCardId(null)}
+                            aria-label="Close card preview"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="wotr-card-preview-grid">
+                      <div className="wotr-card-preview-box is-event">
+                        <strong>Event Effect</strong>
+                        {previewDef.eventSummary}
+                      </div>
+                      <div className="wotr-card-preview-box is-combat">
+                        <strong>
+                          Combat [{previewDef.initiative}] — {previewDef.combatName}
+                        </strong>
+                        {previewDef.combatSummary}
+                      </div>
+                    </div>
                   </div>
-                );
-              })
-            )}
-          </div>
+                )}
+
+                {/* Hand Crest Header */}
+                <div className="wotr-hand-crest">
+                  <span
+                    className={`wotr-hand-crest-pill ${
+                      myHand.length > 6 ? 'is-over-limit' : ''
+                    }`}
+                  >
+                    {viewerSide === 'fp' ? '🛡️ Free Peoples Hand' : '👁️ Shadow Hand'} •{' '}
+                    {myHand.length} / 6
+                  </span>
+                  <span className="wotr-hand-crest-meta">
+                    Discard: {viewerPlayer.discard.length}
+                    {viewerPlayer.tableCards.length > 0
+                      ? ` • On Table: ${viewerPlayer.tableCards.length}`
+                      : ''}
+                    {isActionTurnForViewer && activeDie
+                      ? ` • Click card to inspect or Play with [${activeDie.face.toUpperCase()}]`
+                      : ' • Hover to read Event & Combat text, click to lock'}
+                  </span>
+                </div>
+
+                {/* Symmetric Dock: Character Deck | Fanned Hand | Strategy Deck */}
+                <div className="wotr-hand-dock-inner">
+                  {/* Left Stack: Character Deck */}
+                  <button
+                    type="button"
+                    className={`wotr-deck-stack is-${viewerSide} ${
+                      viewerPlayer.characterDeck.length === 0 ? 'is-empty' : ''
+                    }`}
+                    onClick={() => {
+                      setRulesTab('cards');
+                      setCardDeckFilter(viewerSide);
+                      setShowRulesModal(true);
+                    }}
+                    title={`${
+                      viewerSide === 'fp' ? 'Free Peoples' : 'Shadow'
+                    } Character Event Deck (${viewerPlayer.characterDeck.length} remaining) — click to browse card reference`}
+                  >
+                    <img
+                      src={DECK_SHEET_URLS[charDeckKey].back}
+                      alt="Character Event Deck"
+                      draggable={false}
+                    />
+                    <span className="wotr-deck-stack-label">
+                      Char {viewerPlayer.characterDeck.length}
+                    </span>
+                  </button>
+
+                  {/* Center: Tactile Fanned Event Hand (shared hub CardHandFan) */}
+                  <CardHandFan
+                    className="wotr-hand-fan"
+                    mobileLayout="scroll"
+                    items={myHand.filter((cid) => Boolean(EVENT_CARD_BY_ID[cid]))}
+                    getKey={(cid) => cid}
+                    isSelected={(cid) => effectiveSelectedId === cid}
+                    isPlayable={(cid) =>
+                      isActionTurnForViewer &&
+                      activeDie !== null &&
+                      canPlayEventCardWithDie(state, activeDie, cid)
+                    }
+                    isDim={(cid) => {
+                      const playableNow =
+                        isActionTurnForViewer &&
+                        activeDie !== null &&
+                        canPlayEventCardWithDie(state, activeDie, cid);
+                      return (
+                        (isActionTurnForViewer && activeDie !== null && !playableNow) ||
+                        (!isActionTurnForViewer && state.phase === 'action_resolution')
+                      );
+                    }}
+                    getCardClassName={(cid) => {
+                      const def = EVENT_CARD_BY_ID[cid];
+                      const playableNow =
+                        isActionTurnForViewer &&
+                        activeDie !== null &&
+                        canPlayEventCardWithDie(state, activeDie, cid);
+                      return `wotr-fan-card is-${def.side}${playableNow ? ' is-playable' : ''}`;
+                    }}
+                    empty={
+                      <div className="wotr-hand-empty">
+                        No Event cards in hand — use a Palantír Event die to draw cards, or draw 2 at the start of next round.
+                      </div>
+                    }
+                    renderItem={(cid) => {
+                      const def = EVENT_CARD_BY_ID[cid];
+                      const isChar = isCharacterDeck(def.deck);
+                      const dieMeta = EVENT_DIE_META[def.eventIcon];
+                      const playableNow =
+                        isActionTurnForViewer &&
+                        activeDie !== null &&
+                        canPlayEventCardWithDie(state, activeDie, cid);
+
+                      return (
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          className="wotr-fan-card-surface"
+                          onMouseEnter={() => setHoveredHandCardId(cid)}
+                          onMouseLeave={() =>
+                            setHoveredHandCardId((curr) => (curr === cid ? null : curr))
+                          }
+                          onFocus={() => setHoveredHandCardId(cid)}
+                          onBlur={() =>
+                            setHoveredHandCardId((curr) => (curr === cid ? null : curr))
+                          }
+                          onClick={() =>
+                            setSelectedHandCardId((curr) => (curr === cid ? null : cid))
+                          }
+                          onDoubleClick={() => setZoomModal({ kind: 'event', cardId: cid })}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedHandCardId((curr) => (curr === cid ? null : cid));
+                            }
+                          }}
+                          title={`${def.name} (${isChar ? 'Character' : 'Strategy'} • ${dieMeta.label}) — Event: ${def.eventSummary} | Combat [${def.initiative}] ${def.combatName}: ${def.combatSummary}`}
+                        >
+                          <EventCardArtLayer cardId={cid} />
+                          <div className="wotr-fan-badge-row">
+                            <span
+                              className={`wotr-deck-badge ${
+                                isChar ? 'is-character' : 'is-strategy'
+                              } is-${def.side}`}
+                            >
+                              {isChar ? '✦ CHR' : '⚜ STR'}
+                            </span>
+                            <span className="wotr-die-badge" title={dieMeta.label}>
+                              {dieMeta.glyph}
+                            </span>
+                          </div>
+                          {playableNow && activeDie && (
+                            <div className="wotr-fan-card-footer">
+                              <button
+                                type="button"
+                                className="wotr-fan-play-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  commitMove((s) =>
+                                    actionPlayEventCard(s, activeDie.id, cid)
+                                  );
+                                }}
+                              >
+                                Play
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }}
+                  />
+
+                  {/* Right Stack: Strategy Deck */}
+                  <button
+                    type="button"
+                    className={`wotr-deck-stack is-${viewerSide} ${
+                      viewerPlayer.strategyDeck.length === 0 ? 'is-empty' : ''
+                    }`}
+                    onClick={() => {
+                      setRulesTab('cards');
+                      setCardDeckFilter(viewerSide);
+                      setShowRulesModal(true);
+                    }}
+                    title={`${
+                      viewerSide === 'fp' ? 'Free Peoples' : 'Shadow'
+                    } Strategy Event Deck (${viewerPlayer.strategyDeck.length} remaining) — click to browse card reference`}
+                  >
+                    <img
+                      src={DECK_SHEET_URLS[stratDeckKey].back}
+                      alt="Strategy Event Deck"
+                      draggable={false}
+                    />
+                    <span className="wotr-deck-stack-label">
+                      Strat {viewerPlayer.strategyDeck.length}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* RIGHT: COMMAND CONSOLE, DICE, POLITICS, FELLOWSHIP & LOG */}
@@ -2057,39 +2305,113 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
               {b.step === 'choose_cards' ? (
                 pendingCardSide ? (
-                  <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 8, color: '#fde68a' }}>
-                      {state.players[pendingCardSide].name}: Choose an optional Combat Card (or Fight Without Card)
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8 }}>
-                      {state.players[pendingCardSide].hand.map((cid) => {
-                        const c = EVENT_CARD_BY_ID[cid];
-                        return (
-                          <div
-                            key={cid}
-                            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}
-                          >
-                            <EventCardSprite
-                              cardId={cid}
-                              width={92}
-                              onClick={() => commitMove((s) => submitCombatCard(s, pendingCardSide, cid))}
-                            />
-                            <span style={{ fontSize: 10, color: '#fde68a', fontWeight: 700 }}>
-                              [{c.initiative}] {c.combatName}
-                            </span>
+                  (() => {
+                    const combatHand = state.players[pendingCardSide].hand;
+                    const hoveredCombatDef =
+                      hoveredModalCardId && combatHand.includes(hoveredModalCardId)
+                        ? EVENT_CARD_BY_ID[hoveredModalCardId]
+                        : null;
+                    return (
+                      <div>
+                        <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 4, color: '#fde68a' }}>
+                          {state.players[pendingCardSide].name}: Choose an optional Combat Card (or Fight Without Card)
+                        </div>
+                        {combatHand.length === 0 ? (
+                          <div className="wotr-hand-empty" style={{ margin: '10px auto' }}>
+                            No Event cards in hand for Combat.
                           </div>
-                        );
-                      })}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ marginTop: 8 }}
-                      onClick={() => commitMove((s) => submitCombatCard(s, pendingCardSide, 'none'))}
-                    >
-                      🎲 Fight Round Without a Combat Card
-                    </button>
-                  </div>
+                        ) : (
+                          <>
+                            <CardHandFan
+                              className="wotr-hand-fan is-modal"
+                              mobileLayout="scroll"
+                              items={combatHand.filter((cid) => Boolean(EVENT_CARD_BY_ID[cid]))}
+                              getKey={(cid) => cid}
+                              isPlayable={() => true}
+                              getCardClassName={(cid) => {
+                                const c = EVENT_CARD_BY_ID[cid];
+                                return `wotr-fan-card is-${c.side} is-playable`;
+                              }}
+                              renderItem={(cid) => {
+                                const c = EVENT_CARD_BY_ID[cid];
+                                const isChar = isCharacterDeck(c.deck);
+                                return (
+                                  <div
+                                    role="button"
+                                    tabIndex={0}
+                                    className="wotr-fan-card-surface"
+                                    onMouseEnter={() => setHoveredModalCardId(cid)}
+                                    onMouseLeave={() =>
+                                      setHoveredModalCardId((curr) => (curr === cid ? null : curr))
+                                    }
+                                    onFocus={() => setHoveredModalCardId(cid)}
+                                    onBlur={() =>
+                                      setHoveredModalCardId((curr) => (curr === cid ? null : curr))
+                                    }
+                                    onClick={() =>
+                                      commitMove((s) => submitCombatCard(s, pendingCardSide, cid))
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        commitMove((s) =>
+                                          submitCombatCard(s, pendingCardSide, cid)
+                                        );
+                                      }
+                                    }}
+                                    title={`Play Combat Card [${c.initiative}] ${c.combatName}: ${c.combatSummary}`}
+                                  >
+                                    <EventCardArtLayer cardId={cid} />
+                                    <div className="wotr-fan-badge-row">
+                                      <span
+                                        className={`wotr-deck-badge ${
+                                          isChar ? 'is-character' : 'is-strategy'
+                                        } is-${c.side}`}
+                                      >
+                                        {isChar ? '✦ CHR' : '⚜ STR'}
+                                      </span>
+                                      <span className="wotr-die-badge" title={`Initiative ${c.initiative}`}>
+                                        {c.initiative}
+                                      </span>
+                                    </div>
+                                    <div className="wotr-fan-card-footer">
+                                      <span className="wotr-fan-combat-tag">
+                                        [{c.initiative}] {c.combatName}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              }}
+                            />
+                            <div className="wotr-modal-card-readout">
+                              {hoveredCombatDef ? (
+                                <>
+                                  <strong style={{ color: '#fde68a' }}>
+                                    [{hoveredCombatDef.initiative}] {hoveredCombatDef.combatName}
+                                  </strong>{' '}
+                                  <span style={{ color: '#94a3b8' }}>({hoveredCombatDef.name})</span>
+                                  {' — '}
+                                  {hoveredCombatDef.combatSummary}
+                                </>
+                              ) : (
+                                <span style={{ color: '#94a3b8' }}>
+                                  Hover any card to inspect its Combat Initiative &amp; Battle effect; click to commit it.
+                                </span>
+                              )}
+                            </div>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ marginTop: 6 }}
+                          onClick={() => commitMove((s) => submitCombatCard(s, pendingCardSide, 'none'))}
+                        >
+                          🎲 Fight Round Without a Combat Card
+                        </button>
+                      </div>
+                    );
+                  })()
                 ) : (
                   <div style={{ fontSize: 13, color: '#94a3b8' }}>
                     Waiting for Combat Card selection…
@@ -2135,37 +2457,107 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       })()}
 
       {/* === MODAL 3: HAND LIMIT DISCARD === */}
-      {state.pendingHandDiscardSide && canControlSide(state.pendingHandDiscardSide) && (
-        <div className="modal-backdrop" style={{ zIndex: 185 }}>
-          <div className="modal-card" style={{ maxWidth: 640 }}>
-            <h2 className="modal-title" style={{ marginTop: 0 }}>
-              Hand Limit (6 Cards) — Choose a Card to Discard
-            </h2>
-            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 8 }}>
-              {state.players[state.pendingHandDiscardSide].hand.map((cid) => (
-                <div key={cid} style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                  <EventCardSprite
-                    cardId={cid}
-                    width={105}
-                    onClick={() =>
-                      commitMove((s) => discardExcessCard(s, state.pendingHandDiscardSide!, cid))
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() =>
-                      commitMove((s) => discardExcessCard(s, state.pendingHandDiscardSide!, cid))
-                    }
-                  >
-                    Discard
-                  </button>
-                </div>
-              ))}
+      {state.pendingHandDiscardSide && canControlSide(state.pendingHandDiscardSide) && (() => {
+        const discardSide = state.pendingHandDiscardSide;
+        const discardHand = state.players[discardSide].hand;
+        const hoveredDiscardDef =
+          hoveredModalCardId && discardHand.includes(hoveredModalCardId)
+            ? EVENT_CARD_BY_ID[hoveredModalCardId]
+            : null;
+        return (
+          <div className="modal-backdrop" style={{ zIndex: 185 }}>
+            <div className="modal-card" style={{ maxWidth: 700, borderColor: '#f87171' }}>
+              <h2 className="modal-title" style={{ marginTop: 0, color: '#fecaca' }}>
+                Hand Limit (6 Cards) — Choose a Card to Discard ({discardHand.length}/6)
+              </h2>
+              <CardHandFan
+                className="wotr-hand-fan is-modal"
+                mobileLayout="scroll"
+                items={discardHand.filter((cid) => Boolean(EVENT_CARD_BY_ID[cid]))}
+                getKey={(cid) => cid}
+                getCardClassName={(cid) => {
+                  const c = EVENT_CARD_BY_ID[cid];
+                  return `wotr-fan-card is-${c.side} is-discard-card`;
+                }}
+                renderItem={(cid) => {
+                  const c = EVENT_CARD_BY_ID[cid];
+                  const isChar = isCharacterDeck(c.deck);
+                  const dieMeta = EVENT_DIE_META[c.eventIcon];
+                  return (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="wotr-fan-card-surface"
+                      onMouseEnter={() => setHoveredModalCardId(cid)}
+                      onMouseLeave={() =>
+                        setHoveredModalCardId((curr) => (curr === cid ? null : curr))
+                      }
+                      onFocus={() => setHoveredModalCardId(cid)}
+                      onBlur={() =>
+                        setHoveredModalCardId((curr) => (curr === cid ? null : curr))
+                      }
+                      onClick={() =>
+                        commitMove((s) => discardExcessCard(s, discardSide, cid))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          commitMove((s) => discardExcessCard(s, discardSide, cid));
+                        }
+                      }}
+                      title={`Discard ${c.name} — Event: ${c.eventSummary} | Combat: ${c.combatSummary}`}
+                    >
+                      <EventCardArtLayer cardId={cid} />
+                      <div className="wotr-fan-badge-row">
+                        <span
+                          className={`wotr-deck-badge ${
+                            isChar ? 'is-character' : 'is-strategy'
+                          } is-${c.side}`}
+                        >
+                          {isChar ? '✦ CHR' : '⚜ STR'}
+                        </span>
+                        <span className="wotr-die-badge" title={dieMeta.label}>
+                          {dieMeta.glyph}
+                        </span>
+                      </div>
+                      <div className="wotr-fan-card-footer">
+                        <button
+                          type="button"
+                          className="wotr-fan-play-btn is-discard"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            commitMove((s) => discardExcessCard(s, discardSide, cid));
+                          }}
+                        >
+                          Discard
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }}
+              />
+              <div className="wotr-modal-card-readout">
+                {hoveredDiscardDef ? (
+                  <>
+                    <strong style={{ color: '#fde68a' }}>{hoveredDiscardDef.name}</strong>
+                    {' — '}
+                    <span style={{ color: '#93c5fd' }}>Event:</span> {hoveredDiscardDef.eventSummary}
+                    {' | '}
+                    <span style={{ color: '#fca5a5' }}>
+                      Combat [{hoveredDiscardDef.initiative}] {hoveredDiscardDef.combatName}:
+                    </span>{' '}
+                    {hoveredDiscardDef.combatSummary}
+                  </>
+                ) : (
+                  <span style={{ color: '#94a3b8' }}>
+                    Hover any card to read both Event &amp; Combat effects before discarding.
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* === MODAL 4: GAME OVER VICTORY BANNER === */}
       {state.winner && (
@@ -2222,15 +2614,37 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           onClose={() => setShowRulesModal(false)}
         />
       )}
-      {zoomModal && <WotrZoomModal target={zoomModal} onClose={() => setZoomModal(null)} />}
+      {zoomModal && (
+        <WotrZoomModal
+          target={zoomModal}
+          onPlayEvent={
+            zoomModal.kind === 'event' &&
+            state.phase === 'action_resolution' &&
+            state.activeSide === viewerSide &&
+            canActActiveSide &&
+            activeDie !== null &&
+            myHand.includes(zoomModal.cardId) &&
+            canPlayEventCardWithDie(state, activeDie, zoomModal.cardId)
+              ? () => {
+                  const cid = zoomModal.cardId;
+                  const dieId = activeDie.id;
+                  setZoomModal(null);
+                  commitMove((s) => actionPlayEventCard(s, dieId, cid));
+                }
+              : undefined
+          }
+          onClose={() => setZoomModal(null)}
+        />
+      )}
     </div>
   );
 };
 
 const WotrZoomModal: React.FC<{
   target: NonNullable<ZoomModalTarget>;
+  onPlayEvent?: () => void;
   onClose: () => void;
-}> = ({ target, onClose }) => {
+}> = ({ target, onPlayEvent, onClose }) => {
   return (
     <div className="modal-backdrop" style={{ zIndex: 220 }} onClick={onClose}>
       <div
@@ -2269,6 +2683,16 @@ const WotrZoomModal: React.FC<{
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 13 }}>{c.combatSummary}</p>
                   </div>
+                  {onPlayEvent && (
+                    <button
+                      type="button"
+                      className="btn btn-success"
+                      style={{ marginTop: 12, width: '100%' }}
+                      onClick={onPlayEvent}
+                    >
+                      Play Event Card
+                    </button>
+                  )}
                 </div>
               </>
             );

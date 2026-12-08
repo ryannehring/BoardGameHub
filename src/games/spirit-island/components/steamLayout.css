@@ -1,0 +1,1445 @@
+/* ==========================================================================
+   Spirit Island — Handelabra Steam Digital Edition Tabletop UI
+   Inspired by Spirit Island on Steam (App 1236720):
+   - Full-bleed ocean & island map canvas (no permanent bottom panel / side rail)
+   - 4-corner Spirit medallions with orbital elements, played cards & innate hubs
+   - Left vine-bordered prompt ribbon + right parchment phase action button
+   - Slim 72px vine-trimmed parchment game-flow bar (top of screen)
+   - Expandable parchment Spirit Board overlay + toggleable peeking Hand Drawer
+   ========================================================================== */
+
+.app-shell.si-game.si-steam {
+  --si-parch: #efe4c8;
+  --si-parch-2: #e2d1a8;
+  --si-parch-border: #8d744a;
+  --si-ink: #251d14;
+  --si-ink-soft: #54442e;
+  --si-vine: #496632;
+  --si-vine-dark: #253b1b;
+  --si-fast: #d85a2b;
+  --si-slow: #2d74b8;
+  --si-gold: #e6b85c;
+
+  position: relative;
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  display: grid;
+  /* Game-flow bar runs along the TOP of the screen. */
+  grid-template-rows: 72px minmax(0, 1fr);
+  background: #2f7d99;
+  color: var(--si-ink);
+  user-select: none;
+}
+
+/* ---------------- Full-Bleed Ocean & Island Canvas ---------------- */
+.si-ocean-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  /* Matches the island table's sea so there is never a visible seam/border. */
+  background: #18667a;
+}
+
+.si-ocean-map-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Full-bleed: the textured sea fills the whole stage edge to edge. */
+  padding: 0;
+}
+
+/* Give the island drawing the whole stage, minus a strip for the bottom map tools
+   and a little breathing room so it isn't jammed against the corner hubs. */
+.si-steam .si-ocean-map-wrap .si-island-table > .si-island-drawing,
+.si-steam .si-ocean-map-wrap .si-island-table[data-multi-board] > .si-island-drawing {
+  top: 14px;
+  left: 3%;
+  width: 94%;
+  height: calc(100% - 66px);
+}
+/* A single board would otherwise balloon to fill the screen — keep it in proportion. */
+.si-steam .si-ocean-map-wrap .si-island-table:not([data-multi-board]) > .si-island-drawing {
+  top: 64px;
+  left: 15%;
+  width: 70%;
+  height: calc(100% - 144px);
+}
+
+/* Map tools sit at the bottom of the stage, so the key opens upward (never cut off). */
+.si-steam .si-ocean-map-wrap .si-map-key-sheet {
+  top: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+  max-height: calc(100cqh - 70px);
+  z-index: 40;
+}
+
+.si-ocean-map-wrap .map-viewport {
+  width: 100%;
+  height: 100%;
+  background: transparent !important;
+  overflow: visible;
+}
+
+/* Let IslandMap tools sit cleanly at top-center between corner hubs */
+.si-ocean-map-wrap .si-map-tools {
+  top: auto;
+  bottom: 6px;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  z-index: 14;
+}
+
+/* ---------------- Top-Center Pending Map Action Banner ---------------- */
+.si-steam-map-prompt {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  max-width: min(620px, 56vw);
+  pointer-events: auto;
+}
+.si-steam-map-prompt:empty { display: none; }
+.si-steam-map-prompt .map-action-banner {
+  position: static;
+  transform: none;
+  border: 2px solid var(--si-vine-dark);
+  border-radius: 6px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, #f4ebd2 0%, #e5d4ab 100%);
+  color: var(--si-ink);
+  box-shadow: 0 10px 26px rgba(10, 30, 40, 0.45), inset 0 0 0 1px rgba(255, 252, 240, 0.65);
+  gap: 10px;
+}
+.si-steam-map-prompt .map-action-banner-title {
+  color: #2f2010;
+  font-family: var(--si-display);
+  font-weight: 800;
+  font-size: 13.5px;
+}
+.si-steam-map-prompt .map-action-banner-sub {
+  color: #4f3e28;
+  font-size: 12px;
+}
+.si-steam-map-prompt .btn-ghost {
+  background: rgba(58, 43, 24, 0.12);
+  color: #2a1d10;
+  border-color: rgba(88, 66, 36, 0.45);
+}
+
+/* ==========================================================================
+   4-CORNER SPIRIT HUBS (si_0.jpg, si_2.jpg, si_5.jpg)
+   ========================================================================== */
+.si-corner-hub {
+  position: absolute;
+  z-index: 18;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+  max-width: min(49vw, 760px);
+}
+.si-corner-hub > * { pointer-events: auto; }
+
+.si-corner-hub.pos-tl { top: 8px; left: 8px; flex-direction: row; }
+.si-corner-hub.pos-tr { top: 8px; right: 8px; flex-direction: row-reverse; }
+.si-corner-hub.pos-bl { bottom: 8px; left: 8px; flex-direction: row; align-items: flex-end; }
+.si-corner-hub.pos-br { bottom: 8px; right: 8px; flex-direction: row-reverse; align-items: flex-end; }
+.si-corner-hub.pos-solo { top: 8px; left: 10px; flex-direction: row; max-width: calc(100vw - 24px); }
+
+/* Spirit Portrait Medallion + Orbital Elements */
+.si-medallion-shell {
+  position: relative;
+  width: 178px;
+  height: 178px;
+  flex: 0 0 auto;
+}
+
+.si-medallion-disc {
+  position: relative;
+  width: 146px;
+  height: 146px;
+  margin: 14px auto 0;
+  border-radius: 50%;
+  border: 3px solid var(--spirit-color, #e6b85c);
+  background: radial-gradient(circle at 50% 42%, #294542, #122120);
+  box-shadow:
+    0 0 24px color-mix(in srgb, var(--spirit-color, #e6b85c) 58%, transparent),
+    0 8px 22px rgba(5, 22, 30, 0.62);
+  overflow: hidden;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.si-medallion-disc:hover {
+  transform: scale(1.04);
+  box-shadow:
+    0 0 30px color-mix(in srgb, var(--spirit-color, #e6b85c) 82%, transparent),
+    0 10px 26px rgba(5, 22, 30, 0.72);
+}
+.si-medallion-disc.is-active {
+  box-shadow:
+    0 0 0 3px #fff4cc,
+    0 0 28px color-mix(in srgb, var(--spirit-color, #e6b85c) 90%, transparent),
+    0 10px 24px rgba(5, 22, 30, 0.72);
+}
+.si-medallion-disc img.si-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.si-medallion-disc::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 22, 24, 0.12) 0%, rgba(10, 22, 24, 0.08) 54%, rgba(8, 16, 18, 0.78) 100%);
+  pointer-events: none;
+}
+
+.si-medallion-name {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 24px;
+  z-index: 2;
+  font-family: var(--si-display);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.12;
+  text-align: center;
+  color: #fff9e6;
+  text-shadow: 0 1px 4px #000, 0 0 6px #000;
+  pointer-events: none;
+}
+
+/* Mini Presence Track Dots across bottom of Medallion (si_0.jpg) */
+.si-mini-tracks {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(238, 226, 198, 0.94);
+  border: 1px solid #6b5634;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.si-mini-track-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.si-mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid #4a3a22;
+  background: #fdf6e2;
+}
+.si-mini-dot.covered {
+  background: var(--spirit-color, #4e7a96);
+  border-color: #1f1710;
+}
+
+/* Energy Coin + Income Coin + Hand/Plays Badges around Medallion (si_0.jpg) */
+.si-coin-stack {
+  position: absolute;
+  top: 4px;
+  left: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.si-corner-hub.pos-tr .si-coin-stack,
+.si-corner-hub.pos-br .si-coin-stack {
+  left: auto;
+  right: 10px;
+}
+
+.si-energy-coin {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #f5e2a8, #b69454 68%, #6c5328 100%);
+  border: 2px solid #443318;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--si-display);
+  font-weight: 900;
+  font-size: 16px;
+  color: #1c1308;
+}
+.si-income-coin {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #e7dfbe, #9d946c 72%, #5c5439 100%);
+  border: 1.5px solid #3c3420;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 11px;
+  color: #214017;
+}
+
+.si-card-counters {
+  position: absolute;
+  top: 42px;
+  left: 4px;
+  z-index: 5;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+.si-corner-hub.pos-tr .si-card-counters,
+.si-corner-hub.pos-br .si-card-counters {
+  left: auto;
+  right: 4px;
+}
+.si-mini-card-pill {
+  width: 22px;
+  height: 28px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #f3e7c8, #d2bf94);
+  border: 1.5px solid #3c2f1b;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 12px;
+  color: #1d150c;
+}
+.si-mini-card-pill.plays {
+  background: linear-gradient(180deg, #dbe9cf, #9fbe8d);
+}
+
+/* Corner + Expand Button on Medallion */
+.si-medallion-expand {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  z-index: 6;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 1.5px solid #4c3b22;
+  background: linear-gradient(180deg, #f6ebd1, #d7c399);
+  color: #2a1d0f;
+  font-weight: 900;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.si-medallion-expand:hover { filter: brightness(1.08); transform: scale(1.08); }
+.si-corner-hub.pos-tr .si-medallion-expand,
+.si-corner-hub.pos-br .si-medallion-expand {
+  right: auto;
+  left: 6px;
+}
+
+.si-ready-chip {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1.5px solid #2b4e1e;
+  background: linear-gradient(180deg, #549c3a, #326b1f);
+  color: #f6ffe8;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.si-ready-chip.pending {
+  background: linear-gradient(180deg, #f5e9c9, #d5be8f);
+  color: #362511;
+  border-color: #6b522c;
+}
+
+/* Curved Orbital Element Arc around Spirit Medallion (si_0.jpg) */
+.si-element-orbit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+.si-orbit-el {
+  position: absolute;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 34, 42, 0.42);
+  border: 1px solid rgba(255, 245, 220, 0.22);
+  transform: translate(-50%, -50%);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+  pointer-events: auto;
+}
+.si-orbit-el.inactive {
+  opacity: 0.34;
+  filter: grayscale(0.65);
+}
+.si-orbit-el.active {
+  background: rgba(25, 42, 34, 0.88);
+  border-color: #ffe39e;
+  box-shadow: 0 0 10px rgba(255, 224, 130, 0.72);
+  opacity: 1;
+}
+.si-orbit-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: #f5ebd2;
+  border: 1px solid #412f18;
+  color: #1f160c;
+  font-size: 9px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* ---------------- Floating Spirit Content Strip (Growth / Played Cards / Innate) ---------------- */
+.si-corner-tray {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+.si-corner-hub.pos-tr .si-corner-tray,
+.si-corner-hub.pos-br .si-corner-tray {
+  flex-direction: row-reverse;
+}
+
+/* Floating Parchment Growth Panel right beside Spirit (si_2.jpg!) */
+.si-growth-float {
+  background: linear-gradient(180deg, rgba(238, 227, 198, 0.96), rgba(220, 204, 165, 0.96));
+  border: 2px solid #4f4127;
+  border-radius: 5px;
+  padding: 6px 8px 8px;
+  box-shadow: 0 8px 22px rgba(7, 25, 34, 0.52), inset 0 0 0 1px rgba(255, 252, 240, 0.6);
+  color: var(--si-ink);
+  max-width: 440px;
+}
+.si-growth-float-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-family: var(--si-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #3a2c16;
+}
+.si-growth-float-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.si-growth-tile {
+  flex: 1 1 0;
+  min-width: 96px;
+  padding: 6px 7px;
+  border-radius: 5px;
+  border: 1.5px solid #59472a;
+  background: linear-gradient(180deg, #faf3df, #e8d9b4);
+  color: #261c10;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.si-growth-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, #fffaf0, #f2e2ba);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.25), 0 0 0 2px #d9a441;
+}
+.si-growth-tile:disabled { opacity: 0.55; cursor: not-allowed; }
+.si-growth-tile strong {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #463218;
+}
+.si-growth-tile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.si-growth-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(66, 48, 24, 0.1);
+  border: 1px solid rgba(66, 48, 24, 0.22);
+}
+
+/* Floating Played Power Card Tile (si_0.jpg & si_5.jpg!) */
+.si-table-power {
+  position: relative;
+  width: 92px;
+  border-radius: 6px;
+  background: #f2e7cb;
+  border: 2px solid #534024;
+  box-shadow: 0 6px 16px rgba(6, 24, 34, 0.55);
+  overflow: visible;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+  padding: 0;
+  text-align: left;
+  color: var(--si-ink);
+}
+.si-table-power.speed-fast { border-color: #c84b22; }
+.si-table-power.speed-slow { border-color: #2869a8; }
+.si-table-power.ready {
+  box-shadow: 0 0 0 2px #ffe48a, 0 0 18px rgba(255, 224, 118, 0.85), 0 6px 16px rgba(6, 24, 34, 0.6);
+  animation: si-glow-pulse 1.8s ease-in-out infinite;
+}
+@keyframes si-glow-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px #ffe48a, 0 0 12px rgba(255, 224, 118, 0.65), 0 6px 16px rgba(6, 24, 34, 0.55); }
+  50% { box-shadow: 0 0 0 3px #fff1b8, 0 0 22px rgba(255, 224, 118, 1), 0 8px 20px rgba(6, 24, 34, 0.65); }
+}
+.si-table-power.used {
+  filter: grayscale(0.65) brightness(0.75);
+  opacity: 0.72;
+}
+.si-table-power.off-speed {
+  opacity: 0.82;
+}
+.si-table-power:hover {
+  transform: translateY(-6px) scale(1.08);
+  z-index: 30;
+  filter: none;
+  opacity: 1;
+}
+
+.si-tp-cost {
+  position: absolute;
+  top: -7px;
+  left: -7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f5e2ad, #b28d48);
+  border: 2px solid #2b2113;
+  color: #1c1308;
+  font-weight: 900;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+}
+.si-tp-cost.fast { border-color: #b83b18; }
+.si-tp-cost.slow { border-color: #1f5c96; }
+
+.si-tp-head {
+  padding: 3px 5px 3px 16px;
+  font-size: 8.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 1.1;
+  color: #fff;
+  background: #4e3b24;
+  border-radius: 4px 4px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.si-table-power.speed-fast .si-tp-head { background: linear-gradient(90deg, #9d3214, #c95026); }
+.si-table-power.speed-slow .si-tp-head { background: linear-gradient(90deg, #1b4d7c, #2f74b3); }
+
+.si-tp-art {
+  position: relative;
+  height: 44px;
+  background: #233330;
+  overflow: hidden;
+}
+.si-tp-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.si-tp-elems {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: rgba(12, 20, 22, 0.65);
+  border-radius: 4px;
+  padding: 1px;
+}
+
+.si-tp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #2b2012;
+  background: #f3e8cc;
+  border-radius: 0 0 4px 4px;
+  border-top: 1px solid rgba(74, 56, 30, 0.32);
+}
+
+.si-tp-zoom {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid #4a3a22;
+  background: #f5ebd0;
+  color: #281d0f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  z-index: 4;
+  padding: 0;
+}
+.si-table-power:hover .si-tp-zoom { opacity: 1; }
+
+/* Circular Parchment Innate Power Medallion (si_0.jpg signature!) */
+.si-innate-orb {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 34%, #f8efd7, #e1cf9f 82%, #bfa772 100%);
+  border: 2.5px solid #594426;
+  box-shadow: 0 6px 16px rgba(6, 24, 34, 0.52);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px;
+  text-align: center;
+  color: #251a0e;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  flex: 0 0 auto;
+}
+.si-innate-orb.speed-fast { border-color: #c74a22; }
+.si-innate-orb.speed-slow { border-color: #2a6ca8; }
+.si-innate-orb.ready {
+  box-shadow: 0 0 0 2.5px #ffe588, 0 0 20px rgba(255, 224, 114, 0.9), 0 6px 16px rgba(6, 24, 34, 0.58);
+  animation: si-glow-pulse 1.8s ease-in-out infinite;
+}
+.si-innate-orb.locked {
+  opacity: 0.62;
+}
+.si-innate-orb:hover {
+  transform: scale(1.08);
+  opacity: 1;
+  z-index: 28;
+}
+.si-innate-orb-range {
+  font-size: 11px;
+  font-weight: 900;
+  color: #2b1e10;
+  line-height: 1;
+}
+.si-innate-orb-name {
+  font-family: var(--si-display);
+  font-size: 7.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  line-height: 1.1;
+  color: #3d2c15;
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.si-innate-tier-dots {
+  display: flex;
+  gap: 3px;
+}
+.si-innate-tier-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(66, 48, 22, 0.25);
+  border: 1px solid #4a371b;
+}
+.si-innate-tier-dot.met {
+  background: #3d9132;
+  border-color: #1f4f18;
+}
+
+/* ==========================================================================
+   LEFT VINE INSTRUCTION RIBBON & RIGHT PHASE ACTION BUTTON (si_0.jpg, si_5.jpg)
+   ========================================================================== */
+.si-left-ribbon {
+  position: absolute;
+  left: 0;
+  top: 46%;
+  transform: translateY(-50%);
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.si-left-ribbon-card {
+  max-width: 240px;
+  padding: 10px 14px 10px 12px;
+  background: linear-gradient(180deg, #f5edd6 0%, #e7d7b0 100%);
+  border: 2px solid var(--si-vine-dark);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  box-shadow: 0 6px 18px rgba(8, 26, 36, 0.48), inset 0 0 0 1px rgba(255, 252, 240, 0.7);
+  color: var(--si-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.si-left-ribbon-title {
+  font-family: var(--si-display);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #46612d;
+  margin-bottom: 2px;
+}
+.si-ribbon-toggle {
+  width: 24px;
+  height: 36px;
+  border-radius: 0 6px 6px 0;
+  border: 2px solid var(--si-vine-dark);
+  border-left: none;
+  background: linear-gradient(180deg, #f3ead0, #dfd0a8);
+  color: #2c2012;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.si-right-flow-dock {
+  position: absolute;
+  right: 12px;
+  top: 48%;
+  transform: translateY(-50%);
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.si-steam-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 18px;
+  border-radius: 7px;
+  border: 2.5px solid #4a381d;
+  background: linear-gradient(180deg, #f6ebd0 0%, #dec896 100%);
+  color: #21160b;
+  font-family: var(--si-display);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    0 8px 20px rgba(6, 22, 30, 0.55),
+    inset 0 1px 0 rgba(255, 252, 240, 0.85);
+  transition: transform 0.12s ease, filter 0.14s ease, box-shadow 0.14s ease;
+}
+.si-steam-cta:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(6, 22, 30, 0.65), 0 0 14px rgba(255, 226, 134, 0.55);
+}
+.si-steam-cta:disabled { opacity: 0.45; cursor: not-allowed; }
+.si-steam-cta.secondary {
+  padding: 7px 13px;
+  font-size: 11.5px;
+  background: linear-gradient(180deg, rgba(244, 234, 206, 0.94), rgba(214, 194, 148, 0.94));
+}
+.si-steam-cta.emerald {
+  background: linear-gradient(180deg, #529c3a, #326a20);
+  border-color: #1f4513;
+  color: #f8ffec;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* ==========================================================================
+   SLIM BOTTOM PARCHMENT GAME-FLOW BAR (~72px, si_0.jpg, si_2.jpg, si_5.jpg)
+   ========================================================================== */
+.si-flow-bar {
+  position: relative;
+  z-index: 35;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(255, 252, 238, 0.65), transparent 65%),
+    linear-gradient(0deg, #f4ebd2 0%, #e4d4ad 100%);
+  border-bottom: 4px solid var(--si-vine-dark);
+  box-shadow:
+    0 4px 18px rgba(7, 25, 34, 0.45),
+    inset 0 -2px 0 rgba(126, 168, 86, 0.55);
+  color: var(--si-ink);
+}
+
+.si-flow-cluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.si-menu-parch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 2px solid var(--si-vine-dark);
+  background: linear-gradient(180deg, #faf3de, #e2d1a7);
+  color: #21160b;
+  font-family: var(--si-display);
+  font-weight: 900;
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  list-style: none;
+}
+.si-menu-parch-btn::-webkit-details-marker { display: none; }
+.si-menu-parch-btn:hover { filter: brightness(1.06); }
+
+/* Dropdown menu opens UPWARDS from the bottom bar! */
+.si-flow-menu {
+  position: relative;
+}
+.si-flow-menu-sheet {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  min-width: 245px;
+  padding: 10px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #213c36, #142825);
+  border: 2px solid #ad9362;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  color: #f4ebd4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 60;
+}
+.si-flow-menu-sheet .si-menu-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: #f5edd6;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.si-flow-menu-sheet .si-menu-action:hover {
+  background: rgba(235, 206, 138, 0.16);
+}
+.si-flow-menu-sheet .si-menu-divider {
+  height: 1px;
+  background: rgba(235, 206, 138, 0.24);
+  margin: 4px 0;
+}
+.si-flow-menu-sheet .si-menu-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: #d8cfa8;
+}
+
+.si-phase-readout {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+.si-phase-readout strong {
+  font-family: var(--si-display);
+  font-size: 14px;
+  font-weight: 800;
+  color: #21160b;
+}
+.si-phase-readout span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5c492e;
+}
+
+/* Blight / Fear / Earned Fear / Terror Tiles (si_0.jpg) */
+.si-flow-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  min-width: 52px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1.5px solid #59472b;
+  background: linear-gradient(180deg, #faf3e1, #e3d2ab);
+  color: #24190d;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.si-flow-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+}
+.si-flow-tile.healthy {
+  background: linear-gradient(180deg, #dbe9cd, #b8d39f);
+  border-color: #3a5c28;
+  color: #1f4412;
+}
+.si-flow-tile.blighted {
+  background: linear-gradient(180deg, #f3c4bd, #d9887c);
+  border-color: #7c2419;
+  color: #5a120a;
+}
+.si-flow-tile.dark {
+  background: linear-gradient(180deg, #433a32, #26201b);
+  border-color: #231b13;
+  color: #f6ebd2;
+}
+.si-flow-tile strong {
+  font-family: var(--si-display);
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+}
+.si-flow-tile small {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-top: 2px;
+}
+
+/* Invader Action Slots in Bottom Bar (RAVAGE | BUILD | EXPLORE) */
+.si-flow-invaders {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(74, 58, 32, 0.12);
+  border: 1px solid rgba(90, 70, 38, 0.3);
+}
+.si-flow-inv-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: 48px;
+}
+.si-flow-inv-card {
+  width: 38px;
+  height: 44px;
+  border-radius: 4px;
+  border: 1.5px solid #59462a;
+  background: #dfd0ac;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+.si-flow-inv-slot.current .si-flow-inv-card {
+  border-color: #c8441e;
+  box-shadow: 0 0 0 2px #f6c453, 0 0 12px rgba(216, 86, 36, 0.75);
+}
+.si-flow-inv-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.si-flow-inv-slot span {
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #3d2e18;
+}
+
+/* Power Decks (Minor / Major) & Adversary in Bottom Bar */
+.si-flow-deck {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.si-flow-deck-img {
+  position: relative;
+  width: 38px;
+  height: 44px;
+  border-radius: 4px;
+  border: 1.5px solid #4d3b20;
+  overflow: hidden;
+  background: #273732;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f6e7c4;
+  font-size: 11px;
+  font-weight: 800;
+}
+.si-flow-deck-img img { width: 100%; height: 100%; object-fit: cover; }
+.si-flow-deck-count {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(15, 18, 16, 0.85);
+  color: #ffeab3;
+  font-size: 9px;
+  font-weight: 800;
+}
+.si-flow-deck span {
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #3d2e18;
+}
+
+/* ==========================================================================
+   FLOATING LAND INSPECTOR & CHRONICLE POPOVER (No Permanent Side Rail!)
+   ========================================================================== */
+.si-floating-drawer {
+  position: absolute;
+  right: 14px;
+  bottom: 82px;
+  width: min(320px, 90vw);
+  max-height: min(440px, 60vh);
+  overflow-y: auto;
+  z-index: 42;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #f6eed6 0%, #e5d4ab 100%);
+  border: 2px solid #4e3c20;
+  box-shadow: 0 14px 36px rgba(5, 20, 28, 0.58);
+  color: var(--si-ink);
+}
+.si-floating-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(86, 66, 36, 0.3);
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+.si-floating-drawer-head h3 {
+  margin: 0;
+  font-family: var(--si-display);
+  font-size: 15px;
+  color: #2b1d0e;
+}
+.si-floating-drawer .si-turn-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+.si-floating-drawer .si-turn-log li {
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: rgba(62, 46, 22, 0.08);
+  color: #2a1d0e;
+}
+.si-floating-drawer .si-land-content {
+  color: #2a1d0e;
+}
+.si-floating-drawer .si-land-facts span {
+  background: rgba(58, 44, 22, 0.12);
+  color: #2a1d0e;
+  border-color: rgba(74, 54, 26, 0.25);
+}
+
+/* ==========================================================================
+   FULL PARCHMENT SPIRIT BOARD OVERLAY + PEEKING HAND DRAWER (si_3.jpg!)
+   ========================================================================== */
+.si-sheet-backdrop {
+  position: fixed;
+  inset: 72px 0 0 0;
+  z-index: 46;
+  background: rgba(11, 34, 46, 0.58);
+  backdrop-filter: blur(3px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 14px 56px 260px;
+  pointer-events: auto;
+}
+
+.si-sheet-card {
+  position: relative;
+  width: min(1040px, 92vw);
+  max-height: calc(100dvh - 345px);
+  overflow-y: auto;
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse at 25% 15%, rgba(255, 250, 234, 0.65), transparent 60%),
+    linear-gradient(180deg, #f4ead0 0%, #e4d2a6 100%);
+  border: 4px solid #2b2318;
+  box-shadow: 0 24px 60px rgba(4, 16, 24, 0.78);
+  color: #24190d;
+  display: grid;
+  grid-template-columns: 290px 1fr;
+}
+
+.si-sheet-left {
+  display: flex;
+  flex-direction: column;
+  border-right: 2px solid rgba(76, 58, 32, 0.35);
+  background: linear-gradient(180deg, rgba(246, 238, 214, 0.7), rgba(226, 208, 166, 0.85));
+}
+.si-sheet-portrait {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3.4;
+  overflow: hidden;
+  background: #172a28;
+}
+.si-sheet-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.si-sheet-titlebar {
+  padding: 10px 14px;
+  background: #231c14;
+  color: #fff6df;
+  font-family: var(--si-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.si-sheet-rules {
+  padding: 12px 14px 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.si-sheet-rules h4 {
+  margin: 0 0 4px;
+  font-family: var(--si-display);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #5e3b17;
+}
+
+.si-sheet-right {
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.si-sheet-section-title {
+  font-family: var(--si-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #463218;
+  border-bottom: 1.5px solid rgba(76, 58, 32, 0.3);
+  padding-bottom: 4px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.si-sheet-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.si-sheet-track-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.si-sheet-track-label {
+  width: 96px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #463218;
+}
+.si-sheet-space {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid #594426;
+  background: #faf3df;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 14px;
+  color: #21160b;
+}
+.si-sheet-space.covered {
+  background: var(--spirit-color, #36647a);
+  color: #fff;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.si-sheet-space.covered span { opacity: 0.35; }
+
+.si-sheet-innate-tiers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.si-sheet-innate-tiers li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: rgba(66, 48, 22, 0.08);
+  border: 1px solid rgba(76, 58, 32, 0.2);
+  font-size: 12.5px;
+}
+.si-sheet-innate-tiers li.met {
+  background: rgba(74, 146, 56, 0.18);
+  border-color: #3d7d2c;
+  font-weight: 600;
+}
+
+.si-sheet-nav-arrow {
+  position: fixed;
+  top: 44%;
+  transform: translateY(-50%);
+  z-index: 48;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid #4a381d;
+  background: linear-gradient(180deg, #f7edd4, #dec998);
+  color: #24190d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.si-sheet-nav-arrow.prev { left: 12px; }
+.si-sheet-nav-arrow.next { right: 12px; }
+.si-sheet-nav-arrow:hover { filter: brightness(1.08); transform: translateY(-50%) scale(1.08); }
+
+/* Toggleable Bottom Fanned Hand Drawer (si_3.jpg bottom hand!) */
+.si-hand-drawer {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 47;
+  width: min(1080px, calc(100vw - 24px));
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.si-hand-drawer-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 16px;
+  border-radius: 8px 8px 0 0;
+  border: 2px solid #4a381d;
+  border-bottom: none;
+  background: linear-gradient(180deg, #f6ebd0, #e1cda0);
+  color: #23180c;
+  font-family: var(--si-display);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 -4px 14px rgba(6, 22, 30, 0.35);
+}
+.si-hand-drawer-body {
+  width: 100%;
+  padding: 10px 14px 10px;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(180deg, rgba(22, 46, 42, 0.5), rgba(14, 31, 29, 0.62));
+  backdrop-filter: blur(5px) saturate(1.1);
+  -webkit-backdrop-filter: blur(5px) saturate(1.1);
+  border: 2px solid rgba(181, 153, 101, 0.8);
+  border-bottom: none;
+  box-shadow: 0 -10px 32px rgba(4, 16, 22, 0.72);
+  color: #f6efd9;
+  overflow: visible;
+}
+.si-hand-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+/* Ensure PowerHand inside the floating drawer is sleek and compact */
+.si-hand-drawer-body .si-power-hand {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.si-hand-drawer-body .si-hand-bar {
+  margin-bottom: 4px;
+}
+.si-hand-drawer-body .si-hand-shelf {
+  --fan-card-width: clamp(138px, 12.2vw, 170px);
+  min-height: 175px;
+  padding-top: 12px;
+  padding-bottom: 4px;
+}
+.si-hand-drawer-body .si-power-card {
+  width: clamp(138px, 12.2vw, 170px);
+}
+
+/* Responsive fallback for narrow screens */
+@media (max-width: 1020px) {
+  .si-corner-hub { max-width: 48vw; }
+  .si-medallion-shell { width: 132px; height: 132px; }
+  .si-medallion-disc { width: 106px; height: 106px; margin-top: 10px; }
+  .si-table-power { width: 76px; }
+  .si-innate-orb { width: 66px; height: 66px; }
+  .si-sheet-card { grid-template-columns: 1fr; }
+  .si-flow-bar { overflow-x: auto; }
+}
+
+/* Innate orb only acts when usable (Spirit Board opens from the portrait only). */
+.si-innate-orb[aria-disabled="true"] { cursor: default; }
+
+/* Keep the bottom spirit trays clear of the centred map tools (Map key / board view). */
+.si-corner-hub.pos-bl,
+.si-corner-hub.pos-br {
+  max-width: min(49vw, calc(50vw - 190px), 760px);
+}
+
+/* Scale the corner spirit hubs with the screen so they stay in proportion to the island. */
+@media (max-height: 820px), (max-width: 1280px) {
+  .si-corner-hub { zoom: 0.86; }
+}
+@media (min-width: 1800px) and (min-height: 1000px) {
+  .si-corner-hub { zoom: 1.12; }
+}
+
+/* Top bar placement: flow bar in row 1, island stage in row 2. */
+.app-shell.si-game.si-steam > .si-flow-bar { grid-row: 1; }
+.app-shell.si-game.si-steam > .si-ocean-stage { grid-row: 2; }
+
+/* Keyboard shortcut cheat sheet */
+.si-hotkey-sheet { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 10px 0 4px; font-size: 13.5px; }
+.si-hotkey-sheet kbd, .si-kbd {
+  display: inline-block; min-width: 22px; padding: 2px 6px; text-align: center;
+  border: 1px solid #8d744a; border-bottom-width: 2px; border-radius: 4px;
+  background: #f6ecd2; color: #2a1d10; font: 700 12px/1.3 'Barlow', 'Segoe UI', sans-serif;
+}
+.si-kbd { min-width: 0; padding: 0 4px; margin-left: 6px; font-size: 10.5px; opacity: .8; }

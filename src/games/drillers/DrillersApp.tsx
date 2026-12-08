@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import type { GameAppProps } from '../../hub/types';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
 import { resolveGameSeed } from '../../hub/random';
@@ -119,6 +120,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // Table UI state
   const [railTab, setRailTab] = useState<RailTab>('shop');
   const [showRepairModal, setShowRepairModal] = useState<false | 'free' | 'paid-or-drone'>(false);
+  const [showPilesModal, setShowPilesModal] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [zoomedCard, setZoomedCard] = useState<DrillerCardDef | null>(null);
   const [seedInput, setSeedInput] = useState<string>('');
@@ -151,6 +153,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       if (e.key === 'Escape') {
         setZoomedCard(null);
         setShowRepairModal(false);
+        setShowPilesModal(false);
         setShowRulesModal(false);
       }
     };
@@ -244,6 +247,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     if (isLan) await lan.leaveRoom();
     setGameState(null);
     setShowRepairModal(false);
+    setShowPilesModal(false);
     setZoomedCard(null);
   };
 
@@ -1235,50 +1239,141 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </div>
         </section>
 
-        {/* RIGHT COLUMN: ILLUSTRATED HAND CARDS + PHYSICAL FUTURE SIGHT CARD STAND */}
+        {/* RIGHT COLUMN: FANNED HAND DOCK + PHYSICAL FUTURE SIGHT CARD STAND */}
         <section className="dr-tableau-cards">
           <div className="dr-hand-shelf">
             <div className="dr-shelf-header">
-              <span>
+              <span className="dr-shelf-title">
                 HAND ({viewerPlayer.hand.length})
-                {isUpkeep && (
+                {isUpkeep ? (
                   <em> · Click cards to HOLD ({freeHolds} free, +1 Fuel per extra)</em>
-                )}
+                ) : isOps && viewerPlayer.hand.length > 0 ? (
+                  <span className="dr-shelf-hint"> · Hover to raise · Burn for Fuel or Play Action</span>
+                ) : null}
               </span>
               <span className="dr-shelf-piles">
-                <Layers size={12} /> Deck {viewerPlayer.deck.length} · Discard {viewerPlayer.discard.length}
+                <Layers size={12} /> Deck {viewerPlayer.deck.length} · Play {viewerPlayer.played.length} · Disc {viewerPlayer.discard.length}
               </span>
             </div>
 
-            <div className="dr-hand-cards-strip">
-              {viewerPlayer.hand.length === 0 ? (
-                <div className="dr-empty-shelf">
-                  All cards played — finish actions above or advance to the next phase.
+            {(() => {
+              const total = viewerPlayer.hand.length;
+              const topDiscardOrPlayed =
+                viewerPlayer.played[viewerPlayer.played.length - 1] ??
+                viewerPlayer.discard[viewerPlayer.discard.length - 1] ??
+                null;
+              const topDiscardDef = topDiscardOrPlayed
+                ? getDrillerCardDef(topDiscardOrPlayed.defId)
+                : null;
+              const topDeckDef = topCard ? getDrillerCardDef(topCard.defId) : null;
+
+              const isCardPlayable = (card: DrillerCardInstance) => {
+                if (isUpkeep) return true;
+                if (!isOps) return false;
+                const def = getDrillerCardDef(card.defId);
+                return viewerPlayer.fuel >= def.fuelCost || (def.burnFuel > 0 && def.fuelCost > 0);
+              };
+
+              return (
+                <div className="dr-hand-dock">
+                  {/* Left Flanking Draw Deck Stack Badge */}
+                  <button
+                    type="button"
+                    className={`dr-pile-stack pile-deck ${viewerPlayer.deck.length === 0 ? 'is-empty' : ''}`}
+                    onClick={() => {
+                      if (topDeckDef) setZoomedCard(topDeckDef);
+                    }}
+                    title={
+                      topDeckDef
+                        ? `Draw Deck (${viewerPlayer.deck.length} cards) · Top visible: ${topDeckDef.name} — click to inspect`
+                        : `Draw Deck empty — reshuffles ${viewerPlayer.discard.length} discard cards on next draw`
+                    }
+                  >
+                    <div className="dr-pile-plate">
+                      <div className="dr-pile-hazard-bar" aria-hidden="true" />
+                      <Layers size={18} className="dr-pile-icon" />
+                      <span className="dr-pile-big-num">{viewerPlayer.deck.length}</span>
+                    </div>
+                    <span className="dr-pile-label">DECK</span>
+                  </button>
+
+                  {/* Center Symmetrical Fanned Hand (shared hub CardHandFan) */}
+                  <CardHandFan
+                    className={`dr-hand-fan ${total === 0 ? 'is-empty' : ''}`}
+                    ariaLabel="Hand"
+                    items={viewerPlayer.hand}
+                    getKey={(card) => card.uid}
+                    maxStepDeg={3.6}
+                    arcDepth={2.2}
+                    overlapPx={total > 5 ? -24 : total > 3 ? -12 : undefined}
+                    isSelected={(card) => isUpkeep && gameState.holdUids.includes(card.uid)}
+                    isPlayable={isCardPlayable}
+                    isDim={(card) => !isCardPlayable(card)}
+                    getCardClassName={(card) => {
+                      const def = getDrillerCardDef(card.defId);
+                      const isHeld = isUpkeep && gameState.holdUids.includes(card.uid);
+                      return `dr-fan-card kind-${def.kind}${isHeld ? ' is-held' : ''}`;
+                    }}
+                    empty={
+                      <div className="dr-empty-shelf">
+                        All cards played — finish actions above or advance to the next phase.
+                      </div>
+                    }
+                    renderItem={(card) => {
+                      const def = getDrillerCardDef(card.defId);
+                      const isHeld = isUpkeep && gameState.holdUids.includes(card.uid);
+                      const canPlayEff = isOps && viewerPlayer.fuel >= def.fuelCost;
+                      const canBurn = isOps && def.burnFuel > 0 && def.fuelCost > 0;
+
+                      return (
+                        <DrillerCardView
+                          instance={card}
+                          mode="hand"
+                          canBurn={canBurn}
+                          canPlay={canPlayEff}
+                          isHeld={isHeld}
+                          isUpkeepHoldable={isUpkeep}
+                          onBurn={() => commitMove((s) => playCardForFuel(s, card.uid))}
+                          onPlay={() => commitMove((s) => playCardForEffect(s, card.uid))}
+                          onToggleHold={() => commitMove((s) => toggleHoldCard(s, card.uid))}
+                          onInspect={(d) => setZoomedCard(d)}
+                        />
+                      );
+                    }}
+                  />
+
+                  {/* Right Flanking Discard & Played Stack Badge */}
+                  <button
+                    type="button"
+                    className={`dr-pile-stack pile-discard ${
+                      viewerPlayer.discard.length + viewerPlayer.played.length === 0 ? 'is-empty' : ''
+                    }`}
+                    onClick={() => setShowPilesModal(true)}
+                    title={`Discard (${viewerPlayer.discard.length}) & Played This Turn (${viewerPlayer.played.length}) — click to inspect`}
+                  >
+                    {viewerPlayer.played.length > 0 && (
+                      <span className="dr-pile-played-chip" title="Cards played this turn">
+                        +{viewerPlayer.played.length}
+                      </span>
+                    )}
+                    <div className="dr-pile-plate">
+                      {topDiscardDef ? (
+                        <div className="dr-pile-art-thumb">
+                          <CardArtworkSvg def={topDiscardDef} />
+                          <span className="dr-pile-thumb-count">{viewerPlayer.discard.length}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <RotateCcw size={16} className="dr-pile-icon" />
+                          <span className="dr-pile-big-num">0</span>
+                        </>
+                      )}
+                    </div>
+                    <span className="dr-pile-label">DISCARD</span>
+                  </button>
                 </div>
-              ) : (
-                viewerPlayer.hand.map((card) => {
-                  const def = getDrillerCardDef(card.defId);
-                  const isHeld = isUpkeep && gameState.holdUids.includes(card.uid);
-                  const canPlayEff = isOps && viewerPlayer.fuel >= def.fuelCost;
-                  const canBurn = isOps && def.burnFuel > 0 && def.fuelCost > 0;
-                  return (
-                    <DrillerCardView
-                      key={card.uid}
-                      instance={card}
-                      mode="hand"
-                      canBurn={canBurn}
-                      canPlay={canPlayEff}
-                      isHeld={isHeld}
-                      isUpkeepHoldable={isUpkeep}
-                      onBurn={() => commitMove((s) => playCardForFuel(s, card.uid))}
-                      onPlay={() => commitMove((s) => playCardForEffect(s, card.uid))}
-                      onToggleHold={() => commitMove((s) => toggleHoldCard(s, card.uid))}
-                      onInspect={(d) => setZoomedCard(d)}
-                    />
-                  );
-                })
-              )}
-            </div>
+              );
+            })()}
           </div>
 
           {/* PHYSICAL FUTURE SIGHT CARD STAND */}
@@ -1336,6 +1431,62 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <span>End-Game VP: <strong>{zoomedCard.vp > 0 ? `+${zoomedCard.vp}` : zoomedCard.vp}</strong></span>
             </div>
             <p className="dr-zoom-desc">{zoomedCard.description}</p>
+          </div>
+        </div>
+      )}
+
+      {/* === DISCARD & PLAYED PILES MODAL === */}
+      {showPilesModal && (
+        <div className="modal-backdrop" onClick={() => setShowPilesModal(false)}>
+          <div className="modal-card" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
+            <div className="dr-modal-head">
+              <div>
+                <h2 className="modal-title">{viewerPlayer.name}&apos;s Deck &amp; Discard Piles</h2>
+                <p className="modal-subtitle">
+                  Draw Deck: {viewerPlayer.deck.length} cards (top card visible on Future Sight stand) · Played:{' '}
+                  {viewerPlayer.played.length} · Discard: {viewerPlayer.discard.length}
+                </p>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowPilesModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+
+            {viewerPlayer.played.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <h4 className="dr-heading">Played This Turn ({viewerPlayer.played.length})</h4>
+                <div className="dr-repair-grid">
+                  {viewerPlayer.played.map((c) => (
+                    <DrillerCardView
+                      key={c.uid}
+                      instance={c}
+                      mode="repair"
+                      onPickRepair={() => setZoomedCard(getDrillerCardDef(c.defId))}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ marginTop: 14 }}>
+              <h4 className="dr-heading">Discard Pile ({viewerPlayer.discard.length})</h4>
+              {viewerPlayer.discard.length === 0 ? (
+                <p className="modal-subtitle" style={{ marginTop: 6 }}>
+                  Discard pile is currently empty.
+                </p>
+              ) : (
+                <div className="dr-repair-grid">
+                  {[...viewerPlayer.discard].reverse().map((c) => (
+                    <DrillerCardView
+                      key={c.uid}
+                      instance={c}
+                      mode="repair"
+                      onPickRepair={() => setZoomedCard(getDrillerCardDef(c.defId))}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

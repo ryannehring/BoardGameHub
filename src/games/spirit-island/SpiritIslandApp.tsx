@@ -1,20 +1,25 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { MapPin } from 'lucide-react';
 import { MapActionBanner, PendingActionModal } from './components/ActionModal';
 import { CardReader, type CardInspection } from './components/CardReader';
 import { TableDialog } from './components/TableDialog';
-import { TableNavigation, openLandDetails, useMapPrompt } from './components/TableNavigation';
 import { cardZone, type HandCardAction } from './powerPresentation';
 import { EndGameOverlay, RulesHelpModal } from './components/EndGameOverlay';
 import { IslandMap } from './components/IslandMap';
-import { LandInspector } from './components/LandInspector';
 import { LobbyScreen } from './components/LobbyScreen';
 import { SetupScreen } from './components/SetupScreen';
-import { SpiritPanel } from './components/SpiritPanel';
-import { TopBar } from './components/TopBar';
+import { SpiritCornerHub, cornerPositionsFor } from './components/SpiritCornerHub';
+import { SpiritSheetOverlay, SteamHandDrawer } from './components/SpiritSheetOverlay';
+import {
+  FloatingChronicleDrawer,
+  FloatingLandDrawer,
+  SteamFlowBar,
+  SteamLeftRibbon,
+  SteamRightFlowDock,
+} from './components/SteamFlowBar';
 import { readMatchOptions, type SpiritMatchOptions } from './components/MatchOptions';
 import './spiritIsland.css';
 import './tableLayout.css';
+import './components/steamLayout.css';
 import {
   advanceFromPowersPhase,
   assignDamageToUnit,
@@ -72,6 +77,23 @@ import {
 } from '../../hub/lanSync';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import { SPIRITS } from './engine/spirits';
+
+const HOTKEYS: [string[], string][] = [
+  [['H'], 'Show / hide hand'],
+  [['B'], 'Show / hide Spirit Board'],
+  [['Space', 'Enter'], 'Main action: Finish playing cards · Finish powers · Next Invader step'],
+  [['U'], 'Use innate power (when elements are met)'],
+  [['A'], 'Auto-run Invader phase'],
+  [['1', '–', '4'], 'Select spirit 1–4'],
+  [['[', ']'], 'Previous / next spirit'],
+  [['L'], 'Land info'],
+  [['C'], 'Chronicle / log'],
+  [['K'], 'Map key'],
+  [['M'], 'Game menu'],
+  [['S'], 'Save game (local games)'],
+  [['?'], 'This list'],
+  [['Esc'], 'Close boards, hand and popups'],
+];
 import {
   BoardId,
   GameConfig,
@@ -98,6 +120,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [selectedPushType, setSelectedPushType] =
     useState<MovableTokenType>('explorer');
   const [zoomItem, setZoomItem] = useState<CardInspection | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [handOpen, setHandOpen] = useState(false);
+  const [openPopover, setOpenPopover] = useState<'land' | 'chronicle' | null>(null);
 
   const clientIdRef = useRef<string>(getClientId());
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
@@ -473,13 +498,143 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     if (atTable) window.scrollTo({ top: 0, behavior: 'instant' });
   }, [atTable]);
 
-  useMapPrompt(gameState?.pending, !isWaitingForOtherLanPlayer && !needsToClaimSeat);
+  // ---------------------------------------------------------------- Keyboard shortcuts
+  // The handler is rebuilt every render (so it always sees fresh state) and read through a ref
+  // by a single window listener.
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const hotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  hotkeyRef.current = (e: KeyboardEvent) => {
+    if (!gameState || lanPhase === 'lobby') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+
+    const toggleDetails = (selector: string) => {
+      const el = document.querySelector<HTMLDetailsElement>(selector);
+      if (el) el.open = !el.open;
+    };
+
+    if (e.key === 'Escape') {
+      setSheetOpen(false);
+      setOpenPopover(null);
+      setHandOpen(false);
+      setShowHotkeys(false);
+      document.querySelectorAll<HTMLDetailsElement>('.si-map-key, .si-flow-menu').forEach((d) => { d.open = false; });
+      return;
+    }
+
+    // Leave keys alone while a modal (card reader, choices, rules, seat picker…) is up.
+    let modalOpen = false;
+    try { modalOpen = Boolean(document.querySelector('dialog:modal')); } catch { modalOpen = Boolean(document.querySelector('dialog[open]')); }
+    if (modalOpen || zoomItem || showHelp || needsToClaimSeat) return;
+
+    const actingPlayer = lanRoomId
+      ? gameState.players.find((p) => p.id === controlledPlayerId) ?? null
+      : gameState.players[gameState.activePlayerIndex] ?? null;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const onActivatable = Boolean(target?.closest('button, summary, a, [role="button"], [role="tab"]'));
+
+    const handled = (() => {
+      switch (key) {
+        case 'h':
+          setHandOpen((v) => !v);
+          return true;
+        case 'b':
+          setSheetOpen((v) => !v);
+          return true;
+        case 'l':
+          setOpenPopover((cur) => (cur === 'land' ? null : 'land'));
+          return true;
+        case 'c':
+          setOpenPopover((cur) => (cur === 'chronicle' ? null : 'chronicle'));
+          return true;
+        case 'k':
+          toggleDetails('.si-map-key');
+          return true;
+        case 'm':
+          toggleDetails('.si-flow-menu');
+          return true;
+        case '?':
+        case '/':
+          setShowHotkeys((v) => !v);
+          return true;
+        case 's':
+          if (localGameState) { handleManualSave(); return true; }
+          return false;
+        case 'u':
+        case 'i': {
+          if (!actingPlayer || gameState.pending || isWaitingForOtherLanPlayer) return false;
+          const innateId = SPIRITS[actingPlayer.spiritId].innate.id;
+          mutateShared((s) => beginUsePower(s, actingPlayer.id, 'innate', innateId));
+          return true;
+        }
+        case 'a':
+          if (gameState.phase !== 'invader_phase' || gameState.pending) return false;
+          handleAutoRunInvader();
+          return true;
+        case '[':
+        case ']': {
+          const n = gameState.players.length;
+          const next = (gameState.activePlayerIndex + (key === ']' ? 1 : n - 1)) % n;
+          setGameState((s) => (s ? setActivePlayerIndex(s, next) : s));
+          return true;
+        }
+        case ' ':
+        case 'Enter': {
+          if (onActivatable || gameState.pending || isWaitingForOtherLanPlayer) return false;
+          const phase = gameState.phase;
+          if (phase === 'spirit_phase') {
+            if (!actingPlayer?.growthDone || !canControlPlayer(actingPlayer.id)) return false;
+            updateSpiritPlan(actingPlayer.id, (s) => togglePlayerReady(s, actingPlayer.id));
+            return true;
+          }
+          if (phase === 'fast_powers' || phase === 'slow_powers') {
+            mutateShared((s) => advanceFromPowersPhase(s));
+            return true;
+          }
+          if (phase === 'invader_phase' && gameState.invaderSubPhase) {
+            mutateShared((s) => stepInvaderPhase(s));
+            return true;
+          }
+          return false;
+        }
+        default:
+          if (/^[1-4]$/.test(key)) {
+            const idx = Number(key) - 1;
+            if (idx >= gameState.players.length) return false;
+            setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s));
+            return true;
+          }
+          return false;
+      }
+    })();
+    if (handled) e.preventDefault();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => hotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Auto-close Hand Drawer when leaving Spirit Phase or entering a map-targeting prompt
+  useEffect(() => {
+    if (!gameState) return;
+    if (gameState.phase !== 'spirit_phase' || gameState.pending) {
+      setHandOpen(false);
+    }
+  }, [gameState?.phase, gameState?.pending]);
+
+  const inspectPlayerCard = (playerId: string, id: string) => {
+    if (!gameState) return;
+    const player = gameState.players.find((p) => p.id === playerId) ?? gameState.players[gameState.activePlayerIndex];
+    const zone = player && cardZone(player, id);
+    if (zone) setZoomItem({ kind: 'power', id, playerId: player.id, zone });
+  };
 
   const inspectHandCard = (id: string) => {
     if (!gameState) return;
     const player = gameState.players[gameState.activePlayerIndex];
-    const zone = player && cardZone(player, id);
-    if (zone) setZoomItem({ kind: 'power', id, playerId: player.id, zone });
+    if (player) inspectPlayerCard(player.id, id);
   };
 
   const handleHandCardAction = (playerId: string, id: string, action: HandCardAction) => {
@@ -597,111 +752,186 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     );
   }
 
-  return (
-    <div className="app-shell si-game">
-      <TopBar
-        state={gameState}
-        lanRoomId={lanRoomId}
-        lanConnected={lanConnected}
-        lanClientsCount={lanClientsCount}
-        onBackHome={onBackHome}
-        onNewGame={handleLeaveLobby}
-        onSaveGame={localGameState ? handleManualSave : undefined}
-        onShowHelp={() => setShowHelp(true)}
-        savedToast={savedToast}
-      />
+  const cornerPositions = cornerPositionsFor(gameState.players.length);
+  const activeSpiritPlayer =
+    gameState.players[gameState.activePlayerIndex] ?? gameState.players[0];
 
-      <TableNavigation />
-      {lanRoomId && lobbyError && <p role="alert" className="room-action-error">{lobbyError}</p>}
-      <div className="main-workspace">
-        <section id="si-table-island" className="map-column" aria-label="Island board" tabIndex={-1}>
-          <div className="si-map-prompt" aria-live="polite">
-            {isWaitingForOtherLanPlayer && pendingOwnerPlayer ? (
-              <div
-                className="map-action-banner"
-                style={{ borderColor: pendingOwnerPlayer.color }}
-              >
-                <div>
-                  <div className="map-action-banner-title">
-                    Waiting for {pendingOwnerPlayer.name} ({SPIRITS[pendingOwnerPlayer.spiritId].name})...
-                  </div>
-                  <div className="map-action-banner-sub">
-                    They are resolving an action for their Spirit on their screen.
-                  </div>
+  return (
+    <div className="app-shell si-game si-steam">
+      {lanRoomId && lobbyError && (
+        <p role="alert" className="room-action-error" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 80 }}>
+          {lobbyError}
+        </p>
+      )}
+
+      {/* Full-Bleed Ocean Canvas + Island Map + 4-Corner Spirit Hubs (Handelabra Steam UI) */}
+      <main id="si-table-island" className="si-ocean-stage" aria-label="Spirit Island tabletop">
+        {/* Top-Center Interactive Map Targeting Prompt */}
+        <div className="si-steam-map-prompt" aria-live="polite">
+          {isWaitingForOtherLanPlayer && pendingOwnerPlayer ? (
+            <div className="map-action-banner" style={{ borderColor: pendingOwnerPlayer.color }}>
+              <div>
+                <div className="map-action-banner-title">
+                  Waiting for {pendingOwnerPlayer.name} ({SPIRITS[pendingOwnerPlayer.spiritId].name})...
+                </div>
+                <div className="map-action-banner-sub">
+                  They are resolving an action for their Spirit on their screen.
                 </div>
               </div>
-            ) : (
-              !needsToClaimSeat && (
-                <MapActionBanner
-                  state={gameState}
-                  selectedPushType={selectedPushType}
-                  onSelectPushType={setSelectedPushType}
-                  onSelectPresenceTrack={(track) =>
-                    mutateShared((s) => selectPresenceTrack(s, track))
-                  }
-                  onToggleShadowsReach={() =>
-                    mutateShared((s) => toggleShadowsReach(s))
-                  }
-                  onCancelTarget={() =>
-                    mutateShared((s) => cancelPendingTargeting(s))
-                  }
-                  onPushOne={(t, destId) =>
-                    mutateShared((s) => pushOneToken(s, t, destId))
-                  }
-                  onFinishPush={() => mutateShared((s) => finishPushTokens(s))}
-                  onGatherOne={(srcId, t) =>
-                    mutateShared((s) => gatherOneToken(s, srcId, t))
-                  }
-                  onFinishGather={() =>
-                    mutateShared((s) => finishGatherTokens(s))
-                  }
-                  onInspectFearCard={(fearId) =>
-                    setZoomItem({ kind: 'fear', id: fearId })
-                  }
-                />
-              )
-            )}
-          </div>
+            </div>
+          ) : (
+            !needsToClaimSeat && (
+              <MapActionBanner
+                state={gameState}
+                selectedPushType={selectedPushType}
+                onSelectPushType={setSelectedPushType}
+                onSelectPresenceTrack={(track) =>
+                  mutateShared((s) => selectPresenceTrack(s, track))
+                }
+                onToggleShadowsReach={() =>
+                  mutateShared((s) => toggleShadowsReach(s))
+                }
+                onCancelTarget={() =>
+                  mutateShared((s) => cancelPendingTargeting(s))
+                }
+                onPushOne={(t, destId) =>
+                  mutateShared((s) => pushOneToken(s, t, destId))
+                }
+                onFinishPush={() => mutateShared((s) => finishPushTokens(s))}
+                onGatherOne={(srcId, t) =>
+                  mutateShared((s) => gatherOneToken(s, srcId, t))
+                }
+                onFinishGather={() =>
+                  mutateShared((s) => finishGatherTokens(s))
+                }
+                onInspectFearCard={(fearId) =>
+                  setZoomItem({ kind: 'fear', id: fearId })
+                }
+              />
+            )
+          )}
+        </div>
+
+        {/* Full-Bleed Island Map */}
+        <div className="si-ocean-map-wrap">
           <div className="map-viewport">
             <IslandMap
               state={gameState}
               suppressTargetHighlight={
                 isWaitingForOtherLanPlayer || needsToClaimSeat
               }
-              onLandClick={handleLandClick}
+              onLandClick={(landId) => {
+                handleLandClick(landId);
+                if (!gameState.pending) setOpenPopover('land');
+              }}
             />
           </div>
-          {gameState.selectedLandId && !gameState.pending && <button type="button" className="si-map-detail-link" onClick={openLandDetails}>
-            <MapPin size={14} /> Land {gameState.selectedLandId} details
-          </button>}
-        </section>
-
-        <div className="si-turn-area" id="si-table-turn" role="region" aria-label="Turn and land details" tabIndex={-1}>
-          <LandInspector
-            state={gameState}
-            controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
-            onInspectBlightCard={() => {
-              if (gameState.blightCardId) {
-                setZoomItem({ kind: 'blight', id: gameState.blightCardId });
-              }
-            }}
-            onInspectLastFearCard={() => {
-              const lastFear =
-                gameState.discardedFearCards[gameState.discardedFearCards.length - 1];
-              if (lastFear) setZoomItem({ kind: 'fear', id: lastFear });
-            }}
-            onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
-            onAutoRunInvader={handleAutoRunInvader}
-            onAdvancePowers={() =>
-              mutateShared((s) => advanceFromPowersPhase(s))
-            }
-          />
         </div>
-      </div>
 
-      <section className="si-hand-area" id="si-table-hand" aria-label="Spirit hand and growth" tabIndex={-1}>
-        <SpiritPanel
+        {/* All 1-4 Spirits in the Ocean Corners — Teammates' Cards, Elements & Innates Visible! */}
+        {gameState.players.map((player, idx) => (
+          <SpiritCornerHub
+            key={player.id}
+            state={gameState}
+            player={player}
+            playerIndex={idx}
+            position={cornerPositions[idx] ?? 'pos-tl'}
+            isActive={idx === gameState.activePlayerIndex}
+            handOpen={handOpen && idx === gameState.activePlayerIndex}
+            readOnly={Boolean(lanRoomId && controlledPlayerId !== player.id)}
+            onOpenSheet={(i) => {
+              setGameState((s) => (s ? setActivePlayerIndex(s, i) : s));
+              setSheetOpen(true);
+            }}
+            onOpenHand={(i) => {
+              // Pressing the Hand button again hides this spirit's hand.
+              if (handOpen && i === gameState.activePlayerIndex) {
+                setHandOpen(false);
+                return;
+              }
+              setGameState((s) => (s ? setActivePlayerIndex(s, i) : s));
+              setSheetOpen(false);
+              setHandOpen(true);
+            }}
+            onChooseGrowth={(pid, gid) => {
+              if (!canControlPlayer(pid)) return;
+              setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s));
+              updateSpiritPlan(pid, (s) => chooseGrowthOption(s, pid, gid));
+            }}
+            onTogglePlayCard={(pid, cid) => {
+              if (!canControlPlayer(pid)) return;
+              updateSpiritPlan(pid, (s) => togglePlayCard(s, pid, cid));
+            }}
+            onToggleReady={(pid) => {
+              if (!canControlPlayer(pid)) return;
+              updateSpiritPlan(pid, (s) => togglePlayerReady(s, pid));
+            }}
+            onBeginUsePower={(pid, kind, powerId) => {
+              if (!canControlPlayer(pid)) return;
+              mutateShared((s) => beginUsePower(s, pid, kind, powerId));
+            }}
+            onZoomPower={(pid, cid) => inspectPlayerCard(pid, cid)}
+          />
+        ))}
+
+        {/* Left Edge Vine-Bordered Turn Guidance Ribbon */}
+        <SteamLeftRibbon
           state={gameState}
+          controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
+        />
+
+        {/* Right Edge Floating Phase Action Button + Show/Hide Hand */}
+        <SteamRightFlowDock
+          state={gameState}
+          controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
+          handOpen={handOpen}
+          onToggleHand={() => setHandOpen((v) => !v)}
+          onToggleReady={(pid) => {
+            if (!canControlPlayer(pid)) return;
+            updateSpiritPlan(pid, (s) => togglePlayerReady(s, pid));
+          }}
+          onAdvancePowers={() => mutateShared((s) => advanceFromPowersPhase(s))}
+          onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
+          onAutoRunInvader={handleAutoRunInvader}
+        />
+
+        {/* On-Demand Floating Land Inspector / Chronicle Popovers */}
+        {openPopover === 'land' && (
+          <FloatingLandDrawer state={gameState} onClose={() => setOpenPopover(null)} />
+        )}
+        {openPopover === 'chronicle' && (
+          <FloatingChronicleDrawer state={gameState} onClose={() => setOpenPopover(null)} />
+        )}
+      </main>
+
+      {/* Slim Bottom Parchment Game-Flow Bar (si_0.jpg, si_2.jpg, si_5.jpg) */}
+      <SteamFlowBar
+        state={gameState}
+        lanRoomId={lanRoomId}
+        lanConnected={lanConnected}
+        lanClientsCount={lanClientsCount}
+        savedToast={savedToast}
+        openPopover={openPopover}
+        onTogglePopover={(pop) => setOpenPopover((cur) => (cur === pop ? null : pop))}
+        onInspectBlightCard={() => {
+          if (gameState.blightCardId) setZoomItem({ kind: 'blight', id: gameState.blightCardId });
+        }}
+        onInspectLastFearCard={() => {
+          const lastFear = gameState.discardedFearCards[gameState.discardedFearCards.length - 1];
+          if (lastFear) setZoomItem({ kind: 'fear', id: lastFear });
+        }}
+        onSaveGame={localGameState ? handleManualSave : undefined}
+        onShowHelp={() => setShowHelp(true)}
+        onShowHotkeys={() => setShowHotkeys(true)}
+        onNewGame={handleLeaveLobby}
+        onBackHome={onBackHome}
+      />
+
+      {/* Expandable Full Parchment Spirit Board Overlay (si_3.jpg) */}
+      {sheetOpen && (
+        <SpiritSheetOverlay
+          state={gameState}
+          playerIndex={gameState.activePlayerIndex}
           controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
           onSelectPlayer={(idx) =>
             setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s))
@@ -714,25 +944,46 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
             if (pendingOwnerId && !canControlPlayer(pendingOwnerId)) return;
             mutateShared((s) => selectPresenceTrack(s, track));
           }}
-          onReclaimOne={(pid) => {
+          onBeginUsePower={(pid, kind, powerId) => {
             if (!canControlPlayer(pid)) return;
-            updateSpiritPlan(pid, (s) => beginReclaimOne(s, pid));
+            mutateShared((s) => beginUsePower(s, pid, kind, powerId));
           }}
+          onClose={() => setSheetOpen(false)}
+        />
+      )}
+
+      {/* Toggleable Bottom Fanned Hand Drawer (si_3.jpg) */}
+      {(handOpen || sheetOpen) && activeSpiritPlayer && (
+        <SteamHandDrawer
+          state={gameState}
+          player={activeSpiritPlayer}
+          controlledPlayerId={lanRoomId ? controlledPlayerId ?? '__none__' : null}
+          onSelectPlayer={(idx) =>
+            setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s))
+          }
           onTogglePlayCard={(pid, cid) => {
             if (!canControlPlayer(pid)) return;
             updateSpiritPlan(pid, (s) => togglePlayCard(s, pid, cid));
-          }}
-          onToggleReady={(pid) => {
-            if (!canControlPlayer(pid)) return;
-            updateSpiritPlan(pid, (s) => togglePlayerReady(s, pid));
           }}
           onBeginUsePower={(pid, kind, powerId) => {
             if (!canControlPlayer(pid)) return;
             mutateShared((s) => beginUsePower(s, pid, kind, powerId));
           }}
+          onReclaimOne={(pid) => {
+            if (!canControlPlayer(pid)) return;
+            updateSpiritPlan(pid, (s) => beginReclaimOne(s, pid));
+          }}
           onZoomCard={inspectHandCard}
+          onOpenSheet={(idx) => {
+            setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s));
+            setSheetOpen(true);
+          }}
+          onClose={() => {
+            setHandOpen(false);
+            setSheetOpen(false);
+          }}
         />
-      </section>
+      )}
 
       {needsToClaimSeat && (
         <TableDialog label="Choose Your Spirit Seat" maxWidth={500}>
@@ -840,6 +1091,23 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       <EndGameOverlay state={gameState} onNewGame={handleLeaveLobby} />
 
       <RulesHelpModal open={showHelp} state={gameState} onClose={() => setShowHelp(false)} />
+
+      {showHotkeys && (
+        <TableDialog label="Keyboard shortcuts" maxWidth={420} onDismiss={() => setShowHotkeys(false)}>
+          <h2 className="modal-title">Keyboard Shortcuts</h2>
+          <div className="si-hotkey-sheet">
+            {HOTKEYS.map(([keys, label]) => (
+              <React.Fragment key={label}>
+                <span>{keys.map((k) => <kbd key={k} style={{ marginRight: 4 }}>{k}</kbd>)}</span>
+                <span>{label}</span>
+              </React.Fragment>
+            ))}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowHotkeys(false)}>Got it</button>
+          </div>
+        </TableDialog>
+      )}
 
       {zoomItem && <CardReader item={zoomItem} state={gameState} canControl={canControlPlayer}
         onClose={() => setZoomItem(null)} onChange={setZoomItem} onCardAction={handleHandCardAction} />}

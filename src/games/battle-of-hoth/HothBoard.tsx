@@ -6,6 +6,10 @@ import {
   HOTH_TERRAIN_IMG,
 } from './hothAssets';
 import {
+  attacksRemaining,
+  canEvacuate,
+  canExit,
+  canOrderUnit,
   hexKey,
   legalDeployHexes,
   legalTargets,
@@ -31,8 +35,8 @@ export function hexCenter(
   const colIndex = col - bounds.minCol;
   const rowIndex = row - bounds.minRow;
   return {
-    x: size * Math.sqrt(3) * (colIndex + 0.5 * (row & 1)) + size + 22,
-    y: size * 1.5 * rowIndex + size + 28,
+    x: size * Math.sqrt(3) * (colIndex + 0.5 * (row & 1)) + size + 16,
+    y: size * 1.5 * rowIndex + size + 14,
   };
 }
 
@@ -52,8 +56,8 @@ export function boardSize(bounds: {
   maxRow: number;
 }): { width: number; height: number } {
   const size = hexSize(bounds);
-  const width = hexCenter(bounds, bounds.maxCol, bounds.minRow).x + size * 1.5 + 18;
-  const height = hexCenter(bounds, bounds.minCol, bounds.maxRow).y + size + 20;
+  const width = hexCenter(bounds, bounds.maxCol, bounds.minRow).x + size * 1.5 + 12;
+  const height = hexCenter(bounds, bounds.minCol, bounds.maxRow).y + size + 16;
   return { width, height };
 }
 
@@ -61,6 +65,7 @@ export interface HothBoardProps {
   state: HothState;
   selectedId: string | null;
   hoveredHexKey: string | null;
+  inspectedHexKey?: string | null;
   /** Synced with the Combat Dice Tray as each die highlights its effect */
   activeRollPulse?: { key: string; outcome: 'hit' | 'retreat' | 'miss' | 'rolling' } | null;
   onHoverHex: (key: string | null) => void;
@@ -71,6 +76,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
   state,
   selectedId,
   hoveredHexKey,
+  inspectedHexKey,
   activeRollPulse,
   onHoverHex,
   onHex,
@@ -78,8 +84,14 @@ export const HothBoard: React.FC<HothBoardProps> = ({
   const moveHexes = useMemo(() => {
     const set = new Set<string>();
     if ((state.phase === 'move' || state.phase === 'relocate') && selectedId) {
-      for (const hex of reachableHexes(state, selectedId)) {
-        set.add(hexKey(hex.col, hex.row));
+      const alreadyMoved =
+        state.phase === 'relocate'
+          ? state.relocatedIds.includes(selectedId)
+          : Boolean(state.moved[selectedId]);
+      if (!alreadyMoved) {
+        for (const hex of reachableHexes(state, selectedId)) {
+          set.add(hexKey(hex.col, hex.row));
+        }
       }
     }
     if (state.phase === 'deploy') {
@@ -98,6 +110,90 @@ export const HothBoard: React.FC<HothBoardProps> = ({
     return set;
   }, [state, selectedId]);
 
+  const unitActionState = useMemo(() => {
+    const map = new Map<string, 'ready' | 'moved' | 'exhausted'>();
+    if (state.winner !== null) return map;
+    const activeSide = state.players[state.active].side;
+
+    if (state.aim === 'reserve') {
+      for (const u of state.units) {
+        if (u.figures > 0 && u.side === activeSide) map.set(u.id, 'ready');
+      }
+      return map;
+    }
+    if (state.aim === 'desperate') {
+      for (const u of state.units) {
+        if (
+          u.figures === 1 &&
+          u.side === activeSide &&
+          UNIT_STATS[u.kind].unitClass === 'infantry'
+        ) {
+          map.set(u.id, 'ready');
+        }
+      }
+      return map;
+    }
+    if (state.phase === 'strike' && state.strike) {
+      for (const u of state.units) {
+        if (u.figures > 0 && u.side !== activeSide && !state.strike.struck.includes(u.id)) {
+          map.set(u.id, 'ready');
+        }
+      }
+      return map;
+    }
+    if (state.phase === 'order') {
+      for (const u of state.units) {
+        if (u.figures > 0 && canOrderUnit(state, u.id)) {
+          map.set(u.id, 'ready');
+        }
+      }
+      return map;
+    }
+    if (state.phase === 'move') {
+      for (const id of state.orderedIds) {
+        const u = state.units.find((item) => item.id === id && item.figures > 0);
+        if (!u) continue;
+        const m = state.moved[id];
+        if (m) {
+          map.set(id, m.rushed ? 'exhausted' : 'moved');
+        } else if (
+          reachableHexes(state, id).length > 0 ||
+          canExit(state, id) ||
+          canEvacuate(state, id)
+        ) {
+          map.set(id, 'ready');
+        } else {
+          map.set(id, u.pinned ? 'exhausted' : 'moved');
+        }
+      }
+      return map;
+    }
+    if (state.phase === 'battle') {
+      for (const id of state.orderedIds) {
+        const u = state.units.find((item) => item.id === id && item.figures > 0);
+        if (!u) continue;
+        if (attacksRemaining(state, id) > 0 && legalTargets(state, id).length > 0) {
+          map.set(id, 'ready');
+        } else {
+          map.set(id, 'exhausted');
+        }
+      }
+      return map;
+    }
+    if (state.phase === 'relocate') {
+      for (const id of state.orderedIds) {
+        const u = state.units.find((item) => item.id === id && item.figures > 0);
+        if (!u) continue;
+        if (!state.relocatedIds.includes(id) && reachableHexes(state, id).length > 0) {
+          map.set(id, 'ready');
+        } else {
+          map.set(id, 'exhausted');
+        }
+      }
+    }
+    return map;
+  }, [state]);
+
   const size = hexSize(state);
   const board = boardSize(state);
   const cells: { col: number; row: number }[] = [];
@@ -106,7 +202,13 @@ export const HothBoard: React.FC<HothBoardProps> = ({
       cells.push({ col, row });
     }
   }
-  const labelRow = state.minRow;
+  const flankCutXs = [2, 6]
+    .filter((c) => c >= state.minCol && c <= state.maxCol)
+    .map((c) => hexCenter(state, c, 0).x);
+  const oddRows: number[] = [];
+  for (let row = state.minRow; row <= state.maxRow; row += 1) {
+    if ((row & 1) === 1) oddRows.push(row);
+  }
 
   // Compute target line coordinates when aiming at an enemy
   const selectedUnit = selectedId
@@ -166,24 +268,13 @@ export const HothBoard: React.FC<HothBoardProps> = ({
         y="2"
         width={board.width - 4}
         height={board.height - 4}
-        rx="12"
+        rx="10"
         fill="url(#hothSnowBg)"
         stroke="rgba(125, 211, 252, 0.55)"
         strokeWidth="2"
       />
 
-      {/* Sector Labels (Left / Center / Right) */}
-      <text x={hexCenter(state, state.minCol + 1, labelRow).x} y={18} textAnchor="middle" fill="#0369a1" fontSize="11.5" fontWeight="900" letterSpacing="1.2">
-        ◀ LEFT FLANK
-      </text>
-      <text x={hexCenter(state, Math.round((state.minCol + state.maxCol) / 2), labelRow).x} y={18} textAnchor="middle" fill="#b45309" fontSize="11.5" fontWeight="900" letterSpacing="1.2">
-        ◆ CENTER ◆
-      </text>
-      <text x={hexCenter(state, state.maxCol - 1, labelRow).x} y={18} textAnchor="middle" fill="#c2410c" fontSize="11.5" fontWeight="900" letterSpacing="1.2">
-        RIGHT FLANK ▶
-      </text>
-
-      {/* HEX CELLS: Official Terrain Art + Highlights + Structures + Meeples */}
+      {/* LAYER 1: HEX CELLS (Terrain Art + Tactical Highlights) */}
       {cells.map(({ col, row }) => {
         const { x, y } = hexCenter(state, col, row);
         const key = hexKey(col, row);
@@ -191,20 +282,22 @@ export const HothBoard: React.FC<HothBoardProps> = ({
         const terrainImg = HOTH_TERRAIN_IMG[terrain];
         const unit = state.units.find((item) => item.col === col && item.row === row && item.figures > 0);
         const structure = state.structures.find((item) => item.alive && item.col === col && item.row === row);
-        const officerHere = state.officer?.col === col && state.officer?.row === row;
         const ordered = Boolean(unit && state.orderedIds.includes(unit.id));
         const selected = unit?.id === selectedId;
         const move = moveHexes.has(key);
         const shot = Boolean((unit && targets.has(unit.id)) || (structure && targets.has(structure.id)));
         const isHovered = hoveredHexKey === key;
+        const isInspected = inspectedHexKey === key;
+        const actionStatus = unit ? unitActionState.get(unit.id) ?? null : null;
+        const isReadyUnit = actionStatus === 'ready';
+        const isMovedUnit = actionStatus === 'moved';
+        const isExhaustedUnit = actionStatus === 'exhausted';
+        const isBattleReady = isReadyUnit && state.phase === 'battle';
         const sections = sectionsOf(col, row);
-        const isSectorBorder = sections.length > 1;
 
-        const baseFill = isSectorBorder
-          ? 'rgba(186, 218, 240, 0.55)'
-          : sections.includes('center')
-          ? 'rgba(226, 240, 250, 0.6)'
-          : 'rgba(205, 228, 244, 0.55)';
+        const baseFill = sections.includes('center')
+          ? 'rgba(226, 240, 250, 0.62)'
+          : 'rgba(205, 228, 244, 0.56)';
 
         const strokeColor = selected
           ? '#ffffff'
@@ -212,15 +305,35 @@ export const HothBoard: React.FC<HothBoardProps> = ({
           ? '#ef4444'
           : move
           ? '#10b981'
+          : isExhaustedUnit
+          ? '#64748b'
+          : isMovedUnit
+          ? '#64748b'
+          : isBattleReady
+          ? '#f59e0b'
+          : isReadyUnit
+          ? '#10b981'
           : ordered
           ? '#eab308'
+          : isInspected
+          ? '#0ea5e9'
           : isHovered
           ? '#0284c7'
-          : isSectorBorder
-          ? 'rgba(217, 119, 6, 0.55)'
           : 'rgba(51, 95, 130, 0.34)';
 
-        const strokeW = selected ? 3.4 : shot || move ? 2.8 : ordered ? 2.6 : isHovered ? 2 : 1.1;
+        const strokeW = selected
+          ? 3.4
+          : shot || move
+          ? 2.8
+          : isReadyUnit || ordered
+          ? 2.6
+          : isExhaustedUnit || isMovedUnit
+          ? 2.1
+          : isInspected
+          ? 2.6
+          : isHovered
+          ? 2.1
+          : 1.1;
 
         return (
           <g
@@ -247,7 +360,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
               />
             )}
 
-            {/* Move / Attack / Ordered Translucent Tactical Overlay */}
+            {/* Move / Attack / Ready / Exhausted / Ordered Translucent Tactical Overlay */}
             {move && (
               <polygon
                 points={hexPoints(x, y, size - 1.5)}
@@ -260,10 +373,43 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                 fill="rgba(239, 68, 68, 0.28)"
               />
             )}
-            {ordered && !selected && (
+            {isExhaustedUnit && !selected && !shot && (
+              <polygon
+                points={hexPoints(x, y, size - 1.8)}
+                fill="rgba(51, 65, 85, 0.36)"
+              />
+            )}
+            {isMovedUnit && !selected && !shot && (
+              <polygon
+                points={hexPoints(x, y, size - 1.8)}
+                fill="rgba(71, 85, 105, 0.22)"
+              />
+            )}
+            {isReadyUnit && !selected && !shot && (
+              <polygon
+                points={hexPoints(x, y, size - 1.8)}
+                fill={
+                  isBattleReady
+                    ? 'rgba(245, 158, 11, 0.24)'
+                    : 'rgba(16, 185, 129, 0.2)'
+                }
+                className="hoth-ready-pulse"
+              />
+            )}
+            {ordered && !selected && !isReadyUnit && !isExhaustedUnit && !isMovedUnit && (
               <polygon
                 points={hexPoints(x, y, size - 2)}
-                fill="rgba(250, 204, 21, 0.16)"
+                fill="rgba(250, 204, 21, 0.18)"
+              />
+            )}
+            {isInspected && !selected && (
+              <polygon
+                points={hexPoints(x, y, size - 2.2)}
+                fill="rgba(56, 189, 248, 0.14)"
+                stroke="#38bdf8"
+                strokeWidth="1.6"
+                strokeDasharray="4 2.5"
+                pointerEvents="none"
               />
             )}
 
@@ -273,6 +419,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
               fill="none"
               stroke={strokeColor}
               strokeWidth={strokeW}
+              strokeDasharray={isExhaustedUnit && !selected && !shot ? '5 3' : undefined}
             />
 
             {/* Reachable Move Target Dot */}
@@ -287,7 +434,73 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                 opacity="0.9"
               />
             )}
+          </g>
+        );
+      })}
 
+      {/* LAYER 2: FAINT RED SECTOR DIVIDER LINES (~15% OPACITY) */}
+      <g pointerEvents="none" opacity="0.16">
+        {flankCutXs.map((cutX, idx) => (
+          <g key={`flank_cut_${idx}`}>
+            {/* Subtle red dashed flank line edge-to-edge */}
+            <line
+              x1={cutX}
+              y1={4}
+              x2={cutX}
+              y2={board.height - 4}
+              stroke="#dc2626"
+              strokeWidth="2.2"
+              strokeDasharray="8 5"
+            />
+            {/* Matching subtle red vertical hex edges on odd rows along the flank cut */}
+            {oddRows.map((row) => {
+              const cy = hexCenter(state, state.minCol, row).y;
+              return (
+                <line
+                  key={`edge_${idx}_${row}`}
+                  x1={cutX}
+                  y1={cy - size * 0.5}
+                  x2={cutX}
+                  y2={cy + size * 0.5}
+                  stroke="#dc2626"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                />
+              );
+            })}
+            {/* Subtle red edge markers at top & bottom board edges */}
+            <polygon
+              points={`${cutX},3 ${cutX - 4.5},10 ${cutX + 4.5},10`}
+              fill="#dc2626"
+            />
+            <polygon
+              points={`${cutX},${board.height - 3} ${cutX - 4.5},${board.height - 10} ${cutX + 4.5},${board.height - 10}`}
+              fill="#dc2626"
+            />
+          </g>
+        ))}
+      </g>
+
+      {/* LAYER 3: STRUCTURES, OFFICER TOKENS & TABLETOP MINIATURES */}
+      {cells.map(({ col, row }) => {
+        const { x, y } = hexCenter(state, col, row);
+        const key = hexKey(col, row);
+        const unit = state.units.find((item) => item.col === col && item.row === row && item.figures > 0);
+        const structure = state.structures.find((item) => item.alive && item.col === col && item.row === row);
+        const officerHere = state.officer?.col === col && state.officer?.row === row;
+        if (!unit && !structure && !officerHere) return null;
+        const ordered = Boolean(unit && state.orderedIds.includes(unit.id));
+        const selected = unit?.id === selectedId;
+        const shot = Boolean((unit && targets.has(unit.id)) || (structure && targets.has(structure.id)));
+
+        return (
+          <g
+            key={`pieces_${key}`}
+            onClick={() => onHex(col, row)}
+            onMouseEnter={() => onHoverHex(key)}
+            onMouseLeave={() => onHoverHex(null)}
+            style={{ cursor: 'pointer' }}
+          >
             {/* Official Structure Artwork (Ion Cannon / Shield Generator) */}
             {structure && (
               <g>
@@ -342,6 +555,8 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                 ordered={ordered}
                 selected={selected}
                 attackable={shot}
+                actionStatus={unitActionState.get(unit.id) ?? null}
+                isBattlePhase={state.phase === 'battle'}
               />
             )}
           </g>
@@ -386,9 +601,9 @@ export const HothBoard: React.FC<HothBoardProps> = ({
         })}
 
       {/* Last Combat Laser Streak + Per-Die Synced Hit / Retreat Impact Flash */}
-      {lastShotCoords && (
+      {lastShotCoords && activeRollPulse && (
         <g
-          key={activeRollPulse ? `pulse_${activeRollPulse.key}` : `shot_${state.turn}_${state.log.length}`}
+          key={`pulse_${activeRollPulse.key}`}
           pointerEvents="none"
           className="hoth-laser-fx"
         >
@@ -398,12 +613,11 @@ export const HothBoard: React.FC<HothBoardProps> = ({
             x2={lastShotCoords.to.x}
             y2={lastShotCoords.to.y}
             stroke={lastShotCoords.side === 'rebel' ? '#fb7185' : '#4ade80'}
-            strokeWidth={activeRollPulse?.outcome === 'hit' ? '4.6' : '3.2'}
+            strokeWidth={activeRollPulse.outcome === 'hit' ? '4.6' : '3.2'}
             strokeLinecap="round"
-            opacity={activeRollPulse?.outcome === 'miss' ? '0.45' : '0.9'}
+            opacity={activeRollPulse.outcome === 'miss' ? '0.45' : '0.9'}
           />
-          {((activeRollPulse && activeRollPulse.outcome === 'hit') ||
-            (!activeRollPulse && lastShotCoords.hits > 0)) && (
+          {activeRollPulse.outcome === 'hit' && (
             <>
               <circle
                 cx={lastShotCoords.to.x}
@@ -421,7 +635,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
               />
             </>
           )}
-          {activeRollPulse?.outcome === 'retreat' && (
+          {activeRollPulse.outcome === 'retreat' && (
             <circle
               cx={lastShotCoords.to.x}
               cy={lastShotCoords.to.y}
@@ -446,10 +660,15 @@ const UnitHexGroup: React.FC<{
   ordered: boolean;
   selected: boolean;
   attackable: boolean;
-}> = ({ unit, x, y, size, ordered, selected, attackable }) => {
+  actionStatus: 'ready' | 'moved' | 'exhausted' | null;
+  isBattlePhase: boolean;
+}> = ({ unit, x, y, size, ordered, selected, attackable, actionStatus, isBattlePhase }) => {
   const isRebel = unit.side === 'rebel';
   const maxFigs = UNIT_STATS[unit.kind].figures;
   const imgHref = getHothUnitMiniImage(unit.kind, unit.figures);
+  const isReady = actionStatus === 'ready';
+  const isMoved = actionStatus === 'moved';
+  const isExhausted = actionStatus === 'exhausted';
 
   // Give sculpted miniatures generous tabletop presence overflowing slightly above the hex top (like Spirit Island!)
   const isGiant = unit.kind === 'atat' || unit.kind === 'artillery';
@@ -459,25 +678,40 @@ const UnitHexGroup: React.FC<{
 
   return (
     <g>
-      {/* Subtle Faction Under-Ring so Rebel vs Empire is readable at a glance */}
+      {/* Subtle Faction Under-Ring so Rebel vs Empire + Ready / Exhausted is readable at a glance */}
       <ellipse
         cx={x}
         cy={y + size * 0.14}
         rx={size * 0.66}
         ry={size * 0.44}
-        fill={isRebel ? 'rgba(234, 88, 12, 0.24)' : 'rgba(14, 116, 144, 0.24)'}
+        fill={
+          isExhausted
+            ? 'rgba(51, 65, 85, 0.42)'
+            : isRebel
+            ? 'rgba(234, 88, 12, 0.24)'
+            : 'rgba(14, 116, 144, 0.24)'
+        }
         stroke={
           selected
             ? '#ffffff'
             : attackable
             ? '#f43f5e'
+            : isExhausted
+            ? '#64748b'
+            : isMoved
+            ? '#94a3b8'
+            : isReady
+            ? isBattlePhase
+              ? '#fbbf24'
+              : '#34d399'
             : ordered
             ? '#facc15'
             : isRebel
             ? 'rgba(251, 146, 60, 0.85)'
             : 'rgba(56, 189, 248, 0.85)'
         }
-        strokeWidth={selected || ordered || attackable ? 2.2 : 1.3}
+        strokeWidth={selected || ordered || attackable || isReady ? 2.3 : 1.3}
+        strokeDasharray={isExhausted && !selected && !attackable ? '3 2.5' : undefined}
       />
 
       {/* Actual 3D-Rendered Workshop 3467779810 Painted Miniature Squad */}
@@ -491,6 +725,14 @@ const UnitHexGroup: React.FC<{
         style={{
           filter: selected
             ? 'drop-shadow(0 0 6px rgba(255,255,255,0.95)) drop-shadow(0 3px 3px rgba(0,0,0,0.55))'
+            : isExhausted
+            ? 'grayscale(0.82) brightness(0.68) contrast(0.92) drop-shadow(0 2px 2px rgba(2,10,20,0.45))'
+            : isMoved
+            ? 'saturate(0.72) brightness(0.86) drop-shadow(0 2px 2px rgba(2,10,20,0.45))'
+            : isReady
+            ? isBattlePhase
+              ? 'drop-shadow(0 0 6px rgba(251,191,36,0.9)) drop-shadow(0 3px 3px rgba(0,0,0,0.52))'
+              : 'drop-shadow(0 0 6px rgba(52,211,153,0.9)) drop-shadow(0 3px 3px rgba(0,0,0,0.52))'
             : ordered
             ? 'drop-shadow(0 0 5px rgba(250,204,21,0.85)) drop-shadow(0 3px 3px rgba(0,0,0,0.5))'
             : 'drop-shadow(0 3px 3px rgba(2,10,20,0.52))',
@@ -508,15 +750,38 @@ const UnitHexGroup: React.FC<{
         />
       )}
 
-      {/* Ordered Gold Command Star */}
-      {ordered && (
+      {/* Status Badge: Exhausted (EXH) / Moved (✓) / Active Ordered Star (★) */}
+      {ordered && isExhausted ? (
+        <g transform={`translate(${x - size * 0.44}, ${y - size * 0.56})`}>
+          <rect
+            x="-12"
+            y="-6.2"
+            width="24"
+            height="12.4"
+            rx="6"
+            fill="#1e293b"
+            stroke="#94a3b8"
+            strokeWidth="1.1"
+          />
+          <text y="3" textAnchor="middle" fill="#cbd5e1" fontSize="6.8" fontWeight="900" letterSpacing="0.4">
+            EXH
+          </text>
+        </g>
+      ) : ordered && isMoved ? (
+        <g transform={`translate(${x - size * 0.48}, ${y - size * 0.56})`}>
+          <circle r="6.8" fill="#334155" stroke="#94a3b8" strokeWidth="1.1" />
+          <text y="3" textAnchor="middle" fill="#e2e8f0" fontSize="8.5" fontWeight="900">
+            ✓
+          </text>
+        </g>
+      ) : ordered ? (
         <g transform={`translate(${x - size * 0.48}, ${y - size * 0.56})`}>
           <circle r="6.8" fill="#facc15" stroke="#422006" strokeWidth="1.2" />
           <text y="3" textAnchor="middle" fill="#422006" fontSize="9" fontWeight="900">
             ★
           </text>
         </g>
-      )}
+      ) : null}
 
       {/* Compact Bottom Figure / Medal Counter Pill */}
       <g transform={`translate(${x}, ${y + size * 0.58})`}>

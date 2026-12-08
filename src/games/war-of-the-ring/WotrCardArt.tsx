@@ -1,7 +1,18 @@
 import React from 'react';
 import { CHARACTER_SHEET_URL, DECK_SHEET_URLS, EVENT_CARD_BY_ID } from './cardsData';
 import { COMPANIONS, MINIONS } from './mapData';
-import type { ActionDieFace, CompanionId, EventDeckKind, MinionId, Side } from './types';
+import type { ActionDieFace, CompanionId, EventDeckKind, EventDieIcon, MinionId, Side } from './types';
+
+export const EVENT_DIE_META: Record<EventDieIcon, { glyph: string; short: string; label: string }> = {
+  character: { glyph: '🗡️', short: 'CHR', label: 'Character Die' },
+  army: { glyph: '🚩', short: 'ARM', label: 'Army Die' },
+  muster: { glyph: '📯', short: 'MST', label: 'Muster Die' },
+  event: { glyph: '📜', short: 'EVT', label: 'Event Die' },
+};
+
+export function isCharacterDeck(deck: EventDeckKind): boolean {
+  return deck === 'fp_character' || deck === 'sh_character';
+}
 
 export function spriteBgStyle(sheetUrl: string, spriteIndex: number): React.CSSProperties {
   const col = spriteIndex % 9;
@@ -13,6 +24,22 @@ export function spriteBgStyle(sheetUrl: string, spriteIndex: number): React.CSSP
     backgroundRepeat: 'no-repeat',
   };
 }
+
+export const EventCardArtLayer: React.FC<{
+  cardId: string;
+  className?: string;
+}> = ({ cardId, className = '' }) => {
+  const def = EVENT_CARD_BY_ID[cardId];
+  if (!def) return null;
+  const sheetUrl = DECK_SHEET_URLS[def.deck as EventDeckKind].face;
+  return (
+    <div
+      aria-hidden="true"
+      className={`wotr-fan-card-art ${className}`}
+      style={spriteBgStyle(sheetUrl, def.spriteIndex)}
+    />
+  );
+};
 
 export const EventCardSprite: React.FC<{
   cardId: string;

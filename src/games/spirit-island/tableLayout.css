@@ -37,7 +37,7 @@
   isolation: isolate; background: #24636a;
 }
 .si-game .si-turn-area { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; background: #173631; }
-.si-game .si-hand-area { position: relative; z-index: 3; flex: 0 0 auto; min-width: 0; }
+.si-game .si-hand-area { position: relative; z-index: 12; flex: 0 0 auto; min-width: 0; overflow: visible; }
 .si-game :is(.map-column,.si-hand-area,.si-turn-area):focus { outline: none; }
 .si-game .si-map-prompt:empty { display: none; }
 .si-game .si-map-prompt { flex: 0 0 auto; }
@@ -106,7 +106,7 @@
   .si-game .map-column { order: 1; overflow: visible; flex: none; }
   .si-game .map-viewport { height: clamp(255px,65vw,415px); min-height: 0; flex: none; }
   .si-game .map-viewport > svg { height: 100%; }
-  .si-game .si-hand-area { order: 2; }
+  .si-game .si-hand-area { order: 2; z-index: 3; }
   .si-game .si-turn-area { order: 3; overflow: visible; }
   .si-game :is(.map-column,.si-hand-area,.si-turn-area,#si-land-details) { scroll-margin-top: 40px; }
   .si-game .si-map-detail-link {

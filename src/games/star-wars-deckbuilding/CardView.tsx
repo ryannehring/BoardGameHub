@@ -304,6 +304,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
             alt={def.name}
             loading="lazy"
             decoding="async"
+            draggable={false}
             onError={() => setImgFailed(true)}
             className="sw-card-face-img"
           />

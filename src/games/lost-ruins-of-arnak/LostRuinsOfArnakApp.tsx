@@ -7,13 +7,14 @@ import {
   Compass,
   Crown,
   HelpCircle,
+  Layers,
   Link2,
   LogOut,
+  MessageSquareText,
   Play,
   RotateCcw,
   Users,
   Wifi,
-  WifiOff,
 } from 'lucide-react';
 import {
   ActiveRoomSummary,
@@ -23,30 +24,43 @@ import {
 } from '../../hub/lanSync';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import './arnak.css';
 import {
   BOARD_URL,
-  FIRST_PLAYER_URL,
+  CARD_BACK_URL,
   PLAYER_COLOR_HEX,
   RULEBOOK_URL,
   cardImageUrl,
 } from './assets';
-import { ArnakBoard, type BoardHandlers, type BoardTargets } from './components/ArnakBoard';
 import {
+  ArnakBoard,
+  ArnakMarketRow,
+  ArnakResearchTrack,
+  BirdTempleArt,
+  IslandVistaBg,
+  type BoardHandlers,
+  type BoardTargets,
+} from './components/ArnakBoard';
+import {
+  JournalDrawer,
   PendingDecisionPanel,
-  RivalPanel,
+  PilesDrawer,
   RulesModal,
   ScoreModal,
   SupplyAssistantsBox,
 } from './components/ArnakModals';
 import {
+  ExpeditionTent,
+  FocusActionOverlay,
   PaymentModal,
-  PlayerBoard,
-  ResourceRow,
+  PlayerHudCard,
+  RivalHudCard,
   TravelChip,
+  type FocusTarget,
   type PayRequest,
 } from './components/ArnakPieces';
 import { DISCOVER_COST, SITE_SLOTS, TEMPLE_STACKS } from './data/board';
@@ -68,11 +82,11 @@ import {
   freeSpaces,
   guardianDef,
   isDiscovered,
+  pendingSummary,
   placedArchaeologists,
   playerOnSite,
   researchOptions,
   runRivalTurn,
-  scorePlayer,
   siteName,
   siteOccupied,
   templeTileCost,
@@ -138,7 +152,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   // In-game UI state
   const [viewedPlayerIdx, setViewedPlayerIdx] = useState<number>(0);
-  const [selectedCardUid, setSelectedCardUid] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const [payModal, setPayModal] = useState<{
     req: PayRequest;
     onConfirm: PayCallback;
@@ -154,6 +168,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const [openDrawer, setOpenDrawer] = useState<'journal' | 'piles' | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((msg: string) => {
@@ -201,13 +216,14 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     };
   }, [gameState, lan.phase]);
 
-  // Escape closes modals / menus
+  // Escape closes modals / overlays / drawers
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPayModal(null);
-        setSelectedCardUid(null);
+        setFocusTarget(null);
         setShowRules(false);
+        setOpenDrawer(null);
         setRelocateFrom(null);
         setMoveGuardFrom(null);
       }
@@ -216,11 +232,11 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Reset multi-step sub-selections when pending changes
+  // Reset multi-step sub-selections when pending or turn changes
   useEffect(() => {
     setRelocateFrom(null);
     setMoveGuardFrom(null);
-    setSelectedCardUid(null);
+    setFocusTarget(null);
   }, [gameState?.pending?.type, gameState?.turn.player, gameState?.round]);
 
   // Sync viewed player in local hot-seat / AI modes
@@ -273,13 +289,12 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     (action: ArnakAction) => {
       if (!gameState) return;
       const actingIdx = gameState.turn.player;
-      // Pre-validate locally for immediate toast feedback
       const check = applyArnakAction(gameState, actingIdx, action);
       if (check.error) {
         showToast(check.error);
         return;
       }
-      setSelectedCardUid(null);
+      setFocusTarget(null);
       lan.mutateShared((s) => {
         const r = applyArnakAction(s, s.turn.player, action);
         return r.error ? s : r.state;
@@ -360,7 +375,10 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     const lobbySeed = lan.lobby.settings?.seed;
     const fresh = createArnakGame({
       players,
-      seed: typeof lobbySeed === 'string' || typeof lobbySeed === 'number' ? resolveGameSeed(lobbySeed) : resolveGameSeed(seedInput),
+      seed:
+        typeof lobbySeed === 'string' || typeof lobbySeed === 'number'
+          ? resolveGameSeed(lobbySeed)
+          : resolveGameSeed(seedInput),
     });
     const owners: Record<string, string> = {};
     fresh.players.forEach((p, idx) => {
@@ -373,7 +391,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     if (lan.roomId) await lan.leaveRoom();
     setGameState(null);
     setPayModal(null);
-    setSelectedCardUid(null);
+    setFocusTarget(null);
+    setOpenDrawer(null);
   };
 
   const handleCopyLink = () => {
@@ -580,95 +599,107 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     });
   };
 
+  const triggerDigSpace = (site: number, space: number) => {
+    if (!gameState || !activePlayer) return;
+    const pend = gameState.pending;
+    if (pend?.type === 'freeDigL0') {
+      handleAnswer({ kind: 'site', site, space });
+      return;
+    }
+    if (pend?.type === 'relocate' && relocateFrom) {
+      handleAnswer({
+        kind: 'relocate',
+        fromSite: relocateFrom.site,
+        fromSpace: relocateFrom.space,
+        toSite: site,
+        toSpace: space,
+      });
+      setRelocateFrom(null);
+      return;
+    }
+    const cost = SITE_SLOTS[site].spaces[space];
+    const discount = pend?.type === 'arch' ? pend.travelDiscount : [];
+    openTravelModal(
+      {
+        title: `Dig at ${siteName(gameState.board.sites[site])}`,
+        siteIndex: site,
+        ctaLabel: 'Dig at This Site',
+        cost,
+        discount,
+      },
+      (pay) => {
+        if (pend?.type === 'arch') {
+          handleAnswer({ kind: 'site', site, space, pay });
+        } else {
+          dispatchAction({ t: 'dig', site, space, pay });
+        }
+      }
+    );
+  };
+
+  const triggerDiscoverSite = (site: number) => {
+    if (!gameState || !activePlayer) return;
+    const pend = gameState.pending;
+    const slot = SITE_SLOTS[site];
+    const level = slot.level as 1 | 2;
+    const compassDiscount = pend?.type === 'arch' ? pend.compassDiscount : 0;
+    const travelDiscount = pend?.type === 'arch' ? pend.travelDiscount : [];
+    const compasses = Math.max(0, DISCOVER_COST[level] - compassDiscount);
+    openTravelModal(
+      {
+        title: `Discover Level-${level} Site`,
+        subtitle: 'Claim its idol(s), reveal a new site tile, and awaken a guardian.',
+        siteIndex: site,
+        ctaLabel: 'Discover This Site',
+        cost: slot.spaces[0],
+        discount: travelDiscount,
+        extraNote: `+ ${compasses} compass${compasses === 1 ? '' : 'es'}`,
+      },
+      (pay) => {
+        if (pend?.type === 'arch') {
+          handleAnswer({ kind: 'site', site, pay });
+        } else {
+          dispatchAction({ t: 'discover', site, pay });
+        }
+      }
+    );
+  };
+
+  const triggerOvercomeGuardian = (site: number) => {
+    if (!gameState || !activePlayer) return;
+    const pend = gameState.pending;
+    if (pend?.type === 'overcome') {
+      handleAnswer({ kind: 'site', site });
+      return;
+    }
+    if (pend?.type === 'moveGuardian') {
+      setMoveGuardFrom(site);
+      return;
+    }
+    const gId = gameState.board.sites[site].guardian;
+    if (!gId) return;
+    const g = guardianDef(gId);
+    openTravelModal(
+      {
+        title: `Overcome ${g.name}`,
+        subtitle: `Worth 5 VP + Boon: ${g.boonText}`,
+        guardianId: gId,
+        ctaLabel: `Overcome ${g.name}`,
+        cost: g.travel,
+        discount: [],
+        coinsReserved: g.cost.coin ?? 0,
+        needsUseUp: g.useUp,
+        extraNote: Object.keys(g.cost).length ? `+ ${describeBag(g.cost)}` : undefined,
+      },
+      (pay) => dispatchAction({ t: 'overcome', site, pay })
+    );
+  };
+
   const boardHandlers: BoardHandlers = {
     onHover: (img, caption) => setHovered(img ? { img, caption } : null),
-    onSpace: (site, space) => {
-      if (!gameState || !activePlayer) return;
-      const pend = gameState.pending;
-      if (pend?.type === 'freeDigL0') {
-        handleAnswer({ kind: 'site', site, space });
-        return;
-      }
-      if (pend?.type === 'relocate' && relocateFrom) {
-        handleAnswer({
-          kind: 'relocate',
-          fromSite: relocateFrom.site,
-          fromSpace: relocateFrom.space,
-          toSite: site,
-          toSpace: space,
-        });
-        setRelocateFrom(null);
-        return;
-      }
-      const cost = SITE_SLOTS[site].spaces[space];
-      const discount = pend?.type === 'arch' ? pend.travelDiscount : [];
-      openTravelModal(
-        {
-          title: `Dig at ${siteName(gameState.board.sites[site])}`,
-          cost,
-          discount,
-        },
-        (pay) => {
-          if (pend?.type === 'arch') {
-            handleAnswer({ kind: 'site', site, space, pay });
-          } else {
-            dispatchAction({ t: 'dig', site, space, pay });
-          }
-        }
-      );
-    },
-    onDiscover: (site) => {
-      if (!gameState || !activePlayer) return;
-      const pend = gameState.pending;
-      const slot = SITE_SLOTS[site];
-      const level = slot.level as 1 | 2;
-      const compassDiscount = pend?.type === 'arch' ? pend.compassDiscount : 0;
-      const travelDiscount = pend?.type === 'arch' ? pend.travelDiscount : [];
-      const compasses = Math.max(0, DISCOVER_COST[level] - compassDiscount);
-      openTravelModal(
-        {
-          title: `Discover Level-${level} Site`,
-          subtitle: 'Claim its idol(s), reveal a new site tile, and awaken a guardian.',
-          cost: slot.spaces[0],
-          discount: travelDiscount,
-          extraNote: `+ ${compasses} compass${compasses === 1 ? '' : 'es'}`,
-        },
-        (pay) => {
-          if (pend?.type === 'arch') {
-            handleAnswer({ kind: 'site', site, pay });
-          } else {
-            dispatchAction({ t: 'discover', site, pay });
-          }
-        }
-      );
-    },
-    onGuardian: (site) => {
-      if (!gameState || !activePlayer) return;
-      const pend = gameState.pending;
-      if (pend?.type === 'overcome') {
-        handleAnswer({ kind: 'site', site });
-        return;
-      }
-      if (pend?.type === 'moveGuardian') {
-        setMoveGuardFrom(site);
-        return;
-      }
-      const gId = gameState.board.sites[site].guardian;
-      if (!gId) return;
-      const g = guardianDef(gId);
-      openTravelModal(
-        {
-          title: `Overcome ${g.name}`,
-          subtitle: `Worth 5 VP + Boon: ${g.boonText}`,
-          cost: g.travel,
-          discount: [],
-          coinsReserved: g.cost.coin ?? 0,
-          needsUseUp: g.useUp,
-          extraNote: Object.keys(g.cost).length ? `+ ${describeBag(g.cost)}` : undefined,
-        },
-        (pay) => dispatchAction({ t: 'overcome', site, pay })
-      );
-    },
+    onSpace: triggerDigSpace,
+    onDiscover: triggerDiscoverSite,
+    onGuardian: triggerOvercomeGuardian,
     onSite: (site) => {
       if (!gameState) return;
       const pend = gameState.pending;
@@ -708,9 +739,12 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         dispatchAction({ t: 'templeTile', stack });
       }
     },
+    onInspectSite: (site) => setFocusTarget({ kind: 'site', site }),
+    onInspectMarket: (slot) => setFocusTarget({ kind: 'marketCard', slot }),
+    onInspectPiles: () => setOpenDrawer((d) => (d === 'piles' ? null : 'piles')),
   };
 
-  // === LAN LOBBY SCREEN ===
+  // === LAN LOBBY SCREEN (Steam ss_2 Expedition Folio Style) ===
   if (lan.roomId && lan.phase === 'lobby' && lan.lobby) {
     const me = lan.lobby.members.find((m) => m.clientId === lan.clientId) ?? null;
     const isHost = lan.lobby.hostClientId === lan.clientId;
@@ -723,250 +757,292 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     );
 
     return (
-      <div className="arnak-shell">
-        <div className="arnak-setup">
-          <div className="arnak-hero" style={{ backgroundImage: `url(${BOARD_URL})`, minHeight: 160 }}>
+      <div
+        className="arnak-shell arnak-setup-backdrop"
+        style={{ backgroundImage: `url(${BOARD_URL})` }}
+      >
+        <div className="arnak-setup-topbar">
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="arnak-btn small ghost" onClick={handleExitToSetup}>
+              <LogOut size={14} /> Leave Lobby
+            </button>
+          </div>
+          <div className="arnak-setup-heading">
+            <span className="arnak-heading-rule" />
+            <span>EXPEDITION LOBBY</span>
+            <span className="arnak-heading-rule" />
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="arnak-btn small ghost" onClick={handleCopyLink}>
+              {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
+              {copiedLink ? 'Copied!' : 'Invite Link'}
+            </button>
+          </div>
+        </div>
+
+        <div className="arnak-setup-stage arnak-folio">
+          <div className="arnak-polaroid-col">
+            <div className="arnak-polaroid">
+              <div className="arnak-polaroid-pin" />
+              <div className="arnak-polaroid-img">
+                <BirdTempleArt />
+              </div>
+              <div className="arnak-polaroid-caption">
+                <small>RESEARCH TRACK</small>
+                <strong>Bird Temple</strong>
+              </div>
+            </div>
+            <div className="arnak-polaroid-note">
+              <h4>
+                <Wifi size={14} style={{ verticalAlign: '-2px' }} /> Room {lan.roomId}
+              </h4>
+              <div>
+                <strong>{lan.lobby.members.length}/4 Explorers</strong> ({lan.clientsCount} online).
+              </div>
+              <div style={{ marginTop: 6 }}>
+                Each player controls their own camp, hand, and assistants in real time.
+              </div>
+            </div>
+          </div>
+
+          <div className="arnak-setup-body">
+            {lan.error && (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 5,
+                  background: 'rgba(180, 42, 30, 0.35)',
+                  border: '1px solid #f08a7a',
+                  color: '#ffe4df',
+                  fontSize: 13,
+                }}
+              >
+                {lan.error}
+              </div>
+            )}
+
             <div>
-              <h1 className="arnak-title" style={{ margin: '0 0 4px', fontSize: 30, color: '#ffe8b0' }}>
-                Lost Ruins of Arnak — Expedition Lobby
-              </h1>
-              <p style={{ margin: 0, fontSize: 13.5, opacity: 0.9 }}>
-                Gather 2–4 explorers on your LAN. Each explorer controls their own camp and hand.
-              </p>
-            </div>
-          </div>
-
-          <div
-            className="arnak-panel"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 10,
-              padding: '12px 16px',
-              marginTop: 14,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontWeight: 900, color: '#1b5e3a', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Wifi size={16} /> ROOM: {lan.roomId}
-              </span>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>
-                {lan.lobby.members.length}/4 Explorers ({lan.clientsCount} online)
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="arnak-btn" onClick={handleCopyLink}>
-                {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-                {copiedLink ? 'Copied!' : 'Copy Invite Link'}
-              </button>
-              <button type="button" className="arnak-btn primary" onClick={handleExitToSetup}>
-                <LogOut size={14} /> Leave Lobby
-              </button>
-            </div>
-          </div>
-
-          {lan.error && (
-            <div className="room-action-error" style={{ marginTop: 10 }}>
-              {lan.error}
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginTop: 14 }}>
-            <div className="arnak-panel" style={{ padding: 16 }}>
-              <div className="arnak-section-title">Expedition Roster</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span className="arnak-field-label">Expedition Party</span>
+              <div className="arnak-party-grid">
                 {lan.lobby.members.map((m, idx) => {
                   const isMe = m.clientId === lan.clientId;
                   const c = (m.meta?.color as PlayerColor | undefined) ?? ALL_COLORS[idx] ?? 'red';
                   return (
-                    <div
-                      key={m.clientId}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        padding: '8px 10px',
-                        borderRadius: 8,
-                        background: 'rgba(255,255,255,0.45)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <span className="arnak-dot" style={{ background: PLAYER_COLOR_HEX[c] }} />
-                        {isMe ? (
-                          <input
-                            className="arnak-input"
-                            style={{ maxWidth: 180, padding: '4px 8px' }}
-                            value={m.name}
-                            onChange={(e) => lan.updateMember({ name: e.target.value })}
-                          />
-                        ) : (
-                          <strong>{m.name}</strong>
-                        )}
-                        {m.clientId === lan.lobby!.hostClientId && <Crown size={15} color="#b45309" />}
+                    <div key={m.clientId} className={`arnak-party-card ${isMe ? 'parch' : ''}`}>
+                      <div
+                        className="arnak-party-stripe"
+                        style={{ background: PLAYER_COLOR_HEX[c] }}
+                      />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <ExpeditionTent color={c} active={m.ready} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          {isMe ? (
+                            <input
+                              className="arnak-input"
+                              style={{ padding: '5px 8px', fontSize: 13 }}
+                              value={m.name}
+                              onChange={(e) => lan.updateMember({ name: e.target.value })}
+                            />
+                          ) : (
+                            <strong style={{ fontSize: 14 }}>{m.name}</strong>
+                          )}
+                          <div style={{ fontSize: 11, opacity: 0.8, marginTop: 3 }}>
+                            {m.clientId === lan.lobby!.hostClientId && (
+                              <Crown size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                            )}
+                            {m.ready ? 'Ready' : 'Preparing'}
+                          </div>
+                        </div>
                       </div>
-                      <span style={{ fontSize: 12, fontWeight: 800, color: m.ready ? '#166534' : '#7c2d12' }}>
-                        {m.ready ? 'Ready' : 'Preparing'}
-                      </span>
                     </div>
                   );
                 })}
               </div>
             </div>
 
-            <div className="arnak-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 12 }}>
-              <div>
-                <div className="arnak-section-title">Your Camp Color</div>
-                <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-                  {ALL_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`arnak-color-swatch ${myColor === c ? 'on' : ''}`}
-                      style={{ background: PLAYER_COLOR_HEX[c] }}
-                      disabled={takenColors.has(c)}
-                      onClick={() => lan.updateMember({ meta: { color: c }, uniqueMetaKey: 'color' })}
-                      title={c}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                {me && (
+            <div>
+              <span className="arnak-field-label">Your Camp Color</span>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {ALL_COLORS.map((c) => (
                   <button
+                    key={c}
                     type="button"
-                    className={`arnak-btn ${me.ready ? '' : 'teal'}`}
-                    onClick={() => lan.updateMember({ ready: !me.ready })}
-                  >
-                    <Check size={14} /> {me.ready ? 'Unready' : 'Ready Up'}
-                  </button>
-                )}
-                {isHost && (
-                  <button
-                    type="button"
-                    className="arnak-btn primary"
-                    disabled={lan.lobby.members.length < 2}
-                    onClick={handleStartLanGame}
-                  >
-                    <Play size={14} /> Launch Expedition ({lan.lobby.members.length}P)
-                  </button>
-                )}
+                    className={`arnak-color-swatch ${myColor === c ? 'on' : ''}`}
+                    style={{ background: PLAYER_COLOR_HEX[c] }}
+                    disabled={takenColors.has(c)}
+                    onClick={() => lan.updateMember({ meta: { color: c }, uniqueMetaKey: 'color' })}
+                    title={c}
+                  />
+                ))}
               </div>
             </div>
+
+            <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              {me && (
+                <button
+                  type="button"
+                  className={`arnak-btn ${me.ready ? 'ghost' : 'teal'}`}
+                  onClick={() => lan.updateMember({ ready: !me.ready })}
+                >
+                  <Check size={14} /> {me.ready ? 'Unready' : 'Ready Up'}
+                </button>
+              )}
+              {isHost && (
+                <button
+                  type="button"
+                  className="arnak-btn emerald"
+                  disabled={lan.lobby.members.length < 2}
+                  onClick={handleStartLanGame}
+                >
+                  <Play size={14} /> Launch Expedition ({lan.lobby.members.length}P)
+                </button>
+              )}
+            </div>
           </div>
+        </div>
+
+        <div className="arnak-setup-footer">
+          <span className="arnak-title" style={{ color: '#e7c273', fontSize: 13 }}>
+            Lost Ruins of Arnak — LAN Expedition
+          </span>
+          <button type="button" className="arnak-btn small ghost" onClick={onBackHome}>
+            <ArrowLeft size={14} /> Back to Hub
+          </button>
         </div>
       </div>
     );
   }
 
-  // === SETUP SCREEN ===
+  // === SETUP SCREEN ("CREATE AN EXPEDITION" — Steam ss_2 Style) ===
   if (!gameState) {
+    const aiNames = ['Dr. Helena Vance', 'Lord Montague', 'Captain Renata'];
+    const aiColors = ALL_COLORS.filter((c) => c !== aiHumanColor);
+
     return (
-      <div className="arnak-shell">
-        <div className="arnak-setup">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <button type="button" className="arnak-btn ghost" onClick={onBackHome}>
-              <ArrowLeft size={15} /> Back to Board Game Hub
+      <div
+        className="arnak-shell arnak-setup-backdrop"
+        style={{ backgroundImage: `url(${BOARD_URL})` }}
+      >
+        {/* Top Header */}
+        <header className="arnak-setup-topbar">
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="arnak-btn small ghost" onClick={() => setShowRules(true)}>
+              <HelpCircle size={14} /> Guide
             </button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="arnak-btn ghost" onClick={() => setShowRules(true)}>
-                <HelpCircle size={15} /> Quick Guide
-              </button>
-              <a
-                href={RULEBOOK_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="arnak-btn ghost"
-                style={{ textDecoration: 'none' }}
-              >
-                <BookOpen size={15} /> Rulebook PDF
-              </a>
-            </div>
+            <a
+              href={RULEBOOK_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="arnak-btn small ghost"
+              style={{ textDecoration: 'none' }}
+            >
+              <BookOpen size={14} /> Rulebook
+            </a>
           </div>
 
-          <div className="arnak-hero" style={{ backgroundImage: `url(${BOARD_URL})` }}>
-            <div>
-              <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '0.12em', color: '#e8c170', textTransform: 'uppercase' }}>
-                Deck-Building • Worker Placement • Exploration
+          <div className="arnak-setup-heading">
+            <span className="arnak-heading-rule" />
+            <span>CREATE AN EXPEDITION</span>
+            <span className="arnak-heading-rule" />
+          </div>
+
+          <div style={{ textAlign: 'right' }}>
+            <span
+              className="arnak-title"
+              style={{ fontSize: 13, color: '#e7c273', letterSpacing: '0.08em' }}
+            >
+              Lost Ruins of Arnak
+            </span>
+          </div>
+        </header>
+
+        {/* Main Expedition Folio */}
+        <main className="arnak-setup-stage arnak-folio">
+          {/* Left Pinned Polaroid + Expedition Notes */}
+          <div className="arnak-polaroid-col">
+            <div className="arnak-polaroid">
+              <div className="arnak-polaroid-pin" />
+              <div className="arnak-polaroid-img">
+                <BirdTempleArt />
               </div>
-              <h1 className="arnak-title" style={{ margin: '4px 0 6px', fontSize: 36, color: '#fff3d1' }}>
-                Lost Ruins of Arnak
-              </h1>
-              <p style={{ margin: 0, maxWidth: 680, fontSize: 14, color: '#e8dcc4', lineHeight: 1.45 }}>
-                Lead an expedition onto an uncharted island, equip items &amp; ancient artifacts, awaken and overcome
-                legendary Guardians, and race your rivals up the Bird Temple Research Track!
-              </p>
+              <div className="arnak-polaroid-caption">
+                <small>RESEARCH TRACK</small>
+                <strong>Bird Temple</strong>
+              </div>
+            </div>
+
+            <div className="arnak-polaroid-note">
+              <h4>Uncharted Island Expedition</h4>
+              <div>
+                Equip items &amp; ancient artifacts, explore hidden ruins, overcome legendary
+                Guardians, and race up the Bird Temple track across 5 rounds.
+              </div>
+              <div style={{ marginTop: 8, fontSize: 11.5, opacity: 0.85 }}>
+                <strong>Base Set:</strong> 40 Items • 35 Artifacts • 16 Sites • 15 Guardians • 12
+                Assistants
+              </div>
             </div>
           </div>
 
-          <div className="arnak-mode-tabs">
-            <button
-              type="button"
-              className={`arnak-mode-tab ${setupMode === 'ai' ? 'active' : ''}`}
-              onClick={() => setSetupMode('ai')}
-            >
-              <strong><Bot size={15} style={{ verticalAlign: '-2px' }} /> Play vs AI Expeditions</strong>
-              <span>1 Human vs 1–3 AI Rivals</span>
-            </button>
-            <button
-              type="button"
-              className={`arnak-mode-tab ${setupMode === 'solo' ? 'active' : ''}`}
-              onClick={() => setSetupMode('solo')}
-            >
-              <strong><Compass size={15} style={{ verticalAlign: '-2px' }} /> Official Solo Variant</strong>
-              <span>1P vs Rival Action Tile Stack</span>
-            </button>
-            <button
-              type="button"
-              className={`arnak-mode-tab ${setupMode === 'local' ? 'active' : ''}`}
-              onClick={() => setSetupMode('local')}
-            >
-              <strong><Users size={15} style={{ verticalAlign: '-2px' }} /> Local Pass-and-Play</strong>
-              <span>2–4 Explorers on One Screen</span>
-            </button>
-            <button
-              type="button"
-              className={`arnak-mode-tab ${setupMode === 'lan' ? 'active' : ''}`}
-              onClick={() => setSetupMode('lan')}
-            >
-              <strong><Wifi size={15} style={{ verticalAlign: '-2px' }} /> LAN Multiplayer</strong>
-              <span>2–4 Explorers Across Devices</span>
-            </button>
-          </div>
+          {/* Right Configuration Panel */}
+          <div className="arnak-setup-body">
+            {/* Segmented Mode Bar (ss_2 style) */}
+            <div className="arnak-seg-tabs">
+              <button
+                type="button"
+                className={`arnak-seg-tab ${setupMode === 'ai' ? 'active' : ''}`}
+                onClick={() => setSetupMode('ai')}
+              >
+                <strong>
+                  <Bot size={14} /> Play vs AI
+                </strong>
+                <span>1–3 AI Rivals</span>
+              </button>
+              <button
+                type="button"
+                className={`arnak-seg-tab ${setupMode === 'solo' ? 'active' : ''}`}
+                onClick={() => setSetupMode('solo')}
+              >
+                <strong>
+                  <Compass size={14} /> Solo Rival
+                </strong>
+                <span>Official Stack</span>
+              </button>
+              <button
+                type="button"
+                className={`arnak-seg-tab ${setupMode === 'local' ? 'active' : ''}`}
+                onClick={() => setSetupMode('local')}
+              >
+                <strong>
+                  <Users size={14} /> Pass &amp; Play
+                </strong>
+                <span>2–4 Local</span>
+              </button>
+              <button
+                type="button"
+                className={`arnak-seg-tab ${setupMode === 'lan' ? 'active' : ''}`}
+                onClick={() => setSetupMode('lan')}
+              >
+                <strong>
+                  <Wifi size={14} /> LAN Online
+                </strong>
+                <span>2–4 Network</span>
+              </button>
+            </div>
 
-          {setupMode === 'ai' && (
-            <div className="arnak-panel" style={{ padding: 20 }}>
-              <div className="arnak-section-title">Expedition vs AI Rivals</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16, marginTop: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, display: 'block', marginBottom: 4 }}>YOUR NAME</label>
-                  <input className="arnak-input" value={aiHumanName} onChange={(e) => setAiHumanName(e.target.value)} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, display: 'block', marginBottom: 6 }}>YOUR CAMP COLOR</label>
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    {ALL_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`arnak-color-swatch ${aiHumanColor === c ? 'on' : ''}`}
-                        style={{ background: PLAYER_COLOR_HEX[c] }}
-                        onClick={() => setAiHumanColor(c)}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, display: 'block', marginBottom: 6 }}>AI OPPONENTS</label>
-                  <div style={{ display: 'flex', gap: 8 }}>
+            {/* VS AI MODE */}
+            {setupMode === 'ai' && (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <span className="arnak-field-label" style={{ margin: 0 }}>
+                    Expedition Party
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
                     {[1, 2, 3].map((n) => (
                       <button
                         key={n}
                         type="button"
-                        className={`arnak-btn ${aiOpponents === n ? 'teal' : ''}`}
+                        className={`arnak-btn small ${aiOpponents === n ? 'primary' : 'ghost'}`}
                         onClick={() => setAiOpponents(n)}
                       >
                         {n} AI ({n + 1}P)
@@ -974,173 +1050,280 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                     ))}
                   </div>
                 </div>
-              </div>
-              <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
-              <div style={{ marginTop: 18 }}>
-                <button type="button" className="arnak-btn primary" onClick={handleStartVsAi}>
-                  <Play size={15} /> Start Expedition
-                </button>
-              </div>
-            </div>
-          )}
 
-          {setupMode === 'solo' && (
-            <div className="arnak-panel" style={{ padding: 20 }}>
-              <div className="arnak-section-title">Official Solo Variant — Rival Expedition</div>
-              <p style={{ margin: '0 0 12px', fontSize: 13 }}>
-                Face CGE's official 10-tile Rival Expedition! Choose how many aggressive Red action tiles (0–5) are mixed into the Rival's stack.
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 16 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, display: 'block', marginBottom: 4 }}>YOUR NAME</label>
-                  <input className="arnak-input" value={soloName} onChange={(e) => setSoloName(e.target.value)} />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, display: 'block', marginBottom: 6 }}>YOUR CAMP COLOR</label>
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    {ALL_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        className={`arnak-color-swatch ${soloColor === c ? 'on' : ''}`}
-                        style={{ background: PLAYER_COLOR_HEX[c] }}
-                        onClick={() => setSoloColor(c)}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, display: 'block', marginBottom: 6 }}>
-                    RIVAL DIFFICULTY ({soloDiff} RED TILES)
-                  </label>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {[0, 1, 2, 3, 4, 5].map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={`arnak-btn small ${soloDiff === d ? 'primary' : ''}`}
-                        onClick={() => setSoloDiff(d)}
-                      >
-                        {d}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
-              <div style={{ marginTop: 18 }}>
-                <button type="button" className="arnak-btn primary" onClick={handleStartSolo}>
-                  <Play size={15} /> Start Solo Expedition
-                </button>
-              </div>
-            </div>
-          )}
-
-          {setupMode === 'local' && (
-            <div className="arnak-panel" style={{ padding: 20 }}>
-              <div className="arnak-section-title">Local Pass-and-Play</div>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-                {[2, 3, 4].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={`arnak-btn ${localCount === n ? 'teal' : ''}`}
-                    onClick={() => setLocalCount(n)}
-                  >
-                    {n} Explorers
-                  </button>
-                ))}
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-                {localPlayers.slice(0, localCount).map((lp, idx) => (
-                  <div key={idx} style={{ background: 'rgba(255,255,255,0.45)', padding: 10, borderRadius: 8 }}>
-                    <label style={{ fontSize: 11.5, fontWeight: 800, display: 'block', marginBottom: 4 }}>
-                      EXPLORER {idx + 1}
-                    </label>
-                    <input
-                      className="arnak-input"
-                      value={lp.name}
-                      onChange={(e) =>
-                        setLocalPlayers((arr) =>
-                          arr.map((x, j) => (j === idx ? { ...x, name: e.target.value } : x))
-                        )
-                      }
+                <div className="arnak-party-grid">
+                  {/* Human card (parchment accent like ss_2!) */}
+                  <div className="arnak-party-card parch">
+                    <div
+                      className="arnak-party-stripe"
+                      style={{ background: PLAYER_COLOR_HEX[aiHumanColor] }}
                     />
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <ExpeditionTent color={aiHumanColor} active />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <span className="arnak-field-label" style={{ margin: '0 0 4px' }}>
+                          Expedition Leader (You)
+                        </span>
+                        <input
+                          className="arnak-input"
+                          style={{ padding: '6px 9px' }}
+                          value={aiHumanName}
+                          onChange={(e) => setAiHumanName(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                       {ALL_COLORS.map((c) => (
                         <button
                           key={c}
                           type="button"
-                          className={`arnak-color-swatch ${lp.color === c ? 'on' : ''}`}
-                          style={{ background: PLAYER_COLOR_HEX[c], width: 22, height: 22 }}
-                          onClick={() =>
-                            setLocalPlayers((arr) =>
-                              arr.map((x, j) => (j === idx ? { ...x, color: c } : x))
-                            )
-                          }
+                          className={`arnak-color-swatch ${aiHumanColor === c ? 'on' : ''}`}
+                          style={{ background: PLAYER_COLOR_HEX[c] }}
+                          onClick={() => setAiHumanColor(c)}
+                          title={c}
                         />
                       ))}
                     </div>
                   </div>
-                ))}
-              </div>
-              <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
-              <div style={{ marginTop: 18 }}>
-                <button type="button" className="arnak-btn primary" onClick={handleStartLocal}>
-                  <Play size={15} /> Start Local Match
-                </button>
-              </div>
-            </div>
-          )}
 
-          {setupMode === 'lan' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-              <div className="arnak-panel" style={{ padding: 18 }}>
-                <div className="arnak-section-title">Active LAN Rooms</div>
-                {activeRooms.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13 }}>No active Arnak rooms yet. Host one on the right!</p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {activeRooms.map((r) => (
+                  {/* AI Rival Cards */}
+                  {Array.from({ length: aiOpponents }, (_, i) => (
+                    <div key={i} className="arnak-party-card">
                       <div
-                        key={r.roomId}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '8px 10px',
-                          background: 'rgba(255,255,255,0.5)',
-                          borderRadius: 8,
-                        }}
-                      >
+                        className="arnak-party-stripe"
+                        style={{ background: PLAYER_COLOR_HEX[aiColors[i]] }}
+                      />
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <ExpeditionTent color={aiColors[i]} />
                         <div>
-                          <strong>{r.roomId}</strong>{' '}
-                          <span style={{ fontSize: 12 }}>
-                            • {r.phase === 'lobby' ? 'Lobby' : `Round ${r.turn}`} • {r.playersSummary.join(', ')}
-                          </span>
+                          <div style={{ fontSize: 13.5, fontWeight: 700, color: '#fff3d6' }}>
+                            {aiNames[i]}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#d4b57e' }}>AI Archaeologist</div>
                         </div>
-                        <button
-                          type="button"
-                          className="arnak-btn small teal"
-                          onClick={() => lan.joinRoom(r.roomId, lanName)}
-                        >
-                          Join
-                        </button>
                       </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="arnak-setup-action-bar">
+                  <div style={{ flex: '1 1 320px' }}>
+                    <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginTop: 0 }} />
+                  </div>
+                  <button
+                    type="button"
+                    className="arnak-btn emerald"
+                    style={{ minWidth: 230, padding: '13px 28px', fontSize: 15 }}
+                    onClick={handleStartVsAi}
+                  >
+                    <Play size={16} /> Start Expedition
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* SOLO RIVAL MODE */}
+            {setupMode === 'solo' && (
+              <>
+                <p style={{ margin: 0, fontSize: 13, color: '#e6d3b1', lineHeight: 1.45 }}>
+                  Face CGE's official 10-tile Rival Expedition! Choose how many aggressive Red
+                  action tiles (0–5) are shuffled into the Rival's action stack.
+                </p>
+
+                <div className="arnak-party-grid">
+                  <div className="arnak-party-card parch">
+                    <div
+                      className="arnak-party-stripe"
+                      style={{ background: PLAYER_COLOR_HEX[soloColor] }}
+                    />
+                    <span className="arnak-field-label" style={{ margin: 0 }}>
+                      Your Explorer
+                    </span>
+                    <input
+                      className="arnak-input"
+                      value={soloName}
+                      onChange={(e) => setSoloName(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', gap: 7 }}>
+                      {ALL_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          className={`arnak-color-swatch ${soloColor === c ? 'on' : ''}`}
+                          style={{ background: PLAYER_COLOR_HEX[c] }}
+                          onClick={() => setSoloColor(c)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="arnak-party-card">
+                    <div className="arnak-party-stripe" style={{ background: '#8a94a0' }} />
+                    <span className="arnak-field-label" style={{ margin: 0 }}>
+                      Rival Difficulty ({soloDiff} Red Tiles)
+                    </span>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
+                      {[0, 1, 2, 3, 4, 5].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`arnak-btn small ${soloDiff === d ? 'primary' : 'ghost'}`}
+                          onClick={() => setSoloDiff(d)}
+                        >
+                          {d}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="arnak-setup-action-bar">
+                  <div style={{ flex: '1 1 320px' }}>
+                    <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginTop: 0 }} />
+                  </div>
+                  <button
+                    type="button"
+                    className="arnak-btn emerald"
+                    style={{ minWidth: 230, padding: '13px 28px', fontSize: 15 }}
+                    onClick={handleStartSolo}
+                  >
+                    <Play size={16} /> Start Solo Expedition
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* LOCAL PASS-AND-PLAY MODE */}
+            {setupMode === 'local' && (
+              <>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="arnak-field-label" style={{ margin: 0 }}>
+                    Local Explorers
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    {[2, 3, 4].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`arnak-btn small ${localCount === n ? 'primary' : 'ghost'}`}
+                        onClick={() => setLocalCount(n)}
+                      >
+                        {n} Players
+                      </button>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
 
-              <div className="arnak-panel" style={{ padding: 18 }}>
-                <div className="arnak-section-title">Host or Join by Code</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+                <div className="arnak-party-grid">
+                  {localPlayers.slice(0, localCount).map((lp, idx) => (
+                    <div key={idx} className="arnak-party-card parch">
+                      <div
+                        className="arnak-party-stripe"
+                        style={{ background: PLAYER_COLOR_HEX[lp.color] }}
+                      />
+                      <span className="arnak-field-label" style={{ margin: 0 }}>
+                        Explorer {idx + 1}
+                      </span>
+                      <input
+                        className="arnak-input"
+                        value={lp.name}
+                        onChange={(e) =>
+                          setLocalPlayers((arr) =>
+                            arr.map((x, j) => (j === idx ? { ...x, name: e.target.value } : x))
+                          )
+                        }
+                      />
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {ALL_COLORS.map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            className={`arnak-color-swatch ${lp.color === c ? 'on' : ''}`}
+                            style={{ background: PLAYER_COLOR_HEX[c], width: 20, height: 20 }}
+                            onClick={() =>
+                              setLocalPlayers((arr) =>
+                                arr.map((x, j) => (j === idx ? { ...x, color: c } : x))
+                              )
+                            }
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="arnak-setup-action-bar">
+                  <div style={{ flex: '1 1 320px' }}>
+                    <SeedInputRow value={seedInput} onChange={setSeedInput} style={{ marginTop: 0 }} />
+                  </div>
+                  <button
+                    type="button"
+                    className="arnak-btn emerald"
+                    style={{ minWidth: 230, padding: '13px 28px', fontSize: 15 }}
+                    onClick={handleStartLocal}
+                  >
+                    <Play size={16} /> Start Expedition
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* LAN MULTIPLAYER MODE */}
+            {setupMode === 'lan' && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, flex: 1 }}>
+                <div className="arnak-party-card">
+                  <span className="arnak-field-label">Active LAN Rooms</span>
+                  {activeRooms.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 12.5, opacity: 0.78 }}>
+                      No active Arnak rooms yet. Create one on the right!
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {activeRooms.map((r) => (
+                        <div
+                          key={r.roomId}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '7px 9px',
+                            background: 'rgba(255,255,255,0.06)',
+                            borderRadius: 5,
+                          }}
+                        >
+                          <div style={{ fontSize: 12 }}>
+                            <strong>{r.roomId}</strong> •{' '}
+                            {r.phase === 'lobby' ? 'Lobby' : `Round ${r.turn}`}
+                          </div>
+                          <button
+                            type="button"
+                            className="arnak-btn small teal"
+                            onClick={() => lan.joinRoom(r.roomId, lanName)}
+                          >
+                            Join
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="arnak-party-card parch">
+                  <span className="arnak-field-label">Host or Join Room</span>
                   <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 800, display: 'block', marginBottom: 4 }}>YOUR NAME</label>
-                    <input className="arnak-input" value={lanName} onChange={(e) => setLanName(e.target.value)} />
+                    <span className="arnak-field-label" style={{ marginBottom: 3 }}>
+                      Your Name
+                    </span>
+                    <input
+                      className="arnak-input"
+                      value={lanName}
+                      onChange={(e) => setLanName(e.target.value)}
+                    />
                   </div>
                   <div>
-                    <label style={{ fontSize: 11.5, fontWeight: 800, display: 'block', marginBottom: 4 }}>ROOM CODE</label>
+                    <span className="arnak-field-label" style={{ marginBottom: 3 }}>
+                      Room Code
+                    </span>
                     <input
                       className="arnak-input"
                       style={{ textTransform: 'uppercase' }}
@@ -1148,421 +1331,494 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                       onChange={(e) => setRoomCodeInput(e.target.value)}
                     />
                   </div>
-                </div>
-                {lan.error && (
-                  <p style={{ color: '#991b1b', fontSize: 12.5, fontWeight: 700, margin: '0 0 10px' }}>
-                    {lan.error}
-                  </p>
-                )}
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="arnak-btn primary"
-                    onClick={() => lan.createLobby(roomCodeInput, lanName)}
-                  >
-                    <Play size={14} /> Create Lobby ({sanitizeRoomCode(roomCodeInput)})
-                  </button>
-                  <button
-                    type="button"
-                    className="arnak-btn teal"
-                    onClick={() => lan.joinRoom(roomCodeInput, lanName)}
-                  >
-                    Join Room
-                  </button>
+                  {lan.error && (
+                    <div style={{ color: '#8f1b14', fontSize: 12, fontWeight: 700 }}>{lan.error}</div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className="arnak-btn emerald small"
+                      style={{ flex: 1 }}
+                      onClick={() => lan.createLobby(roomCodeInput, lanName)}
+                    >
+                      <Play size={13} /> Host ({sanitizeRoomCode(roomCodeInput)})
+                    </button>
+                    <button
+                      type="button"
+                      className="arnak-btn teal small"
+                      onClick={() => lan.joinRoom(roomCodeInput, lanName)}
+                    >
+                      Join
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        </main>
 
-          {showRules && <RulesModal onClose={() => setShowRules(false)} />}
-        </div>
+        {/* Bottom Footer */}
+        <footer className="arnak-setup-footer">
+          <div style={{ fontSize: 12, color: 'rgba(240, 224, 192, 0.72)' }}>
+            Board Game Hub • Lost Ruins of Arnak Digital Tabletop
+          </div>
+          <button type="button" className="arnak-btn small ghost" onClick={onBackHome}>
+            <ArrowLeft size={14} /> Back to Hub
+          </button>
+        </footer>
+
+        {showRules && <RulesModal onClose={() => setShowRules(false)} />}
       </div>
     );
   }
 
-  // === ACTIVE GAMEPLAY VIEW ===
-  const viewedPlayer =
-    gameState.players[viewedPlayerIdx] ?? gameState.players[0];
-  const isViewingSelf =
-    !lan.roomId
-      ? !viewedPlayer.isAi && viewedPlayerIdx === activeIdx
-      : myPlayerIdx === viewedPlayerIdx;
+  // === ACTIVE GAMEPLAY VIEW (Steam ss_0 & ss_1 Full-Viewport Table) ===
+  const viewedPlayer = gameState.players[viewedPlayerIdx] ?? gameState.players[0];
 
-  // Hide other players' private hands in LAN or AI games; in local hot-seat show active human's hand
   const canSeeHand = lan.roomId
     ? myPlayerIdx === viewedPlayerIdx
     : !viewedPlayer.isAi && viewedPlayerIdx === activeIdx;
 
+  // Separate opponent HUD cards (top-left stack) from expanded viewed player card (bottom-left)
+  const opponentIndices = gameState.players
+    .map((_, idx) => idx)
+    .filter((idx) => idx !== viewedPlayerIdx);
+
+  // Build centered Steam status banner text
+  const statusBannerText = gameState.gameOver
+    ? 'EXPEDITION COMPLETE'
+    : gameState.rivalTurn
+    ? 'RIVAL EXPEDITION IS TAKING A TURN...'
+    : gameState.pending && canAct
+    ? pendingSummary(gameState.pending)
+    : !canAct
+    ? `${activePlayer!.name} IS PLANNING THEIR MOVE...`
+    : gameState.turn.mainDone
+    ? 'PLAY ANY FREE ACTIONS OR END YOUR TURN.'
+    : 'TAKE 1 MAIN ACTION, FREE ACTIONS, OR PASS.';
+
+  // Focus overlay helper props
+  const focusHandUid = focusTarget?.kind === 'handCard' ? focusTarget.uid : null;
+  const focusHandPlayErr =
+    focusHandUid && canAct ? canPlayCard(gameState, activeIdx, focusHandUid, false) : 'Not your turn';
+  const focusHandAltErr =
+    focusHandUid && canAct ? canPlayCard(gameState, activeIdx, focusHandUid, true) : 'Unavailable';
+
+  const focusSiteIdx = focusTarget?.kind === 'site' ? focusTarget.site : null;
+  const focusSiteDigSpaces =
+    focusSiteIdx !== null
+      ? (boardTargets.spaces ?? []).filter((s) => s.site === focusSiteIdx).map((s) => s.space)
+      : [];
+  const focusSiteCanDiscover =
+    focusSiteIdx !== null && (boardTargets.discover ?? []).includes(focusSiteIdx);
+  const focusSiteCanOvercome =
+    focusSiteIdx !== null && (boardTargets.guardians ?? []).includes(focusSiteIdx);
+
   return (
     <div className="arnak-shell arnak-game">
+      {/* Lush Atmospheric Painted Island Valley Backdrop */}
+      <div className="arnak-world-bg">
+        <IslandVistaBg />
+      </div>
+
       {toast && <div className="arnak-toast">{toast}</div>}
 
-      {/* Top Bar */}
+      {/* Slim Obsidian Top Status Bar (ss_0 & ss_1) */}
       <header className="arnak-topbar">
-        <strong className="arnak-title" style={{ fontSize: 17, color: '#ffe8b0' }}>
-          Lost Ruins of Arnak
-        </strong>
-
-        <div style={{ display: 'flex', gap: 5, alignItems: 'center' }} title="5 Rounds">
-          {ROMAN.map((lbl, idx) => {
-            const rNum = idx + 1;
-            const cls = rNum === gameState.round ? 'current' : rNum < gameState.round ? 'done' : '';
-            return (
-              <span key={lbl} className={`arnak-round-pill ${cls}`}>
-                {lbl}
-              </span>
-            );
-          })}
-        </div>
-
-        <div style={{ flex: 1, fontSize: 13.5, fontWeight: 700, color: '#f6dc9c' }}>
-          {gameState.gameOver ? (
-            'Expedition Complete!'
-          ) : gameState.rivalTurn ? (
-            'Rival Expedition is taking a turn...'
-          ) : (
-            <>
-              <span
-                className="arnak-dot"
-                style={{
-                  background: PLAYER_COLOR_HEX[activePlayer!.color],
-                  display: 'inline-block',
-                  verticalAlign: '-2px',
-                  marginRight: 6,
-                }}
-              />
-              {activePlayer!.name}'s Turn{' '}
-              <span style={{ opacity: 0.8, fontWeight: 500 }}>
-                ({gameState.turn.mainDone ? 'Main action done — play ⚡ free actions or End Turn' : '1 Main Action + ⚡ Free Actions'})
-              </span>
-            </>
+        <div className="arnak-topbar-left">
+          <button
+            type="button"
+            className={`arnak-icon-btn ${openDrawer === 'journal' ? 'active' : ''}`}
+            onClick={() => setOpenDrawer((d) => (d === 'journal' ? null : 'journal'))}
+            title="Expedition Journal"
+          >
+            <MessageSquareText size={16} />
+            <span className="arnak-icon-badge">{gameState.log.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`arnak-icon-btn ${openDrawer === 'piles' ? 'active' : ''}`}
+            onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
+            title="Decks, Play Area & Exiled Cards"
+          >
+            <Layers size={16} />
+          </button>
+          {gameState.turn.pool.length > 0 && (
+            <div className="arnak-turn-pool" title="Available travel tokens for this turn">
+              <span>Travel:</span>
+              {gameState.turn.pool.map((ic, i) => (
+                <TravelChip key={i} icon={ic} />
+              ))}
+            </div>
           )}
         </div>
 
-        {gameState.turn.pool.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ fontSize: 11.5, opacity: 0.8 }}>Turn Travel:</span>
-            {gameState.turn.pool.map((ic, i) => (
-              <TravelChip key={i} icon={ic} />
-            ))}
-          </div>
-        )}
+        <div className={`arnak-status-banner ${gameState.pending && canAct ? 'urgent' : ''}`}>
+          <span className="arnak-banner-glyph">⬦───</span>
+          <span>{statusBannerText}</span>
+          <span className="arnak-banner-glyph">───⬦</span>
+        </div>
 
-        <GameMenu
-          theme="temple"
-          lan={
-            lan.roomId
-              ? {
-                  roomId: lan.roomId,
-                  connected: lan.connected,
-                  clientsCount: lan.clientsCount,
-                }
-              : null
-          }
-          seed={gameState.seed}
-          actions={[
-            {
-              id: 'guide',
-              label: 'Quick Guide & Rules',
-              icon: <HelpCircle size={15} />,
-              onClick: () => setShowRules(true),
-            },
-            {
-              id: 'rulebook',
-              label: 'Official Rulebook PDF',
-              icon: <BookOpen size={15} />,
-              href: RULEBOOK_URL,
-            },
-          ]}
-          onNewGame={handleExitToSetup}
-          newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
-          onBackHome={onBackHome}
-        />
+        <div className="arnak-topbar-right">
+          <button
+            type="button"
+            className="arnak-icon-btn"
+            onClick={() => setShowRules(true)}
+            title="Quick Guide & Rules"
+          >
+            <BookOpen size={16} />
+          </button>
+
+          <GameMenu
+            theme="temple"
+            lan={
+              lan.roomId
+                ? {
+                    roomId: lan.roomId,
+                    connected: lan.connected,
+                    clientsCount: lan.clientsCount,
+                  }
+                : null
+            }
+            seed={gameState.seed}
+            actions={[
+              {
+                id: 'guide',
+                label: 'Quick Guide & Rules',
+                icon: <HelpCircle size={15} />,
+                onClick: () => setShowRules(true),
+              },
+              {
+                id: 'rulebook',
+                label: 'Official Rulebook PDF',
+                icon: <BookOpen size={15} />,
+                href: RULEBOOK_URL,
+              },
+            ]}
+            onNewGame={handleExitToSetup}
+            newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
+            onBackHome={onBackHome}
+          />
+        </div>
       </header>
 
-      {/* Main Table Workspace */}
-      <main className="arnak-main">
-        <div className="arnak-board-col">
+      {/* Main 3-Column Steam Tabletop Workspace */}
+      <div className="arnak-table">
+        {/* LEFT COLUMN: Opponents Stack (Top) + Expanded Active/Viewed Player Camp (Bottom) */}
+        <aside className="arnak-left-hud">
+          <div className="arnak-opponents-stack">
+            {opponentIndices.map((idx) => (
+              <PlayerHudCard
+                key={gameState.players[idx].id}
+                state={gameState}
+                player={gameState.players[idx]}
+                playerIdx={idx}
+                isActive={idx === activeIdx && !gameState.rivalTurn}
+                isViewing={false}
+                expanded={false}
+                interactive={false}
+                onSelect={() => setViewedPlayerIdx(idx)}
+                onAction={dispatchAction}
+                onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+              />
+            ))}
+            {gameState.rival && (
+              <RivalHudCard
+                state={gameState}
+                onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+              />
+            )}
+          </div>
+
+          <PlayerHudCard
+            state={gameState}
+            player={viewedPlayer}
+            playerIdx={viewedPlayerIdx}
+            isActive={viewedPlayerIdx === activeIdx && !gameState.rivalTurn}
+            isViewing={true}
+            expanded={true}
+            interactive={canAct && viewedPlayerIdx === activeIdx}
+            onSelect={() => setViewedPlayerIdx(viewedPlayerIdx)}
+            onAction={dispatchAction}
+            onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+          />
+        </aside>
+
+        {/* CENTER COLUMN: Market Row + Floating Island Sites + Bottom Fanned Hand */}
+        <main className="arnak-center-col">
+          <ArnakMarketRow state={gameState} targets={boardTargets} handlers={boardHandlers} />
+
           <ArnakBoard
             state={gameState}
             targets={boardTargets}
             handlers={boardHandlers}
             freshSite={freshSite}
           />
-        </div>
 
-        <aside className="arnak-side">
-          {lan.roomId && lan.error && (
-            <div className="room-action-error">{lan.error}</div>
-          )}
-
-          {needsSeatClaim && (
-            <div className="arnak-panel arnak-decision">
-              <h3>Claim Your Expedition Seat</h3>
-              <p style={{ margin: '0 0 8px', fontSize: 12.5 }}>
-                Select which explorer you control in room <strong>{lan.roomId}</strong>:
-              </p>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {gameState.players.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="arnak-btn primary"
-                    onClick={() => lan.claimSeat(p.id, true)}
-                  >
-                    <span className="arnak-dot" style={{ background: PLAYER_COLOR_HEX[p.color] }} /> {p.name}
-                  </button>
-                ))}
-              </div>
+          {/* Bottom Fanned Hand Dock (ss_1!) */}
+          <div className="arnak-hand-dock">
+            {/* Draw Deck Stack */}
+            <div
+              className="arnak-pile-stack"
+              onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
+              title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} cards)`}
+            >
+              {viewedPlayer.deck.length > 0 && (
+                <img src={CARD_BACK_URL} alt="Draw deck" draggable={false} />
+              )}
+              <span className="arnak-pile-label">Deck {viewedPlayer.deck.length}</span>
             </div>
-          )}
 
-          {canAct && gameState.pending && activePlayer && (
-            <PendingDecisionPanel
-              state={gameState}
-              player={activePlayer}
-              onAnswer={handleAnswer}
-              onOpenPayModal={(icons: TravelIcon[]) =>
-                openTravelModal(
-                  { title: 'Pay Assistant Travel Cost', cost: icons, discount: [] },
-                  (pay) => handleAnswer({ kind: 'pay', pay })
-                )
-              }
-              onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
-            />
-          )}
-
-          {/* Players Overview */}
-          <div className="arnak-dark-panel" style={{ padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div className="arnak-section-title">Expeditions</div>
-            {gameState.players.map((p, idx) => {
-              const sc = scorePlayer(p);
-              const archAvail = availableArchaeologists(gameState, idx);
-              return (
-                <div
-                  key={p.id}
-                  className={`arnak-player-chip ${idx === activeIdx && !gameState.rivalTurn ? 'active' : ''} ${idx === viewedPlayerIdx ? 'viewing' : ''}`}
-                  onClick={() => setViewedPlayerIdx(idx)}
-                >
-                  <span className="arnak-dot" style={{ background: PLAYER_COLOR_HEX[p.color] }} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 800 }}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
-                      {idx === gameState.startPlayer && !gameState.rival && (
-                        <img src={FIRST_PLAYER_URL} alt="Start player" title="Starting player" style={{ width: 15, height: 15 }} />
-                      )}
-                      {p.passed && (
-                        <span style={{ fontSize: 10.5, padding: '1px 5px', borderRadius: 5, background: 'rgba(255,255,255,0.14)' }}>
-                          PASSED
-                        </span>
-                      )}
-                    </div>
-                    <ResourceRow p={p} />
-                  </div>
-                  <div style={{ textAlign: 'right', fontSize: 11.5, lineHeight: 1.35 }}>
-                    <div style={{ fontWeight: 800, color: '#ffe8b0' }}>{sc.total} VP</div>
-                    <div style={{ opacity: 0.8 }}>🤠 {archAvail}/2 • 🃏 {p.hand.length}</div>
-                  </div>
+            {/* Fanned Hand Cards (shared hub CardHandFan) */}
+            {canSeeHand ? (
+              <CardHandFan
+                className="arnak-hand-fan"
+                items={viewedPlayer.hand}
+                getKey={(c) => c.uid}
+                maxStepDeg={3.6}
+                arcDepth={2.2}
+                overlapPx={viewedPlayer.hand.length > 6 ? -14 : -10}
+                isSelected={(c) => focusTarget?.kind === 'handCard' && focusTarget.uid === c.uid}
+                isPlayable={(c) => {
+                  const def = cardDef(c.id);
+                  const playErr = canAct
+                    ? canPlayCard(gameState, activeIdx, c.uid, false)
+                    : 'Not your turn';
+                  return !playErr || Boolean(def.passAlt);
+                }}
+                isDim={(c) => {
+                  const def = cardDef(c.id);
+                  const playErr = canAct
+                    ? canPlayCard(gameState, activeIdx, c.uid, false)
+                    : 'Not your turn';
+                  return Boolean(playErr && !def.passAlt);
+                }}
+                getCardClassName={(c) => {
+                  const def = cardDef(c.id);
+                  const playErr = canAct
+                    ? canPlayCard(gameState, activeIdx, c.uid, false)
+                    : 'Not your turn';
+                  const isPlayable = !playErr || Boolean(def.passAlt);
+                  return `arnak-fan-card ${isPlayable ? 'playable' : ''}`;
+                }}
+                empty={<div className="arnak-hand-hidden">No cards remaining in hand.</div>}
+                renderItem={(c) => {
+                  const def = cardDef(c.id);
+                  return (
+                    <button
+                      type="button"
+                      className="arnak-fan-card-btn"
+                      onMouseEnter={() =>
+                        setHovered({
+                          img: cardImageUrl(c.id, viewedPlayer.color),
+                          caption: `${def.name} — ${def.text}`,
+                        })
+                      }
+                      onMouseLeave={() => setHovered(null)}
+                      onClick={() => {
+                        if (gameState.pending) return;
+                        setFocusTarget({ kind: 'handCard', uid: c.uid });
+                      }}
+                    >
+                      <img
+                        src={cardImageUrl(c.id, viewedPlayer.color)}
+                        alt={def.name}
+                        draggable={false}
+                      />
+                    </button>
+                  );
+                }}
+              />
+            ) : (
+              <div className="arnak-hand-fan">
+                <div className="arnak-hand-hidden">
+                  {viewedPlayer.name}'s hand ({viewedPlayer.hand.length} cards hidden)
                 </div>
-              );
-            })}
-          </div>
+              </div>
+            )}
 
-          {gameState.rival && (
-            <RivalPanel
-              state={gameState}
-              onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
-            />
-          )}
+            {/* Played Cards Stack */}
+            <div
+              className="arnak-pile-stack"
+              onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
+              title={`Played this round (${viewedPlayer.play.length} cards) — click to inspect`}
+            >
+              {viewedPlayer.play.length > 0 ? (
+                <img
+                  src={cardImageUrl(
+                    viewedPlayer.play[viewedPlayer.play.length - 1].id,
+                    viewedPlayer.color
+                  )}
+                  alt="Played cards"
+                  draggable={false}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 10,
+                    opacity: 0.45,
+                  }}
+                >
+                  Played
+                </div>
+              )}
+              <span className="arnak-pile-label">Play {viewedPlayer.play.length}</span>
+            </div>
+          </div>
+        </main>
+
+        {/* RIGHT COLUMN: Bird Temple Research Track + Assistants Dock + END TURN */}
+        <aside className="arnak-right-col">
+          <ArnakResearchTrack state={gameState} targets={boardTargets} handlers={boardHandlers} />
 
           <SupplyAssistantsBox
             state={gameState}
+            canPick={canAct && gameState.pending?.type === 'pickAssistant'}
+            onPick={(idx) => handleAnswer({ kind: 'assistant', index: idx })}
             onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
           />
 
-          {/* Card / Tile Inspector */}
-          {hovered && (
-            <div className="arnak-dark-panel arnak-inspector" style={{ padding: 10 }}>
-              <img src={hovered.img} alt={hovered.caption || 'Preview'} style={{ maxHeight: 270, width: 'auto', margin: '0 auto', display: 'block' }} />
-              {hovered.caption && (
-                <div style={{ fontSize: 12, marginTop: 6, textAlign: 'center', color: '#f3ead7' }}>
-                  {hovered.caption}
-                </div>
-              )}
-            </div>
-          )}
+          <div className="arnak-controls-bar">
+            <button
+              type="button"
+              className="arnak-round-btn"
+              onClick={() => setShowRules(true)}
+              title="Quick Rules Reference"
+            >
+              <HelpCircle size={17} />
+            </button>
 
-          {/* Expedition Log */}
-          <div className="arnak-dark-panel" style={{ padding: '8px 10px' }}>
-            <div className="arnak-section-title">Expedition Journal</div>
-            <div className="arnak-log">
-              {[...gameState.log].reverse().slice(0, 30).map((entry) => (
-                <div key={entry.n}>
-                  {entry.player !== null && entry.player >= 0 && (
-                    <span
-                      className="arnak-dot"
-                      style={{
-                        background: PLAYER_COLOR_HEX[gameState.players[entry.player].color],
-                        width: 8,
-                        height: 8,
-                        display: 'inline-block',
-                        marginRight: 5,
-                      }}
-                    />
-                  )}
-                  {entry.text}
-                </div>
+            {gameState.gameOver ? (
+              <button
+                type="button"
+                className="arnak-btn emerald arnak-endturn-btn"
+                onClick={handleExitToSetup}
+              >
+                <RotateCcw size={15} /> New Match
+              </button>
+            ) : canAct && !gameState.pending ? (
+              gameState.turn.mainDone ? (
+                <button
+                  type="button"
+                  className="arnak-btn emerald arnak-endturn-btn"
+                  onClick={() => dispatchAction({ t: 'endTurn' })}
+                >
+                  End Turn
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="arnak-btn primary arnak-endturn-btn"
+                  onClick={() => dispatchAction({ t: 'pass' })}
+                >
+                  Pass Round {ROMAN[gameState.round - 1]}
+                </button>
+              )
+            ) : (
+              <button type="button" className="arnak-btn emerald arnak-endturn-btn" disabled>
+                {gameState.pending ? 'Resolve Action' : 'Waiting...'}
+              </button>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      {/* Seat Claim Modal (LAN mid-match join) */}
+      {needsSeatClaim && (
+        <div className="arnak-modal-backdrop">
+          <div className="arnak-modal arnak-folio" style={{ maxWidth: 480 }}>
+            <h2 className="arnak-title" style={{ color: '#ffe6a8', margin: '0 0 8px' }}>
+              Claim Your Expedition Seat
+            </h2>
+            <p style={{ margin: '0 0 14px', fontSize: 13.5, color: '#e6d3b1' }}>
+              Select which explorer you control in room <strong>{lan.roomId}</strong>:
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {gameState.players.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="arnak-btn primary"
+                  onClick={() => lan.claimSeat(p.id, true)}
+                >
+                  <span className="arnak-dot" style={{ background: PLAYER_COLOR_HEX[p.color] }} />{' '}
+                  {p.name}
+                </button>
               ))}
             </div>
           </div>
-        </aside>
-      </main>
-
-      {/* Bottom Player Camp, Hand & Controls Tray */}
-      <footer className="arnak-tray">
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-            <span style={{ fontSize: 12, fontWeight: 800, color: '#e8c170' }}>
-              {viewedPlayer.name}'s Camp {isViewingSelf ? '(You)' : ''}
-            </span>
-            <ResourceRow p={viewedPlayer} />
-          </div>
-          <PlayerBoard
-            state={gameState}
-            p={viewedPlayer}
-            interactive={canAct && viewedPlayerIdx === activeIdx}
-            onAction={dispatchAction}
-            onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
-          />
         </div>
+      )}
 
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-            <span style={{ fontWeight: 800, color: '#e8c170' }}>
-              {canSeeHand ? `Hand (${viewedPlayer.hand.length})` : `${viewedPlayer.name}'s Hand (${viewedPlayer.hand.length} cards hidden)`}
-            </span>
-            {viewedPlayer.play.length > 0 && (
-              <span style={{ opacity: 0.8 }}>Play Area ({viewedPlayer.play.length})</span>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: 14, alignItems: 'flex-end', overflowX: 'auto' }}>
-            <div className="arnak-hand">
-              {canSeeHand ? (
-                viewedPlayer.hand.map((c) => {
-                  const def = cardDef(c.id);
-                  const isSel = selectedCardUid === c.uid;
-                  const playErr = canAct ? canPlayCard(gameState, activeIdx, c.uid, false) : 'Not your turn';
-                  const altErr = def.passAlt && canAct ? canPlayCard(gameState, activeIdx, c.uid, true) : 'Unavailable';
-                  return (
-                    <div
-                      key={c.uid}
-                      className={`arnak-hand-card ${isSel ? 'selected' : ''} ${playErr && !def.passAlt ? 'dim' : ''}`}
-                      onMouseEnter={() => setHovered({ img: cardImageUrl(c.id, viewedPlayer.color), caption: `${def.name} — ${def.text}` })}
-                      onMouseLeave={() => setHovered(null)}
-                      onClick={() => {
-                        if (!canAct || gameState.pending) return;
-                        if (def.kind === 'fear') {
-                          showToast('Fear has no effect — click a site space on the board to spend it for 🥾 Boot travel.');
-                          return;
-                        }
-                        if (!def.passAlt && !playErr) {
-                          dispatchAction({ t: 'playCard', uid: c.uid });
-                        } else {
-                          setSelectedCardUid(isSel ? null : c.uid);
-                        }
-                      }}
-                    >
-                      <img src={cardImageUrl(c.id, viewedPlayer.color)} alt={def.name} draggable={false} />
-                      {isSel && canAct && !gameState.pending && (
-                        <div className="arnak-card-menu arnak-panel" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            className="arnak-btn small primary"
-                            disabled={Boolean(playErr)}
-                            onClick={() => dispatchAction({ t: 'playCard', uid: c.uid })}
-                          >
-                            Play {def.free ? '(⚡ Free)' : def.kind === 'artifact' ? '(1 Tablet)' : '(Main)'}
-                          </button>
-                          {def.passAlt && (
-                            <button
-                              type="button"
-                              className="arnak-btn small teal"
-                              disabled={Boolean(altErr)}
-                              onClick={() => dispatchAction({ t: 'playCard', uid: c.uid, alt: true })}
-                            >
-                              Pass &amp; Gain Bonus
-                            </button>
-                          )}
-                          {playErr && <span style={{ fontSize: 10.5, color: '#991b1b' }}>{playErr}</span>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              ) : (
-                <div style={{ fontSize: 12.5, opacity: 0.7, padding: '24px 8px' }}>
-                  Cards in {viewedPlayer.name}'s hand are private.
-                </div>
-              )}
-              {canSeeHand && viewedPlayer.hand.length === 0 && (
-                <div style={{ fontSize: 12.5, opacity: 0.65, padding: '24px 8px' }}>
-                  No cards remaining in hand.
-                </div>
-              )}
-            </div>
+      {/* Pending Decision Banner / Folio Dialog */}
+      {canAct && gameState.pending && activePlayer && (
+        <PendingDecisionPanel
+          state={gameState}
+          player={activePlayer}
+          onAnswer={handleAnswer}
+          onOpenPayModal={(icons: TravelIcon[]) =>
+            openTravelModal(
+              { title: 'Pay Assistant Travel Cost', ctaLabel: 'Pay Travel', cost: icons, discount: [] },
+              (pay) => handleAnswer({ kind: 'pay', pay })
+            )
+          }
+          onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+        />
+      )}
 
-            {viewedPlayer.play.length > 0 && (
-              <div className="arnak-play-area" title="Played this round">
-                {viewedPlayer.play.map((c) => (
-                  <div
-                    key={c.uid}
-                    className="arnak-hand-card"
-                    onMouseEnter={() => setHovered({ img: cardImageUrl(c.id, viewedPlayer.color), caption: `In play: ${cardDef(c.id).name}` })}
-                    onMouseLeave={() => setHovered(null)}
-                  >
-                    <img src={cardImageUrl(c.id, viewedPlayer.color)} alt={cardDef(c.id).name} draggable={false} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+      {/* Slide-out Drawers */}
+      {openDrawer === 'journal' && (
+        <JournalDrawer state={gameState} onClose={() => setOpenDrawer(null)} />
+      )}
+      {openDrawer === 'piles' && (
+        <PilesDrawer
+          state={gameState}
+          player={viewedPlayer}
+          onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+          onClose={() => setOpenDrawer(null)}
+        />
+      )}
+
+      {/* Floating Card / Tile Hover Inspector */}
+      {hovered && !focusTarget && !payModal && (
+        <div className="arnak-hover-preview">
+          <img src={hovered.img} alt={hovered.caption || 'Preview'} />
+          {hovered.caption && <p>{hovered.caption}</p>}
         </div>
+      )}
 
-        {/* Turn Action Controls */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 150 }}>
-          {canAct && !gameState.pending && (
-            <>
-              {gameState.turn.mainDone ? (
-                <button
-                  type="button"
-                  className="arnak-btn primary"
-                  onClick={() => dispatchAction({ t: 'endTurn' })}
-                >
-                  End Turn →
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="arnak-btn"
-                  onClick={() => dispatchAction({ t: 'pass' })}
-                >
-                  Pass for Round {ROMAN[gameState.round - 1]}
-                </button>
-              )}
-            </>
-          )}
-          {gameState.gameOver && (
-            <button
-              type="button"
-              className="arnak-btn primary"
-              onClick={handleExitToSetup}
-            >
-              <RotateCcw size={14} /> New Match
-            </button>
-          )}
-        </div>
-      </footer>
+      {/* Steam Celestial Focus Action Overlay (ss_3 & ss_4) */}
+      {focusTarget && activePlayer && !payModal && (
+        <FocusActionOverlay
+          state={gameState}
+          player={viewedPlayer}
+          playerIdx={viewedPlayerIdx}
+          canAct={canAct && viewedPlayerIdx === activeIdx}
+          target={focusTarget}
+          canPlayErr={focusHandPlayErr}
+          canPassAltErr={focusHandAltErr}
+          canBuySlot={
+            focusTarget.kind === 'marketCard' &&
+            (boardTargets.rowSlots ?? []).includes(focusTarget.slot)
+          }
+          onPlayCard={(uid, alt) => dispatchAction({ t: 'playCard', uid, alt })}
+          onBuySlot={(slot) => boardHandlers.onRowSlot?.(slot)}
+          onDigSite={triggerDigSpace}
+          onDiscoverSite={triggerDiscoverSite}
+          onOvercomeGuardian={triggerOvercomeGuardian}
+          canDigSpaces={focusSiteDigSpaces}
+          canDiscover={focusSiteCanDiscover}
+          canOvercome={focusSiteCanOvercome}
+          onClose={() => setFocusTarget(null)}
+        />
+      )}
 
+      {/* Travel Payment Celestial Focus Overlay (ss_4) */}
       {payModal && activePlayer && (
         <PaymentModal
           state={gameState}

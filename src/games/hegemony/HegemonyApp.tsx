@@ -13,6 +13,7 @@ import {
   HeartPulse,
   HelpCircle,
   Landmark,
+  Layers,
   Link2,
   Map as MapIcon,
   Play,
@@ -27,6 +28,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import {
   ActiveRoomSummary,
@@ -75,6 +77,7 @@ import {
 } from './engine';
 import type {
   CompanyInstance,
+  HegemonyCard,
   HegemonyState,
   Industry,
   MarketGoodType,
@@ -95,6 +98,62 @@ const ROLES_FOR_COUNT: Record<2 | 3 | 4, RoleId[]> = {
 
 const ALL_INDUSTRIES: Industry[] = ['agriculture', 'luxury', 'healthcare', 'education', 'media'];
 const MARKET_GOODS: MarketGoodType[] = ['food', 'luxury', 'health', 'education'];
+
+function getCardEffectBadges(card: HegemonyCard): string[] {
+  const badges: string[] = [];
+  for (const eff of card.effects) {
+    switch (eff.kind) {
+      case 'gain_money':
+        badges.push(`+${eff.amount ?? 0}₻`);
+        break;
+      case 'tax_subsidy':
+        badges.push(`+${eff.amount ?? 0}₻ Cap`);
+        break;
+      case 'gain_influence':
+        badges.push(`+${eff.amount ?? 1}🟣`);
+        break;
+      case 'gain_vp':
+        badges.push(`+${eff.amount ?? 1} VP`);
+        break;
+      case 'gain_good': {
+        const g = eff.good ?? 'food';
+        badges.push(`+${eff.amount ?? 1} ${GOOD_META[g].short}`);
+        break;
+      }
+      case 'gain_prosperity':
+        badges.push(`+${eff.amount ?? 1} Prosp`);
+        break;
+      case 'gain_legitimacy':
+        badges.push(
+          eff.targetRole && eff.targetRole !== 'state'
+            ? `+${eff.amount ?? 1} ${ROLE_META[eff.targetRole].shortName}`
+            : `+${eff.amount ?? 1} All Legit`
+        );
+        break;
+      case 'add_voting_cubes':
+        badges.push(`+${eff.amount ?? 3} Cubes`);
+        break;
+      case 'spawn_worker':
+        badges.push(`+${eff.amount ?? 1} Worker`);
+        break;
+      case 'install_machinery':
+        badges.push('Machinery');
+        break;
+      case 'build_coop_farm':
+        badges.push('Co-op Farm');
+        break;
+      case 'strike_wave':
+        badges.push('Strike');
+        break;
+      case 'public_investment':
+        badges.push(`+${eff.amount ?? 3} Public`);
+        break;
+      default:
+        break;
+    }
+  }
+  return badges;
+}
 
 export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [gameState, setGameState] = useState<HegemonyState | null>(null);
@@ -133,6 +192,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [guideTab, setGuideTab] = useState<'rules' | RoleId>('rules');
   const [zoomAsset, setZoomAsset] = useState<{ title: string; url: string } | null>(null);
   const [showLog, setShowLog] = useState(false);
+  const [pileModal, setPileModal] = useState<'deck' | 'discard' | null>(null);
 
   const lan = useLanRoom<HegemonyState>({
     gameType: GAME_ID,
@@ -276,6 +336,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     setGameState(null);
     setSelectedCardId(null);
     setSelectedWorkerId(null);
+    setPileModal(null);
   };
 
   // ============================================================================
@@ -705,6 +766,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     !gameState.activeElection &&
     !activePlayer.isAi &&
     (!lan.roomId || myLanRole === activeRole);
+
+  const humanRoles = gameState.turnOrder.filter((r) => !gameState.players[r].isAi);
+  const viewedRole: RoleId = myLanRole ?? (humanRoles.length === 1 ? humanRoles[0] : activeRole);
+  const viewedPlayer = gameState.players[viewedRole];
+  const viewedRoleMeta = ROLE_META[viewedRole];
 
   const selectedCard = activePlayer.hand.find((c) => c.id === selectedCardId) ?? activePlayer.hand[0] ?? null;
   const taxMultiplier = computeTaxMultiplier(gameState.policies);
@@ -1659,7 +1725,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             <div className="heg-panel" style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 9 }}>
               <div className="heg-section-title">
                 <span style={{ color: activeRoleMeta.accent }}>
-                  {activePlayer.name.toUpperCase()} — HAND ({activePlayer.hand.length})
+                  {activePlayer.name.toUpperCase()} — ACTIONS
                 </span>
                 <span style={{ fontSize: 10, color: '#94a3b8' }}>
                   Bills: {activePlayer.billMarkers}/3
@@ -1674,28 +1740,23 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 </div>
               ) : (
                 <>
-                  {/* Hand of Action Cards */}
-                  <div className="heg-hand-grid">
-                    {activePlayer.hand.map((card) => {
-                      const isSel = selectedCard?.id === card.id;
-                      return (
-                        <button
-                          key={card.id}
-                          type="button"
-                          className={`heg-card${isSel ? ' is-selected' : ''}`}
-                          onClick={() => setSelectedCardId(card.id)}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                            <strong style={{ fontSize: 12.5, color: isSel ? '#fde68a' : '#f8fafc' }}>{card.title}</strong>
-                            <span style={{ fontSize: 9.5, color: '#94a3b8', fontWeight: 700 }}>{card.subtitle}</span>
-                          </div>
-                          <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3, lineHeight: 1.35 }}>
-                            {card.effectText}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {/* Selected Action Card Summary (selected from bottom fanned hand) */}
+                  {selectedCard && (
+                    <div className="heg-selected-summary">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ fontSize: 12.5, color: '#fef08a' }}>{selectedCard.title}</strong>
+                        <span style={{ fontSize: 9.5, color: activeRoleMeta.accent, fontWeight: 800, textTransform: 'uppercase' }}>
+                          {selectedCard.subtitle}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11, color: '#dbe7f4', marginTop: 3, lineHeight: 1.35 }}>
+                        {selectedCard.effectText}
+                      </div>
+                      <div style={{ fontSize: 9.5, color: '#94a3b8', marginTop: 4 }}>
+                        Selected from hand fan below · Play effect or discard for a Basic Action
+                      </div>
+                    </div>
+                  )}
 
                   {/* Primary Action: Play Selected Card Effect */}
                   {selectedCard && (
@@ -2058,6 +2119,200 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           )}
         </div>
       </div>
+
+      {/* BOTTOM TACTILE FANNED ACTION CARD HAND DOCK */}
+      {gameState.phase !== 'game_over' && (() => {
+        const hand = viewedPlayer.hand;
+        const topDiscard = viewedPlayer.discard[viewedPlayer.discard.length - 1] ?? null;
+        const statusText = canControlActive
+          ? 'Your Turn · Select a card to Play or Discard'
+          : gameState.phase !== 'action'
+          ? `${gameState.phase.toUpperCase()} Phase · Hover cards to inspect`
+          : activePlayer.isAi
+          ? `${activePlayer.name} thinking…`
+          : `Waiting for ${activePlayer.name}…`;
+
+        return (
+          <section className="heg-hand-dock-wrap" data-role={viewedRole} aria-label="Action Card Hand">
+            <div className="heg-hand-dock-tray">
+              <div className="heg-hand-dock-header">
+                <div className="heg-hand-dock-ident">
+                  <span className="heg-hand-role-dot" />
+                  <strong style={{ fontSize: 11.5, letterSpacing: '0.07em', textTransform: 'uppercase', color: viewedRoleMeta.accent }}>
+                    {viewedPlayer.name} — Hand ({hand.length})
+                  </strong>
+                  <span className={`heg-hand-dock-status${canControlActive ? ' is-turn' : ''}`}>
+                    {statusText}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#94a3b8' }}>
+                    Bills: <strong style={{ color: '#e2e8f0' }}>{viewedPlayer.billMarkers}/3</strong>
+                  </span>
+                  {canControlActive && selectedCard && (
+                    <button
+                      type="button"
+                      className="heg-btn heg-btn-gold"
+                      style={{ padding: '4px 10px', fontSize: 11 }}
+                      onClick={() =>
+                        mutateShared((s) => playActionCardEffect(s, activeRole, selectedCard.id))
+                      }
+                    >
+                      <Sparkles size={12} /> Play: {selectedCard.title}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="heg-hand-dock">
+                {/* Left Flanking Pile: Class Draw Deck */}
+                <button
+                  type="button"
+                  className={`heg-pile-stack${viewedPlayer.deck.length > 0 ? ' has-depth' : ''}`}
+                  onClick={() => setPileModal('deck')}
+                  title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} cards)`}
+                >
+                  <div className="heg-pile-crest">
+                    <Layers size={18} color={viewedRoleMeta.accent} />
+                    <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: '0.08em', textTransform: 'uppercase', color: viewedRoleMeta.accent }}>
+                      {viewedRoleMeta.shortName}
+                    </span>
+                    <span style={{ fontSize: 8.5, color: '#94a3b8', fontWeight: 700 }}>
+                      {viewedPlayer.deck.length > 0 ? 'Action Deck' : 'Reshuffles'}
+                    </span>
+                  </div>
+                  <span className="heg-pile-label">Deck {viewedPlayer.deck.length}</span>
+                </button>
+
+                {/* Center: Tactile Symmetrical Fanned Hand */}
+                <CardHandFan
+                  className="heg-hand-fan"
+                  items={hand}
+                  getKey={(card) => card.id}
+                  isSelected={(card) => canControlActive && selectedCard?.id === card.id}
+                  isPlayable={() => canControlActive}
+                  isDim={() => !canControlActive}
+                  empty={<div className="heg-hand-empty">No action cards remaining in hand this round.</div>}
+                  renderItem={(card, idx) => {
+                    const isPlayable = canControlActive;
+                    const isSel = canControlActive && selectedCard?.id === card.id;
+                    const badges = getCardEffectBadges(card);
+                    return (
+                      <button
+                        type="button"
+                        data-role={card.role}
+                        className={`heg-fan-card ${isPlayable ? 'is-playable' : 'is-dim'}${isSel ? ' is-selected' : ''}`}
+                        aria-pressed={isSel}
+                        onClick={() => {
+                          if (isPlayable) setSelectedCardId(card.id);
+                        }}
+                        title={`${card.title} — ${card.effectText}`}
+                      >
+                        <div className="heg-fan-card-band">
+                          <span>{ROLE_META[card.role].shortName}</span>
+                          {isSel ? (
+                            <span className="heg-fan-card-selected-pill">ACTIVE</span>
+                          ) : (
+                            <span style={{ opacity: 0.72 }}>#{idx + 1}</span>
+                          )}
+                        </div>
+                        <div className="heg-fan-card-content">
+                          <div className="heg-fan-card-title">{card.title}</div>
+                          <div className="heg-fan-card-sub">{card.subtitle}</div>
+                          <div className="heg-fan-card-body">{card.effectText}</div>
+                          {badges.length > 0 && (
+                            <div className="heg-fan-card-chips">
+                              {badges.map((b, bi) => (
+                                <span key={bi} className="heg-fan-card-chip">
+                                  {b}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  }}
+                />
+
+                {/* Right Flanking Pile: Discard Pile */}
+                <button
+                  type="button"
+                  className={`heg-pile-stack${viewedPlayer.discard.length > 1 ? ' has-depth' : ''}`}
+                  onClick={() => setPileModal('discard')}
+                  title={`${viewedPlayer.name}'s Discard Pile (${viewedPlayer.discard.length} cards) — click to inspect`}
+                >
+                  <div className="heg-pile-crest">
+                    {topDiscard ? (
+                      <>
+                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.07em', color: viewedRoleMeta.accent }}>
+                          Last Played
+                        </span>
+                        <span className="heg-pile-top-title">{topDiscard.title}</span>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: 9.5, color: '#64748b', fontWeight: 700 }}>Empty</span>
+                    )}
+                  </div>
+                  <span className="heg-pile-label">Discard {viewedPlayer.discard.length}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* DECK / DISCARD INSPECTOR MODAL */}
+      {pileModal && (
+        <div className="heg-modal-backdrop" onClick={() => setPileModal(null)}>
+          <div className="heg-modal-card" style={{ width: 'min(620px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <strong className="font-display" style={{ fontSize: 18, color: viewedRoleMeta.accent }}>
+                {viewedPlayer.name} — {pileModal === 'deck' ? `Draw Deck (${viewedPlayer.deck.length})` : `Discard Pile (${viewedPlayer.discard.length})`}
+              </strong>
+              <button type="button" className="heg-btn" onClick={() => setPileModal(null)}>
+                <X size={15} />
+              </button>
+            </div>
+            {pileModal === 'deck' ? (
+              <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.55 }}>
+                <p style={{ margin: '0 0 8px' }}>
+                  <strong>{viewedPlayer.deck.length}</strong> face-down Action Cards remain in {viewedPlayer.name}&apos;s
+                  class deck. At the start of each new round, you draw up to <strong>7 cards</strong>.
+                </p>
+                <p style={{ margin: 0, color: '#94a3b8', fontSize: 12 }}>
+                  When the draw deck runs empty, your Discard Pile ({viewedPlayer.discard.length} cards) is automatically
+                  shuffled into a fresh draw deck.
+                </p>
+              </div>
+            ) : viewedPlayer.discard.length === 0 ? (
+              <div style={{ fontSize: 13, color: '#94a3b8' }}>No cards have been played or discarded yet.</div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
+                {[...viewedPlayer.discard].reverse().map((c, idx) => (
+                  <div
+                    key={`${c.id}_${idx}`}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(12, 20, 34, 0.9)',
+                      border: `1px solid ${viewedRoleMeta.color}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <strong style={{ fontSize: 12, color: '#f8fafc' }}>{c.title}</strong>
+                      <span style={{ fontSize: 9.5, color: viewedRoleMeta.accent, fontWeight: 700 }}>{c.subtitle}</span>
+                    </div>
+                    <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3, lineHeight: 1.35 }}>
+                      {c.effectText}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* INTERACTIVE PARLIAMENTARY ELECTION MODAL */}
       {gameState.activeElection && (() => {

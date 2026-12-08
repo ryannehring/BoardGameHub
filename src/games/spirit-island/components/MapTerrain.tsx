@@ -109,12 +109,10 @@ export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, 
         </button>
       </div>
     </details>
-    {boards.length > 1 && <label className="si-map-view">
-      <select aria-label="Map view" value={boardView} onChange={event => onBoardView(event.target.value as BoardId | '')}>
-        <option value="">Whole island</option>
-        {boards.map(id => <option value={id} key={id}>Board {id}</option>)}
-      </select>
-      <ChevronDown size={12} aria-hidden="true" />
-    </label>}
+    {boards.length > 1 && <div className="si-map-view" role="group" aria-label="Map view">
+      <button type="button" aria-pressed={boardView === ''} onClick={() => onBoardView('')}>Whole island</button>
+      {boards.map(id => <button type="button" key={id} aria-pressed={boardView === id}
+        title={'Zoom to Board ' + id} onClick={() => onBoardView(id)}>Board {id}</button>)}
+    </div>}
   </div>;
 }

@@ -16,10 +16,11 @@ export function TableDialog({ children, label, labelledBy, className = 'modal-ca
     const dialog = ref.current;
     if (!dialog) return;
     const opener = document.activeElement;
+    const restoreFocus = opener instanceof HTMLElement && opener.matches(':focus-visible');
     dialog.showModal();
     return () => {
       dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected && !opener.matches(':disabled')) {
+      if (restoreFocus && opener instanceof HTMLElement && opener.isConnected && !opener.matches(':disabled')) {
         opener.focus({ preventScroll: true });
       }
     };

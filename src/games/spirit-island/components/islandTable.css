@@ -109,14 +109,14 @@
   color: #f5edce;
 }
 .si-map-key { position: relative; }
-.si-map-key > summary, .si-map-view > select, .si-map-key-sheet {
+.si-map-key > summary, .si-map-view, .si-map-key-sheet {
   color: #f5edce;
   background: linear-gradient(160deg, #2b4949f5, #163336fa);
   border: 1px solid #a79f78;
   border-radius: 4px;
   box-shadow: 0 2px 6px #093e4970, inset 0 0 0 2px #233d3d;
 }
-.si-map-key > summary, .si-map-view > select {
+.si-map-key > summary, .si-map-view > button {
   min-height: 32px;
   padding: 5px 8px;
   display: flex;
@@ -129,10 +129,10 @@
 .si-map-key > summary::marker, .si-map-key > summary::-webkit-details-marker { content: ''; display: none; }
 .si-map-key[open] > summary svg:last-child { transform: rotate(180deg); }
 .si-map-tools :is(summary, button, select):focus-visible { outline: 2px solid #fff3b1; outline-offset: 2px; }
-.si-map-view { position: relative; }
-.si-map-view > select { appearance: none; display: block; padding-right: 25px; }
-.si-map-view > select option { background: #213d3d; color: #fff3d9; }
-.si-map-view > svg { position: absolute; top: 50%; right: 7px; transform: translateY(-50%); pointer-events: none; }
+.si-map-view { position: relative; display: flex; padding: 2px; gap: 2px; }
+.si-map-view > button { color: inherit; background: transparent; border: 0; border-radius: 3px; min-height: 28px; white-space: nowrap; }
+.si-map-view > button:hover { background: #ffffff1a; }
+.si-map-view > button[aria-pressed="true"] { background: #e9d9a8; color: #1d3333; }
 .si-map-key-sheet {
   position: absolute;
   z-index: 2;
@@ -186,7 +186,7 @@
 @media (max-width: 700px) {
   .si-map-tools { top: 7px; left: 7px; }
   .si-island-table[data-multi-board] > .si-island-drawing { top: 44px; height: calc(100% - 45px); }
-  .si-map-key > summary, .si-map-view > select { min-height: 34px; }
+  .si-map-key > summary, .si-map-view > button { min-height: 34px; }
 }
 @container (min-width: 600px) and (max-height: 280px) {
   .si-map-tools { flex-direction: column; }

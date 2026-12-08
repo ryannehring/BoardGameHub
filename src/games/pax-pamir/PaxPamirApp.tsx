@@ -17,6 +17,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
@@ -1881,50 +1882,138 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             ) : null}
           </footer>
 
-          {/* 4. Personal Hand */}
+          {/* 4. Personal Hand — Tactile Fanned Card Tray */}
           {!curtain && viewPerson ? (
-            <section className="pp-hand-section">
-              <div className="pp-section-head">
-                <span className="pp-section-label">
-                  {viewPerson.name}’s Hand · {viewPerson.hand.length}/{handLimit(viewPerson)}
-                </span>
-                <span className="pp-fine">Select a card in your hand to play it left or right into your court</span>
-              </div>
-              <div className="pp-hand" data-testid="pp-hand">
-                {viewPerson.hand.length === 0 ? (
-                  <span className="pp-fine">Purchase a court card from the Bazaar Market above to build your hand.</span>
-                ) : null}
-                {viewPerson.hand.map((card, index) => {
-                  const discarding = canAct && game.pending?.pile === 'hand' && viewer === actor;
-                  return (
-                    <button
-                      key={card.id}
-                      type="button"
-                      className={selectedHand === card.id ? 'pp-firman is-selected' : 'pp-firman'}
-                      style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
-                      onClick={() => {
-                        if (discarding) {
-                          act({ type: 'discard', pile: 'hand', index });
-                          return;
-                        }
-                        setSelectedHand(card.id);
-                        setSelectedCourt(null);
-                        setRoadChoice(bordersOf(card.region)[0] ?? '');
-                        setSpyChoice(card.id);
-                      }}
-                    >
-                      <CourtCardVisual
-                        card={card}
-                        favored={card.suit === game.favored}
-                        onInspect={setInspectedCard}
-                        playerNames={playerNames}
-                      />
-                      {discarding ? <span className="pp-discard-ribbon">Click to Discard</span> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            (() => {
+              const limit = handLimit(viewPerson);
+              const handCount = viewPerson.hand.length;
+              const overLimit = handCount > limit;
+              const isViewerActor = canAct && viewer === actor;
+              const discardingHand = isViewerActor && game.pending?.pile === 'hand';
+              const cardBribeOf = (card: CourtCard) => {
+                const cardRuler = rulerOf(game, card.region);
+                return cardRuler != null && cardRuler !== viewPerson.id
+                  ? tribesIn(game, card.region, cardRuler)
+                  : 0;
+              };
+              const isCardPlayable = (card: CourtCard) =>
+                discardingHand || (isViewerActor && coreLeft && viewPerson.rupees >= cardBribeOf(card));
+
+              return (
+                <section
+                  className={`pp-hand-section${discardingHand ? ' is-discard-mode' : ''}${isViewerActor ? ' is-my-turn' : ''}`}
+                  style={{ ['--seat-hex' as string]: COALITION_HEX[viewPerson.loyalty] }}
+                >
+                  <div className="pp-hand-head">
+                    <div className="pp-hand-title-group">
+                      <i className="pp-dot" style={{ background: COALITION_HEX[viewPerson.loyalty] }} />
+                      <span className="pp-section-label">{viewPerson.name}’s Hand</span>
+                      <span
+                        className={`pp-hand-limit-pill${overLimit ? ' is-over' : ''}`}
+                        title={`Hand limit: 2 base + ${stars(viewPerson, 'intelligence')} Intelligence stars`}
+                      >
+                        {handCount}/{limit}
+                        {overLimit ? ` (+${handCount - limit})` : ''}
+                      </span>
+                      {discardingHand ? (
+                        <span className="pp-hand-action-pill is-warn">
+                          Discard {handCount - limit} to limit
+                        </span>
+                      ) : game.over ? (
+                        <span className="pp-hand-action-pill is-quiet">Sitting concluded</span>
+                      ) : isViewerActor && coreLeft ? (
+                        <span className="pp-hand-action-pill is-ready">
+                          {remainingCore} core action{remainingCore === 1 ? '' : 's'} left
+                        </span>
+                      ) : isViewerActor ? (
+                        <span className="pp-hand-action-pill is-quiet">Core actions spent</span>
+                      ) : (
+                        <span className="pp-hand-action-pill is-quiet">
+                          Waiting for {actorPlayer?.name ?? 'opponent'}
+                        </span>
+                      )}
+                    </div>
+                    <span className="pp-hand-hint">
+                      {discardingHand
+                        ? 'Click a firman below to discard down to your hand limit'
+                        : selectedHand && isViewerActor && coreLeft
+                          ? 'Use Play Left / Play Right in the Action Dock above · Click card again to deselect'
+                          : 'Hover to read · Click a playable firman to place it left or right into your court'}
+                    </span>
+                  </div>
+
+                  <CardHandFan
+                    items={viewPerson.hand}
+                    getKey={(card) => card.id}
+                    className="pp-hand"
+                    testId="pp-hand"
+                    ariaLabel={`${viewPerson.name}'s hand`}
+                    mobileLayout="scroll"
+                    isSelected={(card) => selectedHand === card.id}
+                    isPlayable={isCardPlayable}
+                    isDim={(card) => !isCardPlayable(card)}
+                    getSlotClassName={() => (discardingHand ? 'is-discarding' : undefined)}
+                    empty={
+                      <div className="pp-hand-empty">
+                        <img src={PAMIR_ASSETS.cardBack} alt="" className="pp-hand-empty-art" />
+                        <div>
+                          <strong>Empty Hand</strong>
+                          <p className="pp-fine">
+                            Purchase a court card from the Bazaar Market above to gather firmans into your hand.
+                          </p>
+                        </div>
+                      </div>
+                    }
+                    renderItem={(card, index) => {
+                      const cardRuler = rulerOf(game, card.region);
+                      const cardBribe = cardBribeOf(card);
+                      const canAfford = viewPerson.rupees >= cardBribe;
+                      const isSelected = selectedHand === card.id;
+
+                      return (
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          className={`pp-firman pp-hand-btn${isSelected ? ' is-selected' : ''}`}
+                          style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
+                          onClick={() => {
+                            if (discardingHand) {
+                              act({ type: 'discard', pile: 'hand', index });
+                              return;
+                            }
+                            if (selectedHand === card.id) {
+                              setSelectedHand(null);
+                              return;
+                            }
+                            setSelectedHand(card.id);
+                            setSelectedCourt(null);
+                            setRoadChoice(bordersOf(card.region)[0] ?? '');
+                            setSpyChoice(card.id);
+                          }}
+                        >
+                          <CourtCardVisual
+                            card={card}
+                            favored={card.suit === game.favored}
+                            onInspect={setInspectedCard}
+                            playerNames={playerNames}
+                          />
+                          {discardingHand ? (
+                            <span className="pp-discard-ribbon">Click to Discard</span>
+                          ) : cardBribe > 0 ? (
+                            <span
+                              className={`pp-hand-bribe-ribbon${canAfford ? '' : ' is-unaffordable'}`}
+                              title={`Must pay ${cardBribe} rupee${cardBribe === 1 ? '' : 's'} to ${game.players[cardRuler!]?.name ?? 'ruler'} of ${REGION_NAME[card.region]}`}
+                            >
+                              {canAfford ? `Bribe ${cardBribe} ₹` : `Need ${cardBribe} ₹ bribe`}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    }}
+                  />
+                </section>
+              );
+            })()
           ) : null}
 
           {/* 5. All Player Courts */}

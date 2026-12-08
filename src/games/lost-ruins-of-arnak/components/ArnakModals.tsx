@@ -1,27 +1,23 @@
 import React, { useState } from 'react';
+import { X } from 'lucide-react';
 import {
   BONUS_BACK_URL,
   CARD_BACK_URL,
   FEAR_TILE_URL,
   PLAYER_COLOR_HEX,
-  RIVAL_BACK_URL,
-  RIVAL_BOARD_URL,
   RULEBOOK_URL,
   assistantUrl,
   bonusUrl,
   cardImageUrl,
-  guardianUrl,
-  rivalTileUrl,
 } from '../assets';
-import { cardDef } from '../data/cards';
 import {
   BONUS_EFFECT,
   IDOL_SLOT_OPTIONS,
   RESEARCH_ROWS,
   RESEARCH_SPACES,
   TEMPLE_STACKS,
-  rivalTile,
 } from '../data/board';
+import { cardDef } from '../data/cards';
 import {
   assistantDef,
   canAfford,
@@ -36,9 +32,9 @@ import {
   templeTileCost,
 } from '../engine/arnakEngine';
 import type { AnswerValue, ArnakState, Pending, PlayerState, TravelIcon } from '../types';
-import { TravelChip } from './ArnakPieces';
+import { AstrolabeRingsSvg, TravelChip } from './ArnakPieces';
 
-// ---------------------------------------------------------------- Pending Decision Panel
+// ---------------------------------------------------------------- Pending Decision Overlay
 
 export const PendingDecisionPanel: React.FC<{
   state: ArnakState;
@@ -53,371 +49,441 @@ export const PendingDecisionPanel: React.FC<{
 
   const summary = pendingSummary(pend);
 
-  return (
-    <div className="arnak-panel arnak-decision">
-      <h3>Action Required</h3>
-      <p style={{ margin: '0 0 10px', fontSize: 13.5, fontWeight: 600 }}>{summary}</p>
+  // Board-targeting pendings render as a non-blocking floating torn-parchment banner
+  // so the player can click directly on the island board, market row, or research track!
+  const isBoardTargeting =
+    pend.type === 'arch' ||
+    pend.type === 'freeDigL0' ||
+    pend.type === 'overcome' ||
+    pend.type === 'activate' ||
+    pend.type === 'moveGuardian' ||
+    pend.type === 'relocate' ||
+    pend.type === 'buy' ||
+    pend.type === 'research';
 
-      {pend.type === 'option' && (
-        <div className="arnak-option-list">
-          {pend.options.map((opt, idx) => {
-            const already = (pend.picked ?? []).includes(idx);
-            return (
+  if (isBoardTargeting) {
+    return (
+      <div className="arnak-torn-strip arnak-pending-banner">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="arnak-pending-banner-text">{summary}</div>
+
+          {pend.type === 'buy' && pend.topCard && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+              <img
+                src={cardImageUrl(pend.topCard)}
+                alt={cardDef(pend.topCard).name}
+                style={{ width: 42, borderRadius: 4, cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,0.4)' }}
+                onMouseEnter={() =>
+                  onHover(cardImageUrl(pend.topCard!), `Top of deck: ${cardDef(pend.topCard!).name}`)
+                }
+                onMouseLeave={() => onHover(null)}
+                onClick={() => onAnswer({ kind: 'buy', slot: 'top' })}
+              />
               <button
-                key={idx}
                 type="button"
-                className="arnak-btn primary"
-                disabled={opt.disabled || already}
-                onClick={() => onAnswer({ kind: 'option', index: idx })}
+                className="arnak-btn small primary"
+                disabled={!pend.free && !canAfford(player, cardPrice(pend.topCard, pend.discount))}
+                onClick={() => onAnswer({ kind: 'buy', slot: 'top' })}
               >
-                {already ? `✓ ${opt.label}` : opt.label}
+                Buy Top: {cardDef(pend.topCard).name} ({describeBag(cardPrice(pend.topCard, pend.discount))})
               </button>
-            );
-          })}
-          {pend.skippable && (
-            <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-              Skip
-            </button>
+            </div>
+          )}
+
+          {pend.type === 'research' && (
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
+              {pend.discounts.length > 1 &&
+                pend.discounts.map((d, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`arnak-btn small ${discountIdx === idx ? 'teal' : 'ghost'}`}
+                    style={discountIdx === idx ? undefined : { color: '#3b2412' }}
+                    onClick={() => setDiscountIdx(idx)}
+                  >
+                    −{describeBag(d)}
+                  </button>
+                ))}
+              {researchOptions(state, player, pend.token).map((o) => {
+                const cost = pend.free ? {} : discountBag(o.cost, pend.discounts[discountIdx]);
+                const ok = canAfford(player, cost);
+                return (
+                  <button
+                    key={`${o.token}-${o.dest}`}
+                    type="button"
+                    className="arnak-btn small primary"
+                    disabled={!ok}
+                    onClick={() =>
+                      onAnswer({ kind: 'research', token: o.token, dest: o.dest, discount: discountIdx })
+                    }
+                  >
+                    {o.token === 'glass' ? '🔍' : '📓'} {o.dest} (
+                    {Object.keys(cost).length ? describeBag(cost) : 'Free'})
+                  </button>
+                );
+              })}
+              {pend.token !== 'book' &&
+                player.glass === 'temple' &&
+                TEMPLE_STACKS.map((st, idx) => {
+                  if (state.board.templeStacks[idx] <= 0) return null;
+                  const cost = discountBag(templeTileCost(idx), pend.discounts[discountIdx]);
+                  const ok = canAfford(player, cost);
+                  return (
+                    <button
+                      key={`t-${idx}`}
+                      type="button"
+                      className="arnak-btn small teal"
+                      disabled={!ok}
+                      onClick={() => onAnswer({ kind: 'temple', stack: idx, discount: discountIdx })}
+                    >
+                      🏛️ {st.points}p ({describeBag(cost)})
+                    </button>
+                  );
+                })}
+            </div>
           )}
         </div>
-      )}
 
-      {pend.type === 'artifactEffect' && (
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <img
-            src={cardImageUrl(pend.card.id)}
-            alt={cardDef(pend.card.id).name}
-            style={{ width: 78, borderRadius: 6, boxShadow: '0 4px 10px rgba(0,0,0,.4)' }}
-            onMouseEnter={() => onHover(cardImageUrl(pend.card.id), cardDef(pend.card.id).text)}
-            onMouseLeave={() => onHover(null)}
-          />
-          <div style={{ flex: 1, minWidth: 160 }}>
-            <div style={{ fontSize: 12.5, marginBottom: 8 }}>{cardDef(pend.card.id).text}</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="arnak-btn primary" onClick={() => onAnswer({ kind: 'option', index: 0 })}>
-                Use Effect Now (Free)
+        <button
+          type="button"
+          className="arnak-btn small ghost"
+          style={{ color: '#3b2412', borderColor: 'rgba(91,58,26,0.45)', flex: '0 0 auto' }}
+          onClick={() => onAnswer({ kind: 'skip' })}
+        >
+          Skip
+        </button>
+      </div>
+    );
+  }
+
+  // Artifact Free Effect uses the full Celestial Focus treatment (ss_3!)
+  if (pend.type === 'artifactEffect') {
+    const def = cardDef(pend.card.id);
+    return (
+      <div className="arnak-focus-backdrop">
+        <div className="arnak-focus-stage">
+          <AstrolabeRingsSvg />
+          <div className="arnak-focus-center-row">
+            <div className="arnak-focus-visual card-frame">
+              <img src={cardImageUrl(pend.card.id)} alt={def.name} />
+            </div>
+            <div className="arnak-focus-actions">
+              <button
+                type="button"
+                className="arnak-btn emerald arnak-focus-cta"
+                onClick={() => onAnswer({ kind: 'option', index: 0 })}
+              >
+                Trigger Effect Free
               </button>
-              <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
+              <button
+                type="button"
+                className="arnak-btn ghost"
+                onClick={() => onAnswer({ kind: 'skip' })}
+              >
                 Skip Effect
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {pend.type === 'selectCard' && (
-        <div>
-          {pend.from.includes('drawn') && pend.drawn && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-              {pend.drawn.map((c) => (
-                <div
-                  key={c.uid}
-                  className="arnak-pay-card"
-                  onClick={() => onAnswer({ kind: 'card', uid: c.uid })}
-                  onMouseEnter={() => onHover(cardImageUrl(c.id, player.color), cardDef(c.id).name)}
-                  onMouseLeave={() => onHover(null)}
-                >
-                  <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
-                </div>
-              ))}
+          <div className="arnak-focus-tooltips">
+            <div className="arnak-torn-strip arnak-focus-tooltip-card">
+              <strong>Newly Acquired Artifact: {def.name}</strong>
+              {def.text}
             </div>
-          )}
-          {(pend.from.includes('hand') || pend.from.includes('play')) && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
-              {pend.from.includes('hand') && player.hand.length > 0 && (
-                <div>
-                  <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 4 }}>From Hand:</div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {player.hand.map((c) => (
-                      <div
-                        key={c.uid}
-                        className="arnak-pay-card"
-                        style={{ width: 68 }}
-                        onClick={() => onAnswer({ kind: 'card', uid: c.uid })}
-                        onMouseEnter={() => onHover(cardImageUrl(c.id, player.color), cardDef(c.id).name)}
-                        onMouseLeave={() => onHover(null)}
-                      >
-                        <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {pend.from.includes('play') && player.play.length > 0 && (
-                <div>
-                  <div style={{ fontSize: 11.5, fontWeight: 800, marginBottom: 4 }}>From Play Area:</div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {player.play.map((c) => (
-                      <div
-                        key={c.uid}
-                        className="arnak-pay-card"
-                        style={{ width: 68 }}
-                        onClick={() => onAnswer({ kind: 'card', uid: c.uid })}
-                        onMouseEnter={() => onHover(cardImageUrl(c.id, player.color), cardDef(c.id).name)}
-                        onMouseLeave={() => onHover(null)}
-                      >
-                        <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {pend.allowFearTile && player.fearTiles > 0 && (
-                <button type="button" className="arnak-btn small teal" onClick={() => onAnswer({ kind: 'fearTile' })}>
-                  <img src={FEAR_TILE_URL} alt="Fear tile" style={{ width: 16, height: 16 }} /> Exile a Fear Tile (−2 VP)
-                </button>
-              )}
-            </div>
-          )}
-          {pend.optional && (
-            <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-              {pend.purpose === 'topReturn' ? 'Do Not Return Any (Use Up All)' : 'Skip'}
-            </button>
-          )}
-        </div>
-      )}
-
-      {pend.type === 'buy' && (
-        <div>
-          <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-            Click a highlighted card in the Card Row on the board{pend.topCard ? ' or pick the revealed top deck card below' : ''}.
           </div>
-          {pend.topCard && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <img
-                src={cardImageUrl(pend.topCard)}
-                alt={cardDef(pend.topCard).name}
-                style={{ width: 76, borderRadius: 6, cursor: 'pointer' }}
-                onMouseEnter={() => onHover(cardImageUrl(pend.topCard!), `Top of deck: ${cardDef(pend.topCard!).name}`)}
-                onMouseLeave={() => onHover(null)}
-                onClick={() => onAnswer({ kind: 'buy', slot: 'top' })}
-              />
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 13 }}>Top of Deck: {cardDef(pend.topCard).name}</div>
-                <div style={{ fontSize: 12, marginBottom: 6 }}>
-                  Cost after discount: {describeBag(cardPrice(pend.topCard, pend.discount))}
-                </div>
-                <button
-                  type="button"
-                  className="arnak-btn small primary"
-                  disabled={!pend.free && !canAfford(player, cardPrice(pend.topCard, pend.discount))}
-                  onClick={() => onAnswer({ kind: 'buy', slot: 'top' })}
-                >
-                  Buy Top Card
-                </button>
-              </div>
-            </div>
-          )}
-          <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-            Skip Buying
-          </button>
         </div>
-      )}
+      </div>
+    );
+  }
 
-      {pend.type === 'research' && (
-        <div>
-          {pend.discounts.length > 1 && (
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 800 }}>Choose discount:</span>
-              {pend.discounts.map((d, idx) => (
+  // All other interactive choices appear in a centered Steam Folio Decision Dialog
+  return (
+    <div className="arnak-modal-backdrop">
+      <div className="arnak-modal arnak-folio" style={{ maxWidth: 660 }}>
+        <div
+          className="arnak-title"
+          style={{ fontSize: 18, color: '#ffe6a8', marginBottom: 4, letterSpacing: '0.06em' }}
+        >
+          EXPEDITION CHOICE
+        </div>
+        <p style={{ margin: '0 0 14px', fontSize: 14, color: '#f3e4c5' }}>{summary}</p>
+
+        {pend.type === 'option' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {pend.options.map((opt, idx) => {
+              const already = (pend.picked ?? []).includes(idx);
+              return (
                 <button
                   key={idx}
                   type="button"
-                  className={`arnak-btn small ${discountIdx === idx ? 'teal' : ''}`}
-                  onClick={() => setDiscountIdx(idx)}
-                >
-                  −{describeBag(d)}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="arnak-option-list" style={{ marginBottom: 8 }}>
-            {researchOptions(state, player, pend.token).map((o) => {
-              const disc = pend.discounts[discountIdx];
-              const cost = pend.free ? {} : discountBag(o.cost, disc);
-              const ok = canAfford(player, cost);
-              return (
-                <button
-                  key={`${o.token}-${o.dest}`}
-                  type="button"
                   className="arnak-btn primary"
-                  disabled={!ok}
-                  onClick={() => onAnswer({ kind: 'research', token: o.token, dest: o.dest, discount: discountIdx })}
+                  disabled={opt.disabled || already}
+                  onClick={() => onAnswer({ kind: 'option', index: idx })}
                 >
-                  {o.token === 'glass' ? '🔍 Glass' : '📓 Notebook'} → {o.dest} ({Object.keys(cost).length ? describeBag(cost) : 'Free'})
+                  {already ? `✓ ${opt.label}` : opt.label}
                 </button>
               );
             })}
-            {pend.token !== 'book' && player.glass === 'temple' &&
-              TEMPLE_STACKS.map((st, idx) => {
-                if (state.board.templeStacks[idx] <= 0) return null;
-                const cost = discountBag(templeTileCost(idx), pend.discounts[discountIdx]);
-                const ok = canAfford(player, cost);
+            {pend.skippable && (
+              <button type="button" className="arnak-btn ghost" onClick={() => onAnswer({ kind: 'skip' })}>
+                Skip
+              </button>
+            )}
+          </div>
+        )}
+
+        {pend.type === 'selectCard' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {pend.from.includes('drawn') && pend.drawn && (
+              <div>
+                <div className="arnak-field-label">Revealed Cards</div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {pend.drawn.map((c) => (
+                    <div
+                      key={c.uid}
+                      className="arnak-pay-card"
+                      style={{ width: 92 }}
+                      onClick={() => onAnswer({ kind: 'card', uid: c.uid })}
+                      onMouseEnter={() =>
+                        onHover(cardImageUrl(c.id, player.color), cardDef(c.id).name)
+                      }
+                      onMouseLeave={() => onHover(null)}
+                    >
+                      <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {pend.from.includes('hand') && player.hand.length > 0 && (
+              <div>
+                <div className="arnak-field-label">From Your Hand</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {player.hand.map((c) => (
+                    <div
+                      key={c.uid}
+                      className="arnak-pay-card"
+                      style={{ width: 82 }}
+                      onClick={() => onAnswer({ kind: 'card', uid: c.uid })}
+                      onMouseEnter={() =>
+                        onHover(cardImageUrl(c.id, player.color), cardDef(c.id).name)
+                      }
+                      onMouseLeave={() => onHover(null)}
+                    >
+                      <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {pend.from.includes('play') && player.play.length > 0 && (
+              <div>
+                <div className="arnak-field-label">From Play Area</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {player.play.map((c) => (
+                    <div
+                      key={c.uid}
+                      className="arnak-pay-card"
+                      style={{ width: 82 }}
+                      onClick={() => onAnswer({ kind: 'card', uid: c.uid })}
+                      onMouseEnter={() =>
+                        onHover(cardImageUrl(c.id, player.color), cardDef(c.id).name)
+                      }
+                      onMouseLeave={() => onHover(null)}
+                    >
+                      <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {pend.allowFearTile && player.fearTiles > 0 && (
+                <button
+                  type="button"
+                  className="arnak-btn teal"
+                  onClick={() => onAnswer({ kind: 'fearTile' })}
+                >
+                  <img src={FEAR_TILE_URL} alt="Fear" style={{ width: 16, height: 16 }} /> Exile Fear
+                  Tile (−2 VP)
+                </button>
+              )}
+              {pend.optional && (
+                <button
+                  type="button"
+                  className="arnak-btn ghost"
+                  onClick={() => onAnswer({ kind: 'skip' })}
+                >
+                  {pend.purpose === 'topReturn' ? 'Use Up All (Return None)' : 'Skip'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {pend.type === 'lostTempleBonus' && (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {state.board.lostTempleBonus.map((b, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className="arnak-btn primary"
+                style={{ flexDirection: 'column', padding: 10, minWidth: 110 }}
+                onClick={() => onAnswer({ kind: 'bonus', index: idx })}
+              >
+                <img src={bonusUrl(b)} alt={b} style={{ width: 48, height: 48, borderRadius: 6 }} />
+                <span style={{ fontSize: 11 }}>{BONUS_EFFECT[b].text}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {pend.type === 'pickAssistant' && (
+          <div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+              {state.board.assistantStacks.map((stack, idx) => {
+                const topId = stack[0];
+                if (!topId) return null;
+                const def = assistantDef(topId);
+                const showGold = pend.purpose === 'goldEffect';
                 return (
                   <button
-                    key={`t-${idx}`}
+                    key={idx}
                     type="button"
-                    className="arnak-btn teal"
-                    disabled={!ok}
-                    onClick={() => onAnswer({ kind: 'temple', stack: idx, discount: discountIdx })}
+                    className="arnak-btn primary"
+                    style={{ flexDirection: 'column', padding: 8, width: 136 }}
+                    onClick={() => onAnswer({ kind: 'assistant', index: idx })}
+                    onMouseEnter={() =>
+                      onHover(assistantUrl(topId, showGold), `${def.name} (${stack.length} left)`)
+                    }
+                    onMouseLeave={() => onHover(null)}
                   >
-                    🏛️ {st.points}-pt Temple Tile ({describeBag(cost)})
+                    <img
+                      src={assistantUrl(topId, showGold)}
+                      alt={def.name}
+                      style={{ width: '100%', borderRadius: 5 }}
+                    />
+                    <span style={{ fontSize: 11.5 }}>{def.name}</span>
                   </button>
                 );
               })}
+            </div>
+            {pend.purpose !== 'gain' && (
+              <button
+                type="button"
+                className="arnak-btn ghost"
+                onClick={() => onAnswer({ kind: 'skip' })}
+              >
+                Skip
+              </button>
+            )}
           </div>
-          <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-            Skip Research
-          </button>
-        </div>
-      )}
+        )}
 
-      {pend.type === 'lostTempleBonus' && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {state.board.lostTempleBonus.map((b, idx) => (
+        {pend.type === 'pickOwnAssistant' && (
+          <div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+              {player.assistants.map((a, idx) => {
+                const def = assistantDef(a.id);
+                const disabled =
+                  (pend.purpose === 'upgrade' && a.gold) ||
+                  (pend.purpose === 'refresh' && !a.exhausted);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className="arnak-btn primary"
+                    disabled={disabled}
+                    style={{ flexDirection: 'column', padding: 8, width: 126 }}
+                    onClick={() => onAnswer({ kind: 'assistant', index: idx })}
+                  >
+                    <img
+                      src={assistantUrl(a.id, a.gold)}
+                      alt={def.name}
+                      style={{ width: '100%', borderRadius: 5 }}
+                    />
+                    <span style={{ fontSize: 11.5 }}>{def.name}</span>
+                  </button>
+                );
+              })}
+            </div>
             <button
-              key={idx}
               type="button"
-              className="arnak-btn"
-              style={{ flexDirection: 'column', padding: 8 }}
-              onClick={() => onAnswer({ kind: 'bonus', index: idx })}
+              className="arnak-btn ghost"
+              onClick={() => onAnswer({ kind: 'skip' })}
             >
-              <img src={bonusUrl(b)} alt={b} style={{ width: 46, height: 46, borderRadius: 6 }} />
-              <span style={{ fontSize: 11.5 }}>{BONUS_EFFECT[b].text}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {pend.type === 'pickAssistant' && (
-        <div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-            {state.board.assistantStacks.map((stack, idx) => {
-              const topId = stack[0];
-              if (!topId) return null;
-              const def = assistantDef(topId);
-              const showGold = pend.purpose === 'goldEffect';
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  className="arnak-btn"
-                  style={{ flexDirection: 'column', padding: 6 }}
-                  onClick={() => onAnswer({ kind: 'assistant', index: idx })}
-                  onMouseEnter={() => onHover(assistantUrl(topId, showGold), `${def.name} (${stack.length} in stack)`)}
-                  onMouseLeave={() => onHover(null)}
-                >
-                  <img src={assistantUrl(topId, showGold)} alt={def.name} style={{ width: 68, borderRadius: 6 }} />
-                  <span style={{ fontSize: 11.5 }}>{def.name}</span>
-                </button>
-              );
-            })}
-          </div>
-          {pend.purpose !== 'gain' && (
-            <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
               Skip
             </button>
-          )}
-        </div>
-      )}
-
-      {pend.type === 'pickOwnAssistant' && (
-        <div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-            {player.assistants.map((a, idx) => {
-              const def = assistantDef(a.id);
-              const disabled =
-                (pend.purpose === 'upgrade' && a.gold) ||
-                (pend.purpose === 'refresh' && !a.exhausted);
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  className="arnak-btn"
-                  disabled={disabled}
-                  style={{ flexDirection: 'column', padding: 6 }}
-                  onClick={() => onAnswer({ kind: 'assistant', index: idx })}
-                >
-                  <img src={assistantUrl(a.id, a.gold)} alt={def.name} style={{ width: 64, borderRadius: 6 }} />
-                  <span style={{ fontSize: 11.5 }}>{def.name}</span>
-                </button>
-              );
-            })}
           </div>
-          <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-            Skip
-          </button>
-        </div>
-      )}
+        )}
 
-      {pend.type === 'idolSlotEffect' && (
-        <div className="arnak-option-list">
-          {IDOL_SLOT_OPTIONS.map((opt, idx) => (
-            <button key={idx} type="button" className="arnak-btn primary" onClick={() => onAnswer({ kind: 'option', index: idx })}>
-              {opt.label}
+        {pend.type === 'idolSlotEffect' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {IDOL_SLOT_OPTIONS.map((opt, idx) => (
+              <button
+                key={idx}
+                type="button"
+                className="arnak-btn primary"
+                onClick={() => onAnswer({ kind: 'option', index: idx })}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {pend.type === 'payTravel' && (
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            {pend.icons.map((ic, i) => (
+              <TravelChip key={i} icon={ic} />
+            ))}
+            <button
+              type="button"
+              className="arnak-btn primary"
+              onClick={() => onOpenPayModal(pend.icons)}
+            >
+              Pay Travel Cost
             </button>
-          ))}
-        </div>
-      )}
-
-      {pend.type === 'payTravel' && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {pend.icons.map((ic, i) => (
-            <TravelChip key={i} icon={ic} />
-          ))}
-          <button type="button" className="arnak-btn primary" onClick={() => onOpenPayModal(pend.icons)}>
-            Pay Travel Cost
-          </button>
-          <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-            Skip
-          </button>
-        </div>
-      )}
-
-      {(pend.type === 'arch' ||
-        pend.type === 'freeDigL0' ||
-        pend.type === 'overcome' ||
-        pend.type === 'activate' ||
-        pend.type === 'moveGuardian' ||
-        pend.type === 'relocate') && (
-        <div>
-          <p style={{ margin: '0 0 8px', fontSize: 12.5 }}>
-            Click a highlighted spot on the main board to complete this effect.
-          </p>
-          <button type="button" className="arnak-btn" onClick={() => onAnswer({ kind: 'skip' })}>
-            Skip Effect
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              className="arnak-btn ghost"
+              onClick={() => onAnswer({ kind: 'skip' })}
+            >
+              Skip
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
 
-// ---------------------------------------------------------------- Supply Assistants Box
+// ---------------------------------------------------------------- Bottom-Right Supply Assistants Dock (ss_0 & ss_1)
 
 export const SupplyAssistantsBox: React.FC<{
   state: ArnakState;
+  canPick?: boolean;
+  onPick?: (idx: number) => void;
   onHover: (img: string | null, caption?: string) => void;
-}> = ({ state, onHover }) => (
-  <div className="arnak-dark-panel" style={{ padding: '8px 10px' }}>
-    <div className="arnak-section-title">Supply Board — Assistants</div>
-    <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+}> = ({ state, canPick, onPick, onHover }) => (
+  <div className="arnak-assistants-dock" aria-label="Available Assistants">
+    <div className="arnak-assistants-grid">
       {state.board.assistantStacks.map((stack, i) => {
         const top = stack[0];
         if (!top) {
           return (
             <div
               key={i}
+              className="arnak-asst-slot"
               style={{
-                flex: 1,
-                minHeight: 74,
-                borderRadius: 6,
-                border: '1px dashed rgba(255,255,255,0.2)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 11,
-                opacity: 0.5,
+                fontSize: 10,
+                opacity: 0.4,
+                cursor: 'default',
               }}
             >
               Empty
@@ -426,63 +492,140 @@ export const SupplyAssistantsBox: React.FC<{
         }
         const def = assistantDef(top);
         return (
-          <div
+          <button
             key={i}
-            style={{ flex: 1, textAlign: 'center', position: 'relative' }}
-            onMouseEnter={() => onHover(assistantUrl(top, false), `${def.name} (Silver) — ${def.silver.labels.join(' / ')} | Gold: ${def.gold.labels.join(' / ')}`)}
+            type="button"
+            className={`arnak-asst-slot ${canPick ? 'target' : ''}`}
+            onMouseEnter={() =>
+              onHover(
+                assistantUrl(top, false),
+                `${def.name} (${stack.length} left) — Silver: ${def.silver.labels.join(' / ')} • Gold: ${def.gold.labels.join(' / ')}`
+              )
+            }
             onMouseLeave={() => onHover(null)}
+            onClick={() => canPick && onPick?.(i)}
+            title={`${def.name}: ${def.silver.labels.join(' / ')}`}
           >
-            <img src={assistantUrl(top, false)} alt={def.name} style={{ width: '100%', maxWidth: 74, borderRadius: 6, display: 'block', margin: '0 auto' }} />
-            <span style={{ fontSize: 10.5, opacity: 0.85 }}>{def.name} ({stack.length})</span>
-          </div>
+            <img src={assistantUrl(top, false)} alt={def.name} draggable={false} />
+            <span className="arnak-asst-count">{stack.length}</span>
+          </button>
         );
       })}
     </div>
   </div>
 );
 
-// ---------------------------------------------------------------- Solo Rival Panel
+// ---------------------------------------------------------------- Slide-out Expedition Journal Drawer
 
-export const RivalPanel: React.FC<{
+export const JournalDrawer: React.FC<{
   state: ArnakState;
-  onHover: (img: string | null, caption?: string) => void;
-}> = ({ state, onHover }) => {
-  const r = state.rival;
-  if (!r) return null;
-  const sc = scoreRival(state);
-  const lastDef = r.lastAction ? rivalTile(r.lastAction) : null;
-  return (
-    <div className="arnak-dark-panel" style={{ padding: '8px 10px' }}>
-      <div className="arnak-section-title" style={{ justifyContent: 'space-between' }}>
-        <span>Solo Rival (Diff {r.difficulty})</span>
-        {sc && <span style={{ color: '#fff' }}>{sc.total} VP</span>}
-      </div>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <div style={{ position: 'relative', width: 46 }}>
-            <img src={RIVAL_BACK_URL} alt="Rival stack" style={{ width: '100%', borderRadius: 5, opacity: r.stack.length ? 1 : 0.3 }} />
-            <span className="ab-count" style={{ left: '50%', top: '85%' }}>{r.stack.length}</span>
-          </div>
-          {r.lastAction && (
-            <img
-              src={rivalTileUrl(r.lastAction)}
-              alt={lastDef?.text || 'Rival action'}
-              style={{ width: 46, borderRadius: 5 }}
-              onMouseEnter={() => onHover(rivalTileUrl(r.lastAction!), lastDef?.text)}
-              onMouseLeave={() => onHover(null)}
+  onClose: () => void;
+}> = ({ state, onClose }) => (
+  <div className="arnak-drawer">
+    <div className="arnak-drawer-head">
+      <h3>Expedition Journal</h3>
+      <button type="button" className="arnak-icon-btn" onClick={onClose} aria-label="Close journal">
+        <X size={16} />
+      </button>
+    </div>
+    <div className="arnak-log-list">
+      {[...state.log].reverse().slice(0, 60).map((entry) => (
+        <div key={entry.n} className="arnak-log-item">
+          {entry.player !== null && entry.player >= 0 && (
+            <span
+              className="arnak-dot"
+              style={{
+                background: PLAYER_COLOR_HEX[state.players[entry.player].color],
+                marginRight: 6,
+                verticalAlign: 'middle',
+              }}
             />
           )}
+          {entry.text}
         </div>
-        <div style={{ fontSize: 11.5, lineHeight: 1.4, flex: 1 }}>
-          <div>Glass: <strong>{r.glass}</strong> • Cards: <strong>{r.cards.length}</strong></div>
-          <div>Idols: <strong>{r.idolsUnique.length + r.idolsDupes}</strong> • Guardians: <strong>{r.guardians.length}</strong></div>
-          {lastDef && <div style={{ color: '#e8c170', marginTop: 2 }}>{lastDef.text}</div>}
+      ))}
+    </div>
+  </div>
+);
+
+// ---------------------------------------------------------------- Slide-out Card Piles Drawer
+
+export const PilesDrawer: React.FC<{
+  state: ArnakState;
+  player: PlayerState;
+  onHover: (img: string | null, caption?: string) => void;
+  onClose: () => void;
+}> = ({ state, player, onHover, onClose }) => (
+  <div className="arnak-drawer">
+    <div className="arnak-drawer-head">
+      <h3>Expedition Cards &amp; Piles</h3>
+      <button type="button" className="arnak-icon-btn" onClick={onClose} aria-label="Close piles">
+        <X size={16} />
+      </button>
+    </div>
+    <div style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div>
+        <div className="arnak-field-label">
+          {player.name}'s Play Area ({player.play.length})
+        </div>
+        {player.play.length === 0 ? (
+          <div style={{ fontSize: 12, opacity: 0.65 }}>No cards played yet this round.</div>
+        ) : (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {player.play.map((c) => (
+              <img
+                key={c.uid}
+                src={cardImageUrl(c.id, player.color)}
+                alt={cardDef(c.id).name}
+                style={{ width: 66, borderRadius: 5, cursor: 'pointer' }}
+                onMouseEnter={() => onHover(cardImageUrl(c.id, player.color), cardDef(c.id).text)}
+                onMouseLeave={() => onHover(null)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="arnak-field-label">
+          {player.name}'s Draw Deck ({player.deck.length})
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.78 }}>
+          {player.deck.length} card{player.deck.length === 1 ? '' : 's'} remaining in draw pile.
         </div>
       </div>
-      <img src={RIVAL_BOARD_URL} alt="Rival camp" style={{ width: '100%', borderRadius: 6, marginTop: 6, opacity: 0.85 }} />
+
+      <div>
+        <div className="arnak-field-label">
+          Supply Decks &amp; Exile
+        </div>
+        <div style={{ fontSize: 12, lineHeight: 1.6, opacity: 0.88 }}>
+          <div>🏺 Artifact Deck: <strong>{state.board.artifactDeck.length}</strong> (Exiled: {state.board.artifactExile.length})</div>
+          <div>🧭 Item Deck: <strong>{state.board.itemDeck.length}</strong> (Exiled: {state.board.itemExile.length})</div>
+          <div>👁️ Fear Deck: <strong>{state.board.fearDeck}</strong></div>
+        </div>
+      </div>
+
+      {(state.board.artifactExile.length > 0 || state.board.itemExile.length > 0) && (
+        <div>
+          <div className="arnak-field-label">Recently Exiled</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {[...state.board.artifactExile, ...state.board.itemExile].slice(-8).map((id, i) => (
+              <img
+                key={`${id}-${i}`}
+                src={cardImageUrl(id)}
+                alt={cardDef(id).name}
+                style={{ width: 58, borderRadius: 4, opacity: 0.85 }}
+                onMouseEnter={() => onHover(cardImageUrl(id), cardDef(id).name)}
+                onMouseLeave={() => onHover(null)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
-  );
-};
+  </div>
+);
 
 // ---------------------------------------------------------------- Final Score Modal
 
@@ -498,9 +641,9 @@ export const ScoreModal: React.FC<{
 
   return (
     <div className="arnak-modal-backdrop">
-      <div className="arnak-modal arnak-panel">
+      <div className="arnak-modal arnak-parchment">
         <h2>Expedition Complete — Final Scoring</h2>
-        <p style={{ margin: '0 0 12px', fontSize: 14 }}>
+        <p style={{ margin: '0 0 14px', fontSize: 14.5, fontWeight: 600 }}>
           {rivalSc
             ? soloWon
               ? `Victory! ${state.players[0].name} outscored the Rival Expedition (${scores[0].total} to ${rivalSc.total}).`
@@ -532,7 +675,14 @@ export const ScoreModal: React.FC<{
               return (
                 <tr key={p.id} className={isWin ? 'winner' : ''}>
                   <td>
-                    <span className="arnak-dot" style={{ background: PLAYER_COLOR_HEX[p.color], display: 'inline-block', verticalAlign: 'middle', marginRight: 6 }} />
+                    <span
+                      className="arnak-dot"
+                      style={{
+                        background: PLAYER_COLOR_HEX[p.color],
+                        verticalAlign: 'middle',
+                        marginRight: 6,
+                      }}
+                    />
                     {p.name}
                   </td>
                   <td>{s.research}</td>
@@ -541,7 +691,9 @@ export const ScoreModal: React.FC<{
                   <td>{s.guardians}</td>
                   <td>{s.cards}</td>
                   <td>{s.fear}</td>
-                  <td><strong>{s.total}</strong></td>
+                  <td>
+                    <strong>{s.total}</strong>
+                  </td>
                 </tr>
               );
             })}
@@ -554,15 +706,26 @@ export const ScoreModal: React.FC<{
                 <td>{rivalSc.guardians}</td>
                 <td>{rivalSc.cards}</td>
                 <td>0</td>
-                <td><strong>{rivalSc.total}</strong></td>
+                <td>
+                  <strong>{rivalSc.total}</strong>
+                </td>
               </tr>
             )}
           </tbody>
         </table>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
-          <button type="button" className="arnak-btn" onClick={onBackHome}>Back to Hub</button>
-          <button type="button" className="arnak-btn primary" onClick={onNewGame}>New Expedition</button>
+          <button
+            type="button"
+            className="arnak-btn ghost"
+            style={{ color: '#2c1b0e', borderColor: 'rgba(91,58,26,0.45)' }}
+            onClick={onBackHome}
+          >
+            Back to Hub
+          </button>
+          <button type="button" className="arnak-btn emerald" onClick={onNewGame}>
+            New Expedition
+          </button>
         </div>
       </div>
     </div>
@@ -573,42 +736,79 @@ export const ScoreModal: React.FC<{
 
 export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   <div className="arnak-modal-backdrop" onClick={onClose}>
-    <div className="arnak-modal arnak-panel" onClick={(e) => e.stopPropagation()}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-        <h2 style={{ margin: 0 }}>Lost Ruins of Arnak — Quick Guide</h2>
-        <a href={RULEBOOK_URL} target="_blank" rel="noreferrer" className="arnak-btn small teal" style={{ textDecoration: 'none' }}>
-          Open Official Rulebook (PDF)
+    <div className="arnak-modal arnak-parchment" onClick={(e) => e.stopPropagation()}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 10,
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        <h2 style={{ margin: 0 }}>Lost Ruins of Arnak — Expedition Guide</h2>
+        <a
+          href={RULEBOOK_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="arnak-btn small teal"
+          style={{ textDecoration: 'none' }}
+        >
+          Official Rulebook (PDF)
         </a>
       </div>
       <div style={{ fontSize: 13.5, lineHeight: 1.55, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div>
           <strong>5 Rounds • 1 Main Action + Unlimited Free Actions (⚡) per turn:</strong>
           <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
-            <li><strong>Dig at a Site:</strong> Pay the travel cost (cards, boons, or 2 coins for a plane) to place an archaeologist on an open discovered site space and gain its effect.</li>
-            <li><strong>Discover a New Site:</strong> Pay 3 compasses (Level 1) or 6 compasses (Level 2) + the travel cost. Gain the Idol(s) (+3 VP each), reveal a new Site tile &amp; gain its effect, and awaken a Guardian.</li>
-            <li><strong>Overcome a Guardian:</strong> On a site where you have an archaeologist, pay the Guardian's depicted cost. Worth 5 VP + a one-time Boon! (Returning from a guarded site at round end gives a −1 VP Fear card.)</li>
-            <li><strong>Buy a Card:</strong> Items (right of Moon Staff) cost Coins and go to the <em>bottom of your deck</em>. Artifacts (left of Moon Staff) cost Compasses, go into your <em>play area</em>, and trigger their effect once for free!</li>
-            <li><strong>Play a Card:</strong> Play from hand for its effect (Artifacts played from hand cost 1 Tablet). Free actions (⚡) don't use your main action.</li>
-            <li><strong>Research:</strong> Pay bridge resources to advance your Magnifying Glass (🔍) or Notebook (📓) up the Bird Temple track. Notebook cannot climb higher than your Glass. Reaching the top unlocks Temple Tiles (2 / 6 / 11 VP).</li>
-            <li><strong>Pass:</strong> End your participation for the round once you have no more main actions you wish to take.</li>
+            <li>
+              <strong>Dig at a Site:</strong> Pay travel icons (cards, boons, or 2 Coins for a ✈️ Plane) to place an archaeologist on an open discovered site and gain its reward.
+            </li>
+            <li>
+              <strong>Discover a New Site:</strong> Pay 3 Compasses (Level 1) or 6 Compasses (Level 2) + travel to claim Idol(s), reveal a new Site tile, and awaken a Guardian.
+            </li>
+            <li>
+              <strong>Overcome a Guardian:</strong> At a site where you have an archaeologist, pay the Guardian's cost for 5 VP + a one-time Boon.
+            </li>
+            <li>
+              <strong>Buy a Card:</strong> Artifacts (left of the glowing blue Moon Staff) cost Compasses and trigger immediately for free; Items (right) cost Coins and go to the bottom of your deck.
+            </li>
+            <li>
+              <strong>Research:</strong> Pay bridge resources to advance your Magnifying Glass (🔍) or Notebook (📓) up the Bird Temple track on the right.
+            </li>
           </ul>
         </div>
         <div>
-          <strong>Travel Hierarchy:</strong> 🥾 Boot is covered by anything (🥾, 🚙, ⛴️, ✈️). 🚙 Car and ⛴️ Ship cannot substitute for each other, but ✈️ Plane covers any icon (and you can always spend 2 Coins to hire a ✈️ Plane).
+          <strong>Travel Hierarchy:</strong> 🥾 Boot is covered by any icon. 🚙 Car and ⛴️ Ship do not substitute for each other. ✈️ Plane covers anything (or hire a Plane for 2 Coins).
         </div>
         <div>
-          <strong>Research Row Rewards (Bird Temple):</strong>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 4, marginTop: 4, fontSize: 12 }}>
+          <strong>Bird Temple Research Row Rewards:</strong>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+              gap: 4,
+              marginTop: 5,
+              fontSize: 12,
+            }}
+          >
             {RESEARCH_ROWS.slice(1).map((r) => (
-              <div key={r.row} style={{ background: 'rgba(0,0,0,0.06)', padding: '3px 6px', borderRadius: 5 }}>
-                <strong>Row {r.row}:</strong> 🔍 {r.glassText} ({r.glassPoints}p) • 📓 {r.bookText} ({r.bookPoints}p)
+              <div
+                key={r.row}
+                style={{ background: 'rgba(44,27,14,0.08)', padding: '4px 7px', borderRadius: 4 }}
+              >
+                <strong>Row {r.row}:</strong> 🔍 {r.glassText} ({r.glassPoints}p) • 📓 {r.bookText} (
+                {r.bookPoints}p)
               </div>
             ))}
           </div>
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
-        <button type="button" className="arnak-btn primary" onClick={onClose}>Got It</button>
+        <button type="button" className="arnak-btn emerald" onClick={onClose}>
+          Got It
+        </button>
       </div>
     </div>
   </div>

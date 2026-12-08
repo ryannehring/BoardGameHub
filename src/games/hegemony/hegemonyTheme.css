@@ -23,7 +23,7 @@
   border-bottom: 1.5px solid rgba(212, 166, 74, 0.42);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   position: relative;
-  z-index: 40;
+  z-index: 50;
 }
 
 .heg-panel {
@@ -51,7 +51,7 @@
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr) 360px;
   gap: 10px;
-  padding: 10px 12px 16px;
+  padding: 10px 12px 26px;
   align-items: start;
 }
 
@@ -222,37 +222,476 @@
   flex-shrink: 0;
 }
 
-/* Action Hand Cards */
-.heg-hand-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 290px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.heg-card {
-  width: 100%;
-  text-align: left;
+/* ==========================================================================
+   SELECTED CARD CALLOUT (RIGHT COMMAND CONSOLE)
+   ========================================================================== */
+.heg-selected-summary {
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1.5px solid rgba(148, 163, 184, 0.25);
-  background: linear-gradient(135deg, rgba(22, 34, 54, 0.95), rgba(14, 22, 36, 0.96));
-  color: #eef4fa;
+  border: 1.5px solid rgba(253, 224, 71, 0.55);
+  background: linear-gradient(135deg, rgba(32, 46, 70, 0.92), rgba(16, 24, 40, 0.96));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* ==========================================================================
+   BOTTOM TACTILE FANNED HAND DOCK (STEAM DIGITAL BOARD GAME STYLE)
+   ========================================================================== */
+.heg-hand-dock-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 35;
+  width: 100%;
+  padding: 0 12px 10px;
+  pointer-events: none;
+  overflow: visible;
+  background: linear-gradient(180deg, rgba(9, 16, 27, 0) 0%, rgba(9, 16, 27, 0.65) 45%, rgba(9, 16, 27, 0.94) 100%);
+}
+
+/* Class-Specific Civic Editorial Palettes */
+.heg-hand-dock-wrap[data-role='working'],
+.heg-fan-card[data-role='working'] {
+  --heg-role-primary: #ef4444;
+  --heg-role-mid: #b91c1c;
+  --heg-role-deep: #7f1d1d;
+  --heg-role-accent: #fecaca;
+  --heg-role-glow: rgba(239, 68, 68, 0.48);
+  --heg-role-border: rgba(239, 68, 68, 0.52);
+  --heg-card-bg: linear-gradient(175deg, #24161d 0%, #171018 54%, #100d14 100%);
+  --heg-card-band: linear-gradient(135deg, #c81e1e 0%, #7f1d1d 100%);
+}
+
+.heg-hand-dock-wrap[data-role='middle'],
+.heg-fan-card[data-role='middle'] {
+  --heg-role-primary: #eab308;
+  --heg-role-mid: #b45309;
+  --heg-role-deep: #713f12;
+  --heg-role-accent: #fef08a;
+  --heg-role-glow: rgba(234, 179, 8, 0.48);
+  --heg-role-border: rgba(234, 179, 8, 0.54);
+  --heg-card-bg: linear-gradient(175deg, #231e14 0%, #171512 54%, #111114 100%);
+  --heg-card-band: linear-gradient(135deg, #b45309 0%, #78350f 100%);
+}
+
+.heg-hand-dock-wrap[data-role='capitalist'],
+.heg-fan-card[data-role='capitalist'] {
+  --heg-role-primary: #3b82f6;
+  --heg-role-mid: #1d4ed8;
+  --heg-role-deep: #1e3a8a;
+  --heg-role-accent: #bfdbfe;
+  --heg-role-glow: rgba(59, 130, 246, 0.5);
+  --heg-role-border: rgba(59, 130, 246, 0.54);
+  --heg-card-bg: linear-gradient(175deg, #132138 0%, #0e182b 54%, #09111f 100%);
+  --heg-card-band: linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 100%);
+}
+
+.heg-hand-dock-wrap[data-role='state'],
+.heg-fan-card[data-role='state'] {
+  --heg-role-primary: #e8c170;
+  --heg-role-mid: #475569;
+  --heg-role-deep: #1e293b;
+  --heg-role-accent: #fde68a;
+  --heg-role-glow: rgba(232, 193, 112, 0.46);
+  --heg-role-border: rgba(232, 193, 112, 0.52);
+  --heg-card-bg: linear-gradient(175deg, #1c2636 0%, #131b29 54%, #0c131e 100%);
+  --heg-card-band: linear-gradient(135deg, #475569 0%, #1e293b 100%);
+}
+
+.heg-hand-dock-tray {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 8px 16px 10px;
+  border-radius: 14px 14px 10px 10px;
+  background: linear-gradient(180deg, rgba(16, 26, 42, 0.92) 0%, rgba(10, 17, 29, 0.97) 100%);
+  border: 1.5px solid var(--heg-role-border, rgba(212, 166, 74, 0.4));
+  border-top-width: 2px;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.52), 0 8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+  overflow: visible;
+}
+
+.heg-hand-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(148, 179, 209, 0.16);
+}
+
+.heg-hand-dock-ident {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.heg-hand-role-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--heg-role-primary, #e8c170);
+  box-shadow: 0 0 10px var(--heg-role-glow, rgba(232, 193, 112, 0.6));
+  flex-shrink: 0;
+}
+
+.heg-hand-dock-status {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.04em;
+  border: 1px solid rgba(148, 179, 209, 0.28);
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+}
+
+.heg-hand-dock-status.is-turn {
+  border-color: rgba(253, 224, 71, 0.58);
+  background: rgba(234, 179, 8, 0.16);
+  color: #fde68a;
+}
+
+.heg-hand-dock {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px;
+  overflow: visible;
+}
+
+/* Flanking Deck & Discard Pile Stacks */
+.heg-pile-stack {
+  position: relative;
+  width: 82px;
+  height: 118px;
+  border-radius: 9px;
+  border: 1.5px solid var(--heg-role-border, rgba(212, 166, 74, 0.42));
+  background: var(--heg-card-bg, #131c2c);
+  box-shadow:
+    0 8px 18px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #eef4fa;
+  transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1), border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.heg-card:hover {
-  border-color: rgba(232, 193, 112, 0.55);
-  transform: translateY(-1px);
+.heg-pile-stack.has-depth {
+  box-shadow:
+    2px 2px 0 0 rgba(10, 17, 29, 0.95),
+    3.5px 3.5px 0 0 var(--heg-role-border, rgba(212, 166, 74, 0.4)),
+    5px 5px 0 0 rgba(10, 17, 29, 0.95),
+    6.5px 6.5px 0 0 rgba(148, 179, 209, 0.25),
+    0 12px 22px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-.heg-card.is-selected {
+.heg-pile-stack:hover {
+  transform: translateY(-5px);
+  border-color: #fde68a;
+  box-shadow:
+    0 14px 26px rgba(0, 0, 0, 0.78),
+    0 0 0 1.5px rgba(253, 224, 71, 0.55),
+    0 0 18px var(--heg-role-glow, rgba(232, 193, 112, 0.4));
+}
+
+.heg-pile-crest {
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08), transparent 70%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+}
+
+.heg-pile-top-title {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #f8fafc;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.heg-pile-label {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0d1626;
+  border: 1px solid var(--heg-role-primary, #e8c170);
+  color: var(--heg-role-accent, #fde68a);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+}
+
+/* Fanned Hand Arc Stage (powered by shared .hub-hand-fan) */
+.heg-hand-fan.hub-hand-fan {
+  --hf-selected-y: -20px;
+  --hf-selected-scale: 1.07;
+  --hf-selected-hover-scale: 1.16;
+  --hf-dim-filter: brightness(0.72) saturate(0.72);
+  --hf-hover-filter: brightness(1.08) saturate(1.06);
+  min-height: 192px;
+  padding: 24px 22px 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.heg-fan-card {
+  position: relative;
+  width: clamp(134px, 11.4vw, 158px);
+  min-height: 164px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 179, 209, 0.32);
+  background: var(--heg-card-bg, linear-gradient(175deg, #1b283e 0%, #101929 100%));
+  color: #eef4fa;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition:
+    box-shadow 0.19s ease,
+    border-color 0.16s ease;
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  flex: 0 0 auto;
+}
+
+.heg-fan-card::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.heg-fan-card.is-playable {
+  border-color: var(--heg-role-border, rgba(232, 193, 112, 0.5));
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.74),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 14px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.heg-fan-card.is-dim {
+  border-color: rgba(148, 163, 184, 0.24);
+  cursor: default;
+}
+
+.heg-fan-card.is-selected {
   border-color: #fde047;
-  background: linear-gradient(135deg, rgba(44, 58, 86, 0.98), rgba(24, 34, 54, 0.98));
-  box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.45), 0 6px 16px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 18px 34px rgba(0, 0, 0, 0.82),
+    0 0 0 2px #fde047,
+    0 0 22px rgba(253, 224, 71, 0.45),
+    0 0 28px var(--heg-role-glow, rgba(232, 193, 112, 0.45));
+}
+
+.heg-hand-fan .hub-hand-slot:hover .heg-fan-card,
+.heg-hand-fan .hub-hand-slot:has(:focus-visible) .heg-fan-card,
+.heg-fan-card:focus-visible {
+  border-color: #fde68a;
+  outline: none;
+  box-shadow:
+    0 24px 44px rgba(0, 0, 0, 0.88),
+    0 0 0 2px #fde68a,
+    0 0 26px var(--heg-role-glow, rgba(232, 193, 112, 0.55)),
+    0 0 18px rgba(253, 224, 71, 0.38);
+}
+
+.heg-fan-card-band {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--heg-card-band, linear-gradient(135deg, #334155, #1e293b));
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.22);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #f8fafc;
+}
+
+.heg-fan-card-selected-pill {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #fde047;
+  color: #1c1205;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+.heg-fan-card-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px 7px;
+  position: relative;
+  z-index: 1;
+}
+
+.heg-fan-card-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+
+.heg-fan-card.is-selected .heg-fan-card-title {
+  color: #fef08a;
+}
+
+.heg-fan-card-sub {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--heg-role-accent, #cbd5e1);
+  opacity: 0.9;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.heg-fan-card-body {
+  flex: 1;
+  font-size: 10px;
+  line-height: 1.34;
+  color: #dbe7f4;
+  background: rgba(6, 11, 20, 0.45);
+  border: 1px solid rgba(148, 179, 209, 0.14);
+  border-radius: 5px;
+  padding: 5px 6px;
+}
+
+.heg-fan-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.heg-fan-card-chip {
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--heg-role-border, rgba(212, 166, 74, 0.35));
+  color: var(--heg-role-accent, #fde68a);
+  white-space: nowrap;
+}
+
+.heg-hand-empty {
+  align-self: center;
+  padding: 12px 20px;
+  border-radius: 9px;
+  background: rgba(11, 19, 32, 0.85);
+  border: 1px dashed rgba(148, 179, 209, 0.32);
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Responsive Mobile Fallback (<= 900px flattens fan cleanly) */
+@media (max-width: 900px) {
+  .heg-hand-dock-wrap {
+    position: static;
+    padding: 0 10px 16px;
+    background: none;
+  }
+
+  .heg-hand-dock-tray {
+    padding: 10px 10px 12px;
+    border-radius: 10px;
+  }
+
+  .heg-hand-dock {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .heg-pile-stack {
+    width: auto;
+    height: auto;
+    margin-bottom: 0;
+    padding: 7px 12px;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .heg-pile-stack.has-depth {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  }
+
+  .heg-pile-crest {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 6px;
+    border: none;
+    background: none;
+    padding: 0;
+  }
+
+  .heg-pile-label {
+    position: static;
+    transform: none;
+    box-shadow: none;
+  }
+
+  .heg-hand-fan.hub-hand-fan {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .heg-hand-fan .hub-hand-slot {
+    width: 100%;
+  }
+
+  .heg-fan-card {
+    width: 100%;
+    min-height: 150px;
+  }
 }
 
 /* Action Buttons */

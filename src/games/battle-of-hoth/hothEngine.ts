@@ -637,7 +637,7 @@ const GENERAL_CARDS: CardDef[] = [
   },
 ];
 
-const CAMPAIGN_CARDS: CardDef[] = [
+export const CAMPAIGN_CARDS: CardDef[] = [
   {
     id: 'combat-experience',
     name: 'Combat Experience',
@@ -819,6 +819,7 @@ export interface HothPlayer {
 }
 
 export interface RollRecord {
+  rollId?: number;
   attackerId: string;
   targetId: string;
   attackerName: string;
@@ -852,6 +853,9 @@ export interface HothSetup {
   aiSide: 'none' | Side;
   rebelLeader: LeaderId;
   empireLeader: LeaderId;
+  campaignEnabled?: boolean;
+  rebelCampaignIds?: string[];
+  empireCampaignIds?: string[];
 }
 
 export interface HothState {
@@ -1330,6 +1334,19 @@ function assignmentWorks(state: HothState, ids: string[]): boolean {
   return true;
 }
 
+export function canOrderUnit(state: HothState, unitId: string): boolean {
+  if (state.phase !== 'order' || state.winner !== null) return false;
+  const unit = unitById(state, unitId);
+  if (!unit || unit.figures <= 0 || unit.side !== activePlayer(state).side) return false;
+  if (state.orderedIds.includes(unitId)) return false;
+  if (assignmentWorks(state, [...state.orderedIds, unitId])) return true;
+  return Boolean(
+    state.scoutArmed &&
+      UNIT_STATS[unit.kind].unitClass === 'infantry' &&
+      !state.unbuffedIds.includes(unitId)
+  );
+}
+
 function differentOk(units: FieldUnit[]): boolean {
   const options = units.map((unit) => sectionsOf(unit.col, unit.row));
   const walk = (index: number, used: Set<Section>): boolean => {
@@ -1797,10 +1814,23 @@ function leaderFor(side: Side, requested: LeaderId | undefined, fallback: Leader
   return known ? known.id : fallback;
 }
 
-function campaignUids(side: Side): string[] {
-  return CARD_DEFS.filter((card) => card.group === 'campaign' && card.factions.includes(side)).map(
-    (card) => `${side}:${card.id}:0`
-  );
+export function campaignCardIdsForSide(side: Side): string[] {
+  return CAMPAIGN_CARDS.filter((card) => card.factions.includes(side)).map((card) => card.id);
+}
+
+function normalizeCampaignIds(side: Side, requested?: string[]): string[] {
+  const valid = campaignCardIdsForSide(side);
+  if (requested === undefined) return valid;
+  const picked = new Set(requested);
+  return valid.filter((id) => picked.has(id));
+}
+
+function campaignUids(side: Side, enabled: boolean, selectedIds: string[]): string[] {
+  if (!enabled) return [];
+  const picked = new Set(selectedIds);
+  return CARD_DEFS.filter(
+    (card) => card.group === 'campaign' && card.factions.includes(side) && picked.has(card.id)
+  ).map((card) => `${side}:${card.id}:0`);
 }
 
 function buildDeck(side: Side, leader: LeaderId, rng: { next: () => number }): string[] {
@@ -1821,6 +1851,9 @@ export interface CreateHothOptions {
   aiSide: 'none' | Side;
   rebelLeader?: LeaderId;
   empireLeader?: LeaderId;
+  campaignEnabled?: boolean;
+  rebelCampaignIds?: string[];
+  empireCampaignIds?: string[];
   seed?: number;
   diceQueue?: DieFace[];
 }
@@ -1831,6 +1864,9 @@ export function createHothGame(options: CreateHothOptions): HothState {
   const rng = makeRng(initialSeed);
   const rebelLeader = leaderFor('rebel', options.rebelLeader, 'leia');
   const empireLeader = leaderFor('empire', options.empireLeader, 'veers');
+  const campaignEnabled = options.campaignEnabled ?? true;
+  const rebelCampaignIds = normalizeCampaignIds('rebel', options.rebelCampaignIds);
+  const empireCampaignIds = normalizeCampaignIds('empire', options.empireCampaignIds);
   const terrain: Record<string, TerrainKind> = {};
   for (const tile of scenario.terrain) terrain[hexKey(tile.col, tile.row)] = tile.kind;
   const units: FieldUnit[] = scenario.units.map((placement, index) => ({
@@ -1853,6 +1889,7 @@ export function createHothGame(options: CreateHothOptions): HothState {
   }));
   const mk = (id: 'p_1' | 'p_2', side: Side, name: string, handSize: number, leader: LeaderId): HothPlayer => {
     const deck = buildDeck(side, leader, rng);
+    const chosenCampaignIds = side === 'rebel' ? rebelCampaignIds : empireCampaignIds;
     return {
       id,
       side,
@@ -1862,7 +1899,7 @@ export function createHothGame(options: CreateHothOptions): HothState {
       hand: deck.splice(0, handSize),
       deck,
       discard: [],
-      campaign: campaignUids(side),
+      campaign: campaignUids(side, campaignEnabled, chosenCampaignIds),
       medals: 0,
       medalGoal: side === 'rebel' ? scenario.rebelGoal : scenario.empireGoal,
       handSize,
@@ -1876,6 +1913,9 @@ export function createHothGame(options: CreateHothOptions): HothState {
       aiSide: options.aiSide,
       rebelLeader,
       empireLeader,
+      campaignEnabled,
+      rebelCampaignIds,
+      empireCampaignIds,
     },
     scenarioName: scenario.name,
     briefing: scenario.briefing,
@@ -2088,6 +2128,67 @@ export function toggleOrder(state: HothState, unitId: string): StepResult {
     return ok(next);
   }
   return fail('That unit is outside this order.');
+}
+
+export function canUndoCommand(state: HothState): boolean {
+  if (state.winner !== null) return false;
+  if (!state.pendingCardId || state.bareOrder) return false;
+  if (state.phase === 'order' || state.phase === 'choose-section' || state.phase === 'fleet') {
+    return true;
+  }
+  if (state.phase === 'strike') {
+    return Boolean(state.strike && state.strike.struck.length === 0);
+  }
+  const def = cardDef(state.pendingCardId);
+  const isAutoFilledAll =
+    def.slots.length > 0 && def.slots.every((slot) => slot.all) && !state.fallbackOrder && !def.heal;
+  if (!isAutoFilledAll) return false;
+  const initialPhase: HothPhase = def.noMove ? 'battle' : 'move';
+  if (state.phase !== initialPhase) return false;
+  return (
+    Object.keys(state.moved).length === 0 &&
+    state.attacked.length === 0 &&
+    state.shotTargets.length === 0 &&
+    state.relocatedIds.length === 0 &&
+    !state.rerollArmed &&
+    !state.routArmed &&
+    !state.breakthrough &&
+    !state.officerLeave
+  );
+}
+
+export function undoCommand(state: HothState): StepResult {
+  if (!canUndoCommand(state) || !state.pendingCardId) {
+    return fail('Orders are already locked in.');
+  }
+  const next = cloneState(state);
+  const actor = next.players[next.active];
+  const uid = next.pendingCardId!;
+  const def = cardDef(uid);
+  if (def.group === 'campaign') {
+    if (!actor.campaign.includes(uid)) actor.campaign.push(uid);
+  } else if (!actor.hand.includes(uid)) {
+    actor.hand.push(uid);
+  }
+  if (actor.side === 'empire' && (next.scoutArmed || next.unbuffedIds.length > 0)) {
+    const scoutUid = 'empire:field-scout:0';
+    if (!actor.campaign.includes(scoutUid)) actor.campaign.push(scoutUid);
+  }
+  next.phase = 'play';
+  next.pendingCardId = null;
+  next.chosenSection = null;
+  next.orderedIds = [];
+  next.unbuffedIds = [];
+  next.scoutArmed = false;
+  next.fallbackOrder = false;
+  next.bareOrder = false;
+  next.strike = null;
+  next.moved = {};
+  next.attacked = [];
+  next.shotTargets = [];
+  next.relocatedIds = [];
+  pushLog(next, `${actor.name} takes back ${def.name}.`);
+  return ok(next);
 }
 
 export function lockOrders(state: HothState): StepResult {
@@ -2334,6 +2435,7 @@ function attackStructure(state: HothState, attackerId: string, structure: FieldS
   next.attacked = [...next.attacked, attackerId];
   next.shotTargets = [...next.shotTargets, target.id];
   next.lastRoll = {
+    rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId,
     targetId: target.id,
     attackerName: UNIT_STATS[shooter.kind].name,
@@ -2394,6 +2496,7 @@ export function attackUnit(state: HothState, attackerId: string, targetId: strin
   next.attacked = [...next.attacked, attackerId];
   next.shotTargets = [...next.shotTargets, targetId];
   next.lastRoll = {
+    rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId,
     targetId,
     attackerName,
@@ -2976,6 +3079,7 @@ export function resolveStrike(state: HothState, targetId: string): StepResult {
   plan.struck = [...plan.struck, targetId];
   plan.targetsLeft -= 1;
   next.lastRoll = {
+    rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId: 'strike',
     targetId,
     attackerName: next.pendingCardId ? cardDef(next.pendingCardId).name : 'Strike',
@@ -3167,6 +3271,7 @@ export function playCampaign(state: HothState, cardUid: string): StepResult {
   const retreatFlags = faces.filter((face) => face === 'retreat').length;
   const damage = applyDamage(next, target, hits, retreatFlags, player.side, null);
   next.lastRoll = {
+    rollId: (next.lastRoll?.rollId ?? 0) + 1,
     attackerId: 'final-assault',
     targetId: victim.id,
     attackerName: 'Final Assault',
@@ -3469,6 +3574,9 @@ export function rematch(state: HothState): HothState {
     aiSide: state.setup.aiSide,
     rebelLeader: state.setup.rebelLeader,
     empireLeader: state.setup.empireLeader,
+    campaignEnabled: state.setup.campaignEnabled,
+    rebelCampaignIds: state.setup.rebelCampaignIds,
+    empireCampaignIds: state.setup.empireCampaignIds,
     seed: generateCryptoSeed(),
   });
 }

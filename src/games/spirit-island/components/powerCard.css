@@ -37,17 +37,89 @@
 }
 .si-power-card[data-played=true] { border-color: #bc9b5e; }
 .si-power-card[data-deck=major] { --power-wood: #634330; }
+.si-power-card[data-speed=fast] {
+  --power-glow: rgba(235, 134, 62, 0.54);
+  --power-rim: #f4c17a;
+}
+.si-power-card[data-speed=slow] {
+  --power-glow: rgba(98, 190, 198, 0.5);
+  --power-rim: #cbe6dd;
+}
+
+/* Tactile Fanned Hand Card States & Thematic Rim Glows */
+.si-hand-shelf .si-power-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 190, 0.22),
+    inset 0 0 0 1px #382419,
+    0 10px 22px rgba(8, 6, 4, 0.66),
+    0 2px 5px rgba(8, 6, 4, 0.48);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.si-hand-shelf .si-power-card[data-hand-state=playable] {
+  border-color: #dfbc70;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 198, 0.3),
+    inset 0 0 0 1px #6a4d27,
+    0 10px 22px rgba(8, 6, 4, 0.68),
+    0 0 0 1.5px rgba(223, 188, 112, 0.46),
+    0 0 14px rgba(72, 168, 128, 0.24);
+}
+
+.si-hand-shelf .si-power-card[data-hand-state=selected] {
+  border-color: #ebd088;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 242, 206, 0.34),
+    inset 0 0 0 1px #7d5c2e,
+    0 14px 26px rgba(7, 6, 4, 0.72),
+    0 0 0 1.5px rgba(235, 208, 136, 0.64),
+    0 0 18px rgba(224, 182, 98, 0.3);
+}
+
+.si-hand-shelf .si-power-card[data-hand-state=ready] {
+  border-color: #9be2b8;
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 234, 0.32),
+    inset 0 0 0 1px #376d58,
+    0 14px 28px rgba(6, 8, 6, 0.74),
+    0 0 0 1.5px rgba(155, 226, 184, 0.7),
+    0 0 22px var(--power-glow, rgba(98, 202, 152, 0.48));
+}
+
+.si-hand-shelf .si-power-card:is([data-hand-state=dimmed], [data-hand-state=resolved], [data-hand-state=discard]) {
+  border-color: #776040;
+}
+
+.si-hand-shelf .si-power-card[data-unaffordable=true] .si-power-cost {
+  border-color: #dc8966;
+  box-shadow:
+    inset 0 0 0 1px #3a1f16,
+    0 0 0 1.5px rgba(224, 114, 74, 0.45),
+    0 1px 3px #23160b;
+}
+
+.si-hand-shelf .hub-hand-slot:is(:hover, :has(:focus-visible)) .si-power-card {
+  border-color: var(--power-rim, #f4d68c);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 210, 0.36),
+    inset 0 0 0 1px #5e4422,
+    0 24px 44px rgba(5, 4, 2, 0.84),
+    0 8px 18px rgba(5, 4, 2, 0.56),
+    0 0 0 2px #f4d68c,
+    0 0 26px var(--power-glow, rgba(232, 192, 108, 0.52));
+}
+
+.si-hand-shelf .hub-hand-slot:is(:hover, :has(:focus-visible)) .si-power-zoom {
+  opacity: 1;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .si-hand-shelf .si-power-card { animation: si-deal-power .2s ease-out backwards; transition: translate .14s ease-out; }
+  .si-hand-shelf .hub-hand-slot { animation: si-deal-power .22s ease-out backwards; }
   .si-pile-count { display: inline-block; animation: si-count-change .32s ease-out; }
-  @media (hover: hover) {
-    .si-hand-shelf .si-power-card:hover, .si-hand-shelf .si-power-card:focus-within { translate: 0 -3px; }
-  }
 }
 @keyframes si-deal-power {
-  from { opacity: .55; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: .45; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
 }
 @keyframes si-count-change {
   35% { scale: 1.22; color: #ffdf91; }
@@ -237,14 +309,31 @@ button.si-power-face:hover .si-power-zoom { opacity: 1; }
   border: 1px solid #87a789;
   border-radius: 2px 2px 4px 4px;
   color: #fff4d7;
-  background: linear-gradient(#326457, #254d43);
+  background: linear-gradient(180deg, #376e5f 0%, #254d43 100%);
+  box-shadow: inset 0 1px 0 rgba(202, 245, 218, 0.24);
   font: 700 11.5px/1.15 'Inter', system-ui, sans-serif;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
-.si-power-action:enabled:hover { background: #3a7061; border-color: #e9ce8b; }
+.si-power-action:enabled:hover {
+  background: linear-gradient(180deg, #428170 0%, #2d5e52 100%);
+  border-color: #efd48f;
+  box-shadow: inset 0 1px 0 rgba(235, 255, 242, 0.34), 0 0 10px rgba(239, 212, 143, 0.28);
+}
+.si-power-card[data-hand-state=selected] .si-power-action:enabled {
+  background: linear-gradient(180deg, #685634 0%, #493c23 100%);
+  border-color: #d6b672;
+  color: #fff3d2;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 188, 0.25);
+}
+.si-power-card[data-hand-state=selected] .si-power-action:enabled:hover {
+  background: linear-gradient(180deg, #7c673f 0%, #58482b 100%);
+  border-color: #f3d790;
+}
 .si-power-action:disabled {
   color: #eadbc1;
   background: #463e32;
   border-color: #7c6c53;
+  box-shadow: none;
   opacity: 1;
 }
 .si-power-action svg { flex-shrink: 0; }

@@ -293,30 +293,428 @@
   color: #0d0903;
 }
 
-/* Hand Dock */
-.okc-hand-strip {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  padding: 6px 2px 8px;
+/* ==========================================================================
+   HAND DOCK — TACTILE FANNED HAND & ILLUMINATED PILE STACKS
+   ========================================================================== */
+.okc-hand-dock-panel {
+  position: relative;
+  z-index: 25;
+  overflow: visible;
+  margin: 4px 14px 18px;
+  padding: 12px 16px 14px;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 66% 72% at 50% 96%, rgba(236, 186, 86, 0.14), transparent 72%),
+    linear-gradient(180deg, rgba(22, 28, 43, 0.93) 0%, rgba(13, 18, 30, 0.96) 56%, rgba(19, 16, 12, 0.97) 100%);
+  border: 1px solid rgba(232, 194, 108, 0.36);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 232, 168, 0.16),
+    inset 0 -1px 0 rgba(212, 160, 62, 0.14);
 }
 
-.okc-hand-card-wrap {
+.okc-hand-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(232, 194, 108, 0.2);
+}
+
+.okc-hand-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.okc-hand-faction-crest {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(249, 214, 122, 0.45);
+  flex-shrink: 0;
+}
+
+.okc-hand-count-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(240, 196, 90, 0.14);
+  border: 1px solid rgba(240, 196, 90, 0.36);
+  color: #fce8b2;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.okc-hand-hint-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 38, 0.72);
+  border: 1px solid rgba(232, 194, 108, 0.22);
+  color: #d7ccb2;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.okc-hand-hint-pill.active {
+  background: rgba(217, 155, 38, 0.18);
+  border-color: rgba(249, 214, 122, 0.5);
+  color: #fde69e;
+}
+
+.okc-hand-preview-strip {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(245, 226, 179, 0.055);
+  border: 1px solid rgba(232, 194, 108, 0.16);
+  font-size: 0.75rem;
+  color: #e6dec9;
+  line-height: 1.35;
+}
+
+.okc-hand-preview-empty {
+  color: rgba(214, 203, 178, 0.68);
+  font-style: italic;
+}
+
+.okc-hand-dock {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px;
+  padding: 26px 8px 6px;
+  overflow: visible;
+}
+
+.okc-pile-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+.okc-pile-stack {
+  position: relative;
+  width: 74px;
+  aspect-ratio: 100 / 169;
+  border-radius: 8px;
+  border: 1.5px solid rgba(232, 194, 108, 0.42);
+  background: linear-gradient(165deg, rgba(26, 22, 18, 0.92), rgba(11, 15, 24, 0.96));
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.65),
+    inset 0 0 12px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  padding: 0;
+  color: inherit;
+}
+
+.okc-pile-stack.has-cards::before {
+  content: '';
+  position: absolute;
+  inset: 2px -3px -3px 3px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #3c3120, #1f1912);
+  border: 1px solid rgba(232, 194, 108, 0.32);
+  z-index: -1;
+  pointer-events: none;
+}
+
+.okc-pile-stack.deep-stack::after {
+  content: '';
+  position: absolute;
+  inset: 5px -6px -6px 6px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #2e2518, #17130d);
+  border: 1px solid rgba(232, 194, 108, 0.24);
+  z-index: -2;
+  pointer-events: none;
+}
+
+.okc-pile-stack:hover {
+  transform: translateY(-5px);
+  border-color: #f9d876;
+  box-shadow:
+    0 14px 28px rgba(0, 0, 0, 0.78),
+    0 0 16px rgba(246, 198, 78, 0.32);
+}
+
+.okc-pile-stack.pile-lost {
+  border-color: rgba(217, 120, 96, 0.48);
+}
+
+.okc-pile-stack.pile-lost:hover {
+  border-color: #f5a67c;
+  box-shadow:
+    0 14px 28px rgba(0, 0, 0, 0.78),
+    0 0 16px rgba(234, 118, 86, 0.34);
+}
+
+.okc-pile-stack.pile-empty {
+  border-style: dashed;
+  border-color: rgba(232, 194, 108, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: rgba(226, 214, 188, 0.5);
+  padding: 6px;
+}
+
+.okc-pile-art-clip {
+  width: 100%;
+  height: 100%;
+  border-radius: 6.5px;
+  overflow: hidden;
+}
+
+.okc-pile-label {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #231c13, #13100b);
+  border: 1px solid rgba(240, 196, 90, 0.65);
+  color: #fce8b2;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.okc-pile-stack.pile-lost .okc-pile-label {
+  border-color: rgba(234, 132, 104, 0.65);
+  color: #fed4c6;
+}
+
+.okc-hand-fan {
+  --hf-lift-y: -30px;
+  --hf-hover-scale: 1.15;
+  --hf-selected-y: -32px;
+  --hf-selected-scale: 1.16;
+  --hf-selected-hover-y: -34px;
+  --hf-selected-hover-scale: 1.17;
+  --hf-dim-filter: brightness(0.68) saturate(0.76);
+  --hf-hover-filter: brightness(1.07) saturate(1.06);
+  --hf-transition: 0.2s cubic-bezier(0.2, 0.85, 0.25, 1);
+
+  flex: 1 1 auto;
+  min-height: 220px;
+  padding: 12px 24px 8px;
+}
+
+.okc-hand-fan .okc-fan-card {
+  width: clamp(104px, 9.1vw, 124px);
+  border-radius: 10px;
+  cursor: pointer;
+  background: linear-gradient(180deg, #1d1813 0%, #12151f 100%);
+  border: 1.5px solid rgba(232, 194, 108, 0.36);
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.74),
+    inset 0 1px 0 rgba(255, 236, 184, 0.2);
+  overflow: visible;
+  user-select: none;
+}
+
+.okc-fan-card-body {
+  position: relative;
+  width: 100%;
+  outline: none;
+}
+
+.okc-fan-card-frame {
+  border-radius: 8.5px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  align-items: center;
-  padding: 5px;
-  border-radius: 10px;
-  background: rgba(12, 18, 30, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  transition: transform 0.14s ease, border-color 0.14s ease;
 }
 
-.okc-hand-card-wrap.selected {
-  border-color: #fbbf24;
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.5);
-  transform: translateY(-4px);
+.okc-fan-card-art {
+  position: relative;
+  width: 100%;
+}
+
+.okc-fan-card-art .okc-faction-sprite {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.okc-fan-card-footer {
+  background: linear-gradient(180deg, rgba(28, 22, 15, 0.96), rgba(16, 14, 11, 0.99));
+  border-top: 1px solid rgba(232, 194, 108, 0.32);
+  padding: 4px 5px 5px;
+  text-align: center;
+}
+
+.okc-fan-card-title {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #f7e6bf;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.01em;
+}
+
+.okc-fan-card-stats {
+  font-size: 0.65rem;
+  color: #d6cab0;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.okc-hand-fan .hub-hand-slot[data-playable='true'] > .okc-fan-card {
+  border-color: rgba(246, 210, 118, 0.72);
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.76),
+    0 0 0 1.5px rgba(246, 210, 118, 0.36),
+    0 0 16px rgba(240, 188, 72, 0.18);
+}
+
+.okc-hand-fan .hub-hand-slot > .okc-fan-card.assigned {
+  border-color: #f59e0b;
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.78),
+    0 0 0 2px rgba(245, 158, 11, 0.56);
+}
+
+.okc-hand-fan .hub-hand-slot[data-dim='true'] > .okc-fan-card {
+  border-color: rgba(212, 186, 130, 0.24);
+}
+
+.okc-hand-fan .hub-hand-slot:hover > .okc-fan-card,
+.okc-hand-fan .hub-hand-slot:has(:focus-visible) > .okc-fan-card {
+  border-color: #fde48c;
+  box-shadow:
+    0 22px 42px rgba(0, 0, 0, 0.88),
+    0 0 0 2.5px #f9d876,
+    0 0 26px rgba(246, 198, 78, 0.55);
+}
+
+.okc-hand-fan .hub-hand-slot[data-selected='true'] > .okc-fan-card {
+  border-color: #fde68a;
+  box-shadow:
+    0 24px 44px rgba(0, 0, 0, 0.9),
+    0 0 0 3px #fbbf24,
+    0 0 30px rgba(251, 191, 36, 0.72);
+}
+
+.okc-fan-zoom-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(246, 210, 118, 0.45);
+  background: rgba(12, 10, 8, 0.76);
+  color: #fde68a;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.74;
+  transition: opacity 0.14s ease, transform 0.14s ease, background 0.14s ease;
+}
+
+.okc-hand-fan .hub-hand-slot:hover .okc-fan-zoom-btn,
+.okc-hand-fan .hub-hand-slot:has(:focus-visible) .okc-fan-zoom-btn,
+.okc-hand-fan .hub-hand-slot[data-selected='true'] .okc-fan-zoom-btn {
+  opacity: 1;
+}
+
+.okc-fan-zoom-btn:hover {
+  background: rgba(42, 31, 14, 0.94);
+  transform: scale(1.08);
+}
+
+.okc-fan-badge {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.okc-fan-badge.region {
+  background: linear-gradient(135deg, #d97706, #b45309);
+  border: 1px solid #fde68a;
+  color: #fffbeb;
+}
+
+.okc-fan-badge.selected-pip {
+  background: linear-gradient(135deg, #eab308, #ca8a04);
+  border: 1px solid #fef3c7;
+  color: #161006;
+}
+
+.okc-hand-empty {
+  align-self: center;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: rgba(15, 20, 32, 0.78);
+  border: 1px dashed rgba(232, 194, 108, 0.3);
+  color: rgba(236, 224, 198, 0.74);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 900px) {
+  .okc-hand-dock-panel {
+    margin: 4px 10px 14px;
+    padding: 10px 10px 12px;
+  }
+
+  .okc-hand-dock {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 10px 2px 4px;
+  }
+
+  .okc-hand-fan {
+    min-height: auto;
+  }
+
+  .okc-hand-fan .okc-fan-card {
+    width: 108px;
+  }
+
+  .okc-pile-group {
+    justify-content: center;
+  }
+
+  .okc-pile-stack {
+    width: 62px;
+    margin-bottom: 6px;
+  }
 }
 
 .okc-modal-backdrop {

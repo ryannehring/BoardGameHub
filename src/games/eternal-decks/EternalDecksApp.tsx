@@ -18,6 +18,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import {
   ActiveRoomSummary,
@@ -141,7 +142,11 @@ function WoodblockCard({
           : `${suitLabel(card.suit)} ${card.n}`
       }
     >
-      <img src={imgSrc} alt={card.kind === 'number' ? `${card.suit} ${card.n}` : card.kind} />
+      <img
+        src={imgSrc}
+        alt={card.kind === 'number' ? `${card.suit} ${card.n}` : card.kind}
+        draggable={false}
+      />
       {!compact && (
         <span className="ed-card-badge">
           {card.kind === 'ability'
@@ -184,6 +189,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   // Modals & inspector
   const [showGuide, setShowGuide] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const [showDiscard, setShowDiscard] = useState(false);
   const [inspectedEternal, setInspectedEternal] = useState<EternalId | null>(null);
   const [zoomBoard, setZoomBoard] = useState(false);
 
@@ -516,6 +522,32 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </div>
         );
       })()}
+
+      {showDiscard && game && (
+        <div className="ed-modal-backdrop" onClick={() => setShowDiscard(false)}>
+          <div className="ed-modal-card" style={{ width: 'min(640px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>
+                Shared Discard Pile ({game.discard.length} cards)
+              </strong>
+              <button type="button" className="ed-btn" onClick={() => setShowDiscard(false)}>
+                <X size={15} />
+              </button>
+            </div>
+            {game.discard.length === 0 ? (
+              <div style={{ fontSize: 13, color: '#94a3b8' }}>No cards have been discarded yet.</div>
+            ) : (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {[...game.discard].reverse().map((card) => (
+                  <div key={card.id} style={{ width: 82 }}>
+                    <WoodblockCard card={card} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {zoomBoard && (
         <div className="ed-modal-backdrop" onClick={() => setZoomBoard(false)}>
@@ -1398,9 +1430,189 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 </div>
               </div>
             </div>
+
+            {/* TACTILE FANNED HAND DOCK + PERSONAL DECK & SHARED DISCARD */}
+            {(() => {
+              const handVisible = Boolean(viewerPlayer && showPrivate(viewerPlayer.id));
+              const handCards = viewerPlayer?.hand ?? [];
+              const handTotal = handCards.length;
+              const isViewerTurn = Boolean(canAct && !choosing && viewerPlayer && viewer === actor);
+              const anyRecipeAcceptsAbility = game.recipes.some((rid) => rid === 'any2' || rid === 'any3');
+              const topDiscard = game.discard[game.discard.length - 1] ?? null;
+              const discardedRareCount = game.discard.filter((c) => c.kind === 'rare').length;
+
+              const isCardPlayable = (card: Card) => {
+                if (!isViewerTurn) return false;
+                if (jewelOn) return card.kind !== 'ability' || anyRecipeAcceptsAbility;
+                return (
+                  card.kind === 'ability' ||
+                  ROW_IDS.some((rid) => legalFaces(game, card, rid).length > 0)
+                );
+              };
+
+              const isCardMarked = (card: Card) =>
+                jewelOn ? jewelIds.includes(card.id) : selectedId === card.id;
+
+              const handStatusText = !viewerPlayer
+                ? 'Spectating'
+                : !handVisible
+                ? 'Private Hand'
+                : choosing
+                ? 'Resolve prompt first'
+                : !isViewerTurn
+                ? 'Hover cards to inspect'
+                : jewelOn
+                ? `Jewel Forge · ${jewelIds.length} picked`
+                : selected
+                ? selected.kind === 'ability'
+                  ? `Selected: ${ETERNAL_BY_ID[selected.eternal].name} Ability`
+                  : selected.kind === 'rare'
+                  ? 'Selected: Wild Rare — pick a glowing lane or River'
+                  : `Selected: ${suitLabel(selected.suit)} ${selected.n} — pick a glowing lane or action`
+                : 'Your Turn — Pick a card';
+
+              return (
+                <section
+                  className={`ed-hand-dock-panel${isViewerTurn ? ' is-active-turn' : ''}`}
+                  aria-label="Player hand"
+                >
+                  <div className="ed-hand-dock-header">
+                    <div className="ed-section-label">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        {viewerPlayer && (
+                          <img
+                            src={ED_ASSETS.tokens.disc[viewerPlayer.color]}
+                            alt={viewerPlayer.color}
+                            style={{ width: 16, height: 16 }}
+                          />
+                        )}
+                        {viewerPlayer ? `${viewerPlayer.name}'S HAND (${handTotal})` : 'HAND'}
+                      </span>
+                    </div>
+                    <span
+                      className={`ed-hand-status-pill${
+                        jewelOn ? ' is-jewel' : isViewerTurn ? ' is-active' : ''
+                      }`}
+                    >
+                      {handStatusText}
+                    </span>
+                  </div>
+
+                  <div className="ed-hand-dock">
+                    {/* Personal Draw Deck Stack */}
+                    {viewerPlayer && (
+                      <div
+                        className={`ed-pile-stack is-deck${
+                          viewerPlayer.deck.length > 0 ? ' has-cards' : ' is-empty'
+                        }`}
+                        title={`${viewerPlayer.name}'s Draw Deck (${viewerPlayer.deck.length} cards remaining)`}
+                      >
+                        {viewerPlayer.deck.length > 0 ? (
+                          <div className="ed-pile-cardback">
+                            <img src={ED_ASSETS.tokens.star} alt="" aria-hidden="true" draggable={false} />
+                            <span style={{ fontSize: 8.5, fontWeight: 900, letterSpacing: '0.1em', color: '#f2d48a' }}>
+                              ETERNAL
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="ed-pile-empty-text">Empty</span>
+                        )}
+                        <span className="ed-pile-label">Deck {viewerPlayer.deck.length}</span>
+                      </div>
+                    )}
+
+                    {/* Fanned Hand Cards (shared hub CardHandFan) */}
+                    <CardHandFan
+                      className="ed-hand-fan"
+                      testId="ed-hand"
+                      items={handVisible && viewerPlayer ? handCards : []}
+                      getKey={(card) => card.id}
+                      maxStepDeg={3.8}
+                      arcDepth={2.2}
+                      isSelected={isCardMarked}
+                      isPlayable={isCardPlayable}
+                      isDim={(card) => !isCardPlayable(card)}
+                      getCardClassName={(card) => {
+                        const marked = isCardMarked(card);
+                        return [
+                          'ed-fan-card',
+                          isCardPlayable(card) ? 'is-playable' : '',
+                          !isViewerTurn ? 'is-standby' : '',
+                          card.kind === 'ability' ? 'is-ability' : '',
+                          card.kind === 'rare' ? 'is-rare' : '',
+                          marked && jewelOn ? 'is-jewel-pick' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ');
+                      }}
+                      empty={
+                        <div className="ed-hand-hidden">
+                          {handVisible && viewerPlayer
+                            ? 'No cards remaining in hand.'
+                            : 'Hands stay private while partners act.'}
+                        </div>
+                      }
+                      renderItem={(card) => {
+                        const marked = isCardMarked(card);
+                        return (
+                          <button
+                            type="button"
+                            className="ed-fan-card-btn"
+                            data-testid="ed-card"
+                            aria-disabled={!canAct || choosing}
+                            aria-pressed={marked}
+                            tabIndex={canAct && !choosing ? 0 : -1}
+                            onClick={() => {
+                              if (!canAct || choosing) return;
+                              if (jewelOn) {
+                                setJewelIds((ids) =>
+                                  ids.includes(card.id)
+                                    ? ids.filter((id) => id !== card.id)
+                                    : [...ids, card.id]
+                                );
+                                return;
+                              }
+                              setSelectedId((cur) => (cur === card.id ? null : card.id));
+                            }}
+                          >
+                            <WoodblockCard card={card} />
+                            {marked && jewelOn && (
+                              <span className="ed-fan-card-pip" aria-hidden="true">
+                                ✦
+                              </span>
+                            )}
+                          </button>
+                        );
+                      }}
+                    />
+
+                    {/* Shared Discard Pile Stack */}
+                    <button
+                      type="button"
+                      className={`ed-pile-stack is-discard is-clickable${
+                        game.discard.length > 0 ? ' has-cards' : ' is-empty'
+                      }`}
+                      onClick={() => setShowDiscard(true)}
+                      title={`Shared Discard Pile (${game.discard.length} cards${
+                        discardedRareCount > 0 ? `, including ${discardedRareCount} Rare` : ''
+                      }) — click to inspect`}
+                    >
+                      {topDiscard ? (
+                        <div className="ed-pile-top-card">
+                          <WoodblockCard card={topDiscard} compact />
+                        </div>
+                      ) : (
+                        <span className="ed-pile-empty-text">Discard</span>
+                      )}
+                      <span className="ed-pile-label">Discard {game.discard.length}</span>
+                    </button>
+                  </div>
+                </section>
+              );
+            })()}
           </div>
 
-          {/* RIGHT COMMAND COLUMN: ACTION DOCK + PRIVATE HAND + JEWEL FORGE + TEAMMATES */}
+          {/* RIGHT COMMAND COLUMN: ACTION DOCK + JEWEL FORGE + TEAMMATES */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {/* PROMPT & CONTEXTUAL ACTION DOCK */}
             <div className="ed-panel" data-testid="ed-dock" style={{ padding: 11, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1613,47 +1825,6 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     </div>
                   )}
                 </div>
-              )}
-            </div>
-
-            {/* YOUR PRIVATE HAND */}
-            <div className="ed-panel" style={{ padding: 11 }}>
-              <div className="ed-section-label" style={{ marginBottom: 8 }}>
-                <span>
-                  {viewerPlayer ? `${viewerPlayer.name}'S HAND (${viewerPlayer.hand.length})` : 'HAND'}
-                </span>
-                {viewerPlayer && (
-                  <span style={{ fontSize: 10.5, color: '#94a3b8' }}>Deck: {viewerPlayer.deck.length}</span>
-                )}
-              </div>
-              {viewerPlayer && showPrivate(viewerPlayer.id) ? (
-                <div className="ed-hand-row" data-testid="ed-hand">
-                  {viewerPlayer.hand.map((card) => {
-                    const marked = jewelOn ? jewelIds.includes(card.id) : selectedId === card.id;
-                    return (
-                      <button
-                        key={card.id}
-                        type="button"
-                        className={`ed-hand-btn${marked ? ' is-selected' : ''}`}
-                        data-testid="ed-card"
-                        disabled={!canAct || choosing}
-                        onClick={() => {
-                          if (jewelOn) {
-                            setJewelIds((ids) =>
-                              ids.includes(card.id) ? ids.filter((id) => id !== card.id) : [...ids, card.id]
-                            );
-                            return;
-                          }
-                          setSelectedId((cur) => (cur === card.id ? null : card.id));
-                        }}
-                      >
-                        <WoodblockCard card={card} />
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: '#94a3b8' }}>Hands stay private while partners act.</div>
               )}
             </div>
 

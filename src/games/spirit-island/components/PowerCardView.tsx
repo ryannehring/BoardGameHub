@@ -9,6 +9,8 @@ import { workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
 import './powerCard.css';
 
+export type PowerHandVisualState = 'playable' | 'selected' | 'ready' | 'dimmed' | 'resolved' | 'discard';
+
 interface PowerCardViewProps {
   card: PowerCardDef;
   isPlayed?: boolean;
@@ -18,6 +20,8 @@ interface PowerCardViewProps {
   isRepeat?: boolean;
   thresholdMet?: boolean;
   disabled?: boolean;
+  unaffordable?: boolean;
+  handState?: PowerHandVisualState;
   actionLabel?: string;
   onClick?: () => void;
   onZoom?: () => void;
@@ -26,7 +30,7 @@ interface PowerCardViewProps {
 
 export function PowerCardView({
   card, isPlayed, isResolved, canUseNow, usesSlowAsFast, isRepeat, thresholdMet,
-  disabled, actionLabel, onClick, onZoom, compact = false,
+  disabled, unaffordable, handState, actionLabel, onClick, onZoom, compact = false,
 }: PowerCardViewProps) {
   const [failedArt, setFailedArt] = useState<string>();
   const rulesId = useId();
@@ -99,8 +103,17 @@ export function PowerCardView({
 
   return (
     <article
-      className="si-power-card" data-compact={compact} data-available={actionable}
-      data-played={Boolean(isPlayed)} data-deck={card.deck} data-card-id={card.id}
+      className="si-power-card"
+      data-compact={compact}
+      data-available={actionable}
+      data-played={Boolean(isPlayed)}
+      data-resolved={Boolean(isResolved)}
+      data-can-use={Boolean(canUseNow)}
+      data-unaffordable={unaffordable || undefined}
+      data-hand-state={handState}
+      data-speed={speed}
+      data-deck={card.deck}
+      data-card-id={card.id}
     >
       {onZoom ? (
         <button type="button" className="si-power-face" aria-label={`Inspect ${card.name}`} aria-describedby={rulesId} onClick={onZoom}>

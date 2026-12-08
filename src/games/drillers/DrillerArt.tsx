@@ -500,12 +500,27 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
       {mode === 'hand' && !isUpkeepHoldable && (onBurn || onPlay) && (
         <div className="dr-tcard-actions">
           {canBurn && onBurn && (
-            <button type="button" className="dr-card-btn btn-burn" onClick={onBurn}>
+            <button
+              type="button"
+              className="dr-card-btn btn-burn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onBurn();
+              }}
+            >
               <Flame size={11} /> Burn +{def.burnFuel}F
             </button>
           )}
           {onPlay && (
-            <button type="button" className="dr-card-btn btn-play" disabled={!canPlay} onClick={onPlay}>
+            <button
+              type="button"
+              className="dr-card-btn btn-play"
+              disabled={!canPlay}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPlay();
+              }}
+            >
               <Zap size={11} /> {def.fuelCost > 0 ? `Play (-${def.fuelCost}F)` : 'Play'}
             </button>
           )}
@@ -514,7 +529,15 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
 
       {mode === 'shop' && onBuy && (
         <div className="dr-tcard-actions">
-          <button type="button" className="dr-card-btn btn-buy" disabled={!canBuy} onClick={onBuy}>
+          <button
+            type="button"
+            className="dr-card-btn btn-buy"
+            disabled={!canBuy}
+            onClick={(e) => {
+              e.stopPropagation();
+              onBuy();
+            }}
+          >
             {buyLabel ?? `Buy (${def.cost} Cr)`}
           </button>
         </div>

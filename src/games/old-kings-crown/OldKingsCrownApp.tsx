@@ -20,6 +20,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
@@ -87,10 +88,19 @@ export const FactionCardArt: React.FC<{
   faction: FactionId;
   sheetIndex: number;
   width?: number;
+  fluid?: boolean;
   faceDown?: boolean;
   onClick?: () => void;
   title?: string;
-}> = ({ faction, sheetIndex, width = 104, faceDown = false, onClick, title }) => {
+}> = ({
+  faction,
+  sheetIndex,
+  width = 104,
+  fluid = false,
+  faceDown = false,
+  onClick,
+  title,
+}) => {
   const idx = faceDown ? 19 : sheetIndex;
   const col = idx % 5;
   const row = Math.floor(idx / 5);
@@ -101,8 +111,7 @@ export const FactionCardArt: React.FC<{
       onClick={onClick}
       title={title}
       style={{
-        width,
-        height,
+        ...(fluid ? { width: '100%', aspectRatio: '100 / 169' } : { width, height }),
         backgroundImage: `url('${FACTIONS[faction].cardSheet}')`,
         backgroundPosition: `${(col / 4) * 100}% ${(row / 3) * 100}%`,
         cursor: onClick ? 'pointer' : 'default',
@@ -267,6 +276,12 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
   const [selectedHandCardUid, setSelectedHandCardUid] = useState<string | null>(
     null,
   );
+  const [hoveredHandCardUid, setHoveredHandCardUid] = useState<string | null>(
+    null,
+  );
+  const [pileModalTab, setPileModalTab] = useState<
+    'deck' | 'discard' | 'lost' | null
+  >(null);
   const [regionDraft, setRegionDraft] = useState<
     Partial<Record<RegionId, string>>
   >({});
@@ -348,6 +363,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
   // Reset per-step UI selections on phase/player change
   useEffect(() => {
     setSelectedHandCardUid(null);
+    setHoveredHandCardUid(null);
     setRegionDraft({});
     setClashOrderDraft([]);
   }, [gameState?.phase, gameState?.activePlayerId, currentHumanPerspective?.id]);
@@ -2786,142 +2802,458 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         </div>
       </div>
 
-      {/* Bottom Hand Dock for Active Local Player */}
-      {!needsPassPlayCurtain && (
-        <div className="okc-panel" style={{ margin: '0 14px 14px' }}>
-          <div className="okc-panel-header">
-            <span className="okc-panel-title">
-              {me.name}’s Hand ({me.hand.length}/{me.handSize} Cards) —{' '}
-              {FACTIONS[me.faction].name}
-            </span>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              {gameState.phase === 'summer_clash_day' && isMyTurn && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.74rem' }}>
-                  <span>Flank Target:</span>
-                  <select
-                    value={flankDestRegion}
-                    onChange={(e) =>
-                      setFlankDestRegion(e.target.value as RegionId)
-                    }
-                    style={{
-                      background: '#0d1525',
-                      color: '#fde68a',
-                      border: '1px solid rgba(240,196,90,0.35)',
-                      borderRadius: 5,
-                      padding: '2px 6px',
-                    }}
-                  >
-                    {REGIONS.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {gameState.phase === 'autumn_actions' &&
-                isMyTurn &&
-                !me.journeyedThisRound &&
-                selectedHandCardUid &&
-                (() => {
-                  const sel = me.hand.find((c) => c.uid === selectedHandCardUid);
-                  if (!sel || getCardLore(gameState, me, sel) <= 0) return null;
-                  return (
-                    <button
-                      className="okc-btn okc-btn-gold"
-                      onClick={() =>
-                        dispatchAction({
-                          type: 'AUTUMN_JOURNEY',
-                          playerId: me.id,
-                          cardUid: sel.uid,
-                        })
-                      }
-                    >
-                      <Flame size={14} /> Journey with{' '}
-                      {getEffectiveCardDef(sel).title} (+
-                      {getCardLore(gameState, me, sel)} Lore)
-                    </button>
-                  );
-                })()}
-            </div>
-          </div>
+      {/* Bottom Tactile Fanned Hand Dock for Active Local Player */}
+      {!needsPassPlayCurtain &&
+        (() => {
+          const hasUnusedOccupiedSeason = (season: 'spring' | 'day' | 'autumn') =>
+            me.occupiedKingdom.some(
+              (slot) =>
+                !slot.usedThisRound &&
+                ALL_KINGDOM_CARDS[slot.kingdomDefId]?.season === season,
+            );
+          const hasDayAmbush =
+            gameState.phase === 'summer_clash_day' &&
+            Boolean(curClashRegion) &&
+            gameState.regionCards[curClashRegion!].some(
+              (rc) =>
+                rc.ownerId === me.id &&
+                rc.revealed &&
+                getCardCommands(gameState, me, rc.card).includes('ambush'),
+            );
 
-          <div className="okc-hand-strip">
-            {me.hand.map((card: CardInstance) => {
-              const cDef = getEffectiveCardDef(card);
-              const isSelected = selectedHandCardUid === card.uid;
-              const assignedRegion = REGION_IDS.find(
-                (r) => regionDraft[r] === card.uid,
-              );
-              const votes = getCardVotes(gameState, me, card);
-              const lore = getCardLore(gameState, me, card);
-              const traits = getCardTraits(gameState, me, card);
-              return (
-                <div
-                  key={card.uid}
-                  className={`okc-hand-card-wrap ${isSelected ? 'selected' : ''}`}
-                  onClick={() =>
-                    setSelectedHandCardUid(isSelected ? null : card.uid)
-                  }
-                >
-                  <div style={{ position: 'relative' }}>
-                    <FactionCardArt
-                      faction={card.originalFaction}
-                      sheetIndex={cDef.sheetIndex}
-                      width={106}
-                    />
-                    <button
-                      type="button"
-                      title="Zoom card"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setInspectTarget({ kind: 'faction', defId: card.defId });
-                      }}
+          const isCardPlayable = (votes: number, lore: number): boolean => {
+            if (!isMyTurn) return false;
+            switch (gameState.phase) {
+              case 'spring_bids':
+              case 'spring_region_cards':
+              case 'summer_clash_tiebreak':
+                return true;
+              case 'spring_actions':
+                return hasUnusedOccupiedSeason('spring');
+              case 'summer_clash_day':
+                return hasDayAmbush || hasUnusedOccupiedSeason('day');
+              case 'summer_claim_reward':
+                return (
+                  curClashRegion === 'highlands' && (votes > 0 || lore > 0)
+                );
+              case 'autumn_actions':
+                return (
+                  (!me.governedThisRound && votes > 0) ||
+                  (!me.journeyedThisRound && lore > 0) ||
+                  hasUnusedOccupiedSeason('autumn')
+                );
+              default:
+                return false;
+            }
+          };
+
+          const handHint = (() => {
+            if (!isMyTurn) return 'Waiting for turn — hover any card to read';
+            switch (gameState.phase) {
+              case 'spring_bids':
+                return 'Select 1 card to Lock Secret Bid';
+              case 'spring_region_cards':
+                return 'Select a card, then click a Region to deploy';
+              case 'summer_clash_tiebreak':
+                return 'Select 1 card to commit to Tiebreaker';
+              case 'summer_clash_day':
+                return hasDayAmbush
+                  ? 'Select a card for Ambush, or hover to inspect'
+                  : 'Hover any card to inspect';
+              case 'summer_claim_reward':
+                return curClashRegion === 'highlands'
+                  ? 'Optional: select a card for Castle or Wilderness'
+                  : 'Hover any card to inspect';
+              case 'autumn_actions':
+                return !me.governedThisRound || !me.journeyedThisRound
+                  ? 'Select a card to Govern (🗳️) or Journey (🔑)'
+                  : 'Hover any card to inspect';
+              default:
+                return 'Hover any card to inspect';
+            }
+          })();
+
+          const previewCard =
+            me.hand.find((c) => c.uid === hoveredHandCardUid) ??
+            me.hand.find((c) => c.uid === selectedHandCardUid) ??
+            null;
+          const previewDef = previewCard
+            ? getEffectiveCardDef(previewCard)
+            : null;
+          const previewCommands = previewCard
+            ? getCardCommands(gameState, me, previewCard)
+            : [];
+          const previewTraits = previewCard
+            ? getCardTraits(gameState, me, previewCard)
+            : [];
+
+          const topDiscard =
+            me.discard.length > 0 ? me.discard[me.discard.length - 1] : null;
+          const topDiscardDef = topDiscard
+            ? getEffectiveCardDef(topDiscard)
+            : null;
+          const topLost =
+            me.lost.length > 0 ? me.lost[me.lost.length - 1] : null;
+          const topLostDef = topLost ? getEffectiveCardDef(topLost) : null;
+
+          return (
+            <div className="okc-hand-dock-panel">
+              <div className="okc-hand-header">
+                <div className="okc-hand-title-group">
+                  <span
+                    className="okc-hand-faction-crest"
+                    style={{ background: FACTIONS[me.faction].color }}
+                  />
+                  <span className="okc-panel-title">
+                    {me.name}’s Hand — {FACTIONS[me.faction].name}
+                  </span>
+                  <span className="okc-hand-count-pill">
+                    {me.hand.length}/{me.handSize} Cards
+                  </span>
+                  <span
+                    className={`okc-hand-hint-pill ${isMyTurn ? 'active' : ''}`}
+                  >
+                    {handHint}
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {gameState.phase === 'summer_clash_day' && isMyTurn && (
+                    <div
                       style={{
-                        position: 'absolute',
-                        top: 4,
-                        right: 4,
-                        width: 22,
-                        height: 22,
-                        borderRadius: '50%',
-                        border: 'none',
-                        background: 'rgba(0,0,0,0.68)',
-                        color: '#fde68a',
-                        cursor: 'pointer',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
+                        gap: 5,
+                        fontSize: '0.74rem',
                       }}
                     >
-                      <ZoomIn size={12} />
-                    </button>
-                  </div>
-                  <div style={{ fontSize: '0.74rem', fontWeight: 800 }}>
-                    {cDef.title}
-                  </div>
-                  <div style={{ fontSize: '0.7rem', color: '#cbd5e1' }}>
-                    ⚔️{getBidStrength(gameState, me, card)} • 🗳️{votes} • 🔑{lore}
-                    {traits.includes('pathfinder') ? ' • 🧭P' : ''}
-                    {traits.includes('invulnerable') ? ' • 🛡️I' : ''}
-                  </div>
-                  {assignedRegion && (
-                    <span
-                      style={{
-                        fontSize: '0.68rem',
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        background: '#d97706',
-                        fontWeight: 800,
-                      }}
-                    >
-                      → {REGIONS.find((r) => r.id === assignedRegion)?.name}
-                    </span>
+                      <span>Flank Target:</span>
+                      <select
+                        value={flankDestRegion}
+                        onChange={(e) =>
+                          setFlankDestRegion(e.target.value as RegionId)
+                        }
+                        style={{
+                          background: '#0d1525',
+                          color: '#fde68a',
+                          border: '1px solid rgba(240,196,90,0.35)',
+                          borderRadius: 5,
+                          padding: '2px 6px',
+                        }}
+                      >
+                        {REGIONS.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   )}
+                  {gameState.phase === 'autumn_actions' &&
+                    isMyTurn &&
+                    !me.journeyedThisRound &&
+                    selectedHandCardUid &&
+                    (() => {
+                      const sel = me.hand.find(
+                        (c) => c.uid === selectedHandCardUid,
+                      );
+                      if (!sel || getCardLore(gameState, me, sel) <= 0)
+                        return null;
+                      return (
+                        <button
+                          className="okc-btn okc-btn-gold"
+                          onClick={() =>
+                            dispatchAction({
+                              type: 'AUTUMN_JOURNEY',
+                              playerId: me.id,
+                              cardUid: sel.uid,
+                            })
+                          }
+                        >
+                          <Flame size={14} /> Journey with{' '}
+                          {getEffectiveCardDef(sel).title} (+
+                          {getCardLore(gameState, me, sel)} Lore)
+                        </button>
+                      );
+                    })()}
                 </div>
-              );
-            })}
-          </div>
-        </div>
+              </div>
+
+              {/* Illuminated Parchment Live Card Readout */}
+              <div className="okc-hand-preview-strip">
+                {previewCard && previewDef ? (
+                  <>
+                    <span>
+                      <strong style={{ color: '#fae09c' }}>
+                        {previewDef.title}
+                      </strong>{' '}
+                      <span style={{ opacity: 0.72, textTransform: 'capitalize' }}>
+                        ({previewDef.archetype.replace('_', ' ')})
+                      </span>
+                      {' • '}
+                      ⚔️{getBidStrength(gameState, me, previewCard)} · 🗳️
+                      {getCardVotes(gameState, me, previewCard)} · 🔑
+                      {getCardLore(gameState, me, previewCard)}
+                      {previewTraits.length > 0 && (
+                        <span style={{ color: '#f6d27a' }}>
+                          {' · '}
+                          {previewTraits
+                            .map((t) => t[0].toUpperCase() + t.slice(1))
+                            .join(', ')}
+                        </span>
+                      )}
+                      {previewCommands.length > 0 && (
+                        <span style={{ color: '#93c5fd' }}>
+                          {' · '}
+                          {previewCommands
+                            .map((c) => c.replace('_', ' '))
+                            .join(', ')}
+                        </span>
+                      )}
+                      {previewDef.rulesText && (
+                        <span style={{ color: '#e9e1ce' }}>
+                          {' — '}
+                          {previewDef.rulesText}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                ) : (
+                  <span className="okc-hand-preview-empty">
+                    Hover or select a Faction Card in your hand to inspect its
+                    abilities, traits, and commands. Click Deck, Discard, or Lost
+                    stacks to browse piles.
+                  </span>
+                )}
+              </div>
+
+              {/* Flanking Deck + Fanned Hand + Discard/Lost Stacks */}
+              <div className="okc-hand-dock">
+                {/* Left Flank: Draw Deck Stack */}
+                <div className="okc-pile-group">
+                  <button
+                    type="button"
+                    className={`okc-pile-stack ${
+                      me.deck.length === 0 ? 'pile-empty' : ''
+                    } ${me.deck.length >= 2 ? 'has-cards' : ''} ${
+                      me.deck.length >= 5 ? 'deep-stack' : ''
+                    }`}
+                    onClick={() => setPileModalTab('deck')}
+                    title={`${me.name}’s Draw Deck (${me.deck.length} cards) — click for deck & attrition info`}
+                  >
+                    {me.deck.length > 0 ? (
+                      <div className="okc-pile-art-clip">
+                        <FactionCardArt
+                          faction={me.faction}
+                          sheetIndex={19}
+                          faceDown
+                          fluid
+                        />
+                      </div>
+                    ) : (
+                      <span>Empty Deck</span>
+                    )}
+                    <span className="okc-pile-label">
+                      Deck {me.deck.length}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Center: Symmetrical Fanned Hand (shared hub CardHandFan) */}
+                <CardHandFan
+                  className="okc-hand-fan"
+                  items={me.hand}
+                  getKey={(card) => card.uid}
+                  maxStepDeg={3.6}
+                  maxHalfSpreadDeg={11}
+                  arcDepth={2.4}
+                  maxDropPx={20}
+                  ariaLabel={`${me.name}’s hand`}
+                  isSelected={(card) => selectedHandCardUid === card.uid}
+                  isPlayable={(card) =>
+                    isCardPlayable(
+                      getCardVotes(gameState, me, card),
+                      getCardLore(gameState, me, card),
+                    )
+                  }
+                  isDim={(card) =>
+                    !isCardPlayable(
+                      getCardVotes(gameState, me, card),
+                      getCardLore(gameState, me, card),
+                    )
+                  }
+                  getCardClassName={(card) => {
+                    const assignedRegion = REGION_IDS.find(
+                      (r) => regionDraft[r] === card.uid,
+                    );
+                    return `okc-fan-card${assignedRegion ? ' assigned' : ''}`;
+                  }}
+                  empty={
+                    <div className="okc-hand-empty">
+                      No cards remaining in hand.
+                    </div>
+                  }
+                  renderItem={(card: CardInstance) => {
+                    const cDef = getEffectiveCardDef(card);
+                    const isSelected = selectedHandCardUid === card.uid;
+                    const assignedRegion = REGION_IDS.find(
+                      (r) => regionDraft[r] === card.uid,
+                    );
+                    const strength = getBidStrength(gameState, me, card);
+                    const votes = getCardVotes(gameState, me, card);
+                    const lore = getCardLore(gameState, me, card);
+                    const traits = getCardTraits(gameState, me, card);
+
+                    return (
+                      <div
+                        className="okc-fan-card-body"
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={isSelected}
+                        onMouseEnter={() => setHoveredHandCardUid(card.uid)}
+                        onMouseLeave={() =>
+                          setHoveredHandCardUid((cur) =>
+                            cur === card.uid ? null : cur,
+                          )
+                        }
+                        onFocus={() => setHoveredHandCardUid(card.uid)}
+                        onBlur={() =>
+                          setHoveredHandCardUid((cur) =>
+                            cur === card.uid ? null : cur,
+                          )
+                        }
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedHandCardUid(isSelected ? null : card.uid);
+                          }
+                        }}
+                        onClick={() =>
+                          setSelectedHandCardUid(isSelected ? null : card.uid)
+                        }
+                      >
+                        {assignedRegion ? (
+                          <span className="okc-fan-badge region">
+                            →{' '}
+                            {REGIONS.find((r) => r.id === assignedRegion)
+                              ?.name.replace(/^The /, '')}
+                          </span>
+                        ) : isSelected ? (
+                          <span className="okc-fan-badge selected-pip">
+                            Selected
+                          </span>
+                        ) : null}
+
+                        <div className="okc-fan-card-frame">
+                          <div className="okc-fan-card-art">
+                            <FactionCardArt
+                              faction={card.originalFaction}
+                              sheetIndex={cDef.sheetIndex}
+                              fluid
+                            />
+                            <button
+                              type="button"
+                              className="okc-fan-zoom-btn"
+                              title="Inspect full card"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setInspectTarget({
+                                  kind: 'faction',
+                                  defId: card.defId,
+                                });
+                              }}
+                            >
+                              <ZoomIn size={12} />
+                            </button>
+                          </div>
+                          <div className="okc-fan-card-footer">
+                            <div
+                              className="okc-fan-card-title"
+                              title={cDef.title}
+                            >
+                              {cDef.title}
+                            </div>
+                            <div className="okc-fan-card-stats">
+                              ⚔️{strength} · 🗳️{votes} · 🔑{lore}
+                              {traits.includes('pathfinder') ? ' · 🧭' : ''}
+                              {traits.includes('invulnerable') ? ' · 🛡️' : ''}
+                              {traits.includes('resilient') ? ' · ♻️' : ''}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+
+                {/* Right Flank: Discard & Lost Piles */}
+                <div className="okc-pile-group">
+                  <button
+                    type="button"
+                    className={`okc-pile-stack ${
+                      me.discard.length === 0 ? 'pile-empty' : ''
+                    } ${me.discard.length >= 2 ? 'has-cards' : ''} ${
+                      me.discard.length >= 5 ? 'deep-stack' : ''
+                    }`}
+                    onClick={() => setPileModalTab('discard')}
+                    title={`${me.name}’s Discard Pile (${me.discard.length} cards) — click to inspect`}
+                  >
+                    {topDiscard && topDiscardDef ? (
+                      <div className="okc-pile-art-clip">
+                        <FactionCardArt
+                          faction={topDiscard.originalFaction}
+                          sheetIndex={topDiscardDef.sheetIndex}
+                          fluid
+                        />
+                      </div>
+                    ) : (
+                      <span>Discard</span>
+                    )}
+                    <span className="okc-pile-label">
+                      Discard {me.discard.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`okc-pile-stack pile-lost ${
+                      me.lost.length === 0 ? 'pile-empty' : ''
+                    } ${me.lost.length >= 2 ? 'has-cards' : ''} ${
+                      me.lost.length >= 5 ? 'deep-stack' : ''
+                    }`}
+                    onClick={() => setPileModalTab('lost')}
+                    title={`${me.name}’s Lost Pile (${me.lost.length} cards) — click to inspect`}
+                  >
+                    {topLost && topLostDef ? (
+                      <div className="okc-pile-art-clip">
+                        <FactionCardArt
+                          faction={topLost.originalFaction}
+                          sheetIndex={topLostDef.sheetIndex}
+                          fluid
+                        />
+                      </div>
+                    ) : (
+                      <span>Lost</span>
+                    )}
+                    <span className="okc-pile-label">
+                      Lost {me.lost.length}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+      {pileModalTab && (
+        <HandPileModal
+          player={me}
+          tab={pileModalTab}
+          setTab={setPileModalTab}
+          onClose={() => setPileModalTab(null)}
+          onInspect={setInspectTarget}
+        />
       )}
 
       {showCatalogModal && (
@@ -3151,6 +3483,143 @@ const CompendiumModal: React.FC<{
                 onClick={() => onInspect({ kind: 'kingdom', defId: k.id })}
               />
             ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const HandPileModal: React.FC<{
+  player: OkcPlayerState;
+  tab: 'deck' | 'discard' | 'lost';
+  setTab: (t: 'deck' | 'discard' | 'lost') => void;
+  onClose: () => void;
+  onInspect: (t: InspectTarget) => void;
+}> = ({ player, tab, setTab, onClose, onInspect }) => {
+  const cardsToShow = tab === 'discard' ? player.discard : player.lost;
+  return (
+    <div className="okc-modal-backdrop" onClick={onClose}>
+      <div
+        className="okc-modal-box"
+        style={{ maxWidth: 720 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            marginBottom: 14,
+          }}
+        >
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              className={`okc-btn ${tab === 'deck' ? 'okc-btn-gold' : ''}`}
+              onClick={() => setTab('deck')}
+            >
+              Draw Deck ({player.deck.length})
+            </button>
+            <button
+              className={`okc-btn ${tab === 'discard' ? 'okc-btn-gold' : ''}`}
+              onClick={() => setTab('discard')}
+            >
+              Discard ({player.discard.length})
+            </button>
+            <button
+              className={`okc-btn ${tab === 'lost' ? 'okc-btn-gold' : ''}`}
+              onClick={() => setTab('lost')}
+            >
+              Lost ({player.lost.length})
+            </button>
+          </div>
+          <button className="okc-btn" onClick={onClose}>
+            <X size={15} /> Close
+          </button>
+        </div>
+
+        {tab === 'deck' ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 18,
+              flexWrap: 'wrap',
+              padding: '8px 4px',
+            }}
+          >
+            <FactionCardArt
+              faction={player.faction}
+              sheetIndex={19}
+              faceDown
+              width={96}
+            />
+            <div style={{ flex: 1, minWidth: 220, fontSize: '0.86rem', lineHeight: 1.55 }}>
+              <div style={{ fontWeight: 800, color: '#f8dc94', marginBottom: 4 }}>
+                {player.name}’s Draw Deck — {player.deck.length}{' '}
+                {player.deck.length === 1 ? 'Card' : 'Cards'} Remaining
+              </div>
+              <p style={{ margin: '0 0 8px', color: '#d8d0be' }}>
+                Deck order is secret. At the Start of each Year you draw up to
+                your Hand Size (<strong>{player.handSize}</strong>).
+              </p>
+              <p style={{ margin: 0, color: '#cbd5e1', fontSize: '0.8rem' }}>
+                <strong>Attrition:</strong> Whenever your Draw Deck empties and
+                you reshuffle your Discard pile, your maximum Hand Size decreases
+                by 1 (down to a minimum of 3).
+              </p>
+            </div>
+          </div>
+        ) : cardsToShow.length === 0 ? (
+          <div
+            style={{
+              padding: '24px 12px',
+              textAlign: 'center',
+              color: 'rgba(226, 214, 188, 0.68)',
+              fontSize: '0.86rem',
+            }}
+          >
+            No cards in {tab === 'discard' ? 'Discard' : 'Lost'} pile.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {cardsToShow.map((card) => {
+              const def = getEffectiveCardDef(card);
+              return (
+                <div
+                  key={card.uid}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 4,
+                    width: 108,
+                  }}
+                >
+                  <FactionCardArt
+                    faction={card.originalFaction}
+                    sheetIndex={def.sheetIndex}
+                    width={102}
+                    onClick={() =>
+                      onInspect({ kind: 'faction', defId: card.defId })
+                    }
+                    title={`Click to inspect ${def.title}`}
+                  />
+                  <span
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      color: '#f5e4bc',
+                      textAlign: 'center',
+                    }}
+                  >
+                    {def.title}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

@@ -1,0 +1,204 @@
+/* ==========================================================================
+   Board Game Hub — Shared Tactile Fanned Card Hand (src/hub/CardHandFan)
+   Single source of truth for fan arc physics, zero-jitter stationary slots,
+   keyboard-only focus lift (:has(:focus-visible)), and mobile flattening.
+   Each game customizes palette/sizing via CSS custom properties (--hf-*).
+   ========================================================================== */
+
+.hub-hand-fan {
+  --hf-lift-y: -28px;
+  --hf-hover-scale: 1.15;
+  --hf-selected-y: -24px;
+  --hf-selected-scale: 1.09;
+  --hf-selected-hover-y: -32px;
+  --hf-selected-hover-scale: 1.17;
+  --hf-dim-filter: brightness(0.74) saturate(0.78);
+  --hf-hover-filter: brightness(1.06) saturate(1.05);
+  --hf-transition: 0.19s cubic-bezier(0.2, 0.88, 0.25, 1);
+
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  max-width: 100%;
+  overflow: visible;
+  padding: 14px 16px 8px;
+  box-sizing: border-box;
+}
+
+.hub-hand-fan.is-flat {
+  flex-wrap: wrap;
+  gap: var(--hf-flat-gap, 8px);
+  padding: 8px 4px;
+}
+
+/* Stationary outer slot: prevents bottom-edge hover jitter & handles z-index */
+.hub-hand-slot {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  margin-inline: var(--hf-overlap, -8px);
+  z-index: var(--hf-z, 1);
+  transition: margin-inline 0.18s ease;
+}
+
+.hub-hand-slot:first-child {
+  margin-inline-start: 0;
+}
+
+.hub-hand-slot:last-child {
+  margin-inline-end: 0;
+}
+
+.hub-hand-fan.is-flat .hub-hand-slot {
+  margin-inline: 0;
+}
+
+/* Invisible downward hover bridge so lifting a card off the cursor never flickers */
+.hub-hand-slot::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -24px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.hub-hand-slot:hover::after {
+  pointer-events: auto;
+}
+
+/* Inner transformed card wrapper */
+.hub-hand-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  transform-origin: bottom center;
+  transform: translateY(var(--hf-drop, 0px)) rotate(var(--hf-angle, 0deg));
+  transition:
+    transform var(--hf-transition),
+    filter 0.18s ease,
+    box-shadow 0.19s ease,
+    border-color 0.16s ease;
+  will-change: transform;
+}
+
+.hub-hand-fan.is-flat .hub-hand-card {
+  transform: none;
+}
+
+/* Resting dim state */
+.hub-hand-slot[data-dim='true'] > .hub-hand-card {
+  filter: var(--hf-dim-filter);
+}
+
+/* Resting selected state (explicit React selection, NOT browser click focus) */
+.hub-hand-slot[data-selected='true'] {
+  z-index: 46;
+}
+
+.hub-hand-slot[data-selected='true'] > .hub-hand-card {
+  transform: translateY(var(--hf-selected-y)) rotate(0deg) scale(var(--hf-selected-scale));
+  filter: var(--hf-hover-filter);
+}
+
+/* Hover or keyboard-only focus (:focus-visible, NEVER :focus-within!) */
+.hub-hand-slot:hover,
+.hub-hand-slot:has(:focus-visible),
+.hub-hand-slot:focus-visible {
+  z-index: 60;
+}
+
+.hub-hand-slot:hover > .hub-hand-card,
+.hub-hand-slot:has(:focus-visible) > .hub-hand-card,
+.hub-hand-slot:focus-visible > .hub-hand-card {
+  transform: translateY(var(--hf-lift-y)) rotate(0deg) scale(var(--hf-hover-scale));
+  filter: var(--hf-hover-filter);
+}
+
+.hub-hand-slot[data-selected='true']:hover,
+.hub-hand-slot[data-selected='true']:has(:focus-visible),
+.hub-hand-slot[data-selected='true']:focus-visible {
+  z-index: 65;
+}
+
+.hub-hand-slot[data-selected='true']:hover > .hub-hand-card,
+.hub-hand-slot[data-selected='true']:has(:focus-visible) > .hub-hand-card,
+.hub-hand-slot[data-selected='true']:focus-visible > .hub-hand-card {
+  transform: translateY(var(--hf-selected-hover-y)) rotate(0deg) scale(var(--hf-selected-hover-scale));
+  filter: var(--hf-hover-filter);
+}
+
+/* Flat mode subtle lift */
+.hub-hand-fan.is-flat .hub-hand-slot:hover > .hub-hand-card,
+.hub-hand-fan.is-flat .hub-hand-slot:has(:focus-visible) > .hub-hand-card,
+.hub-hand-fan.is-flat .hub-hand-slot:focus-visible > .hub-hand-card {
+  transform: translateY(-8px) scale(1.05);
+}
+
+/* Optional flanking dock helper (left pile, fanned hand, right pile) */
+.hub-hand-dock {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 14px;
+  overflow: visible;
+  width: 100%;
+}
+
+/* Responsive mobile flattening (<= 900px) */
+@media (max-width: 900px) {
+  .hub-hand-fan[data-mobile='wrap'] {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 4px;
+  }
+
+  .hub-hand-fan[data-mobile='scroll'] {
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: visible;
+    gap: 8px;
+    padding: 10px 6px 8px;
+    scrollbar-width: thin;
+  }
+
+  .hub-hand-fan .hub-hand-slot {
+    margin-inline: 0;
+  }
+
+  .hub-hand-fan .hub-hand-slot::after {
+    display: none;
+  }
+
+  .hub-hand-fan .hub-hand-card {
+    transform: none;
+  }
+
+  .hub-hand-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card {
+    transform: translateY(-6px) scale(1.03);
+  }
+
+  .hub-hand-fan .hub-hand-slot:hover > .hub-hand-card,
+  .hub-hand-fan .hub-hand-slot:has(:focus-visible) > .hub-hand-card,
+  .hub-hand-fan .hub-hand-slot:focus-visible > .hub-hand-card {
+    transform: translateY(-6px) scale(1.04);
+  }
+}
+
+/* Reduced motion accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .hub-hand-slot,
+  .hub-hand-card {
+    transition: none;
+  }
+
+  .hub-hand-slot:hover > .hub-hand-card,
+  .hub-hand-slot:has(:focus-visible) > .hub-hand-card,
+  .hub-hand-slot:focus-visible > .hub-hand-card {
+    transform: translateY(-10px) rotate(0deg) scale(1.04);
+  }
+}

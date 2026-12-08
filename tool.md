@@ -22,19 +22,21 @@ This skill defines the visual language, interaction architecture, shared primiti
 
 ### 1.1 Board-First, Full-Bleed Canvas (No Permanent Clutter)
 * **The game board is the hero.** Give the map, tableau, or playfield maximum viewport area (see `src/games/spirit-island/components/steamLayout.css`: `100dvh × 100vw`, `grid-template-rows: 72px minmax(0, 1fr)`).
-* **Eliminate permanent sidebars and dense top button bars.** Use a slim top status/flow bar (~56–72px) showing only active phase, round/turn, key global tracks, player score pills, and a single **Menu** button (`<GameMenu />`).
-* **Use floating overlays, corner hubs, and collapsible drawers** for secondary information (logs, full player sheets, rulebooks, discard piles, reference aids) so players open them on demand without shrinking the board.
-* **Show the next action clearly.** Pair a concise contextual prompt ribbon (*what to do right now*, e.g. Spirit Island's `SteamLeftRibbon`) with one prominent primary phase/confirm button and direct board highlights.
+* **Standard 3-Tier Tabletop Shell**:
+  1. **Slim Sticky Flow Bar (~56–72px)**: Active phase/round, compact global tracks, live score/resource pills, a Chronicle Log toggle button with entry count badge, and a single `<GameMenu />`.
+  2. **Contextual Prompt / Action Ribbon** directly beneath the flow bar: Concise directive telling the active player *what to do right now*, paired with 1–2 primary quick-action CTAs (`Play All`, `Auto-Staff & Confirm`, `Draw Chip`, `End Turn`) so players never hunt for the next step.
+  3. **Full-Width Board + Collapsible Drawers**: Move the Action/Battle Chronicle into a right-side slide-over drawer (closed by default) and collapse opponent tableaus into sleek clickable Rival Summary Cards (opening a Rival Inspector modal on demand, as in `PuertoRicoApp.tsx`) so the main board owns 100% horizontal width.
 
 ### 1.2 Tactile, Visual Components Over Text Boxes
 * **Never use plain text circles or generic HTML tables for physical game pieces.** Render real illustrated cards, sculpted meeples/miniatures (Battle of Hoth `HothBoard.tsx`), wooden/brass tokens, silver coins, hex tiles (Castles of Burgundy `EstateBoard.tsx`, `CobIcons.tsx`), or cropped board art (Arnak `ArnakBoard.tsx`).
-* **Direct manipulation on the board.** When an action requires picking a hex, region, worker space, card, or target unit, glow every legal target directly on the board (`BoardTargets` pattern in Arnak / `moveHexes` & `targets` sets in Hoth) so players click the space itself instead of dropdown forms.
-* **Visual Setup & Scenario Selection.** First screens should be clean, visual, and scannable: mode tabs (`Solo / vs AI`, `Local`, `LAN`), visual scenario/map cards with miniature previews and badges (Battle of Hoth), faction/character cards, and `<SeedInputRow />` — never a wall of setup paragraphs.
+* **Direct manipulation on the board + clear lock reasons.** When an action requires picking a hex, region, worker space, card, or target unit, glow every legal target directly on the board (`BoardTargets` in Arnak, `moveHexes`/`targets` in Hoth, `ZoneDirectActions` in Endeavor) so players click the space itself instead of dropdown forms. When a lane or space is blocked by a rule, show a concise **lock-reason badge** (e.g. Eternal Decks `getLaneBlockReason()`) rather than silently disabling it.
+* **Visual Setup, Scenario Picker & Order Controls.** First screens should be clean, visual, and scannable: mode tabs (`Solo / vs AI`, `Local`, `LAN`), visual scenario/terrain/mission/faction cards with thumbnail previews and concise rule tags (Battle of Hoth, Toy Battle, Eternal Decks, Endeavor), quick presets, and `<SeedInputRow />` — never a wall of setup paragraphs. Whenever draft order matters (e.g., Lead `#1` vs Partner `#2` in Tag Team), show explicit order badges and a 1-click **`⇄ Swap`** button in **both** Local/AI setup and LAN Lobby.
 
-### 1.3 Progressive Disclosure & In-Context Inspection
-* **Click-to-inspect everything.** Players should never have to guess what an icon, tile, unit, terrain hex, or card does:
-  * **Card / Tile Zoom Modal or Hover Preview** (Arnak `FocusActionOverlay`, Castles of Burgundy `ResourceInspectorModal`, Pax Pamir card zoom).
-  * **Contextual Help Card** (Battle of Hoth `HothHelpCard.tsx`): clicking a unit, badge, or terrain opens a focused quick-reference sheet showing movement, combat dice, cover, and special traits.
+### 1.3 Progressive Disclosure & Unified `<Game>HelpCard.tsx`
+* **Click-to-inspect everything via one dedicated `<Game>HelpCard.tsx` modal.** Every game ships a unified contextual inspector & tabbed quick-reference modal (see `HothHelpCard.tsx`, `TagTeamHelpCard.tsx`, `ToyBattleHelpCard.tsx`, `PuertoRicoHelpCard.tsx`, `SwdbHelpCard.tsx`, `EternalHelpCard.tsx`, `WonderlandHelpCard.tsx`, `EndeavorHelpCard.tsx`):
+  * **Contextual Mode**: Clicking the info/zoom trigger on any card, unit, building, region, specialist, or faction opens a focused visual reference card showing official artwork, live stats, and exact rules.
+  * **Guide Mode**: Opening the Guide from `<GameMenu />` opens the same modal in tabbed Quick Rules / Catalog mode (`Core Rules`, `Keywords/Icons`, `Cards/Buildings/Units`).
+  * **Avoid nested `<button>` elements**: Place card/tile inspect triggers as sibling overlay buttons inside a relative container (or use `e.stopPropagation()` on a non-nested trigger) to keep DOM semantics valid and accessible.
   * **Official Reference Sheets inside the Menu**: When official Workshop player aids exist, include them as optimized WebP images in a modal triggered from `<GameMenu />`.
 
 ### 1.4 Choreographed Feedback (Dice, Cards & Combat)

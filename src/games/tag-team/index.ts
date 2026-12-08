@@ -13,13 +13,14 @@ export const tagTeamModule: GameModule = {
   category: 'AUTO-BATTLER DUEL',
   genreGroup: 'deckbuilder',
   coverImage: '/assets/hub/cover_tagteam.webp',
-  architectureSummary: 'Clash Step Engine + 99 Local WebP Cards/Boards + Hub BattleEffects',
+  architectureSummary:
+    'Full-Bleed Arena Stage + Clash Step Engine + CardHandFan Deck Builder + Contextual Board/Card Inspector',
   playersLabel: '2 Players / vs AI',
   description:
     'Draft a duo of legendary Fighters in this fast-paced deck-programming brawler! Never shuffle your deck—secretly slide 1 new card into your exact turn order each round to block combos, build Power Cubes, and score a Knockout.',
   features: [
     '12 Official Fighters • 120 Cards',
-    'Official Card Art',
+    'Fanned Deck Programming & Board Inspector',
     'LAN 2P / Local / AI',
   ],
   ctaLabel: 'Play Tag Team',

@@ -1,15 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   Bot,
   Check,
   Gem,
+  Heart,
   HelpCircle,
   Link2,
+  Lock,
   Map as MapIcon,
   Play,
   Radio,
+  ScrollText,
+  ShieldCheck,
   Sparkles,
   Trophy,
   Users,
@@ -33,10 +38,8 @@ import { useLanRoom } from '../../hub/useLanRoom';
 import {
   COLOR_HEX,
   COLOR_NAME,
-  DECK_NOTE,
   ED_ASSETS,
   ETERNAL_BY_ID,
-  ETERNALS,
   FIELD_NAME,
   presetById,
   recipeById,
@@ -57,13 +60,14 @@ import {
   recipeWorks,
   takeAiTurn,
 } from './engine';
+import { EternalHelpCard, type HelpTarget } from './EternalHelpCard';
 import type {
   Action,
   Card,
   Color,
-  EternalId,
   EternalState,
   Face,
+  FieldRule,
   PlacedCard,
   RecipeId,
   RowId,
@@ -80,6 +84,25 @@ const ENERGY: Record<Color, string> = {
   green: 'Harmony',
   yellow: 'Challenge',
   purple: 'Inspiration',
+};
+
+const FIELD_SHORT_TAG: Record<FieldRule, string> = {
+  mountain: '↑ 1→9',
+  cave: '↓ 9→1',
+  camp: '◎ Open',
+  valley: 'Evens 2·4·6·8',
+  riverbank: 'Odds 1·3·5·7·9',
+  forest: 'No 3 or 5',
+  desert: 'Step ±1 / ±2',
+  grassland: '1–4 & 8–9',
+  labyrinth: 'Only 3·5·8',
+};
+
+const DIFF_CLASS: Record<StagePresetId, string> = {
+  beginner: 'is-intro',
+  valleys: 'is-standard',
+  wilds: 'is-tactical',
+  labyrinth: 'is-expert',
 };
 
 interface SeatDraft {
@@ -104,6 +127,65 @@ function placedFace(slot: PlacedCard): Face {
   if (slot.card.kind !== 'number') return 'a';
   const [first, second] = suitColors(slot.card.suit);
   return slot.left === second && first !== second ? 'b' : 'a';
+}
+
+/**
+ * Computes a concise, player-friendly lock reason when a selected card cannot
+ * legally enter a Field Lane (mirrors engine.ts canPlace rules exactly).
+ */
+function getLaneBlockReason(state: EternalState, card: Card, rowId: RowId): string | null {
+  const row = state.rows[rowId];
+  if (!row || row.closed) return 'Lane closed';
+  if (row.cards.length >= 4) return 'Lane full';
+  if (card.kind === 'ability') return 'Ability — trigger above';
+
+  if (card.kind === 'rare') {
+    const witchCursed = state.revival.some((s) => !s.jewel && ETERNAL_BY_ID[s.eternal].curseRare);
+    return witchCursed ? 'Curse: Witch blocks Rares' : null;
+  }
+
+  // Active Eternal curses
+  for (const slot of state.revival) {
+    if (slot.jewel) continue;
+    const et = ETERNAL_BY_ID[slot.eternal];
+    if (et.curseNumbers.includes(card.n)) return `Curse: ${et.name} (no ${card.n})`;
+    if (et.curseSuits.includes(card.suit)) return `Curse: ${et.name} (${suitLabel(card.suit)})`;
+  }
+
+  // Static field rules
+  if (row.rule === 'valley' && card.n % 2 !== 0) return 'Valley: Evens only';
+  if (row.rule === 'riverbank' && card.n % 2 === 0) return 'Riverbank: Odds only';
+  if (row.rule === 'forest' && (card.n === 3 || card.n === 5)) return 'Forest: No 3 or 5';
+  if (row.rule === 'grassland' && ![1, 2, 3, 4, 8, 9].includes(card.n)) return 'Grassland: No 5–7';
+  if (row.rule === 'labyrinth' && ![3, 5, 8].includes(card.n)) return 'Labyrinth: 3, 5, 8 only';
+
+  const prev = row.cards[row.cards.length - 1];
+  if (!prev || prev.kind === 'mark') return null;
+
+  const prevIsWild = prev.wild || prev.card.kind === 'rare';
+  if (prevIsWild) {
+    if (row.rule === 'mountain' && card.n < 2) return 'Mountain: Need 2+ after Wild';
+    if (row.rule === 'cave' && card.n > 8) return 'Cave: Need ≤8 after Wild';
+    return null;
+  }
+
+  const prevN = prev.card.kind === 'number' ? prev.card.n : null;
+  if (prevN != null && prevN === card.n) return `Touch rule: Same #${prevN}`;
+  if (row.rule === 'mountain' && prevN != null && card.n <= prevN) return `Mountain: Need > ${prevN}`;
+  if (row.rule === 'cave' && prevN != null && card.n >= prevN) return `Cave: Need < ${prevN}`;
+  if (row.rule === 'desert' && prevN != null) {
+    const diff = Math.abs(card.n - prevN);
+    if (diff < 1 || diff > 2) return `Desert: ±1 or ±2 of ${prevN}`;
+  }
+
+  if (prev.right) {
+    const [cA, cB] = suitColors(card.suit);
+    if (cA === prev.right && cB === prev.right) {
+      return `Touch rule: Same ${COLOR_NAME[prev.right]}`;
+    }
+  }
+
+  return null;
 }
 
 function WoodblockCard({
@@ -178,6 +260,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [joinCodeInput, setJoinCodeInput] = useState(initialRoomCode ?? '');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [copiedLink, setCopiedLink] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   // Turn interaction state
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -186,11 +269,10 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [jewelRecipe, setJewelRecipe] = useState<RecipeId | null>(null);
   const [note, setNote] = useState('');
 
-  // Modals & inspector
-  const [showGuide, setShowGuide] = useState(false);
+  // Modals, drawers & contextual help inspector
+  const [helpTarget, setHelpTarget] = useState<HelpTarget | null>(null);
   const [showLog, setShowLog] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
-  const [inspectedEternal, setInspectedEternal] = useState<EternalId | null>(null);
   const [zoomBoard, setZoomBoard] = useState(false);
 
   const lan = useLanRoom<EternalState>({
@@ -202,6 +284,12 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       if (nextState) setGame(nextState);
     },
   });
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (game || lan.phase === 'lobby') return;
@@ -217,6 +305,30 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       clearInterval(t);
     };
   }, [game, lan.phase]);
+
+  // Global Escape hotkey: close modals/drawers or clear selection / Jewel Forge
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (helpTarget) {
+        setHelpTarget(null);
+      } else if (showDiscard) {
+        setShowDiscard(false);
+      } else if (zoomBoard) {
+        setZoomBoard(false);
+      } else if (showLog) {
+        setShowLog(false);
+      } else if (jewelOn) {
+        setJewelOn(false);
+        setJewelIds([]);
+        setJewelRecipe(null);
+      } else if (selectedId) {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [helpTarget, showDiscard, zoomBoard, showLog, jewelOn, selectedId]);
 
   const myLanSeat =
     lan.roomId && lan.controlledPlayerId != null ? Number(lan.controlledPlayerId) : null;
@@ -266,7 +378,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     if (seat == null || !game.players[seat]?.ai) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const delay = reduced || game.players.every((player) => player.ai) ? 40 : 420;
+    let alive = true;
     const timer = window.setTimeout(() => {
+      if (!alive) return;
       setGame((current) => {
         if (!current || current.outcome) return current;
         const now = actorSeat(current);
@@ -275,12 +389,17 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           return takeAiTurn(current);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'The partner cannot move.';
-          window.setTimeout(() => setNote(message), 0);
+          window.setTimeout(() => {
+            if (alive) setNote(message);
+          }, 0);
           return current;
         }
       });
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
   }, [game, lan.roomId]);
 
   function showPrivate(seat: number): boolean {
@@ -351,6 +470,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     if (lan.roomId) await lan.leaveRoom();
     setGame(null);
     setSeen(null);
+    setShowLog(false);
     setNote('');
   }
 
@@ -389,148 +509,27 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   // ============================================================================
-  // MODALS (Rules & Eternals Compendium / Eternal Zoom / Full Board Zoom)
+  // MODALS & SLIDE-OVER DRAWERS
   // ============================================================================
   const renderModals = () => (
     <>
-      {showGuide && (
-        <div className="ed-modal-backdrop" onClick={() => setShowGuide(false)}>
-          <div className="ed-modal-card" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong className="font-display" style={{ fontSize: 20, color: '#f2d48a' }}>
-                Eternal Decks — Official Rules &amp; Eternals Compendium
-              </strong>
-              <button type="button" className="ed-btn" onClick={() => setShowGuide(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, lineHeight: 1.5, color: '#e2dcd0', marginBottom: 14 }}>
-              <div>
-                <strong>Goal:</strong> Work together to light <strong>4 of the 6 Stars</strong> before any player cannot
-                take a turn or the River runs out of Rare cards!
-              </div>
-              <div>
-                <strong>On Your Turn (1 Action):</strong> Play a card to a <strong>Field Lane</strong>, play to the{' '}
-                <strong>River</strong> (every 5th River card grants a wild Rare card), use an{' '}
-                <strong>Eternal Ability Card</strong>, <strong>Forge a Jewel</strong> to seal an Eternal’s curse, or
-                spend 1 ❤️ Heart to <strong>Pass a card</strong> to a teammate.
-              </div>
-              <div>
-                <strong>Touch Rules:</strong> Adjacent cards in a lane can never share the same <strong>Color</strong> or
-                the same <strong>Number</strong>, plus each lane enforces its printed Field Card rule.
-              </div>
-              <div>
-                <strong>Communication:</strong> Number cards stay private! Place your 2 colored{' '}
-                <strong>Communication Discs</strong> on lanes or the River to hint where you want to play.
-              </div>
-            </div>
-            <div className="ed-section-label" style={{ marginBottom: 8 }}>
-              ALL 9 ETERNALS — PRINTED DECKS, CURSES &amp; ABILITIES
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 8 }}>
-              {ETERNALS.map((et) => (
-                <div
-                  key={et.id}
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    padding: 8,
-                    borderRadius: 8,
-                    background: 'rgba(10,14,22,0.8)',
-                    border: '1px solid rgba(218,185,114,0.25)',
-                  }}
-                >
-                  <img
-                    src={ED_ASSETS.eternal(et.id)}
-                    alt={et.name}
-                    style={{ width: 62, borderRadius: 6, objectFit: 'cover', cursor: 'zoom-in' }}
-                    onClick={() => setInspectedEternal(et.id)}
-                  />
-                  <div style={{ fontSize: 11, lineHeight: 1.35 }}>
-                    <strong style={{ color: '#f2d48a', fontSize: 12.5 }}>
-                      {et.code} · {et.name}
-                    </strong>
-                    <div style={{ color: '#fca5a5', marginTop: 2 }}>Curse: {et.curse}</div>
-                    <div style={{ color: '#cbd5e1', marginTop: 3 }}>Ability: {et.abilityDesc}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      {helpTarget && (
+        <EternalHelpCard
+          target={helpTarget}
+          game={game}
+          onSelectTarget={setHelpTarget}
+          onClose={() => setHelpTarget(null)}
+        />
       )}
-
-      {inspectedEternal && (() => {
-        const et = ETERNAL_BY_ID[inspectedEternal];
-        return (
-          <div className="ed-modal-backdrop" onClick={() => setInspectedEternal(null)}>
-            <div className="ed-modal-card" style={{ width: 'min(540px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <strong className="font-display" style={{ fontSize: 20, color: '#f2d48a' }}>
-                  {et.code} · {et.name}
-                </strong>
-                <button type="button" className="ed-btn" onClick={() => setInspectedEternal(null)}>
-                  <X size={15} />
-                </button>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: 14, alignItems: 'start' }}>
-                <img
-                  src={ED_ASSETS.eternal(et.id)}
-                  alt={et.name}
-                  style={{ width: '100%', borderRadius: 10, border: '1.5px solid rgba(218,185,114,0.5)' }}
-                />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5 }}>
-                  <div style={{ padding: 8, borderRadius: 7, background: 'rgba(185,28,28,0.2)', border: '1px solid rgba(239,68,68,0.5)', color: '#fecaca' }}>
-                    <strong>Curse while unsealed:</strong> {et.curse}
-                  </div>
-                  <div style={{ padding: 8, borderRadius: 7, background: 'rgba(24,34,50,0.8)', border: '1px solid rgba(218,185,114,0.35)' }}>
-                    <strong>Ability Card:</strong> {et.abilityDesc}
-                  </div>
-                  <div>
-                    <strong style={{ color: '#f2d48a', fontSize: 11 }}>8-CARD PRINTED DECK:</strong>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 5 }}>
-                      {et.deck.map((spec, i) => (
-                        <span
-                          key={i}
-                          style={{
-                            padding: '2px 7px',
-                            borderRadius: 5,
-                            fontSize: 11,
-                            fontWeight: 800,
-                            background:
-                              spec.kind === 'ability'
-                                ? '#1c1917'
-                                : spec.kind === 'rare'
-                                ? '#f2d48a'
-                                : COLOR_HEX[suitColors(spec.suit!)[0]],
-                            color: spec.kind === 'rare' ? '#1c1205' : '#fff',
-                            border: '1px solid rgba(255,255,255,0.22)',
-                          }}
-                        >
-                          {spec.kind === 'ability'
-                            ? '★ Ability'
-                            : spec.kind === 'rare'
-                            ? 'Rare'
-                            : `${suitLabel(spec.suit!)} ${spec.n}`}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {showDiscard && game && (
         <div className="ed-modal-backdrop" onClick={() => setShowDiscard(false)}>
-          <div className="ed-modal-card" style={{ width: 'min(640px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+          <div className="ed-modal-card" style={{ width: 'min(660px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>
                 Shared Discard Pile ({game.discard.length} cards)
               </strong>
-              <button type="button" className="ed-btn" onClick={() => setShowDiscard(false)}>
+              <button type="button" className="ed-btn" aria-label="Close discard pile" onClick={() => setShowDiscard(false)}>
                 <X size={15} />
               </button>
             </div>
@@ -539,9 +538,17 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             ) : (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {[...game.discard].reverse().map((card) => (
-                  <div key={card.id} style={{ width: 82 }}>
+                  <button
+                    key={card.id}
+                    type="button"
+                    style={{ width: 82, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    onClick={() => {
+                      setShowDiscard(false);
+                      setHelpTarget({ kind: 'card', card });
+                    }}
+                  >
                     <WoodblockCard card={card} />
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
@@ -553,8 +560,10 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
         <div className="ed-modal-backdrop" onClick={() => setZoomBoard(false)}>
           <div className="ed-modal-card" style={{ width: 'min(860px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <strong style={{ color: '#f2d48a' }}>Official Eternal Decks Ouroboros Board</strong>
-              <button type="button" className="ed-btn" onClick={() => setZoomBoard(false)}>
+              <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>
+                Official Eternal Decks Ouroboros Board
+              </strong>
+              <button type="button" className="ed-btn" aria-label="Close board preview" onClick={() => setZoomBoard(false)}>
                 <X size={15} />
               </button>
             </div>
@@ -564,6 +573,47 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               style={{ width: '100%', maxHeight: '76vh', objectFit: 'contain', borderRadius: 8 }}
             />
           </div>
+        </div>
+      )}
+
+      {/* SLIDE-OVER RIGHT-HAND CHRONICLE LOG DRAWER */}
+      {showLog && game && (
+        <div
+          className="ed-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Table Chronicle Log"
+          onClick={() => setShowLog(false)}
+        >
+          <aside className="ed-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="ed-drawer-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <ScrollText size={16} color="#f2d48a" />
+                <strong className="font-display" style={{ fontSize: 17, color: '#f2d48a' }}>
+                  Table Chronicle
+                </strong>
+                <span className="ed-log-count">{game.log.length}</span>
+              </div>
+              <button
+                type="button"
+                className="ed-btn"
+                aria-label="Close chronicle log"
+                onClick={() => setShowLog(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="ed-drawer-list">
+              {game.log.map((line, i) => (
+                <div key={i} className={`ed-log-entry${i === 0 ? ' is-latest' : ''}`}>
+                  <span style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', marginRight: 6 }}>
+                    #{game.log.length - i}
+                  </span>
+                  {line}
+                </div>
+              ))}
+            </div>
+          </aside>
         </div>
       )}
     </>
@@ -586,10 +636,20 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               Eternal Decks
             </h1>
             <p style={{ margin: 0, fontSize: 13, color: '#d8d2c6' }}>
-              Each player sees only their own private hand on their device. Coordinate with Communication Discs!
+              Private hands on every device · Coordinate with Communication Discs
             </p>
           </div>
-          <div className="ed-panel" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div
+            className="ed-panel"
+            style={{
+              padding: 14,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
             <span style={{ color: '#86efac', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Wifi size={15} /> {lan.lobby.members.length}/4 Players ({lan.clientsCount} online)
             </span>
@@ -600,7 +660,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 onClick={() => {
                   navigator.clipboard?.writeText(window.location.href).catch(() => {});
                   setCopiedLink(true);
-                  setTimeout(() => setCopiedLink(false), 1800);
+                  if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+                  copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 1800);
                 }}
               >
                 {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
@@ -612,10 +673,20 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             </div>
           </div>
           <div className="ed-panel" style={{ padding: 16 }}>
-            <div className="ed-section-label" style={{ marginBottom: 10 }}>SEATED PLAYERS</div>
+            <div className="ed-section-label" style={{ marginBottom: 10 }}>
+              SEATED PLAYERS
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
               {lan.lobby.members.map((m, idx) => (
-                <div key={m.clientId} style={{ padding: 10, borderRadius: 8, background: 'rgba(10,14,22,0.8)', border: `1.5px solid ${COLOR_HEX[['red', 'blue', 'green', 'yellow'][idx] as Color]}` }}>
+                <div
+                  key={m.clientId}
+                  style={{
+                    padding: 10,
+                    borderRadius: 8,
+                    background: 'rgba(10,14,22,0.8)',
+                    border: `1.5px solid ${COLOR_HEX[['red', 'blue', 'green', 'yellow'][idx] as Color]}`,
+                  }}
+                >
                   <div style={{ fontSize: 11, color: '#e6c982', fontWeight: 800 }}>Seat {idx + 1}</div>
                   <div style={{ fontSize: 14, fontWeight: 800 }}>{m.name}</div>
                 </div>
@@ -639,7 +710,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   // ============================================================================
-  // SETUP SCREEN
+  // VISUAL SETUP SCREEN (ZERO WALLS OF TEXT + VISUAL FIELD STAGE PICKER)
   // ============================================================================
   if (!game) {
     return (
@@ -650,8 +721,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               <ArrowLeft size={14} /> Back to Board Game Hub
             </button>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="ed-btn" onClick={() => setShowGuide(true)}>
-                <BookOpen size={14} /> Rules &amp; Eternals
+              <button type="button" className="ed-btn" onClick={() => setHelpTarget({ kind: 'guide', tab: 'rules' })}>
+                <BookOpen size={14} /> Field &amp; Eternal Guide
               </button>
               <button type="button" className="ed-btn" onClick={() => setZoomBoard(true)}>
                 <MapIcon size={14} /> Ouroboros Board
@@ -660,50 +731,79 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </div>
 
           <div className="ed-hero" style={{ backgroundImage: `url(${ED_ASSETS.cover})` }}>
-            <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '0.14em', color: '#f2d48a', textTransform: 'uppercase' }}>
-              Cooperative Deck-Expansion &amp; Card Placement • 1–4 Players
+            <div style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: '0.14em', color: '#f2d48a', textTransform: 'uppercase' }}>
+              Cooperative Japanese Woodblock Card Placement
             </div>
-            <h1 className="font-display" style={{ margin: '5px 0 8px', fontSize: 34, color: '#fff' }}>
+            <h1 className="font-display" style={{ margin: '4px 0 4px', fontSize: 32, color: '#fff' }}>
               Eternal Decks
             </h1>
-            <p style={{ margin: 0, maxWidth: 640, fontSize: 13.5, color: '#e2dcd0', lineHeight: 1.5 }}>
-              {DECK_NOTE}
-            </p>
+            <div className="ed-hero-badges">
+              <span className="ed-hero-badge">★ Light 4 of 6 Stars</span>
+              <span className="ed-hero-badge">🎴 9 Printed Eternal Decks</span>
+              <span className="ed-hero-badge">💎 Forge Jewels to Seal Curses</span>
+              <span className="ed-hero-badge">👥 1–4 Players · AI · LAN</span>
+            </div>
           </div>
 
-          {/* Field Board Preset Selector (Official Workshop Field Cards!) */}
-          <div className="ed-panel" style={{ padding: 15 }}>
+          {/* Visual Field Stage Picker (4 Official Field Card Presets) */}
+          <div className="ed-panel" style={{ padding: 14 }}>
             <div className="ed-section-label" style={{ marginBottom: 10 }}>
-              <span>SELECT FIELD LANE LAYOUT</span>
-              <span style={{ fontSize: 10.5, color: '#94a3b8' }}>Official Workshop Field Cards</span>
+              <span>SELECT FIELD STAGE PRESET</span>
+              <button
+                type="button"
+                className="ed-btn"
+                style={{ padding: '3px 8px', fontSize: 10.5 }}
+                onClick={() => setHelpTarget({ kind: 'guide', tab: 'fields' })}
+              >
+                <ZoomIn size={12} /> Inspect All Field Cards
+              </button>
             </div>
             <div className="ed-preset-grid">
               {STAGE_PRESETS.map((p) => {
                 const isSel = preset === p.id;
+                const shortTitle = p.name.replace(/^Stage A · /, '');
                 return (
                   <button
                     key={p.id}
                     type="button"
                     className={`ed-preset-card${isSel ? ' is-selected' : ''}`}
+                    aria-pressed={isSel}
                     onClick={() => setPreset(p.id)}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <strong style={{ fontSize: 12.5, color: isSel ? '#fde68a' : '#f3ece0' }}>{p.name}</strong>
-                      <span style={{ fontSize: 9.5, fontWeight: 800, padding: '1px 6px', borderRadius: 99, background: 'rgba(218,185,114,0.18)', color: '#f2d48a' }}>
-                        {p.difficulty}
-                      </span>
+                    <div className="ed-preset-head">
+                      <div>
+                        <div style={{ fontSize: 9.5, fontWeight: 800, color: '#94a3b8', letterSpacing: '0.08em' }}>
+                          STAGE A
+                        </div>
+                        <div className="ed-preset-title">{shortTitle}</div>
+                      </div>
+                      <span className={`ed-diff-badge ${DIFF_CLASS[p.id]}`}>{p.difficulty}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 5, marginBottom: 6 }}>
-                      {ROW_IDS.map((rid) => (
-                        <img
-                          key={rid}
-                          src={ED_ASSETS.field(p.lanes[rid])}
-                          alt={FIELD_NAME[p.lanes[rid]]}
-                          style={{ width: 46, borderRadius: 5, border: '1px solid rgba(218,185,114,0.4)' }}
-                        />
-                      ))}
+
+                    {/* Visual Trio of Woodblock Field Cards */}
+                    <div className="ed-preset-trio">
+                      {ROW_IDS.map((rid) => {
+                        const rule = p.lanes[rid];
+                        return (
+                          <div key={rid} className="ed-preset-field-tile">
+                            <img src={ED_ASSETS.field(rule)} alt={FIELD_NAME[rule]} draggable={false} />
+                            <span>{FIELD_NAME[rule]}</span>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div style={{ fontSize: 11, color: '#b9b4a8', lineHeight: 1.35 }}>{p.description}</div>
+
+                    {/* Concise 1-line Rule Highlights */}
+                    <div className="ed-preset-highlights">
+                      {ROW_IDS.map((rid) => {
+                        const rule = p.lanes[rid];
+                        return (
+                          <span key={rid} className="ed-preset-chip">
+                            {FIELD_SHORT_TAG[rule]}
+                          </span>
+                        );
+                      })}
+                    </div>
                   </button>
                 );
               })}
@@ -717,7 +817,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               className="ed-panel"
               onClick={() => setSetupMode('local')}
               style={{
-                padding: '11px 14px',
+                padding: '10px 14px',
                 textAlign: 'left',
                 cursor: 'pointer',
                 borderColor: setupMode === 'local' ? '#fde047' : 'rgba(218,185,114,0.24)',
@@ -734,7 +834,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               className="ed-panel"
               onClick={() => setSetupMode('lan')}
               style={{
-                padding: '11px 14px',
+                padding: '10px 14px',
                 textAlign: 'left',
                 cursor: 'pointer',
                 borderColor: setupMode === 'lan' ? '#fde047' : 'rgba(218,185,114,0.24)',
@@ -749,7 +849,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </div>
 
           {setupMode === 'local' ? (
-            <div className="ed-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="ed-panel" style={{ padding: 15, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                 <span className="ed-section-label">SEATS</span>
                 <div style={{ display: 'flex', gap: 6 }} role="group" aria-label="How many seats">
@@ -845,14 +945,21 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               </div>
             </div>
           ) : (
-            <div className="ed-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="ed-panel" style={{ padding: 15, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="ed-section-label">HOST OR JOIN A LAN CO-OP ROOM</div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <input
                   value={lanPlayerName}
                   onChange={(e) => setLanPlayerName(e.target.value)}
                   placeholder="Your display name"
-                  style={{ padding: '7px 10px', borderRadius: 7, border: '1px solid rgba(218,185,114,0.35)', background: '#0a0e16', color: '#fff', fontSize: 13 }}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 7,
+                    border: '1px solid rgba(218,185,114,0.35)',
+                    background: '#0a0e16',
+                    color: '#fff',
+                    fontSize: 13,
+                  }}
                 />
                 <button
                   type="button"
@@ -868,7 +975,16 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   value={joinCodeInput}
                   onChange={(e) => setJoinCodeInput(sanitizeRoomCode(e.target.value))}
                   placeholder="ROOM CODE"
-                  style={{ padding: '7px 10px', borderRadius: 7, border: '1px solid rgba(218,185,114,0.35)', background: '#0a0e16', color: '#fff', fontSize: 13, width: 125, textTransform: 'uppercase' }}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 7,
+                    border: '1px solid rgba(218,185,114,0.35)',
+                    background: '#0a0e16',
+                    color: '#fff',
+                    fontSize: 13,
+                    width: 125,
+                    textTransform: 'uppercase',
+                  }}
                 />
                 <button
                   type="button"
@@ -903,9 +1019,13 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   // ============================================================================
-  // ACTIVE TABLETOP SCREEN
+  // ACTIVE BOARD-FIRST TABLETOP SCREEN
   // ============================================================================
   const activePreset = presetById(game.preset);
+  const shortPresetName = activePreset.name.replace(/^Stage A · /, '');
+  const activeCurses = game.revival.filter((r) => !r.jewel);
+  const riverDanger = game.rarePile === 0 && game.river.length >= 3;
+  const riverFatal = game.rarePile === 0 && game.river.length === 4;
   const selectedJewelCards = viewerPlayer
     ? jewelIds.flatMap((id) => {
         const c = viewerPlayer.hand.find((item) => item.id === id);
@@ -913,61 +1033,98 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       })
     : [];
 
+  // Contextual Prompt Ribbon summary & tone
+  const ribbonTone = game.pending
+    ? 'is-pending'
+    : jewelOn
+    ? 'is-jewel'
+    : selected?.kind === 'ability'
+    ? 'is-ability'
+    : '';
+
+  const ribbonTag = game.outcome
+    ? game.outcome === 'win'
+      ? 'VICTORY'
+      : 'STAGE ENDED'
+    : game.pending?.kind === 'revive'
+    ? 'AWAKEN'
+    : game.pending?.kind === 'camp'
+    ? 'CAMP MARK'
+    : game.pending?.kind === 'swap'
+    ? 'MINOTAUR SWAP'
+    : game.pending?.kind === 'witch'
+    ? 'WITCH JEWEL'
+    : jewelOn
+    ? 'JEWEL FORGE'
+    : selected?.kind === 'ability'
+    ? 'ABILITY'
+    : selected
+    ? 'PLAY CARD'
+    : aiThinking
+    ? 'AI TURN'
+    : 'YOUR TURN';
+
+  const ribbonPromptText = aiThinking
+    ? `${actorPlayer?.name ?? 'Partner'} is planning a play…`
+    : game.pending
+    ? promptLine(game)
+    : jewelOn
+    ? `Pick cards in hand (${jewelIds.length} chosen), select a glowing recipe, then click an unsealed Eternal.`
+    : selected
+    ? selected.kind === 'ability'
+      ? `${ETERNAL_BY_ID[selected.eternal].name} Ability — ${ETERNAL_BY_ID[selected.eternal].abilityDesc}`
+      : selected.kind === 'rare'
+      ? 'Wild Rare selected — click any glowing Field Lane, the River, or pass to a teammate.'
+      : `${suitLabel(selected.suit)} ${selected.n} selected — click a glowing Field Lane, the River, or pass with 1 Heart.`
+    : promptLine(game);
+
+  const riverClickable = Boolean(selected && !choosing && canAct && selected.kind !== 'ability');
+
   return (
     <div className="ed" data-testid="ed-root">
-      {/* TOP BAR WITH SHARED SPIRIT-ISLAND-STYLE MENU */}
+      {/* SLIM TOP FLOW BAR */}
       <header className="ed-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className="font-display" style={{ fontSize: 18, fontWeight: 900, color: '#f2d48a', letterSpacing: '0.06em' }}>
-            ETERNAL DECKS
-          </span>
-          <span
-            style={{
-              padding: '3px 9px',
-              borderRadius: 99,
-              background: 'rgba(218,185,114,0.16)',
-              border: '1px solid rgba(218,185,114,0.4)',
-              color: '#f2d48a',
-              fontSize: 11,
-              fontWeight: 800,
-            }}
+        <div className="ed-topbar-left">
+          <span className="font-display ed-brand">ETERNAL DECKS</span>
+
+          {/* Field Stage / Ouroboros Progress Pill */}
+          <button
+            type="button"
+            className="ed-stage-pill"
+            onClick={() => setZoomBoard(true)}
+            title={`${activePreset.name} — Click to view Ouroboros Board`}
           >
-            {activePreset.name}
-          </span>
+            <Sparkles size={12} />
+            <span>{shortPresetName}</span>
+            <span style={{ opacity: 0.6 }}>·</span>
+            <span>Stage {game.stageCards}/3</span>
+          </button>
+
+          {/* Active Player Badge */}
           {actorPlayer && !game.outcome && (
             <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '3px 9px',
-                borderRadius: 99,
-                background: 'rgba(15,23,42,0.85)',
-                border: `1.5px solid ${COLOR_HEX[actorPlayer.color]}`,
-                fontSize: 11.5,
-                fontWeight: 800,
-              }}
+              className="ed-turn-pill"
+              style={{ borderColor: COLOR_HEX[actorPlayer.color] }}
             >
-              <img src={ED_ASSETS.tokens.disc[actorPlayer.color]} alt={actorPlayer.color} style={{ width: 15, height: 15 }} />
-              {actorPlayer.name}
-              {actorPlayer.ai ? ' (AI…)' : "'s Turn"}
+              <img
+                src={ED_ASSETS.tokens.disc[actorPlayer.color]}
+                alt={actorPlayer.color}
+                style={{ width: 15, height: 15 }}
+              />
+              <span>
+                {actorPlayer.name}
+                {actorPlayer.ai ? ' (AI…)' : "'s Turn"}
+              </span>
             </span>
           )}
         </div>
 
-        {/* Visual Star & Heart Meters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div className="ed-topbar-right">
+          {/* Ouroboros Stars Meter */}
           <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '3px 9px',
-              borderRadius: 8,
-              background: 'rgba(242,212,138,0.1)',
-              border: '1px solid rgba(242,212,138,0.32)',
-            }}
+            className="ed-hud-meter"
             aria-label={`${game.stars.length} of 4 stars`}
+            title="Light 4 of 6 Stars together to win"
           >
             {STAR_ORDER.map((star) => {
               const lit = game.stars.includes(star);
@@ -978,27 +1135,20 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   alt={STAR_LABEL[star]}
                   title={`${lit ? '✓ EARNED: ' : ''}${STAR_LABEL[star]}`}
                   style={{
-                    width: 21,
-                    height: 21,
+                    width: 19,
+                    height: 19,
                     opacity: lit ? 1 : 0.24,
                     filter: lit ? 'drop-shadow(0 0 6px rgba(250,204,21,0.9))' : 'grayscale(1)',
                   }}
                 />
               );
             })}
-            <strong style={{ color: '#fde047', fontSize: 12.5, marginLeft: 4 }}>{game.stars.length}/4</strong>
+            <strong style={{ color: '#fde047', marginLeft: 3 }}>{game.stars.length}/4</strong>
           </div>
 
+          {/* Hearts Meter */}
           <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '3px 8px',
-              borderRadius: 8,
-              background: 'rgba(239,68,68,0.12)',
-              border: '1px solid rgba(239,68,68,0.32)',
-            }}
+            className="ed-hud-meter is-hearts"
             title="Shared Hearts — Spend 1 Heart to pass a card to a teammate"
           >
             {[0, 1, 2].map((i) => (
@@ -1007,8 +1157,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 src={ED_ASSETS.tokens.heart}
                 alt="Heart"
                 style={{
-                  width: 19,
-                  height: 19,
+                  width: 17,
+                  height: 17,
                   opacity: i < game.hearts ? 1 : 0.2,
                   filter: i < game.hearts ? undefined : 'grayscale(1)',
                 }}
@@ -1016,10 +1166,50 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             ))}
           </div>
 
-          <span style={{ fontSize: 11.5, fontWeight: 800, color: '#e2dcd0' }} title="Stage Cards played (Phoenix, Mermaid, King abilities)">
-            Stage Cards: <strong style={{ color: '#f2d48a' }}>{game.stageCards}/3</strong>
-          </span>
+          {/* Ghost / Curse & River Danger Pips */}
+          <button
+            type="button"
+            className={`ed-danger-pill${
+              riverDanger ? ' is-critical' : activeCurses.length > 0 ? ' is-curse' : ''
+            }`}
+            onClick={() => setHelpTarget({ kind: 'guide', tab: 'eternals' })}
+            title={
+              activeCurses.length > 0
+                ? `Active Curses: ${activeCurses.map((r) => `${ETERNAL_BY_ID[r.eternal].name} (${ETERNAL_BY_ID[r.eternal].curse})`).join(' · ')} — Click to inspect`
+                : 'No active Eternal curses — Click to inspect all 9 Eternals'
+            }
+          >
+            {activeCurses.length > 0 || riverDanger ? (
+              <AlertTriangle size={12} />
+            ) : (
+              <ShieldCheck size={12} />
+            )}
+            <span>
+              {activeCurses.length > 0
+                ? `${activeCurses.length} Curse${activeCurses.length > 1 ? 's' : ''}`
+                : '0 Curses'}
+            </span>
+            {riverDanger && (
+              <span style={{ borderLeft: '1px solid rgba(255,255,255,0.35)', paddingLeft: 5 }}>
+                Rare ×{game.rarePile}
+              </span>
+            )}
+          </button>
 
+          {/* Chronicle Log Drawer Toggle Badge */}
+          <button
+            type="button"
+            className={`ed-log-toggle${showLog ? ' is-open' : ''}`}
+            onClick={() => setShowLog((v) => !v)}
+            aria-expanded={showLog}
+            title="Toggle Table Chronicle log drawer"
+          >
+            <ScrollText size={13} />
+            <span>Log</span>
+            <span className="ed-log-count">{game.log.length}</span>
+          </button>
+
+          {/* Shared Hub GameMenu */}
           <GameMenu
             theme="temple"
             lan={
@@ -1042,9 +1232,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             actions={[
               {
                 id: 'guide',
-                label: 'Rules & Eternals Compendium',
+                label: 'Field & Eternal Guide',
                 icon: <HelpCircle size={15} />,
-                onClick: () => setShowGuide(true),
+                onClick: () => setHelpTarget({ kind: 'guide', tab: 'rules' }),
               },
               {
                 id: 'board',
@@ -1054,8 +1244,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               },
               {
                 id: 'log',
-                label: showLog ? 'Hide Turn Log' : 'Show Turn Log',
-                icon: <BookOpen size={15} />,
+                label: showLog ? 'Close Chronicle Log' : 'Open Chronicle Log',
+                icon: <ScrollText size={15} />,
+                badge: String(game.log.length),
                 onClick: () => setShowLog((v) => !v),
               },
             ]}
@@ -1094,9 +1285,251 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </button>
         </section>
       ) : (
-        <div className="ed-workspace">
-          {/* LEFT HERO BOARD: REVIVAL ALTAR + 3 ILLUSTRATED FIELD LANES + FLOWING RIVER */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <>
+          {/* CONTEXTUAL CO-OP PROMPT RIBBON (RIGHT BELOW TOP FLOW BAR) */}
+          <div className={`ed-prompt-ribbon ${ribbonTone}`} data-testid="ed-dock">
+            <div className="ed-prompt-main">
+              <div className="ed-prompt-text-wrap">
+                <span className="ed-prompt-step-tag">{ribbonTag}</span>
+                <span className="ed-prompt-text" data-testid="ed-prompt">
+                  {ribbonPromptText}
+                </span>
+              </div>
+
+              <div className="ed-prompt-actions">
+                {/* Pending: Revive */}
+                {game.pending?.kind === 'revive' &&
+                  game.pending.options.map((etId) => (
+                    <button
+                      key={etId}
+                      type="button"
+                      className="ed-btn ed-btn-gold"
+                      disabled={!canAct}
+                      onClick={() => act({ type: 'revive', eternal: etId })}
+                    >
+                      <Sparkles size={13} /> Wake {ETERNAL_BY_ID[etId].name}
+                    </button>
+                  ))}
+
+                {/* Pending: Camp */}
+                {game.pending?.kind === 'camp' &&
+                  game.pending.options.map((rid) => (
+                    <button
+                      key={rid}
+                      type="button"
+                      className="ed-btn ed-btn-gold"
+                      disabled={!canAct}
+                      onClick={() => act({ type: 'camp', row: rid })}
+                    >
+                      Place Camp on {FIELD_NAME[game.rows[rid].rule]}
+                    </button>
+                  ))}
+
+                {/* Selected Card Quick Actions */}
+                {!choosing && selected && (
+                  <>
+                    {selected.kind === 'ability' && (
+                      <button
+                        type="button"
+                        className="ed-btn ed-btn-ability"
+                        disabled={!canAct}
+                        onClick={() => act({ type: 'ability', cardId: selected.id })}
+                      >
+                        <Sparkles size={13} /> Trigger {ETERNAL_BY_ID[selected.eternal].name}
+                      </button>
+                    )}
+
+                    {ROW_IDS.map((rid) =>
+                      legalFaces(game, selected, rid).map((face) => (
+                        <button
+                          key={`${rid}-${face}`}
+                          type="button"
+                          className="ed-btn ed-btn-gold"
+                          disabled={!canAct}
+                          data-testid={`ed-play-${rid}-${face}`}
+                          onClick={() => playRow(rid, face)}
+                        >
+                          {FIELD_NAME[game.rows[rid].rule]}
+                          {selected.kind === 'number' &&
+                          suitColors(selected.suit)[0] !== suitColors(selected.suit)[1]
+                            ? ` (${COLOR_NAME[face === 'b' ? suitColors(selected.suit)[1] : suitColors(selected.suit)[0]][0]}←)`
+                            : ''}
+                        </button>
+                      ))
+                    )}
+
+                    <button
+                      type="button"
+                      className={`ed-btn${riverFatal ? ' ed-btn-danger' : ''}`}
+                      disabled={!canAct}
+                      onClick={() => act({ type: 'river', cardId: selected.id })}
+                    >
+                      <Waves size={12} /> {riverFatal ? 'River (LOSES!)' : 'River'}
+                    </button>
+
+                    {game.hearts > 0 &&
+                      game.players.length > 1 &&
+                      game.players.map((p) =>
+                        p.id === actor ? null : (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className="ed-btn"
+                            disabled={!canAct}
+                            onClick={() => act({ type: 'give', cardId: selected.id, to: p.id })}
+                          >
+                            <Heart size={11} color="#f87171" /> Pass → {p.name}
+                          </button>
+                        )
+                      )}
+
+                    <button
+                      type="button"
+                      className="ed-btn"
+                      onClick={() => setHelpTarget({ kind: 'card', card: selected })}
+                      title="Inspect selected card"
+                    >
+                      <ZoomIn size={12} /> Inspect
+                    </button>
+
+                    <button
+                      type="button"
+                      className="ed-btn"
+                      onClick={() => setSelectedId(null)}
+                      title="Clear selection (Esc)"
+                    >
+                      <X size={12} />
+                    </button>
+                  </>
+                )}
+
+                {/* Forge a Jewel Mode Toggle */}
+                {!choosing && !selected && game.revival.some((slot) => !slot.jewel) && (
+                  <button
+                    type="button"
+                    className={`ed-btn${jewelOn ? ' ed-btn-gold' : ''}`}
+                    aria-pressed={jewelOn}
+                    disabled={!canAct}
+                    onClick={() => {
+                      setJewelOn((on) => !on);
+                      setSelectedId(null);
+                      setJewelIds([]);
+                      setJewelRecipe(null);
+                    }}
+                  >
+                    <Gem size={13} />{' '}
+                    {jewelOn ? 'Cancel Jewel Forge (Esc)' : `Forge a Jewel (${game.recipes.length} left)`}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {note && (
+              <div role="alert" className="ed-prompt-alert">
+                {note}
+              </div>
+            )}
+
+            {/* Pending: Witch Free Jewel Picker Bar */}
+            {game.pending?.kind === 'witch' && (
+              <div className="ed-jewel-ribbon-bar">
+                <span style={{ fontSize: 11, fontWeight: 800, color: '#fde68a' }}>
+                  1. Pick free recipe:
+                </span>
+                {game.recipes
+                  .filter((id) => id !== 'one-five-nine')
+                  .map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`ed-btn${jewelRecipe === id ? ' ed-btn-gold' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      disabled={!canAct}
+                      onClick={() => setJewelRecipe(id)}
+                    >
+                      {recipeById(id).name}
+                    </button>
+                  ))}
+                {jewelRecipe && (
+                  <>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#bbf7d0', marginLeft: 4 }}>
+                      2. Seal Eternal:
+                    </span>
+                    {game.revival.map((slot, index) =>
+                      slot.jewel ? null : (
+                        <button
+                          key={index}
+                          type="button"
+                          className="ed-btn ed-btn-gold"
+                          style={{ padding: '3px 8px', fontSize: 11 }}
+                          disabled={!canAct}
+                          onClick={() => act({ type: 'witch', recipe: jewelRecipe, target: index })}
+                        >
+                          <Gem size={11} /> Seal {ETERNAL_BY_ID[slot.eternal].name}
+                        </button>
+                      )
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Active Jewel Forge Recipe Bar */}
+            {!choosing && jewelOn && (
+              <div className="ed-jewel-ribbon-bar">
+                <span style={{ fontSize: 11, fontWeight: 800, color: '#bbf7d0' }}>
+                  Recipes:
+                </span>
+                {game.recipes.map((rid) => {
+                  const def = recipeById(rid);
+                  const valid = recipeWorks(rid, selectedJewelCards);
+                  return (
+                    <button
+                      key={rid}
+                      type="button"
+                      disabled={!valid || !canAct}
+                      className={`ed-btn${jewelRecipe === rid ? ' ed-btn-gold' : ''}`}
+                      style={{
+                        padding: '3px 8px',
+                        fontSize: 10.5,
+                        borderColor: valid ? '#4ade80' : undefined,
+                      }}
+                      onClick={() => setJewelRecipe(rid)}
+                    >
+                      {valid ? '✓ ' : ''}
+                      {def.name}
+                    </button>
+                  );
+                })}
+                {jewelRecipe && recipeWorks(jewelRecipe, selectedJewelCards) && (
+                  <>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#fde047', marginLeft: 4 }}>
+                      Click glowing Eternal below or:
+                    </span>
+                    {game.revival.map((slot, index) =>
+                      slot.jewel ? null : (
+                        <button
+                          key={index}
+                          type="button"
+                          className="ed-btn ed-btn-gold"
+                          style={{ padding: '3px 8px', fontSize: 11 }}
+                          disabled={!canAct}
+                          onClick={() =>
+                            act({ type: 'jewel', recipe: jewelRecipe, cardIds: jewelIds, target: index })
+                          }
+                        >
+                          <Gem size={11} /> Seal {ETERNAL_BY_ID[slot.eternal].name}
+                        </button>
+                      )
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* FULL-WIDTH BOARD-FIRST TABLETOP WORKSPACE */}
+          <main className="ed-workspace">
             {/* OUTCOME BANNER */}
             {game.outcome && (
               <div
@@ -1137,20 +1570,20 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             )}
 
             {/* REVIVAL ALTAR (AWAKENED ETERNALS & ACTIVE CURSES) */}
-            <div className="ed-panel" style={{ padding: '9px 11px' }}>
+            <div className="ed-panel" style={{ padding: '8px 12px' }}>
               <div className="ed-section-label" style={{ marginBottom: 7 }}>
                 <span>
                   <Gem size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
                   REVIVAL ALTAR ({game.revival.length}/9 AWAKENED · {game.revival.filter((r) => r.jewel).length} SEALED)
                 </span>
                 <span style={{ fontSize: 10, color: '#94a3b8' }}>
-                  Click any portrait to inspect its 8-card deck
+                  Click any portrait to inspect its 8-card deck &amp; ability
                 </span>
               </div>
 
               {game.revival.length === 0 ? (
-                <div style={{ fontSize: 12, color: '#94a3b8', padding: '4px 2px' }}>
-                  No Eternals awakened yet. Fill all 4 slots of any lane to awaken an Eternal and add their 8-card deck!
+                <div style={{ fontSize: 12, color: '#94a3b8', padding: '2px 2px' }}>
+                  No Eternals awakened yet — fill all 4 slots of any Field Lane to awaken an Eternal and shuffle their 8-card deck into yours.
                 </div>
               ) : (
                 <div className="ed-revival-strip">
@@ -1162,8 +1595,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       ((game.pending?.kind === 'witch' && Boolean(jewelRecipe)) ||
                         (jewelOn && Boolean(jewelRecipe) && recipeWorks(jewelRecipe!, selectedJewelCards)));
                     return (
-                      <div
+                      <button
                         key={`${slot.eternal}-${index}`}
+                        type="button"
                         className={`ed-eternal-chip${slot.jewel ? ' is-sealed' : ''}${canSealNow ? ' is-target' : ''}`}
                         onClick={() => {
                           if (canSealNow && jewelRecipe) {
@@ -1173,34 +1607,49 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               act({ type: 'jewel', recipe: jewelRecipe, cardIds: jewelIds, target: index });
                             }
                           } else {
-                            setInspectedEternal(slot.eternal);
+                            setHelpTarget({ kind: 'eternal', eternalId: slot.eternal });
                           }
                         }}
                         title={
                           canSealNow
                             ? `Click to seal ${et.name}'s curse with a Jewel!`
-                            : `${et.name}: ${slot.jewel ? 'Curse sealed by Jewel!' : et.curse}`
+                            : `${et.name}: ${slot.jewel ? 'Curse sealed by Jewel!' : et.curse} (Click to inspect)`
                         }
                       >
-                        <img src={ED_ASSETS.eternal(slot.eternal)} alt={et.name} style={{ width: '100%', display: 'block', aspectRatio: '0.78', objectFit: 'cover', objectPosition: 'top' }} />
-                        {slot.jewel && <img src={ED_ASSETS.tokens.jewel} alt="Jewel Sealed" className="ed-jewel-stamp" />}
+                        <img
+                          src={ED_ASSETS.eternal(slot.eternal)}
+                          alt={et.name}
+                          style={{ width: '100%', display: 'block', aspectRatio: '0.78', objectFit: 'cover', objectPosition: 'top' }}
+                        />
+                        {!canSealNow && (
+                          <span className="ed-inspect-corner" aria-hidden="true">
+                            <ZoomIn size={11} />
+                          </span>
+                        )}
+                        {slot.jewel && (
+                          <img src={ED_ASSETS.tokens.jewel} alt="Jewel Sealed" className="ed-jewel-stamp" />
+                        )}
                         <div
                           style={{
                             padding: '3px 4px',
                             fontSize: 9.5,
                             fontWeight: 800,
                             textAlign: 'center',
-                            background: slot.jewel ? 'rgba(22,101,52,0.85)' : 'rgba(127,29,29,0.9)',
-                            color: slot.jewel ? '#bbf7d0' : '#fecaca',
+                            background: canSealNow
+                              ? 'rgba(180, 130, 12, 0.96)'
+                              : slot.jewel
+                              ? 'rgba(22,101,52,0.88)'
+                              : 'rgba(127,29,29,0.92)',
+                            color: canSealNow ? '#161005' : slot.jewel ? '#bbf7d0' : '#fecaca',
                             lineHeight: 1.2,
                           }}
                         >
                           <div>{et.name}</div>
-                          <div style={{ fontSize: 8.5, fontWeight: 600, opacity: 0.92 }}>
+                          <div style={{ fontSize: 8.5, fontWeight: 700, opacity: 0.95 }}>
                             {canSealNow ? '✨ SEAL NOW' : slot.jewel ? 'Sealed ✓' : et.curse.split(' ')[0] + ' blocked'}
                           </div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -1213,41 +1662,82 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 const row = game.rows[rowId];
                 const faces = selected && !choosing && canAct ? legalFaces(game, selected, rowId) : [];
                 const canPlayHere = faces.length > 0;
+                const blockReason =
+                  selected && !choosing && canAct && !canPlayHere
+                    ? getLaneBlockReason(game, selected, rowId)
+                    : null;
                 const isWakingRow = game.pending?.kind === 'revive' && game.pending.row === rowId;
                 const isCampChoice = game.pending?.kind === 'camp' && game.pending.options.includes(rowId);
+
+                const showInteractiveSlot =
+                  (!row.closed && row.cards.length < 4 && (canPlayHere || isCampChoice)) ||
+                  Boolean(!row.closed && row.cards.length < 4 && blockReason);
 
                 return (
                   <article
                     key={rowId}
                     className={`ed-lane${canPlayHere || isWakingRow || isCampChoice ? ' is-legal' : ''}${
-                      row.closed ? ' is-closed' : ''
-                    }`}
+                      blockReason && !row.closed ? ' is-blocked' : ''
+                    }${row.closed ? ' is-closed' : ''}`}
                   >
-                    {/* Official Field Rule Card */}
+                    {/* Official Field Rule Card (Clickable to inspect in EternalHelpCard) */}
                     <div>
-                      <div
+                      <button
+                        type="button"
                         className="ed-field-card-box"
-                        title={`${FIELD_NAME[row.rule]} — ${RULE_LINE[row.rule]}`}
-                        onClick={() => setZoomBoard(true)}
+                        title={`${FIELD_NAME[row.rule]} — ${RULE_LINE[row.rule]} (Click to inspect Field Card)`}
+                        onClick={() => setHelpTarget({ kind: 'field', rule: row.rule, rowId })}
                       >
                         <img src={ED_ASSETS.field(row.rule)} alt={FIELD_NAME[row.rule]} />
-                      </div>
+                        <span className="ed-inspect-corner" aria-hidden="true">
+                          <ZoomIn size={11} />
+                        </span>
+                      </button>
                       <div style={{ textAlign: 'center', marginTop: 4 }}>
-                        <div style={{ fontSize: 11.5, fontWeight: 850, color: '#f2d48a' }}>{FIELD_NAME[row.rule]}</div>
-                        <div style={{ fontSize: 9.5, color: '#cbd5e1', lineHeight: 1.2 }}>{RULE_LINE[row.rule]}</div>
-                        <div style={{ fontSize: 10, fontWeight: 800, color: row.closed ? '#94a3b8' : '#7dd3fc', marginTop: 1 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 850, color: '#f2d48a' }}>
+                          {FIELD_NAME[row.rule]}
+                        </div>
+                        <div style={{ fontSize: 9.5, color: '#cbd5e1', lineHeight: 1.2 }}>
+                          {RULE_LINE[row.rule]}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 800,
+                            color: row.closed ? '#94a3b8' : '#7dd3fc',
+                            marginTop: 1,
+                          }}
+                        >
                           {row.closed ? 'Closed' : `Lap ${row.lap}/4`}
                         </div>
+                        {canPlayHere && (
+                          <span className="ed-lane-status-chip is-legal">✓ Legal Play</span>
+                        )}
+                        {isCampChoice && (
+                          <span className="ed-lane-status-chip is-legal">✦ Camp Target</span>
+                        )}
+                        {blockReason && !row.closed && (
+                          <span className="ed-lane-status-chip is-blocked">
+                            <Lock size={9} /> Blocked
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    {/* 4 Card Slots */}
+                    {/* 4 Woodblock Card Slots */}
                     <div className="ed-slots">
                       {row.cards.map((slot, index) => {
                         const body =
                           slot.kind === 'mark' ? (
-                            <div className="ed-pit" style={{ borderStyle: 'solid', borderColor: '#f2d48a', color: '#f2d48a' }}>
-                              <img src={ED_ASSETS.field('camp')} alt="Camp Mark" style={{ width: '80%', borderRadius: 4 }} />
+                            <div
+                              className="ed-pit"
+                              style={{ borderStyle: 'solid', borderColor: '#f2d48a', color: '#f2d48a' }}
+                            >
+                              <img
+                                src={ED_ASSETS.field('camp')}
+                                alt="Camp Mark"
+                                style={{ width: '80%', borderRadius: 4 }}
+                              />
                             </div>
                           ) : (
                             <WoodblockCard
@@ -1262,19 +1752,49 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               key={`${rowId}-${index}`}
                               type="button"
                               disabled={!canAct}
+                              className="ed-swap-target"
                               data-testid={`ed-swap-${rowId}-${index}`}
                               onClick={() => act({ type: 'swap', row: rowId, index })}
-                              style={{ padding: 0, background: 'transparent', border: '2px solid #fde047', borderRadius: 9, cursor: 'pointer' }}
+                            >
+                              <span className="ed-swap-badge">⇄ Swap</span>
+                              {body}
+                            </button>
+                          );
+                        }
+                        if (slot.kind === 'card') {
+                          return (
+                            <button
+                              key={`${rowId}-${index}`}
+                              type="button"
+                              className="ed-placed-card-wrap"
+                              onClick={() => setHelpTarget({ kind: 'card', card: slot.card })}
+                              title="Click to inspect card"
                             >
                               {body}
+                              <span className="ed-inspect-corner" aria-hidden="true">
+                                <ZoomIn size={11} />
+                              </span>
                             </button>
                           );
                         }
                         return <div key={`${rowId}-${index}`}>{body}</div>;
                       })}
 
-                      {/* Interactive Next Open Slot */}
-                      {!row.closed && row.cards.length < 4 && canPlayHere && (
+                      {/* Direct-Click Camp Mark Target */}
+                      {!row.closed && row.cards.length < 4 && isCampChoice && (
+                        <button
+                          type="button"
+                          className="ed-pit is-play-slot"
+                          disabled={!canAct}
+                          onClick={() => act({ type: 'camp', row: rowId })}
+                        >
+                          <Sparkles size={15} />
+                          <span>Place Camp</span>
+                        </button>
+                      )}
+
+                      {/* Direct-Click Glowing Play Slot */}
+                      {!row.closed && row.cards.length < 4 && canPlayHere && !isCampChoice && (
                         faces.length === 1 ? (
                           <button
                             type="button"
@@ -1282,7 +1802,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             data-testid={`ed-play-${rowId}`}
                             onClick={() => playRow(rowId, faces[0])}
                           >
-                            <Sparkles size={15} />
+                            <Sparkles size={16} />
                             <span>Play Here</span>
                           </button>
                         ) : (
@@ -1309,18 +1829,26 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         )
                       )}
 
+                      {/* Clear Lock Reason Pill when Blocked */}
+                      {!row.closed && row.cards.length < 4 && !canPlayHere && !isCampChoice && blockReason && (
+                        <div className="ed-pit is-locked-slot" title={blockReason}>
+                          <Lock size={14} />
+                          <span>{blockReason}</span>
+                        </div>
+                      )}
+
                       {/* Remaining Empty Pits */}
                       {Array.from(
-                        { length: Math.max(0, 4 - row.cards.length - (!row.closed && canPlayHere ? 1 : 0)) },
+                        { length: Math.max(0, 4 - row.cards.length - (showInteractiveSlot ? 1 : 0)) },
                         (_, idx) => (
                           <div key={`pit_${idx}`} className="ed-pit">
-                            <span>{row.cards.length + idx + 1 + (canPlayHere ? 1 : 0)}</span>
+                            <span>{row.cards.length + idx + 1 + (showInteractiveSlot ? 1 : 0)}</span>
                           </div>
                         )
                       )}
                     </div>
 
-                    {/* Sleeping Eternals Waiting on This Lane */}
+                    {/* Sleeping Eternals Shelf */}
                     <div className="ed-sleeping-row">
                       {game.sleeping[rowId].length === 0 ? (
                         <span style={{ fontSize: 10.5, color: '#94a3b8', fontStyle: 'italic' }}>
@@ -1341,15 +1869,37 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               key={etId}
                               type="button"
                               className={`ed-sleeping-card${wakeClick ? ' is-waking' : ''}`}
-                              title={wakeClick ? `Click to Awaken ${et.name}! (${et.curse})` : `${et.name} — ${et.curse} (Click to inspect)`}
+                              title={
+                                wakeClick
+                                  ? `Click to Awaken ${et.name}! (${et.curse})`
+                                  : `${et.name} — ${et.curse} (Click to inspect 8-card deck)`
+                              }
                               onClick={() => {
                                 if (wakeClick) act({ type: 'revive', eternal: etId });
-                                else setInspectedEternal(etId);
+                                else setHelpTarget({ kind: 'eternal', eternalId: etId });
                               }}
                             >
-                              <img src={ED_ASSETS.eternal(etId)} alt={et.name} style={{ width: '100%', display: 'block', aspectRatio: '0.72', objectFit: 'cover' }} />
-                              <div style={{ padding: '2px 3px', fontSize: 9.5, fontWeight: 800, textAlign: 'center', color: wakeClick ? '#fde047' : '#e2dcd0', background: 'rgba(8,11,17,0.9)' }}>
-                                {wakeClick ? `Wake ${et.name}` : et.name}
+                              <img
+                                src={ED_ASSETS.eternal(etId)}
+                                alt={et.name}
+                                style={{ width: '100%', display: 'block', aspectRatio: '0.72', objectFit: 'cover' }}
+                              />
+                              {!wakeClick && (
+                                <span className="ed-inspect-corner" aria-hidden="true">
+                                  <ZoomIn size={10} />
+                                </span>
+                              )}
+                              <div
+                                style={{
+                                  padding: '2px 3px',
+                                  fontSize: 9.5,
+                                  fontWeight: 850,
+                                  textAlign: 'center',
+                                  color: wakeClick ? '#161005' : '#e2dcd0',
+                                  background: wakeClick ? '#facc15' : 'rgba(8,11,17,0.9)',
+                                }}
+                              >
+                                {wakeClick ? `✨ Wake ${et.name}` : et.name}
                               </div>
                             </button>
                           );
@@ -1361,72 +1911,153 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               })}
             </div>
 
-            {/* FLOWING RIVER BAR */}
-            <div className="ed-river-bar">
-              <div style={{ minWidth: 115 }}>
-                <div className="ed-section-label" style={{ color: '#7dd3fc' }}>
-                  <span>
-                    <Waves size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                    THE RIVER ({game.river.length}/5)
-                  </span>
-                </div>
-                <div style={{ fontSize: 10.5, color: game.rarePile === 0 ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
-                  {game.rarePile === 0 ? '⚠ 0 Rares left — 5th card LOSES!' : `5th card grants a Wild Rare`}
-                </div>
-              </div>
-
-              <div className="ed-river-slots" aria-label="River">
-                {game.river.map((card) => (
-                  <div key={card.id} style={{ width: 60 }}>
-                    <WoodblockCard card={card} compact />
-                  </div>
-                ))}
-                {Array.from({ length: Math.max(0, 5 - game.river.length) }, (_, idx) => {
-                  const isNextRiver = idx === 0 && Boolean(selected) && !choosing && canAct && selected?.kind !== 'ability';
-                  return isNextRiver ? (
-                    <button
-                      key={`riv_play`}
-                      type="button"
-                      data-testid="ed-river"
-                      className="ed-river-slot"
-                      style={{
-                        border: '2px solid #38bdf8',
-                        background: 'rgba(56,189,248,0.18)',
-                        color: '#e0f2fe',
-                        fontWeight: 800,
-                        cursor: 'pointer',
-                      }}
-                      onClick={() => selected && act({ type: 'river', cardId: selected.id })}
-                    >
-                      + River
-                    </button>
-                  ) : (
-                    <div key={`riv_empty_${idx}`} className="ed-river-slot">
-                      ≈
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* River Rare Bonus Pile */}
+            {/* MIDDLE HORIZONTAL STRIP: FLOWING RIVER + TEAMMATES & SIGNAL DISCS */}
+            <div className="ed-mid-strip">
+              {/* FLOWING RIVER */}
               <div
-                style={{
-                  marginLeft: 'auto',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '5px 9px',
-                  borderRadius: 8,
-                  background: game.rarePile === 0 ? 'rgba(127,29,29,0.55)' : 'rgba(10,16,26,0.75)',
-                  border: `1.5px solid ${game.rarePile === 0 ? '#ef4444' : 'rgba(242,212,138,0.45)'}`,
-                }}
+                className={`ed-river-bar${
+                  riverClickable ? (riverFatal ? ' is-danger-target' : ' is-target') : ''
+                }`}
               >
-                <img src={ED_ASSETS.rare} alt="Rare Pile" style={{ width: 34, borderRadius: 4, opacity: game.rarePile > 0 ? 1 : 0.25 }} />
-                <div>
-                  <div style={{ fontSize: 10, fontWeight: 800, color: '#f2d48a' }}>RARE PILE</div>
-                  <div style={{ fontSize: 15, fontWeight: 900, color: game.rarePile === 0 ? '#fca5a5' : '#fff' }}>
-                    ×{game.rarePile}
+                <div style={{ minWidth: 112 }}>
+                  <div className="ed-section-label" style={{ color: '#7dd3fc' }}>
+                    <span>
+                      <Waves size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                      RIVER ({game.river.length}/5)
+                    </span>
                   </div>
+                  <div style={{ fontSize: 10.5, color: game.rarePile === 0 ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
+                    {game.rarePile === 0 ? '⚠ 0 Rares — 5th card LOSES!' : '5th card → Wild Rare'}
+                  </div>
+                </div>
+
+                <div className="ed-river-slots" aria-label="River">
+                  {game.river.map((card) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      style={{ width: 58, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                      onClick={() => setHelpTarget({ kind: 'card', card })}
+                      title="Click to inspect River card"
+                    >
+                      <WoodblockCard card={card} compact />
+                    </button>
+                  ))}
+                  {Array.from({ length: Math.max(0, 5 - game.river.length) }, (_, idx) => {
+                    const isNextRiver = idx === 0 && riverClickable;
+                    return isNextRiver ? (
+                      <button
+                        key="riv_play"
+                        type="button"
+                        data-testid="ed-river"
+                        className={`ed-river-slot ${riverFatal ? 'is-danger-river' : 'is-play-river'}`}
+                        onClick={() => selected && act({ type: 'river', cardId: selected.id })}
+                      >
+                        <Waves size={13} />
+                        <span>
+                          {riverFatal
+                            ? '⚠ Lose'
+                            : game.river.length === 4 && game.rarePile > 0
+                            ? '★ +Rare'
+                            : '+ River'}
+                        </span>
+                      </button>
+                    ) : (
+                      <div key={`riv_empty_${idx}`} className="ed-river-slot">
+                        ≈
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* River Rare Bonus Pile */}
+                <div
+                  style={{
+                    marginLeft: 'auto',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '5px 9px',
+                    borderRadius: 8,
+                    background: game.rarePile === 0 ? 'rgba(127,29,29,0.55)' : 'rgba(10,16,26,0.75)',
+                    border: `1.5px solid ${game.rarePile === 0 ? '#ef4444' : 'rgba(242,212,138,0.45)'}`,
+                  }}
+                >
+                  <img
+                    src={ED_ASSETS.rare}
+                    alt="Rare Pile"
+                    style={{ width: 32, borderRadius: 4, opacity: game.rarePile > 0 ? 1 : 0.25 }}
+                  />
+                  <div>
+                    <div style={{ fontSize: 9.5, fontWeight: 800, color: '#f2d48a' }}>RARES</div>
+                    <div style={{ fontSize: 15, fontWeight: 900, color: game.rarePile === 0 ? '#fca5a5' : '#fff' }}>
+                      ×{game.rarePile}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* TEAMMATES & COMMUNICATION DISCS STRIP */}
+              <div className="ed-panel ed-teammates-panel">
+                <div className="ed-section-label">
+                  <span>
+                    <Users size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                    TEAMMATES &amp; SIGNAL DISCS
+                  </span>
+                  {game.reveal && (
+                    <span style={{ fontSize: 10, color: '#c4b5fd' }}>👁 Hands Revealed</span>
+                  )}
+                </div>
+                <div className="ed-teammates-grid">
+                  {game.players.map((p) => {
+                    const isTurn = p.id === actor && !game.outcome;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`ed-seat-pill${isTurn ? ' is-turn' : ''}`}
+                        style={{ borderColor: isTurn ? '#fde047' : COLOR_HEX[p.color] }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 800, fontSize: 12 }}>
+                            <img src={ED_ASSETS.tokens.disc[p.color]} alt={p.color} style={{ width: 16, height: 16 }} />
+                            {p.name}
+                          </span>
+                          <span style={{ fontSize: 10, color: '#cbd5e1' }}>
+                            H:{p.hand.length} · D:{p.deck.length}
+                          </span>
+                        </div>
+                        {showPrivate(p.id) && p.id !== viewer && (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {p.hand.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                style={{ width: 42, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                                onClick={() => setHelpTarget({ kind: 'card', card: c })}
+                              >
+                                <WoodblockCard card={c} compact />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+                          {([0, 1] as const).map((slot) => (
+                            <button
+                              key={slot}
+                              type="button"
+                              className="ed-btn"
+                              style={{ padding: '2px 6px', fontSize: 9.5 }}
+                              disabled={!canAct || choosing || p.id !== actor}
+                              title="Click to move your Communication Disc to signal a lane or the River"
+                              onClick={() => act({ type: 'disc', slot, at: nextSignal(p.discs[slot]) })}
+                            >
+                              {signalLabelForState(p.discs[slot])}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -1458,7 +2089,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 : !handVisible
                 ? 'Private Hand'
                 : choosing
-                ? 'Resolve prompt first'
+                ? 'Resolve prompt above'
                 : !isViewerTurn
                 ? 'Hover cards to inspect'
                 : jewelOn
@@ -1467,9 +2098,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 ? selected.kind === 'ability'
                   ? `Selected: ${ETERNAL_BY_ID[selected.eternal].name} Ability`
                   : selected.kind === 'rare'
-                  ? 'Selected: Wild Rare — pick a glowing lane or River'
-                  : `Selected: ${suitLabel(selected.suit)} ${selected.n} — pick a glowing lane or action`
-                : 'Your Turn — Pick a card';
+                  ? 'Selected: Wild Rare — click a glowing lane or River'
+                  : `Selected: ${suitLabel(selected.suit)} ${selected.n} — click a glowing lane or River`
+                : 'Your Turn — Pick a woodblock card';
 
               return (
                 <section
@@ -1555,33 +2186,47 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       renderItem={(card) => {
                         const marked = isCardMarked(card);
                         return (
-                          <button
-                            type="button"
-                            className="ed-fan-card-btn"
-                            data-testid="ed-card"
-                            aria-disabled={!canAct || choosing}
-                            aria-pressed={marked}
-                            tabIndex={canAct && !choosing ? 0 : -1}
-                            onClick={() => {
-                              if (!canAct || choosing) return;
-                              if (jewelOn) {
-                                setJewelIds((ids) =>
-                                  ids.includes(card.id)
-                                    ? ids.filter((id) => id !== card.id)
-                                    : [...ids, card.id]
-                                );
-                                return;
-                              }
-                              setSelectedId((cur) => (cur === card.id ? null : card.id));
-                            }}
-                          >
-                            <WoodblockCard card={card} />
-                            {marked && jewelOn && (
-                              <span className="ed-fan-card-pip" aria-hidden="true">
-                                ✦
-                              </span>
-                            )}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="ed-fan-card-btn"
+                              data-testid="ed-card"
+                              aria-disabled={!canAct || choosing}
+                              aria-pressed={marked}
+                              tabIndex={canAct && !choosing ? 0 : -1}
+                              onClick={() => {
+                                if (!canAct || choosing) return;
+                                if (jewelOn) {
+                                  setJewelIds((ids) =>
+                                    ids.includes(card.id)
+                                      ? ids.filter((id) => id !== card.id)
+                                      : [...ids, card.id]
+                                  );
+                                  return;
+                                }
+                                setSelectedId((cur) => (cur === card.id ? null : card.id));
+                              }}
+                            >
+                              <WoodblockCard card={card} />
+                              {marked && jewelOn && (
+                                <span className="ed-fan-card-pip" aria-hidden="true">
+                                  ✦
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              className="ed-fan-inspect-btn"
+                              aria-label="Inspect card details"
+                              title="Inspect card"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setHelpTarget({ kind: 'card', card });
+                              }}
+                            >
+                              <ZoomIn size={11} />
+                            </button>
+                          </>
                         );
                       }}
                     />
@@ -1610,298 +2255,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 </section>
               );
             })()}
-          </div>
-
-          {/* RIGHT COMMAND COLUMN: ACTION DOCK + JEWEL FORGE + TEAMMATES */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {/* PROMPT & CONTEXTUAL ACTION DOCK */}
-            <div className="ed-panel" data-testid="ed-dock" style={{ padding: 11, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div
-                data-testid="ed-prompt"
-                style={{
-                  fontSize: 13,
-                  fontWeight: 800,
-                  color: '#fde68a',
-                  lineHeight: 1.35,
-                }}
-              >
-                {aiThinking ? `${actorPlayer?.name ?? 'Partner'} is planning a play…` : promptLine(game)}
-              </div>
-
-              {note && (
-                <div role="alert" style={{ padding: '6px 9px', borderRadius: 6, background: 'rgba(127,29,29,0.65)', border: '1px solid #ef4444', fontSize: 11.5, color: '#fecaca' }}>
-                  {note}
-                </div>
-              )}
-
-              {/* Pending Choices */}
-              {game.pending?.kind === 'revive' && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {game.pending.options.map((etId) => (
-                    <button key={etId} type="button" className="ed-btn ed-btn-gold" disabled={!canAct} onClick={() => act({ type: 'revive', eternal: etId })}>
-                      Wake {ETERNAL_BY_ID[etId].name}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {game.pending?.kind === 'camp' && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {game.pending.options.map((rid) => (
-                    <button key={rid} type="button" className="ed-btn ed-btn-gold" disabled={!canAct} onClick={() => act({ type: 'camp', row: rid })}>
-                      Place Camp on {FIELD_NAME[game.rows[rid].rule]}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {game.pending?.kind === 'witch' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ fontSize: 11, color: '#e2dcd0' }}>1. Pick a free Jewel recipe (not 1-5-9):</div>
-                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                    {game.recipes
-                      .filter((id) => id !== 'one-five-nine')
-                      .map((id) => (
-                        <button
-                          key={id}
-                          type="button"
-                          className={`ed-btn${jewelRecipe === id ? ' ed-btn-gold' : ''}`}
-                          disabled={!canAct}
-                          onClick={() => setJewelRecipe(id)}
-                        >
-                          {recipeById(id).name}
-                        </button>
-                      ))}
-                  </div>
-                  {jewelRecipe && (
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                      {game.revival.map((slot, index) =>
-                        slot.jewel ? null : (
-                          <button
-                            key={index}
-                            type="button"
-                            className="ed-btn ed-btn-gold"
-                            disabled={!canAct}
-                            onClick={() => act({ type: 'witch', recipe: jewelRecipe, target: index })}
-                          >
-                            Seal {ETERNAL_BY_ID[slot.eternal].name}
-                          </button>
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Selected Card Action Buttons */}
-              {!choosing && selected && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {selected.kind === 'ability' && (
-                    <div style={{ fontSize: 11.5, color: '#cbd5e1', background: 'rgba(10,14,22,0.7)', padding: '6px 8px', borderRadius: 6 }}>
-                      <strong>{ETERNAL_BY_ID[selected.eternal].name}:</strong> {ETERNAL_BY_ID[selected.eternal].abilityDesc}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {selected.kind === 'ability' && (
-                      <button
-                        type="button"
-                        className="ed-btn ed-btn-gold"
-                        disabled={!canAct}
-                        onClick={() => act({ type: 'ability', cardId: selected.id })}
-                      >
-                        <Sparkles size={13} /> Use {ETERNAL_BY_ID[selected.eternal].name}
-                      </button>
-                    )}
-                    {ROW_IDS.map((rid) =>
-                      legalFaces(game, selected, rid).map((face) => (
-                        <button
-                          key={`${rid}-${face}`}
-                          type="button"
-                          className="ed-btn ed-btn-gold"
-                          disabled={!canAct}
-                          data-testid={`ed-play-${rid}-${face}`}
-                          onClick={() => playRow(rid, face)}
-                        >
-                          {FIELD_NAME[game.rows[rid].rule]}
-                          {selected.kind === 'number' && suitColors(selected.suit)[0] !== suitColors(selected.suit)[1]
-                            ? ` (${COLOR_NAME[face === 'b' ? suitColors(selected.suit)[1] : suitColors(selected.suit)[0]][0]}←)`
-                            : ''}
-                        </button>
-                      ))
-                    )}
-                    <button
-                      type="button"
-                      className="ed-btn"
-                      disabled={!canAct}
-                      onClick={() => act({ type: 'river', cardId: selected.id })}
-                    >
-                      <Waves size={12} /> River
-                    </button>
-                    {game.hearts > 0 &&
-                      game.players.length > 1 &&
-                      game.players.map((p) =>
-                        p.id === actor ? null : (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className="ed-btn"
-                            disabled={!canAct}
-                            onClick={() => act({ type: 'give', cardId: selected.id, to: p.id })}
-                          >
-                            Pass → {p.name} (1❤️)
-                          </button>
-                        )
-                      )}
-                  </div>
-                </div>
-              )}
-
-              {/* Forge a Jewel Mode Toggle */}
-              {!choosing && game.revival.some((slot) => !slot.jewel) && (
-                <div style={{ borderTop: '1px solid rgba(218,185,114,0.2)', paddingTop: 8 }}>
-                  <button
-                    type="button"
-                    className={`ed-btn${jewelOn ? ' ed-btn-gold' : ''}`}
-                    style={{ width: '100%' }}
-                    aria-pressed={jewelOn}
-                    disabled={!canAct}
-                    onClick={() => {
-                      setJewelOn((on) => !on);
-                      setSelectedId(null);
-                      setJewelIds([]);
-                      setJewelRecipe(null);
-                    }}
-                  >
-                    <Gem size={14} /> {jewelOn ? 'Cancel Jewel Forge' : `Forge a Jewel (${game.recipes.length} recipes left)`}
-                  </button>
-
-                  {jewelOn && (
-                    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ fontSize: 11, color: '#cbd5e1' }}>
-                        Click cards in your hand ({jewelIds.length} picked), pick a matching recipe, then choose an unsealed Eternal:
-                      </div>
-                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {game.recipes.map((rid) => {
-                          const def = recipeById(rid);
-                          const valid = recipeWorks(rid, selectedJewelCards);
-                          return (
-                            <button
-                              key={rid}
-                              type="button"
-                              disabled={!valid || !canAct}
-                              className={`ed-btn${jewelRecipe === rid ? ' ed-btn-gold' : ''}`}
-                              style={{
-                                padding: '3px 7px',
-                                fontSize: 10.5,
-                                borderColor: valid ? '#4ade80' : undefined,
-                              }}
-                              onClick={() => setJewelRecipe(rid)}
-                            >
-                              {valid ? '✓ ' : ''}
-                              {def.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {jewelRecipe && recipeWorks(jewelRecipe, selectedJewelCards) && (
-                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                          {game.revival.map((slot, index) =>
-                            slot.jewel ? null : (
-                              <button
-                                key={index}
-                                type="button"
-                                className="ed-btn ed-btn-gold"
-                                disabled={!canAct}
-                                onClick={() =>
-                                  act({ type: 'jewel', recipe: jewelRecipe, cardIds: jewelIds, target: index })
-                                }
-                              >
-                                Seal {ETERNAL_BY_ID[slot.eternal].name}
-                              </button>
-                            )
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* TEAMMATES & COMMUNICATION DISCS */}
-            <div className="ed-panel" style={{ padding: 11, display: 'flex', flexDirection: 'column', gap: 7 }}>
-              <div className="ed-section-label">
-                <span>
-                  <Users size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                  TEAMMATES &amp; SIGNAL DISCS
-                </span>
-              </div>
-              {game.players.map((p) => {
-                const isTurn = p.id === actor && !game.outcome;
-                return (
-                  <div
-                    key={p.id}
-                    style={{
-                      padding: '7px 9px',
-                      borderRadius: 8,
-                      background: 'rgba(10,14,22,0.8)',
-                      border: `1.5px solid ${isTurn ? '#fde047' : COLOR_HEX[p.color]}`,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, fontSize: 12.5 }}>
-                        <img src={ED_ASSETS.tokens.disc[p.color]} alt={p.color} style={{ width: 18, height: 18 }} />
-                        {p.name}
-                      </span>
-                      <span style={{ fontSize: 10.5, color: '#cbd5e1' }}>
-                        Hand {p.hand.length} · Deck {p.deck.length}
-                      </span>
-                    </div>
-                    {showPrivate(p.id) && p.id !== viewer && (
-                      <div style={{ display: 'flex', gap: 5, marginTop: 6, flexWrap: 'wrap' }}>
-                        {p.hand.map((c) => (
-                          <div key={c.id} style={{ width: 52 }}>
-                            <WoodblockCard card={c} compact />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', gap: 5, marginTop: 6, alignItems: 'center' }}>
-                      <span style={{ fontSize: 10, color: '#94a3b8' }}>Discs:</span>
-                      {([0, 1] as const).map((slot) => (
-                        <button
-                          key={slot}
-                          type="button"
-                          className="ed-btn"
-                          style={{ padding: '2px 7px', fontSize: 10 }}
-                          disabled={!canAct || choosing || p.id !== actor}
-                          title="Click to move your Communication Disc to signal a lane or the River"
-                          onClick={() => act({ type: 'disc', slot, at: nextSignal(p.discs[slot]) })}
-                        >
-                          {signalLabelForState(p.discs[slot])}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* CHRONICLE LOG */}
-            {showLog && (
-              <div className="ed-panel" style={{ padding: 10 }}>
-                <div className="ed-section-label" style={{ marginBottom: 6 }}>TABLE CHRONICLE</div>
-                <div style={{ maxHeight: 170, overflowY: 'auto', fontSize: 11, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {game.log.map((line, i) => (
-                    <div key={i} style={{ borderBottom: '1px solid rgba(218,185,114,0.12)', paddingBottom: 3 }}>
-                      {line}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+          </main>
+        </>
       )}
 
       {renderModals()}

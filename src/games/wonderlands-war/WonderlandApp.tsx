@@ -1,19 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
   Check,
+  Compass,
   Copy,
   Crown,
   Flame,
+  Hammer,
+  Info,
   Map,
+  RotateCcw,
+  RotateCw,
+  ScrollText,
   Shield,
   Sparkles,
   Swords,
   Users,
   Wifi,
+  X,
   ZoomIn,
 } from 'lucide-react';
+import { CardHandFan } from '../../hub/CardHandFan';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
 import { resolveGameSeed } from '../../hub/random';
@@ -25,10 +33,12 @@ import {
   FORGE_CHIP_ART,
   MADNESS_CHIP_ART,
   POISON_CHIP_ART,
+  QUEST_BACK_ART,
   REGION_ART,
   SHIELD_ART,
   STARTING_BATTLE_ART,
   TEA_TABLE_ART,
+  WONDER_ART,
   WONDER_FIG_ART,
   allyChipArt,
 } from './assets';
@@ -60,19 +70,24 @@ import {
   takeAiTurn,
   unitsInRegion,
 } from './engine';
-import type { Action, FactionId, RegionId, TeaCard, TrackId, WonderState } from './types';
+import type { Action, Chip, FactionId, RegionId, TeaCard, TrackId, WonderState } from './types';
+import { FACTION_TAG, WonderlandHelpCard, type HelpTarget } from './WonderlandHelpCard';
 import {
   ChipToken,
   TeaPlateCard,
   WonderCardView,
   ZoomReaderModal,
-  factionZoomItem,
-  questZoomItem,
   type ZoomItem,
 } from './WonderlandVisuals';
 import './wonderland.css';
 
 const FACTIONS: FactionId[] = ['alice', 'hatter', 'queen', 'jabberwock', 'cheshire'];
+
+const ROMAN_ROUND: Record<number, string> = {
+  1: 'I',
+  2: 'II',
+  3: 'III',
+};
 
 const TRACK_LABEL: Record<TrackId, string> = {
   leader: 'Leader track',
@@ -86,11 +101,33 @@ interface SeatRow {
   ai: boolean;
 }
 
-function freshRows(count: number): SeatRow[] {
+interface BattleFx {
+  chipId: string | null;
+  seat: number;
+  label: string;
+  tone: 'good' | 'mad' | 'bust' | 'forge';
+  bustSeat: number | null;
+}
+
+interface HandItem {
+  id: string;
+  kind: 'leader' | 'quest' | 'wonder';
+  title: string;
+  subtitle: string;
+  badge?: string;
+  badgeTone?: 'good' | 'gold' | 'muted';
+  image: string;
+  accent?: string;
+  detail1?: string;
+  detail2?: string;
+  helpTarget: HelpTarget;
+}
+
+function freshRows(count: number, aiOthers = true): SeatRow[] {
   return Array.from({ length: count }, (_, index) => ({
-    name: index === 0 ? 'Player 1' : `Bot ${index}`,
+    name: index === 0 ? 'Player 1' : aiOthers ? `Bot ${index}` : `Player ${index + 1}`,
     faction: FACTIONS[index] ?? 'alice',
-    ai: index > 0,
+    ai: aiOthers ? index > 0 : false,
   }));
 }
 
@@ -102,14 +139,64 @@ function spot(index: number, count: number): React.CSSProperties {
   };
 }
 
-function phaseLabel(phase: WonderState['phase']): string {
-  if (phase === 'tea') return 'Tea Party';
-  if (phase === 'venture') return 'Venture';
-  if (phase === 'wager') return 'Wagers';
-  if (phase === 'battle') return 'Battle';
-  if (phase === 'award') return 'Spoils';
-  if (phase === 'forge') return 'Forge';
-  return 'Final Scores';
+function phasePillInfo(phase: WonderState['phase']): { group: 'tea' | 'war' | 'end'; label: string } {
+  if (phase === 'tea') return { group: 'tea', label: 'Tea Party · Draft' };
+  if (phase === 'venture') return { group: 'tea', label: 'Tea Party · Venture' };
+  if (phase === 'wager') return { group: 'war', label: 'War · Wagers' };
+  if (phase === 'battle') return { group: 'war', label: 'War · Battle' };
+  if (phase === 'award') return { group: 'war', label: 'War · Spoils' };
+  if (phase === 'forge') return { group: 'war', label: 'War · Forge' };
+  return { group: 'end', label: 'Final Scores' };
+}
+
+function contextualPrompt(game: WonderState, picked: number | null): string {
+  const pending = game.pending;
+  const active = game.players[game.active];
+  const battleRegion = game.battle ? REGION_NAME[game.battle.region] : REGION_NAME[game.token];
+
+  if (game.phase === 'game-over') return 'The war for Wonderland is decided. Review the final scores below.';
+  if (pending?.kind === 'poison') {
+    return 'Jabberwock Power: Click any glowing Tea Cup on the table to poison it.';
+  }
+  if (pending?.kind === 'supporters') {
+    return pending.split
+      ? `Deploy ${pending.left} Supporter${pending.left === 1 ? '' : 's'} — click glowing Regions (you may split your drop).`
+      : `Deploy ${pending.left} Supporter${pending.left === 1 ? '' : 's'} — click any glowing Region below.`;
+  }
+  if (pending?.kind === 'figure') {
+    const wName = wonderById(pending.wonderId)?.name ?? 'Wonderlandian';
+    return `Deploy ${wName} — click any glowing Region below to place this standee.`;
+  }
+  if (pending?.kind === 'castle') {
+    return 'Build a Castle — click a glowing Region where you do not yet hold a Castle.';
+  }
+  if (pending?.kind === 'unlock') return 'House Secret: Choose a Leader Table Upgrade to unlock.';
+  if (pending?.kind === 'wonder') return 'Recruit a Wonderlandian — click any glowing Wonder Card in the Market below.';
+  if (pending?.kind === 'quest') return 'Errand Choice: Hover and pick 1 Secret Quest Card to keep.';
+  if (pending?.kind === 'ally') return 'Supply empty for that ally — choose another Ally Chip of the same tier.';
+  if (pending?.kind === 'cheshire') return 'Cheshire Cat: The Shard Die rolled 2 or 3 — hand 1 Shard to a rival, or keep them.';
+  if (pending?.kind === 'shield') return 'Madness Chip Drawn! Spend your Faction Shield to return it to your bag?';
+  if (pending?.kind === 'soldier') return 'Card Soldier Drawn! Double its strength, or return an exhausted chip to your bag.';
+  if (pending?.kind === 'award') return `Victory in ${battleRegion}! Claim Region VP or Build a Castle.`;
+  if (pending?.kind === 'forge') return 'Forge Upgrade: Select an active chip, then choose a Leader track or ★ Star Slot (+4 VP).';
+  if (game.phase === 'venture') {
+    return `${active?.name ?? 'Leader'} has 4 Tea Cards! Click a glowing Region below to deploy your Leader.`;
+  }
+  if (game.phase === 'wager') {
+    return `Wager on ${battleRegion}: Bet on which fighter will win this battle.`;
+  }
+  if (game.phase === 'battle') {
+    return `Battle in ${battleRegion}: Draw a Chip from your War Bag, or Halt before 4 Madness busts you!`;
+  }
+  if (game.phase === 'tea') {
+    const pickedCard = picked != null ? game.plates[picked]?.card : null;
+    if (pickedCard) {
+      return `Selected "${pickedCard.label}" — confirm below, or click another glowing cup.`;
+    }
+    const dir = active && moveDir(active.faction) === -1 ? 'counter-clockwise' : 'clockwise';
+    return `Move ${active?.name ?? 'your Leader'} ${dir} around the Tea Party table & draft a glowing cup.`;
+  }
+  return promptLine(game);
 }
 
 function randomRoomCode(): string {
@@ -125,24 +212,36 @@ export const WonderlandApp: React.FC<{
   initialRoomCode: string | null;
   onBackHome: () => void;
 }> = ({ initialRoomCode, onBackHome }) => {
-  const [setupMode, setSetupMode] = useState<'local' | 'lan'>(initialRoomCode ? 'lan' : 'local');
+  const [setupMode, setSetupMode] = useState<'ai' | 'local' | 'lan'>(initialRoomCode ? 'lan' : 'ai');
   const [count, setCount] = useState(3);
-  const [rows, setRows] = useState<SeatRow[]>(() => freshRows(3));
+  const [rows, setRows] = useState<SeatRow[]>(() => freshRows(3, true));
+  const [editingSeat, setEditingSeat] = useState(0);
   const [game, setGame] = useState<WonderState | null>(null);
   const [seen, setSeen] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [splitCount, setSplitCount] = useState(1);
   const [forgeId, setForgeId] = useState<string | null>(null);
+  const [armRefill, setArmRefill] = useState(false);
   const [note, setNote] = useState('');
   const [seedInput, setSeedInput] = useState('');
   const [zoomItem, setZoomItem] = useState<ZoomItem | null>(null);
+  const [helpTarget, setHelpTarget] = useState<HelpTarget | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
   const [openBagSeat, setOpenBagSeat] = useState<number | null>(null);
+  const [battleFx, setBattleFx] = useState<BattleFx | null>(null);
 
   // LAN setup controls
   const [lanPlayerName, setLanPlayerName] = useState('Alice Fan');
   const [lanRoomInput, setLanRoomInput] = useState(initialRoomCode || '');
   const [lanAiBots, setLanAiBots] = useState(0);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  const prevBattleRef = useRef<{
+    region: RegionId | null;
+    draws: number;
+    activeIds: Set<string>;
+    busted: Set<number>;
+  }>({ region: null, draws: 0, activeIds: new Set(), busted: new Set() });
 
   const handleLanSync = useCallback((syncedState: WonderState | null) => {
     setGame(syncedState);
@@ -205,7 +304,108 @@ export const WonderlandApp: React.FC<{
   useEffect(() => {
     setPicked(null);
     setForgeId(null);
+    setArmRefill(false);
   }, [game?.phase, game?.pending?.kind, game?.active, game?.battle?.region]);
+
+  // Tactile Battle Draw / Bust Feedback (StrictMode-safe & respects prefers-reduced-motion)
+  useEffect(() => {
+    const battle = game?.battle ?? null;
+    if (!game || !battle) {
+      prevBattleRef.current = { region: null, draws: 0, activeIds: new Set(), busted: new Set() };
+      setBattleFx(null);
+      return;
+    }
+
+    const prev = prevBattleRef.current;
+    const currentActiveIds = new Set<string>();
+    const newlyDrawn: { seat: number; chip: Chip }[] = [];
+
+    for (const seat of battle.participants) {
+      const p = game.players[seat];
+      if (!p) continue;
+      for (const chip of p.active) {
+        currentActiveIds.add(chip.id);
+        if (prev.region === battle.region && !prev.activeIds.has(chip.id)) {
+          newlyDrawn.push({ seat, chip });
+        }
+      }
+    }
+
+    const currentBusted = new Set(battle.busted);
+    const newlyBusted =
+      prev.region === battle.region
+        ? battle.busted.find((seat) => !prev.busted.has(seat)) ?? null
+        : null;
+
+    prevBattleRef.current = {
+      region: battle.region,
+      draws: battle.draws,
+      activeIds: currentActiveIds,
+      busted: currentBusted,
+    };
+
+    if (newlyBusted != null) {
+      const bustedPlayer = game.players[newlyBusted];
+      setBattleFx({
+        chipId: newlyDrawn[0]?.chip.id ?? null,
+        seat: newlyBusted,
+        label: `${bustedPlayer?.name ?? 'Leader'} BUSTED at 4 Madness!`,
+        tone: 'bust',
+        bustSeat: newlyBusted,
+      });
+    } else if (newlyDrawn.length > 0) {
+      const last = newlyDrawn[newlyDrawn.length - 1]!;
+      const drawer = game.players[last.seat];
+      const chip = last.chip;
+      const tone: BattleFx['tone'] =
+        chip.kind === 'madness' || chip.kind === 'poison'
+          ? 'mad'
+          : chip.kind === 'forge'
+            ? 'forge'
+            : 'good';
+      const detail =
+        chip.kind === 'madness'
+          ? `Madness +${chip.madness ?? 1}`
+          : chip.kind === 'poison'
+            ? '☠ Poison!'
+            : chip.kind === 'forge'
+              ? `⚒ Forge (+${chip.strength})`
+              : `${chip.name} (+${chip.strength} STR)`;
+      setBattleFx({
+        chipId: chip.id,
+        seat: last.seat,
+        label: `${drawer?.name ?? 'Fighter'} drew ${detail}`,
+        tone,
+        bustSeat: null,
+      });
+    } else {
+      return;
+    }
+
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = window.setTimeout(() => setBattleFx(null), reduced ? 900 : 1850);
+    return () => window.clearTimeout(timer);
+  }, [game]);
+
+  // Global Escape key: close help card / zoom modal / chronicle drawer / active selection
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (helpTarget) {
+        setHelpTarget(null);
+      } else if (zoomItem) {
+        setZoomItem(null);
+      } else if (logOpen) {
+        setLogOpen(false);
+      } else if (picked != null) {
+        setPicked(null);
+      } else if (forgeId != null) {
+        setForgeId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [helpTarget, zoomItem, logOpen, picked, forgeId]);
 
   // AI turn driver (in LAN, only the host drives AI turns so clients never collide)
   useEffect(() => {
@@ -267,9 +467,111 @@ export const WonderlandApp: React.FC<{
     });
   }, []);
 
+  const switchSetupMode = useCallback(
+    (mode: 'ai' | 'local' | 'lan') => {
+      setSetupMode(mode);
+      if (mode === 'ai') {
+        setEditingSeat(0);
+        setRows((current) =>
+          current.map((row, idx) => ({
+            ...row,
+            ai: idx > 0,
+            name: idx === 0 && row.name.startsWith('Bot ') ? 'Player 1' : idx > 0 && row.name.startsWith('Player ') ? `Bot ${idx}` : row.name,
+          }))
+        );
+      } else if (mode === 'local') {
+        setRows((current) =>
+          current.map((row, idx) => ({
+            ...row,
+            ai: false,
+            name: row.name.startsWith('Bot ') ? `Player ${idx + 1}` : row.name,
+          }))
+        );
+      }
+    },
+    []
+  );
+
+  const assignFactionToSeat = useCallback((targetSeat: number, faction: FactionId) => {
+    setRows((current) => {
+      const next = [...current];
+      const existingIdx = next.findIndex((r, idx) => idx !== targetSeat && r.faction === faction);
+      const prevFaction = next[targetSeat]?.faction ?? 'alice';
+      if (next[targetSeat]) {
+        next[targetSeat] = { ...next[targetSeat]!, faction };
+      }
+      if (existingIdx >= 0 && next[existingIdx]) {
+        next[existingIdx] = { ...next[existingIdx]!, faction: prevFaction };
+      }
+      return next;
+    });
+  }, []);
+
+  // Build viewer's fanned storybook hand (Leader reference + Secret Quests + Recruited Wonders)
+  const viewerHandItems = useMemo<HandItem[]>(() => {
+    if (!game) return [];
+    const seat = viewerSeat ?? actor ?? 0;
+    const p = game.players[seat];
+    if (!p) return [];
+    const counts = bagCounts(p);
+    const items: HandItem[] = [
+      {
+        id: `leader-${p.faction}`,
+        kind: 'leader',
+        title: FACTION_NAME[p.faction],
+        subtitle: FACTION_TAG[p.faction],
+        badge: `Bag ${counts.total}`,
+        badgeTone: 'gold',
+        image: FACTION_CARD_ART[p.faction],
+        accent: FACTION_COLOR[p.faction],
+        detail1: `Leader STR ${p.leaderStrength} · ${p.castles.length} Castle${p.castles.length === 1 ? '' : 's'}`,
+        detail2: `${counts.madness} Madness · ${p.shards} Shard${p.shards === 1 ? '' : 's'}`,
+        helpTarget: { kind: 'faction', faction: p.faction, playerSeat: p.id },
+      },
+    ];
+
+    if (viewerSeat === p.id) {
+      for (const q of p.quests) {
+        const def = questById(q.id);
+        if (!def) continue;
+        items.push({
+          id: `quest-${q.id}`,
+          kind: 'quest',
+          title: def.title,
+          subtitle: 'Secret Quest Card',
+          badge: q.feat ? '✓ Feat +3' : 'Up to 9 VP',
+          badgeTone: q.feat ? 'good' : 'gold',
+          image: QUEST_BACK_ART,
+          detail1: `Feat: ${def.feat}`,
+          detail2: `Goal: ${def.objective}`,
+          helpTarget: { kind: 'quest', questId: q.id, featDone: q.feat },
+        });
+      }
+    }
+
+    for (const w of p.wonders) {
+      const def = wonderById(w.id);
+      if (!def) continue;
+      items.push({
+        id: `wonder-${w.id}-${w.region}`,
+        kind: 'wonder',
+        title: def.name,
+        subtitle: REGION_NAME[w.region],
+        badge: `+${def.strength} STR`,
+        badgeTone: 'muted',
+        image: WONDER_ART[w.id] ?? WONDER_FIG_ART[w.id] ?? QUEST_BACK_ART,
+        detail1: def.blurb,
+        helpTarget: { kind: 'wonder', wonderId: w.id },
+      });
+    }
+
+    return items;
+  }, [game, viewerSeat, actor]);
+
   function startLocal() {
     setSeen(null);
     setPicked(null);
+    setLogOpen(false);
     setNote('');
     setGame(createGame({ players: rows.slice(0, count), seed: resolveGameSeed(seedInput) }));
   }
@@ -364,8 +666,12 @@ export const WonderlandApp: React.FC<{
               {copiedLink ? <Check size={14} /> : <Copy size={14} />}
               {copiedLink ? 'Link Copied' : 'Copy Invite Link'}
             </button>
-            <button type="button" className="ww-btn ww-btn-sm" onClick={() => openReferenceGallery('board')}>
-              <BookOpen size={14} /> Reference
+            <button
+              type="button"
+              className="ww-btn ww-btn-sm"
+              onClick={() => setHelpTarget({ kind: 'guide', tab: 'tea' })}
+            >
+              <BookOpen size={14} /> Guide
             </button>
             <span className={`ww-conn ${lan.connected ? 'is-ok' : ''}`}>
               <Wifi size={14} /> {lan.clientsCount} online
@@ -376,8 +682,8 @@ export const WonderlandApp: React.FC<{
         <div className="ww-lobby-wrap">
           <section className="ww-card">
             <div className="ww-section-head">
-              <h2>Choose Your Faction</h2>
-              <p className="ww-sub">Click a portrait to claim a faction, or expand to study its board.</p>
+              <h2>Choose Your Faction Leader</h2>
+              <p className="ww-sub">Click a portrait to claim your leader, or click Info to inspect upgrades.</p>
             </div>
             <div className="ww-faction-grid">
               {FACTIONS.map((fid) => {
@@ -393,26 +699,32 @@ export const WonderlandApp: React.FC<{
                     }}
                     role="button"
                     tabIndex={taken ? -1 : 0}
+                    onKeyDown={(e) => {
+                      if (!taken && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        void lan.updateMember({ meta: { faction: fid } });
+                      }
+                    }}
                   >
                     <div className="ww-fcard-img">
                       <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
                       <button
                         type="button"
                         className="ww-zoom-fab"
-                        aria-label={`Inspect ${FACTION_NAME[fid]} board`}
+                        aria-label={`Inspect ${FACTION_NAME[fid]} guide`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setZoomItem(factionZoomItem(fid));
+                          setHelpTarget({ kind: 'faction', faction: fid });
                         }}
                       >
-                        <ZoomIn size={13} />
+                        <Info size={13} />
                       </button>
                       {taken ? <span className="ww-fcard-badge">Taken</span> : null}
                       {selected ? <span className="ww-fcard-badge is-you">Yours</span> : null}
                     </div>
                     <div className="ww-fcard-info">
-                      <strong>{FACTION_NAME[fid]}</strong>
-                      <p>{FACTION_RULE[fid]}</p>
+                      <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
+                      <span className="ww-fcard-tag">{FACTION_TAG[fid]}</span>
                     </div>
                   </div>
                 );
@@ -496,15 +808,24 @@ export const WonderlandApp: React.FC<{
           </aside>
         </div>
 
+        <WonderlandHelpCard
+          target={helpTarget}
+          game={null}
+          onClose={() => setHelpTarget(null)}
+          onSelectTarget={setHelpTarget}
+          onOpenReference={openReferenceGallery}
+        />
         <ZoomReaderModal item={zoomItem} onClose={() => setZoomItem(null)} />
       </div>
     );
   }
 
-  // ==================== SETUP / INVITE VIEW ====================
+  // ==================== VISUAL SETUP / INVITE VIEW ====================
   if (!game) {
-    const taken = new Set(rows.slice(0, count).map((row) => row.faction));
+    const activeRows = rows.slice(0, count);
+    const taken = new Set(activeRows.map((row) => row.faction));
     const duplicate = taken.size !== count;
+    const safeEditSeat = Math.min(editingSeat, count - 1);
 
     return (
       <div className="ww">
@@ -512,193 +833,99 @@ export const WonderlandApp: React.FC<{
           <button type="button" className="ww-back" onClick={onBackHome}>
             <ArrowLeft size={16} /> Hub
           </button>
+          <div className="ww-top-title">
+            <span className="ww-kicker">Bag-Building Area Control · 2–5 Players</span>
+          </div>
           <div className="ww-top-right">
+            <button
+              type="button"
+              className="ww-btn ww-btn-sm"
+              onClick={() => setHelpTarget({ kind: 'guide', tab: 'tea' })}
+            >
+              <BookOpen size={14} /> Rules &amp; Leaders
+            </button>
             <button type="button" className="ww-btn ww-btn-sm" onClick={() => openReferenceGallery('board')}>
-              <Map size={14} /> Inspect Board &amp; Rules
+              <Map size={14} /> Full Board
             </button>
           </div>
         </div>
 
-        <div className="ww-invite">
-          <div className="ww-hero-col">
-            <p className="ww-kicker">Bag-Building Area Control · 2–5 Players</p>
-            <h1>Wonderland&apos;s War</h1>
-            <p className="ww-lede">
-              Walk the Mad Tea Party table, build your war bag with allies and Wonderlandians, and wage battle across five regions. Highest score after three rounds claims Wonderland.
-            </p>
-
-            <div className="ww-hero-board-preview">
+        <div className="ww-setup-shell">
+          <header className="ww-setup-hero">
+            <div className="ww-setup-hero-copy">
+              <p className="ww-kicker">Tea Party Drafting · Push-Your-Luck Bag Battles</p>
+              <h1>Wonderland&apos;s War</h1>
+              <p className="ww-lede">
+                Choose your Faction Leader, draft Tea Cards around the Mad Hatter&apos;s table, and draw chips from your war bag across five Wonderland battlegrounds.
+              </p>
+            </div>
+            <div className="ww-setup-hero-art">
               <img src={BOARD_ART} alt="Wonderland's War Main Board" />
               <button
                 type="button"
                 className="ww-zoom-fab is-labeled"
                 onClick={() => openReferenceGallery('board')}
               >
-                <ZoomIn size={14} /> Expand Board
+                <ZoomIn size={13} /> Inspect Board
               </button>
             </div>
+          </header>
 
-            <div className="ww-hero-factions">
-              {FACTIONS.map((fid) => (
-                <button
-                  key={fid}
-                  type="button"
-                  className="ww-hero-fchip"
-                  style={{ '--fc': FACTION_COLOR[fid] } as React.CSSProperties}
-                  onClick={() => setZoomItem(factionZoomItem(fid))}
-                  title={`Inspect ${FACTION_NAME[fid]} board`}
-                >
-                  <img src={FACTION_FIG_ART[fid]} alt={FACTION_NAME[fid]} />
-                  <span>{FACTION_NAME[fid]}</span>
-                </button>
-              ))}
-            </div>
-
-            <details className="ww-rules">
-              <summary>How this table plays</summary>
-              <ul>
-                <li>Alice moves counter-clockwise; all other factions move clockwise. Crossing the Head of Table refills empty plates and rolls the Shard Die.</li>
-                <li>After four Tea Cards, place your Leader into a region. Tea ends once all leaders are placed.</li>
-                <li>Battle draws are push-your-luck: first draw is mandatory, then draw or halt. Drawing 4 Madness pips busts you to 0.</li>
-                <li>Forge rings sit on 2, 5, 9, 13, 17, and 21. Uses Ally Set A abilities and full Wonder &amp; Quest scoring.</li>
-                <li>With fewer than 5 players, the Meadow of Living Flowers stays quiet.</li>
-              </ul>
-            </details>
-          </div>
-
-          <div className="ww-card ww-setup-panel">
-            <div className="ww-mode-tabs">
+          {/* Mode Tabs: vs AI | Local | LAN */}
+          <div className="ww-card ww-setup-card">
+            <div className="ww-mode-tabs is-three" role="tablist" aria-label="Game mode">
               <button
                 type="button"
+                role="tab"
+                aria-selected={setupMode === 'ai'}
+                className={setupMode === 'ai' ? 'ww-mode-tab is-on' : 'ww-mode-tab'}
+                onClick={() => switchSetupMode('ai')}
+              >
+                <Swords size={15} /> vs AI
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={setupMode === 'local'}
                 className={setupMode === 'local' ? 'ww-mode-tab is-on' : 'ww-mode-tab'}
-                onClick={() => setSetupMode('local')}
+                onClick={() => switchSetupMode('local')}
               >
-                <Users size={15} /> Local Table / vs AI
+                <Users size={15} /> Local
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={setupMode === 'lan'}
                 className={setupMode === 'lan' ? 'ww-mode-tab is-on' : 'ww-mode-tab'}
-                onClick={() => setSetupMode('lan')}
+                onClick={() => switchSetupMode('lan')}
               >
-                <Wifi size={15} /> LAN Multiplayer (2–5P)
+                <Wifi size={15} /> LAN
               </button>
             </div>
 
-            {setupMode === 'local' ? (
-              <>
-                <div className="ww-count">
-                  {[2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={count === n ? 'is-on' : ''}
-                      onClick={() => {
-                        setCount(n);
-                        setRows((current) => {
-                          const next = current.slice(0, n);
-                          while (next.length < n) next.push(freshRows(n)[next.length]!);
-                          return next;
-                        });
-                      }}
-                    >
-                      {n} Players
-                    </button>
-                  ))}
-                </div>
-
-                <div className="ww-seats">
-                  {rows.slice(0, count).map((row, index) => (
-                    <div
-                      className="ww-seat"
-                      key={index}
-                      style={{ '--fc': FACTION_COLOR[row.faction] } as React.CSSProperties}
-                    >
-                      <button
-                        type="button"
-                        className="ww-seat-portrait"
-                        title={`Inspect ${FACTION_NAME[row.faction]} board`}
-                        onClick={() => setZoomItem(factionZoomItem(row.faction))}
-                      >
-                        <img src={FACTION_CARD_ART[row.faction]} alt={FACTION_NAME[row.faction]} />
-                      </button>
-                      <div className="ww-seat-fields">
-                        <div className="ww-seat-row-top">
-                          <input
-                            aria-label={`Name for seat ${index + 1}`}
-                            value={row.name}
-                            onChange={(event) =>
-                              setRows((current) =>
-                                current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item))
-                              )
-                            }
-                          />
-                          <select
-                            aria-label={`Faction for seat ${index + 1}`}
-                            value={row.faction}
-                            onChange={(event) =>
-                              setRows((current) =>
-                                current.map((item, i) =>
-                                  i === index ? { ...item, faction: event.target.value as FactionId } : item
-                                )
-                              )
-                            }
-                          >
-                            {FACTIONS.map((faction) => (
-                              <option
-                                key={faction}
-                                value={faction}
-                                disabled={faction !== row.faction && taken.has(faction)}
-                              >
-                                {FACTION_NAME[faction]}
-                              </option>
-                            ))}
-                          </select>
-                          <label className="ww-check">
-                            <input
-                              type="checkbox"
-                              checked={row.ai}
-                              onChange={(event) =>
-                                setRows((current) =>
-                                  current.map((item, i) => (i === index ? { ...item, ai: event.target.checked } : item))
-                                )
-                              }
-                            />
-                            AI
-                          </label>
-                        </div>
-                        <small className="ww-seat-rule">{FACTION_RULE[row.faction]}</small>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <SeedInputRow value={seedInput} onChange={setSeedInput} />
-                <button type="button" className="ww-go" disabled={duplicate} onClick={startLocal}>
-                  Begin Tea Party
-                </button>
-                {duplicate ? <p className="ww-note">Each seat needs its own faction.</p> : null}
-              </>
-            ) : (
+            {setupMode === 'lan' ? (
               <div className="ww-lan-form">
                 <p className="ww-sub">
-                  Host or join a live 2–5 player room over your local network. Everyone sees their own secret bag and quests on their own screen.
+                  Host or join a live 2–5 player room over your local network. Each player views their own secret bag and quests.
                 </p>
-                <label className="ww-field">
-                  <span>Your Name</span>
-                  <input
-                    value={lanPlayerName}
-                    onChange={(e) => setLanPlayerName(e.target.value)}
-                    placeholder="Enter your name"
-                  />
-                </label>
-                <label className="ww-field">
-                  <span>Room Code (optional when creating)</span>
-                  <input
-                    value={lanRoomInput}
-                    onChange={(e) => setLanRoomInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. WW42"
-                  />
-                </label>
+                <div className="ww-lan-fields-row">
+                  <label className="ww-field">
+                    <span>Your Name</span>
+                    <input
+                      value={lanPlayerName}
+                      onChange={(e) => setLanPlayerName(e.target.value)}
+                      placeholder="Enter your name"
+                    />
+                  </label>
+                  <label className="ww-field">
+                    <span>Room Code (optional when creating)</span>
+                    <input
+                      value={lanRoomInput}
+                      onChange={(e) => setLanRoomInput(e.target.value.toUpperCase())}
+                      placeholder="e.g. WW42"
+                    />
+                  </label>
+                </div>
                 <div className="ww-lan-btns">
                   <button type="button" className="ww-go" onClick={() => void handleCreateLan()}>
                     Create LAN Room
@@ -714,10 +941,170 @@ export const WonderlandApp: React.FC<{
                 </div>
                 {lan.error ? <p className="ww-note">{lan.error}</p> : null}
               </div>
+            ) : (
+              <>
+                <div className="ww-setup-picker-head">
+                  <div>
+                    <h2>
+                      {setupMode === 'ai'
+                        ? 'Choose Your Faction Leader'
+                        : `Assign Leader for Seat ${safeEditSeat + 1} (${activeRows[safeEditSeat]?.name ?? 'Player'})`}
+                    </h2>
+                    <p className="ww-sub">
+                      {setupMode === 'ai'
+                        ? 'Click a portrait to lead that faction against AI rivals.'
+                        : 'Select a seat below, then click any portrait card to assign their Leader.'}
+                    </p>
+                  </div>
+                  <div className="ww-count">
+                    {[2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={count === n ? 'is-on' : ''}
+                        onClick={() => {
+                          setCount(n);
+                          setRows((current) => {
+                            const next = current.slice(0, n);
+                            const used = new Set(next.map((r) => r.faction));
+                            while (next.length < n) {
+                              const idx = next.length;
+                              const freeFaction = FACTIONS.find((f) => !used.has(f)) ?? FACTIONS[idx] ?? 'alice';
+                              used.add(freeFaction);
+                              next.push({
+                                name: setupMode === 'ai' ? `Bot ${idx}` : `Player ${idx + 1}`,
+                                faction: freeFaction,
+                                ai: setupMode === 'ai',
+                              });
+                            }
+                            return next;
+                          });
+                        }}
+                      >
+                        {n}P
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 5 Visual Asymmetric Faction Leader Portrait Cards */}
+                <div className="ww-leader-picker-grid">
+                  {FACTIONS.map((fid) => {
+                    const ownerIdx = activeRows.findIndex((r) => r.faction === fid);
+                    const isPrimarySelected = ownerIdx === (setupMode === 'ai' ? 0 : safeEditSeat);
+                    const isInMatch = ownerIdx >= 0;
+                    const ownerRow = ownerIdx >= 0 ? activeRows[ownerIdx] : null;
+                    return (
+                      <div
+                        key={fid}
+                        className={[
+                          'ww-leader-card',
+                          isPrimarySelected ? 'is-selected' : '',
+                          isInMatch && !isPrimarySelected ? 'is-rival' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        style={{ '--fc': FACTION_COLOR[fid] } as React.CSSProperties}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => assignFactionToSeat(setupMode === 'ai' ? 0 : safeEditSeat, fid)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            assignFactionToSeat(setupMode === 'ai' ? 0 : safeEditSeat, fid);
+                          }
+                        }}
+                      >
+                        <div className="ww-leader-card-art">
+                          <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
+                          <img src={FACTION_FIG_ART[fid]} alt="" className="ww-leader-card-fig" />
+                          <button
+                            type="button"
+                            className="ww-zoom-fab"
+                            aria-label={`Inspect ${FACTION_NAME[fid]} powers and upgrades`}
+                            title={`Inspect ${FACTION_NAME[fid]}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setHelpTarget({ kind: 'faction', faction: fid });
+                            }}
+                          >
+                            <Info size={13} />
+                          </button>
+                          {isPrimarySelected ? (
+                            <span className="ww-fcard-badge is-you">
+                              {setupMode === 'ai' ? 'Your Leader' : `Seat ${safeEditSeat + 1}`}
+                            </span>
+                          ) : ownerRow ? (
+                            <span className="ww-fcard-badge">
+                              {ownerRow.ai ? 'AI Rival' : `Seat ${ownerIdx + 1}`}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="ww-leader-card-body">
+                          <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
+                          <span className="ww-leader-power-tag">{FACTION_TAG[fid]}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Compact Seat Roster */}
+                <div className="ww-setup-roster">
+                  {activeRows.map((row, index) => (
+                    <div
+                      key={index}
+                      className={`ww-roster-pill ${setupMode === 'local' && safeEditSeat === index ? 'is-editing' : ''}`}
+                      style={{ '--fc': FACTION_COLOR[row.faction] } as React.CSSProperties}
+                      onClick={() => setupMode === 'local' && setEditingSeat(index)}
+                    >
+                      <img src={FACTION_FIG_ART[row.faction]} alt={FACTION_NAME[row.faction]} />
+                      <input
+                        aria-label={`Name for seat ${index + 1}`}
+                        value={row.name}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(event) =>
+                          setRows((current) =>
+                            current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item))
+                          )
+                        }
+                      />
+                      <span className="ww-roster-faction">{FACTION_NAME[row.faction]}</span>
+                      <label className="ww-check" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={row.ai}
+                          onChange={(event) =>
+                            setRows((current) =>
+                              current.map((item, i) => (i === index ? { ...item, ai: event.target.checked } : item))
+                            )
+                          }
+                        />
+                        AI
+                      </label>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="ww-setup-footer">
+                  <SeedInputRow value={seedInput} onChange={setSeedInput} />
+                  <button type="button" className="ww-go ww-start-cta" disabled={duplicate} onClick={startLocal}>
+                    Begin Tea Party ({count}P)
+                  </button>
+                </div>
+                {duplicate ? <p className="ww-note">Each seat needs its own faction.</p> : null}
+              </>
             )}
           </div>
         </div>
 
+        <WonderlandHelpCard
+          target={helpTarget}
+          game={null}
+          onClose={() => setHelpTarget(null)}
+          onSelectTarget={setHelpTarget}
+          onOpenReference={openReferenceGallery}
+        />
         <ZoomReaderModal item={zoomItem} onClose={() => setZoomItem(null)} />
       </div>
     );
@@ -727,33 +1114,88 @@ export const WonderlandApp: React.FC<{
   const unclaimedLanSeats = isLan
     ? game.players.filter((p) => !p.ai && !lan.seatOwners[String(p.id)])
     : [];
+  const phaseInfo = phasePillInfo(game.phase);
+  const viewerPlayer = viewerSeat != null ? game.players[viewerSeat] : null;
+  const activePlayer = actorPlayer ?? game.players[game.active];
 
   return (
-    <div className="ww">
-      <div className="ww-top">
-        <div className="ww-top-title">
-          <div className="ww-kicker-row">
-            <span className="ww-kicker">
-              Round {game.round}/3 · {phaseLabel(game.phase)}
+    <div className="ww ww-active">
+      {/* 1. SLIM TOP FLOW BAR */}
+      <header className="ww-flowbar">
+        <div className="ww-flow-left">
+          <div className="ww-round-badge" title={`Round ${game.round} of 3`}>
+            <span>Round {ROMAN_ROUND[game.round] ?? game.round}</span>
+            <span className="ww-pips" aria-label={`Round ${game.round} of 3`}>
+              {[1, 2, 3].map((r) => (
+                <i key={r} className={r <= game.round ? 'ww-pip is-on' : 'ww-pip'} />
+              ))}
             </span>
-            {isLan && myLanSeat != null && game.players[myLanSeat] ? (
-              <span
-                className="ww-you-badge"
-                style={{ borderColor: FACTION_COLOR[game.players[myLanSeat]!.faction] }}
-              >
-                You: {FACTION_NAME[game.players[myLanSeat]!.faction]}
-              </span>
-            ) : null}
           </div>
-          <h1>{game.phase === 'game-over' ? 'Final Scores' : promptLine(game) || "Wonderland's War"}</h1>
+
+          <span className={`ww-phase-pill is-${phaseInfo.group}`}>
+            {phaseInfo.group === 'tea' ? <Compass size={13} /> : <Swords size={13} />}
+            {phaseInfo.label}
+          </span>
+
+          {activePlayer && game.phase !== 'game-over' ? (
+            <button
+              type="button"
+              className="ww-active-leader-pill"
+              style={{ '--fc': FACTION_COLOR[activePlayer.faction] } as React.CSSProperties}
+              onClick={() =>
+                setHelpTarget({ kind: 'faction', faction: activePlayer.faction, playerSeat: activePlayer.id })
+              }
+              title={`Active Leader: ${activePlayer.name} (${FACTION_NAME[activePlayer.faction]}) — click to inspect`}
+            >
+              <img src={FACTION_FIG_ART[activePlayer.faction]} alt={activePlayer.name} />
+              <span>{activePlayer.name}</span>
+              {activePlayer.ai ? (
+                <em className="ww-mini-badge">AI</em>
+              ) : canActLocally ? (
+                <em className="ww-mini-badge is-you">TURN</em>
+              ) : null}
+            </button>
+          ) : null}
         </div>
 
-        <div className="ww-top-right">
-          <div className="ww-pips" aria-label="Rounds">
-            {[1, 2, 3].map((round) => (
-              <span key={round} className={round <= game.round ? 'ww-pip is-on' : 'ww-pip'} />
-            ))}
-          </div>
+        {/* Inline Scoreboard & Madness Pips */}
+        <div className="ww-flow-scores" aria-label="Scoreboard and Madness Shards">
+          {game.players.map((p) => {
+            const sc = breakdown(game, p.id);
+            const isTurn = p.id === actor;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`ww-score-pill ${isTurn ? 'is-turn' : ''}`}
+                style={{ '--fc': FACTION_COLOR[p.faction] } as React.CSSProperties}
+                onClick={() => setHelpTarget({ kind: 'faction', faction: p.faction, playerSeat: p.id })}
+                title={`${p.name} (${FACTION_NAME[p.faction]}): ${sc.total} VP · ${p.shards} Madness Shards — click to inspect`}
+              >
+                <img src={FACTION_FIG_ART[p.faction]} alt="" />
+                <span className="ww-sp-vp">{sc.total}</span>
+                <span className="ww-sp-mad" title={`${p.shards} Madness Shards`}>
+                  <Flame size={10} />
+                  {p.shards}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="ww-flow-right">
+          <button
+            type="button"
+            className={`ww-log-toggle ${logOpen ? 'is-on' : ''}`}
+            onClick={() => setLogOpen((v) => !v)}
+            aria-label="Toggle Chronicle Log"
+            title="Open Chronicle Log"
+          >
+            <ScrollText size={14} />
+            <span className="ww-log-toggle-label">Chronicle</span>
+            <span className="ww-log-count">{game.log.length}</span>
+          </button>
+
           <GameMenu
             theme="wonderland"
             lan={
@@ -766,18 +1208,40 @@ export const WonderlandApp: React.FC<{
                 : null
             }
             seed={game.seed}
+            infoItems={
+              isLan && myLanSeat != null && game.players[myLanSeat]
+                ? [
+                    {
+                      id: 'seat',
+                      icon: <Crown size={14} />,
+                      label: `You: ${FACTION_NAME[game.players[myLanSeat]!.faction]}`,
+                    },
+                  ]
+                : undefined
+            }
             actions={[
               {
-                id: 'reference',
-                label: 'Ally & Rules Reference',
+                id: 'guide',
+                label: 'Faction, Chip & Rules Guide',
                 icon: <BookOpen size={15} />,
-                onClick: () => openReferenceGallery('ally-a'),
+                onClick: () =>
+                  setHelpTarget({
+                    kind: 'guide',
+                    tab: game.phase === 'tea' || game.phase === 'venture' ? 'tea' : 'war',
+                  }),
               },
               {
-                id: 'board',
-                label: 'Expand Full Main Board',
+                id: 'chronicle',
+                label: logOpen ? 'Hide Chronicle Log' : 'Chronicle Log',
+                icon: <ScrollText size={15} />,
+                badge: String(game.log.length),
+                onClick: () => setLogOpen((v) => !v),
+              },
+              {
+                id: 'reference',
+                label: 'Official TTS Reference Sheets',
                 icon: <ZoomIn size={15} />,
-                onClick: () => openReferenceGallery('board'),
+                onClick: () => openReferenceGallery('ally-a'),
               },
             ]}
             onNewGame={() => {
@@ -785,6 +1249,7 @@ export const WonderlandApp: React.FC<{
               setGame(null);
               setSeen(null);
               setPicked(null);
+              setLogOpen(false);
               setNote('');
             }}
             newGameLabel={isLan ? 'Leave room' : 'New game'}
@@ -794,7 +1259,7 @@ export const WonderlandApp: React.FC<{
             }}
           />
         </div>
-      </div>
+      </header>
 
       {isLan && myLanSeat == null && unclaimedLanSeats.length > 0 ? (
         <div className="ww-claim-banner">
@@ -812,6 +1277,26 @@ export const WonderlandApp: React.FC<{
         </div>
       ) : null}
 
+      {/* 2. CONTEXTUAL PHASE PROMPT RIBBON */}
+      {game.phase !== 'game-over' && !curtain ? (
+        <PromptRibbon
+          game={game}
+          picked={picked}
+          onClearPicked={() => setPicked(null)}
+          splitCount={splitCount}
+          setSplitCount={setSplitCount}
+          forgeId={forgeId}
+          setForgeId={setForgeId}
+          armRefill={armRefill}
+          setArmRefill={setArmRefill}
+          canAct={canActLocally}
+          act={act}
+          note={note}
+          onHelp={setHelpTarget}
+        />
+      ) : null}
+
+      {/* 3. BOARD-FIRST STORYBOOK TABLETOP */}
       <div className="ww-play">
         {game.phase === 'game-over' ? (
           <ScoreSheet
@@ -856,9 +1341,10 @@ export const WonderlandApp: React.FC<{
                   onZoom={setZoomItem}
                 />
               ) : (
-                <WarTable game={game} />
+                <WarTable game={game} battleFx={battleFx} onInspectChip={(chip, ownerFaction) => setHelpTarget({ kind: 'chip', chip, ownerFaction })} onInspectRegion={(r) => setHelpTarget({ kind: 'region', region: r })} />
               )}
 
+              {/* 5 Wonderland Battle Regions */}
               <RegionStrip
                 game={game}
                 locked={!canActLocally}
@@ -866,43 +1352,84 @@ export const WonderlandApp: React.FC<{
                   if (!canActLocally) return;
                   chooseRegion(game, region, splitCount, act);
                 }}
+                onInspectRegion={(region) => setHelpTarget({ kind: 'region', region })}
               />
 
-              <Dock
-                game={game}
-                picked={picked}
-                splitCount={splitCount}
-                setSplitCount={setSplitCount}
-                forgeId={forgeId}
-                setForgeId={setForgeId}
-                canAct={canActLocally}
-                act={act}
-                note={note}
-                onZoom={setZoomItem}
-              />
-
-              {game.market.length > 0 ? (
-                <section className="ww-market">
-                  <div className="ww-market-head">
-                    <span className="ww-kicker">Wonderlandian Market</span>
-                    <small>{game.wonderDeck.length} left in deck</small>
+              {/* Shared CardHandFan Dock: Player Quests/Hand & Wonderlandian Market */}
+              <div className="ww-hand-shelf">
+                <section className="ww-hand-panel">
+                  <div className="ww-hand-panel-head">
+                    <span className="ww-kicker">
+                      {viewerPlayer ? `${viewerPlayer.name}'s Hand & Quests` : 'Active Leader Hand'}
+                    </span>
+                    <small>Hover to fan · Click any card to inspect</small>
                   </div>
-                  <div className="ww-market-grid">
-                    {game.market.map((cardItem) => (
-                      <WonderCardView
-                        key={cardItem.id}
-                        wonder={cardItem}
-                        compact
-                        selectable={canActLocally && game.pending?.kind === 'wonder'}
-                        onSelect={() => act({ type: 'wonder', id: cardItem.id })}
-                        onZoom={setZoomItem}
-                      />
-                    ))}
-                  </div>
+                  <CardHandFan
+                    items={viewerHandItems}
+                    getKey={(item) => item.id}
+                    maxStepDeg={3.2}
+                    maxHalfSpreadDeg={9}
+                    overlapPx={viewerHandItems.length <= 3 ? 6 : -8}
+                    ariaLabel="Player hand and quests"
+                    className="ww-fan-hand"
+                    renderItem={(item) => (
+                      <button
+                        type="button"
+                        className={`ww-story-card is-${item.kind}`}
+                        style={item.accent ? ({ '--fc': item.accent } as React.CSSProperties) : undefined}
+                        onClick={() => setHelpTarget(item.helpTarget)}
+                      >
+                        <div className="ww-story-card-art">
+                          <img src={item.image} alt={item.title} loading="lazy" />
+                          {item.badge ? (
+                            <span className={`ww-story-badge is-${item.badgeTone ?? 'gold'}`}>
+                              {item.badge}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="ww-story-card-body">
+                          <strong>{item.title}</strong>
+                          <small className="ww-story-sub">{item.subtitle}</small>
+                          {item.detail1 ? <p>{item.detail1}</p> : null}
+                          {item.detail2 ? <p className="ww-story-p2">{item.detail2}</p> : null}
+                        </div>
+                      </button>
+                    )}
+                  />
                 </section>
-              ) : null}
+
+                {game.market.length > 0 ? (
+                  <section className={`ww-market ${canActLocally && game.pending?.kind === 'wonder' ? 'is-active-pick' : ''}`}>
+                    <div className="ww-market-head">
+                      <span className="ww-kicker">Wonderlandian Market</span>
+                      <small>{game.wonderDeck.length} left in deck</small>
+                    </div>
+                    <CardHandFan
+                      items={game.market}
+                      getKey={(w) => w.id}
+                      isPlayable={() => Boolean(canActLocally && game.pending?.kind === 'wonder')}
+                      maxStepDeg={2.4}
+                      maxHalfSpreadDeg={7}
+                      overlapPx={6}
+                      ariaLabel="Wonderlandian Market"
+                      className="ww-fan-market"
+                      renderItem={(cardItem) => (
+                        <WonderCardView
+                          wonder={cardItem}
+                          compact
+                          selectable={canActLocally && game.pending?.kind === 'wonder'}
+                          onSelect={() => act({ type: 'wonder', id: cardItem.id })}
+                          onInspect={() => setHelpTarget({ kind: 'wonder', wonderId: cardItem.id })}
+                          onZoom={setZoomItem}
+                        />
+                      )}
+                    />
+                  </section>
+                ) : null}
+              </div>
             </div>
 
+            {/* Compact Right Player Rail */}
             <aside className="ww-rail">
               {game.players.map((player) => {
                 const score = breakdown(game, player.id);
@@ -924,12 +1451,14 @@ export const WonderlandApp: React.FC<{
                       <button
                         type="button"
                         className="ww-who-avatar"
-                        title={`Expand ${FACTION_NAME[player.faction]} board`}
-                        onClick={() => setZoomItem(factionZoomItem(player.faction))}
+                        title={`Inspect ${FACTION_NAME[player.faction]} Leader & Upgrades`}
+                        onClick={() =>
+                          setHelpTarget({ kind: 'faction', faction: player.faction, playerSeat: player.id })
+                        }
                       >
                         <img src={FACTION_CARD_ART[player.faction]} alt={FACTION_NAME[player.faction]} />
                         <span className="ww-who-avatar-zoom">
-                          <ZoomIn size={11} />
+                          <Info size={11} />
                         </span>
                       </button>
                       <div className="ww-who-title">
@@ -940,7 +1469,10 @@ export const WonderlandApp: React.FC<{
                         </h2>
                         <small>{FACTION_NAME[player.faction]}</small>
                       </div>
-                      <div className="ww-who-vp" title={`Battles ${score.vp} · Castles ${score.castles * score.castleValue} · Quests ${score.quests} · Shards -${score.shards}`}>
+                      <div
+                        className="ww-who-vp"
+                        title={`Battles ${score.vp} · Castles ${score.castles * score.castleValue} · Quests ${score.quests} · Shards -${score.shards}`}
+                      >
                         <strong>{score.total}</strong>
                         <span>VP</span>
                       </div>
@@ -984,8 +1516,18 @@ export const WonderlandApp: React.FC<{
                     <div className="ww-who-bagbar">
                       <span>
                         Bag <b>{counts.total}</b> · Mad <b>{counts.madness}</b>
-                        {counts.poison ? <> · Poison <b>{counts.poison}</b></> : null}
-                        {player.exhausted.length ? <> · Exh <b>{player.exhausted.length}</b></> : null}
+                        {counts.poison ? (
+                          <>
+                            {' '}
+                            · Poison <b>{counts.poison}</b>
+                          </>
+                        ) : null}
+                        {player.exhausted.length ? (
+                          <>
+                            {' '}
+                            · Exh <b>{player.exhausted.length}</b>
+                          </>
+                        ) : null}
                       </span>
                       {canInspectBag ? (
                         <button
@@ -1007,6 +1549,9 @@ export const WonderlandApp: React.FC<{
                             players={game.players}
                             fallbackFaction={player.faction}
                             size="sm"
+                            onClick={() =>
+                              setHelpTarget({ kind: 'chip', chip, ownerFaction: player.faction })
+                            }
                           />
                         ))}
                       </div>
@@ -1024,14 +1569,14 @@ export const WonderlandApp: React.FC<{
                                 type="button"
                                 className={`ww-quest-pill ${q.feat ? 'is-done' : ''}`}
                                 onClick={() =>
-                                  setZoomItem(questZoomItem(def.title, def.feat, def.objective, q.feat))
+                                  setHelpTarget({ kind: 'quest', questId: q.id, featDone: q.feat })
                                 }
                               >
                                 <span>
                                   {q.feat ? '✓ ' : ''}
                                   {def.title}
                                 </span>
-                                <ZoomIn size={11} />
+                                <Info size={11} />
                               </button>
                             );
                           })
@@ -1044,13 +1589,62 @@ export const WonderlandApp: React.FC<{
                 );
               })}
               <p className="ww-rail-foot">
-                Click any faction portrait to inspect its official board.
+                Click any portrait, chip, quest, or region info icon for its storybook guide.
               </p>
             </aside>
           </div>
         )}
       </div>
 
+      {/* SLIDE-OVER CHRONICLE LOG DRAWER */}
+      {logOpen ? (
+        <div className="ww-drawer-backdrop" onClick={() => setLogOpen(false)} role="presentation">
+          <aside
+            className="ww-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chronicle Log"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="ww-drawer-head">
+              <div>
+                <span className="ww-kicker">Wonderland Chronicle</span>
+                <h3>Table Event Log</h3>
+              </div>
+              <button
+                type="button"
+                className="ww-modal-close"
+                onClick={() => setLogOpen(false)}
+                aria-label="Close Chronicle Log"
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <div className="ww-drawer-body">
+              {game.log.length === 0 ? (
+                <p className="ww-sub">No events recorded yet. Begin drafting Tea Cards!</p>
+              ) : (
+                <ol className="ww-chronicle-list">
+                  {game.log.map((line, idx) => (
+                    <li key={`${idx}-${line}`} className={idx === 0 ? 'is-latest' : ''}>
+                      <span className="ww-chronicle-num">{game.log.length - idx}</span>
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </aside>
+        </div>
+      ) : null}
+
+      <WonderlandHelpCard
+        target={helpTarget}
+        game={game}
+        onClose={() => setHelpTarget(null)}
+        onSelectTarget={setHelpTarget}
+        onOpenReference={openReferenceGallery}
+      />
       <ZoomReaderModal item={zoomItem} onClose={() => setZoomItem(null)} />
     </div>
   );
@@ -1068,6 +1662,392 @@ function chooseRegion(game: WonderState, region: RegionId, splitCount: number, a
   else if (game.phase === 'venture' && !pending) act({ type: 'leader', region });
 }
 
+function PromptRibbon({
+  game,
+  picked,
+  onClearPicked,
+  splitCount,
+  setSplitCount,
+  forgeId,
+  setForgeId,
+  armRefill,
+  setArmRefill,
+  canAct,
+  act,
+  note,
+  onHelp,
+}: {
+  game: WonderState;
+  picked: number | null;
+  onClearPicked: () => void;
+  splitCount: number;
+  setSplitCount: (n: number) => void;
+  forgeId: string | null;
+  setForgeId: (id: string | null) => void;
+  armRefill: boolean;
+  setArmRefill: (v: boolean) => void;
+  canAct: boolean;
+  act: (action: Action) => void;
+  note: string;
+  onHelp: (target: HelpTarget) => void;
+}) {
+  const pending = game.pending;
+  const card = picked != null ? game.plates[picked]?.card : null;
+  const active = game.players[game.active];
+  const actor = actorSeat(game);
+  const actorPlayer = actor != null ? game.players[actor] : undefined;
+  const aiTurn = Boolean(actorPlayer?.ai);
+  const counts = actorPlayer ? bagCounts(actorPlayer) : null;
+
+  return (
+    <section
+      className="ww-prompt-ribbon"
+      style={
+        actorPlayer ? ({ '--fc': FACTION_COLOR[actorPlayer.faction] } as React.CSSProperties) : undefined
+      }
+      aria-live="polite"
+    >
+      <div className="ww-ribbon-main">
+        <div className="ww-ribbon-copy">
+          {actorPlayer ? (
+            <img
+              src={FACTION_FIG_ART[actorPlayer.faction]}
+              alt={actorPlayer.name}
+              className="ww-ribbon-fig"
+            />
+          ) : null}
+          <div>
+            <p className="ww-ribbon-text">{contextualPrompt(game, picked)}</p>
+            {picked != null && card ? (
+              <p className="ww-ribbon-detail">
+                <strong>{card.label}:</strong> {describe(card)}
+              </p>
+            ) : pending?.kind === 'figure' ? (
+              <p className="ww-ribbon-detail">
+                <strong>{wonderById(pending.wonderId)?.name}:</strong> {wonderById(pending.wonderId)?.blurb}
+              </p>
+            ) : null}
+            {note ? <p className="ww-note">{note}</p> : null}
+          </div>
+        </div>
+
+        <div className="ww-ribbon-actions">
+          {aiTurn ? (
+            <span className="ww-wait-pill">
+              {actorPlayer ? `${actorPlayer.name} (AI) is thinking…` : 'AI is choosing…'}
+            </span>
+          ) : !canAct ? (
+            <span className="ww-wait-pill">Waiting for {actorPlayer?.name ?? 'other player'}…</span>
+          ) : (
+            <>
+              {pending?.kind === 'supporters' && pending.split ? (
+                <label className="ww-step">
+                  Drop
+                  <input
+                    type="number"
+                    min={1}
+                    max={pending.left}
+                    value={Math.min(splitCount, pending.left)}
+                    onChange={(event) => setSplitCount(Number(event.target.value) || 1)}
+                  />
+                  of {pending.left}
+                </label>
+              ) : null}
+
+              {pending?.kind === 'unlock'
+                ? UNLOCKS.filter((unlock) => !game.players[pending.seat]?.unlocks.includes(unlock.id)).map((unlock) => (
+                    <button
+                      key={unlock.id}
+                      type="button"
+                      className="ww-btn ww-btn-rich"
+                      onClick={() => act({ type: 'unlock', id: unlock.id })}
+                    >
+                      <Sparkles size={14} />
+                      <span>
+                        <b>{unlock.name}</b>
+                        <small>{unlock.detail}</small>
+                      </span>
+                    </button>
+                  ))
+                : null}
+
+              {pending?.kind === 'ally'
+                ? pending.options.map((ally) => (
+                    <button
+                      key={ally}
+                      type="button"
+                      className="ww-btn ww-btn-chip"
+                      onClick={() => act({ type: 'ally', ally })}
+                      title={ALLY_RULE[ally]}
+                    >
+                      <img src={allyChipArt(ally, pending.tier)} alt={ALLY_NAME[ally]} className="ww-btn-tok" />
+                      <span>
+                        <b>
+                          {pending.tier} {ALLY_NAME[ally]}
+                        </b>
+                        <small>{ALLY_RULE[ally]}</small>
+                      </span>
+                    </button>
+                  ))
+                : null}
+
+              {pending?.kind === 'cheshire' ? (
+                <>
+                  {game.players
+                    .filter((player) => player.id !== pending.seat)
+                    .map((player) => (
+                      <button
+                        key={player.id}
+                        type="button"
+                        className="ww-btn"
+                        onClick={() => act({ type: 'cheshire', target: player.id })}
+                      >
+                        Hand 1 shard to {player.name}
+                      </button>
+                    ))}
+                  <button
+                    type="button"
+                    className="ww-btn"
+                    onClick={() => act({ type: 'cheshire', target: null })}
+                  >
+                    Keep shards
+                  </button>
+                </>
+              ) : null}
+
+              {pending?.kind === 'shield' ? (
+                <>
+                  <button
+                    type="button"
+                    className="ww-go ww-battle-btn ww-btn-chip"
+                    onClick={() => act({ type: 'shield', use: true })}
+                  >
+                    <img src={SHIELD_ART.ready} alt="Shield" className="ww-btn-tok" />
+                    <span>Spend Shield (Block Madness)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ww-btn"
+                    onClick={() => act({ type: 'shield', use: false })}
+                  >
+                    Take the Madness
+                  </button>
+                </>
+              ) : null}
+
+              {pending?.kind === 'soldier' ? (
+                <>
+                  <button
+                    type="button"
+                    className="ww-go ww-battle-btn"
+                    onClick={() => act({ type: 'soldier', mode: 'double' })}
+                  >
+                    Double Card Soldier
+                  </button>
+                  <button
+                    type="button"
+                    className="ww-btn"
+                    disabled={!game.players[pending.seat]?.exhausted.length}
+                    onClick={() => act({ type: 'soldier', mode: 'return' })}
+                  >
+                    Return Exhausted Chip
+                  </button>
+                </>
+              ) : null}
+
+              {pending?.kind === 'award'
+                ? pending.options.map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className="ww-go ww-battle-btn"
+                      onClick={() => act({ type: 'award', choice })}
+                    >
+                      {choice === 'vp' ? 'Claim Region VP' : 'Build a Castle'}
+                    </button>
+                  ))
+                : null}
+
+              {game.phase === 'wager' && game.battle
+                ? game.battle.participants.map((seat) => {
+                    const p = game.players[seat];
+                    if (!p) return null;
+                    return (
+                      <button
+                        key={seat}
+                        type="button"
+                        className="ww-btn ww-btn-chip"
+                        onClick={() => act({ type: 'wager', pick: seat })}
+                      >
+                        <img src={FACTION_FIG_ART[p.faction]} alt={p.name} className="ww-btn-tok" />
+                        <span>
+                          Bet on <b>{p.name}</b> ({game.battle?.strength[seat] ?? 0} STR)
+                        </span>
+                      </button>
+                    );
+                  })
+                : null}
+
+              {game.phase === 'battle' && !pending ? (
+                <>
+                  <button
+                    type="button"
+                    className="ww-go ww-battle-btn ww-draw-bag-btn"
+                    onClick={() => act({ type: 'draw' })}
+                  >
+                    <Sparkles size={15} />
+                    <span>Draw Chip from Bag</span>
+                    {counts ? (
+                      <em className="ww-bag-odds">
+                        {counts.total} left · {counts.madness} Mad
+                      </em>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    className="ww-btn ww-battle-btn"
+                    onClick={() => act({ type: 'halt' })}
+                  >
+                    <Shield size={14} /> Halt / Pass
+                  </button>
+                </>
+              ) : null}
+
+              {game.phase === 'tea' && !pending && card && picked != null && active ? (
+                <>
+                  <TeaConfirm
+                    card={card}
+                    hatter={active.faction === 'hatter' && !active.hatterRefilled}
+                    refill={armRefill}
+                    setRefill={setArmRefill}
+                    onTake={(action) => act({ ...action, plate: picked })}
+                  />
+                  <button type="button" className="ww-btn ww-btn-sm" onClick={onClearPicked}>
+                    Cancel
+                  </button>
+                </>
+              ) : null}
+
+              {pending?.kind === 'poison' ? (
+                <span className="ww-hint-pill">
+                  <img src={POISON_CHIP_ART} alt="" className="ww-mini-tok" /> Click a glowing cup on the table
+                </span>
+              ) : null}
+
+              {game.phase === 'venture' && !pending ? (
+                <span className="ww-hint-pill">Click a glowing Region below</span>
+              ) : null}
+
+              {(pending?.kind === 'supporters' || pending?.kind === 'figure' || pending?.kind === 'castle') ? (
+                <span className="ww-hint-pill">Click a glowing Region below</span>
+              ) : null}
+
+              {pending?.kind === 'wonder' ? (
+                <span className="ww-hint-pill">Click a glowing Wonder in the Market below</span>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Expandable sub-tray for Forge or Quest Fan Selection */}
+      {canAct && !aiTurn && pending?.kind === 'forge' ? (
+        <div className="ww-ribbon-sub">
+          <div className="ww-forge-box">
+            <div className="ww-forge-chips">
+              <span className="ww-kicker">
+                <Hammer size={12} /> 1. Pick chip to forge:
+              </span>
+              {forgeChipOptions(game).map((chip) => (
+                <ChipToken
+                  key={chip.id}
+                  chip={chip}
+                  players={game.players}
+                  fallbackFaction={game.players[pending.seat]?.faction}
+                  size="md"
+                  selected={forgeId === chip.id}
+                  onClick={() => setForgeId(chip.id)}
+                />
+              ))}
+            </div>
+            <div className="ww-forge-tracks">
+              <span className="ww-kicker">2. Place on track:</span>
+              {forgeTracksOpen(game, pending.seat).map((track) => (
+                <button
+                  key={track}
+                  type="button"
+                  className="ww-btn"
+                  disabled={!forgeId}
+                  onClick={() => forgeId && act({ type: 'forge', chipId: forgeId, track })}
+                >
+                  <img src={FORGE_CHIP_ART} alt="" className="ww-mini-tok" /> {TRACK_LABEL[track]}
+                </button>
+              ))}
+              {!game.players[pending.seat]?.starUsed ? (
+                <button
+                  type="button"
+                  className="ww-btn is-accent"
+                  disabled={!forgeId}
+                  onClick={() => forgeId && act({ type: 'forge', chipId: forgeId, track: 'star' })}
+                >
+                  ★ Star Slot (+4 VP)
+                </button>
+              ) : null}
+              <button type="button" className="ww-btn" onClick={() => act({ type: 'forge-skip' })}>
+                Skip Forge
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {canAct && !aiTurn && pending?.kind === 'quest' ? (
+        <div className="ww-ribbon-sub">
+          <CardHandFan
+            items={pending.options}
+            getKey={(id) => id}
+            isPlayable={() => true}
+            maxStepDeg={3}
+            overlapPx={10}
+            ariaLabel="Choose a Quest Card"
+            className="ww-fan-quest-pick"
+            renderItem={(id) => {
+              const q = questById(id);
+              if (!q) return null;
+              return (
+                <div className="ww-quest-pick-card">
+                  <button
+                    type="button"
+                    className="ww-quest-pick-btn"
+                    onClick={() => act({ type: 'quest', id })}
+                  >
+                    <span className="ww-kicker">Keep This Quest</span>
+                    <strong>{q.title}</strong>
+                    <small>
+                      <b>Feat (+3 VP):</b> {q.feat}
+                    </small>
+                    <small>
+                      <b>Goal (+3 VP):</b> {q.objective}
+                    </small>
+                  </button>
+                  <button
+                    type="button"
+                    className="ww-zoom-fab"
+                    aria-label={`Inspect ${q.title}`}
+                    onClick={() => onHelp({ kind: 'quest', questId: id, featDone: false })}
+                  >
+                    <Info size={12} />
+                  </button>
+                </div>
+              );
+            }}
+          />
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function TeaTable({
   game,
   picked,
@@ -1082,6 +2062,10 @@ function TeaTable({
   onZoom: (item: ZoomItem) => void;
 }) {
   const active = game.players[game.active];
+  const isPoisonPending = game.pending?.kind === 'poison';
+  const canPickPlate = !locked && ((game.phase === 'tea' && !game.pending) || isPoisonPending);
+  const ccw = active ? moveDir(active.faction) === -1 : false;
+
   return (
     <div className="ww-table ww-tea-stage">
       <div className="ww-tea-backdrop" aria-hidden="true">
@@ -1093,12 +2077,26 @@ function TeaTable({
         <span>Head of Table</span>
       </div>
 
+      {active ? (
+        <div
+          className="ww-dir-badge"
+          style={{ borderColor: FACTION_COLOR[active.faction] }}
+          title={ccw ? 'Alice walks counter-clockwise' : 'Walks clockwise around the Tea Party table'}
+        >
+          {ccw ? <RotateCcw size={13} /> : <RotateCw size={13} />}
+          <span>
+            {FACTION_NAME[active.faction]} · {ccw ? 'Counter-Clockwise' : 'Clockwise'}
+          </span>
+        </div>
+      ) : null}
+
       <div className="ww-plates">
         {game.plates.map((plate, index) => {
           const crosses =
             !!active &&
             !!plate.card &&
             crossesHead(active.pos, index, moveDir(active.faction), game.plates.length);
+          const isLegal = canPickPlate && Boolean(plate.card) && (!isPoisonPending || !plate.poison);
           return (
             <TeaPlateCard
               key={index}
@@ -1107,7 +2105,9 @@ function TeaTable({
               poison={plate.poison}
               picked={picked === index}
               crosses={crosses}
-              locked={locked || !plate.card}
+              locked={!isLegal}
+              legal={isLegal}
+              poisonMode={isPoisonPending}
               style={spot(index, game.plates.length)}
               onPick={() => plate.card && onPick(index)}
               onZoom={onZoom}
@@ -1141,7 +2141,17 @@ function TeaTable({
   );
 }
 
-function WarTable({ game }: { game: WonderState }) {
+function WarTable({
+  game,
+  battleFx,
+  onInspectChip,
+  onInspectRegion,
+}: {
+  game: WonderState;
+  battleFx: BattleFx | null;
+  onInspectChip: (chip: Chip, ownerFaction?: FactionId) => void;
+  onInspectRegion: (region: RegionId) => void;
+}) {
   const battle = game.battle;
   const region = battle?.region ?? game.token;
   const tile = region ? game.tiles[region] : null;
@@ -1158,20 +2168,41 @@ function WarTable({ game }: { game: WonderState }) {
         <div className="ww-war-head">
           <div>
             <p className="ww-kicker">
-              {battle ? `Battle in ${REGION_NAME[battle.region]}` : 'Preparing Next Battle'}
+              {battle ? `War Battle in ${REGION_NAME[battle.region]}` : 'Preparing Next Battle'}
             </p>
-            <h2 className="ww-region-name">{region ? REGION_NAME[region] : 'War Phase'}</h2>
-          </div>
-          {tile ? (
-            <div className="ww-tile-badge" title="Region VP by Round (I / II / III)">
-              {tile.map((value, index) => (
-                <span key={index} className={index === game.round - 1 ? 'is-now' : ''}>
-                  <small>{index === 0 ? 'I' : index === 1 ? 'II' : 'III'}</small>
-                  <b>{value}</b>
-                </span>
-              ))}
+            <div className="ww-war-title-row">
+              <h2 className="ww-region-name">{region ? REGION_NAME[region] : 'War Phase'}</h2>
+              {region ? (
+                <button
+                  type="button"
+                  className="ww-btn ww-btn-sm"
+                  onClick={() => onInspectRegion(region)}
+                  aria-label={`Inspect ${REGION_NAME[region]}`}
+                >
+                  <Info size={13} /> Region Info
+                </button>
+              ) : null}
             </div>
-          ) : null}
+          </div>
+
+          <div className="ww-war-head-right">
+            {battleFx ? (
+              <div className={`ww-draw-callout is-${battleFx.tone}`} role="status">
+                {battleFx.label}
+              </div>
+            ) : null}
+
+            {tile ? (
+              <div className="ww-tile-badge" title="Region VP by Round (I / II / III)">
+                {tile.map((value, index) => (
+                  <span key={index} className={index === game.round - 1 ? 'is-now' : ''}>
+                    <small>{index === 0 ? 'I' : index === 1 ? 'II' : 'III'}</small>
+                    <b>{value}</b>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {battle ? (
@@ -1210,11 +2241,20 @@ function WarTable({ game }: { game: WonderState }) {
                 if (!player) return null;
                 const busted = battle.busted.includes(seat);
                 const halted = battle.halted.includes(seat);
-                const status = busted ? 'BUST' : halted ? 'HALTED' : 'DRAWING';
+                const isActiveDrawer = battle.pulse === seat && !busted && !halted;
+                const isJustBusted = battleFx?.bustSeat === seat;
+                const status = busted ? 'BUST' : halted ? 'HALTED' : isActiveDrawer ? 'DRAWING' : 'READY';
                 return (
                   <div
                     key={seat}
-                    className={`ww-fighter ${busted ? 'is-bust' : halted ? 'is-halt' : ''}`}
+                    className={[
+                      'ww-fighter',
+                      busted ? 'is-bust' : halted ? 'is-halt' : '',
+                      isActiveDrawer ? 'is-pulse-turn' : '',
+                      isJustBusted ? 'is-just-busted' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     style={{ '--fc': FACTION_COLOR[player.faction] } as React.CSSProperties}
                   >
                     <div className="ww-fighter-id">
@@ -1233,7 +2273,7 @@ function WarTable({ game }: { game: WonderState }) {
                     <div className="ww-fighter-meta">
                       <span className="ww-mad-meter" title="Madness Track (4 = Bust)">
                         <img src={MADNESS_CHIP_ART[1]} alt="Madness" />
-                        {player.madnessTrack.length}/4
+                        <span>{player.madnessTrack.length}/4</span>
                       </span>
                       <span className="ww-shield-pill" title={`Shield ${player.shield}`}>
                         <img src={SHIELD_ART[player.shield]} alt={player.shield} />
@@ -1251,6 +2291,8 @@ function WarTable({ game }: { game: WonderState }) {
                             players={game.players}
                             fallbackFaction={player.faction}
                             size="md"
+                            className={battleFx?.chipId === chip.id ? 'is-just-drawn' : ''}
+                            onClick={() => onInspectChip(chip, player.faction)}
                           />
                         ))
                       )}
@@ -1270,16 +2312,29 @@ function RegionStrip({
   game,
   locked,
   onRegion,
+  onInspectRegion,
 }: {
   game: WonderState;
   locked: boolean;
   onRegion: (region: RegionId) => void;
+  onInspectRegion: (region: RegionId) => void;
 }) {
   const choosing =
     game.pending?.kind === 'supporters' ||
     game.pending?.kind === 'figure' ||
     game.pending?.kind === 'castle' ||
     (game.phase === 'venture' && !game.pending);
+
+  const targetActionTag =
+    game.pending?.kind === 'supporters'
+      ? 'Deploy Supporters'
+      : game.pending?.kind === 'figure'
+        ? 'Place Wonder'
+        : game.pending?.kind === 'castle'
+          ? 'Build Castle'
+          : game.phase === 'venture' && !game.pending
+            ? 'Deploy Leader'
+            : null;
 
   return (
     <div className="ww-regions">
@@ -1295,425 +2350,100 @@ function RegionStrip({
         const clickable = choosing && !quiet && !castleBlocked && !locked;
 
         return (
-          <button
-            key={region}
-            type="button"
-            className={[
-              'ww-region',
-              quiet ? 'is-quiet' : '',
-              isCurrent ? 'is-now' : '',
-              clickable ? 'is-target' : '',
-            ].join(' ')}
-            disabled={!clickable}
-            onClick={() => onRegion(region)}
-          >
-            <div className="ww-region-art">
-              <img src={REGION_ART[region]} alt={REGION_NAME[region]} loading="lazy" />
-              <div className="ww-region-scrim" />
-              {game.token === region ? (
-                <img
-                  src={STARTING_BATTLE_ART}
-                  alt="Starting Battle"
-                  className="ww-start-sword"
-                  title="Starting Battle Region"
-                />
-              ) : null}
-              {tile && !quiet ? (
-                <span className="ww-region-vp" title="VP for Rounds I / II / III">
-                  {tile.map((v, i) => (
-                    <b key={i} className={i === game.round - 1 ? 'is-cur' : ''}>
-                      {v}
-                    </b>
-                  ))}
-                </span>
-              ) : null}
-            </div>
+          <div key={region} className="ww-region-cell">
+            <button
+              type="button"
+              className={[
+                'ww-region',
+                quiet ? 'is-quiet' : '',
+                isCurrent ? 'is-now' : '',
+                clickable ? 'is-target' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              disabled={!clickable}
+              onClick={() => onRegion(region)}
+            >
+              <div className="ww-region-art">
+                <img src={REGION_ART[region]} alt={REGION_NAME[region]} loading="lazy" />
+                <div className="ww-region-scrim" />
+                {game.token === region ? (
+                  <img
+                    src={STARTING_BATTLE_ART}
+                    alt="Starting Battle"
+                    className="ww-start-sword"
+                    title="Starting Battle Region"
+                  />
+                ) : null}
+                {clickable && targetActionTag ? (
+                  <span className="ww-region-cta-pill">{targetActionTag}</span>
+                ) : null}
+                {tile && !quiet ? (
+                  <span className="ww-region-vp" title="VP for Rounds I / II / III">
+                    {tile.map((v, i) => (
+                      <b key={i} className={i === game.round - 1 ? 'is-cur' : ''}>
+                        {v}
+                      </b>
+                    ))}
+                  </span>
+                ) : null}
+              </div>
 
-            <div className="ww-region-body">
-              <strong>{REGION_NAME[region]}</strong>
-              {quiet ? (
-                <span className="ww-region-quiet">Quiet (&lt;5P)</span>
-              ) : (
-                <div className="ww-region-presence">
-                  {game.players.map((player) => {
-                    const units = unitsInRegion(player, region);
-                    const castle = player.castles.includes(region);
-                    const hasLeader = player.leaderRegion === region;
-                    const wondersHere = player.wonders.filter((w) => w.region === region);
-                    if (!units && !castle && !hasLeader && wondersHere.length === 0) return null;
-                    return (
-                      <span
-                        key={player.id}
-                        className="ww-presence-pill"
-                        style={{ borderColor: FACTION_COLOR[player.faction] }}
-                        title={`${player.name}: ${units} total units${hasLeader ? ', Leader' : ''}${castle ? ', Castle' : ''}`}
-                      >
-                        {hasLeader ? (
-                          <img src={FACTION_FIG_ART[player.faction]} alt="Leader" className="ww-p-fig" />
-                        ) : (
-                          <i className="ww-p-dot" style={{ background: FACTION_COLOR[player.faction] }} />
-                        )}
-                        <span>{units}</span>
-                        {castle ? <Crown size={10} className="ww-p-castle" /> : null}
-                        {wondersHere.map((w) => (
-                          <img
-                            key={w.id}
-                            src={WONDER_FIG_ART[w.id]}
-                            alt={w.id}
-                            className="ww-p-fig"
-                            title={wonderById(w.id)?.name}
-                          />
-                        ))}
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </button>
+              <div className="ww-region-body">
+                <strong>{REGION_NAME[region]}</strong>
+                {quiet ? (
+                  <span className="ww-region-quiet">Quiet (&lt;5P)</span>
+                ) : (
+                  <div className="ww-region-presence">
+                    {game.players.map((player) => {
+                      const units = unitsInRegion(player, region);
+                      const castle = player.castles.includes(region);
+                      const hasLeader = player.leaderRegion === region;
+                      const wondersHere = player.wonders.filter((w) => w.region === region);
+                      if (!units && !castle && !hasLeader && wondersHere.length === 0) return null;
+                      return (
+                        <span
+                          key={player.id}
+                          className="ww-presence-pill"
+                          style={{ borderColor: FACTION_COLOR[player.faction] }}
+                          title={`${player.name}: ${units} total units${hasLeader ? ', Leader' : ''}${castle ? ', Castle' : ''}`}
+                        >
+                          {hasLeader ? (
+                            <img src={FACTION_FIG_ART[player.faction]} alt="Leader" className="ww-p-fig" />
+                          ) : (
+                            <i className="ww-p-dot" style={{ background: FACTION_COLOR[player.faction] }} />
+                          )}
+                          <span>{units}</span>
+                          {castle ? <Crown size={10} className="ww-p-castle" /> : null}
+                          {wondersHere.map((w) => (
+                            <img
+                              key={w.id}
+                              src={WONDER_FIG_ART[w.id]}
+                              alt={w.id}
+                              className="ww-p-fig"
+                              title={wonderById(w.id)?.name}
+                            />
+                          ))}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="ww-region-info-btn"
+              aria-label={`Inspect ${REGION_NAME[region]} details`}
+              title={`Inspect ${REGION_NAME[region]}`}
+              onClick={() => onInspectRegion(region)}
+            >
+              <Info size={12} />
+            </button>
+          </div>
         );
       })}
-    </div>
-  );
-}
-
-function Dock({
-  game,
-  picked,
-  splitCount,
-  setSplitCount,
-  forgeId,
-  setForgeId,
-  canAct,
-  act,
-  note,
-  onZoom,
-}: {
-  game: WonderState;
-  picked: number | null;
-  splitCount: number;
-  setSplitCount: (n: number) => void;
-  forgeId: string | null;
-  setForgeId: (id: string | null) => void;
-  canAct: boolean;
-  act: (action: Action) => void;
-  note: string;
-  onZoom: (item: ZoomItem) => void;
-}) {
-  const pending = game.pending;
-  const card = picked != null ? game.plates[picked]?.card : null;
-  const active = game.players[game.active];
-  const actor = actorSeat(game);
-  const actorPlayer = actor != null ? game.players[actor] : undefined;
-  const aiTurn = Boolean(actorPlayer?.ai);
-  const [armRefill, setArmRefill] = useState(false);
-
-  return (
-    <div className="ww-dock">
-      <div className="ww-dock-top">
-        <p className="ww-dock-prompt">{promptLine(game)}</p>
-        {note ? <p className="ww-note">{note}</p> : null}
-      </div>
-
-      <div className="ww-actions">
-        {aiTurn ? (
-          <span className="ww-wait-pill">
-            {actorPlayer ? `${actorPlayer.name} (AI) is thinking…` : 'AI is choosing…'}
-          </span>
-        ) : !canAct ? (
-          <span className="ww-wait-pill">
-            Waiting for {actorPlayer?.name ?? 'other player'}…
-          </span>
-        ) : (
-          <>
-            {pending?.kind === 'supporters' && pending.split ? (
-              <label className="ww-step">
-                Place
-                <input
-                  type="number"
-                  min={1}
-                  max={pending.left}
-                  value={Math.min(splitCount, pending.left)}
-                  onChange={(event) => setSplitCount(Number(event.target.value) || 1)}
-                />
-                of {pending.left}
-              </label>
-            ) : null}
-
-            {pending?.kind === 'unlock'
-              ? UNLOCKS.filter((unlock) => !game.players[pending.seat]?.unlocks.includes(unlock.id)).map((unlock) => (
-                  <button
-                    key={unlock.id}
-                    type="button"
-                    className="ww-btn ww-btn-rich"
-                    onClick={() => act({ type: 'unlock', id: unlock.id })}
-                  >
-                    <Sparkles size={14} />
-                    <span>
-                      <b>{unlock.name}</b>
-                      <small>{unlock.detail}</small>
-                    </span>
-                  </button>
-                ))
-              : null}
-
-            {pending?.kind === 'wonder'
-              ? game.market.map((cardItem) => (
-                  <WonderCardView
-                    key={cardItem.id}
-                    wonder={cardItem}
-                    selectable
-                    onSelect={() => act({ type: 'wonder', id: cardItem.id })}
-                    onZoom={onZoom}
-                  />
-                ))
-              : null}
-
-            {pending?.kind === 'quest'
-              ? pending.options.map((id) => {
-                  const q = questById(id);
-                  if (!q) return null;
-                  return (
-                    <div key={id} className="ww-quest-choice">
-                      <button
-                        type="button"
-                        className="ww-btn ww-btn-rich"
-                        onClick={() => act({ type: 'quest', id })}
-                      >
-                        <span>
-                          <b>{q.title}</b>
-                          <small>Feat: {q.feat}</small>
-                          <small>Goal: {q.objective}</small>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="ww-zoom-fab is-inline"
-                        onClick={() => onZoom(questZoomItem(q.title, q.feat, q.objective, false))}
-                        aria-label={`Inspect ${q.title}`}
-                      >
-                        <ZoomIn size={13} />
-                      </button>
-                    </div>
-                  );
-                })
-              : null}
-
-            {pending?.kind === 'ally'
-              ? pending.options.map((ally) => (
-                  <button
-                    key={ally}
-                    type="button"
-                    className="ww-btn ww-btn-chip"
-                    onClick={() => act({ type: 'ally', ally })}
-                    title={ALLY_RULE[ally]}
-                  >
-                    <img src={allyChipArt(ally, pending.tier)} alt={ALLY_NAME[ally]} className="ww-btn-tok" />
-                    <span>
-                      <b>
-                        {pending.tier} {ALLY_NAME[ally]}
-                      </b>
-                      <small>{ALLY_RULE[ally]}</small>
-                    </span>
-                  </button>
-                ))
-              : null}
-
-            {pending?.kind === 'cheshire' ? (
-              <>
-                {game.players
-                  .filter((player) => player.id !== pending.seat)
-                  .map((player) => (
-                    <button
-                      key={player.id}
-                      type="button"
-                      className="ww-btn"
-                      onClick={() => act({ type: 'cheshire', target: player.id })}
-                    >
-                      Hand 1 shard to {player.name}
-                    </button>
-                  ))}
-                <button
-                  type="button"
-                  className="ww-btn"
-                  onClick={() => act({ type: 'cheshire', target: null })}
-                >
-                  Keep the shards
-                </button>
-              </>
-            ) : null}
-
-            {pending?.kind === 'shield' ? (
-              <>
-                <button
-                  type="button"
-                  className="ww-btn ww-btn-chip"
-                  onClick={() => act({ type: 'shield', use: true })}
-                >
-                  <img src={SHIELD_ART.ready} alt="Shield" className="ww-btn-tok" />
-                  <span>Spend Shield (block Madness)</span>
-                </button>
-                <button
-                  type="button"
-                  className="ww-btn"
-                  onClick={() => act({ type: 'shield', use: false })}
-                >
-                  Take the hit
-                </button>
-              </>
-            ) : null}
-
-            {pending?.kind === 'soldier' ? (
-              <>
-                <button
-                  type="button"
-                  className="ww-btn"
-                  onClick={() => act({ type: 'soldier', mode: 'double' })}
-                >
-                  Double the Card Soldier
-                </button>
-                <button
-                  type="button"
-                  className="ww-btn"
-                  disabled={!game.players[pending.seat]?.exhausted.length}
-                  onClick={() => act({ type: 'soldier', mode: 'return' })}
-                >
-                  Return an exhausted chip to bag
-                </button>
-              </>
-            ) : null}
-
-            {pending?.kind === 'award'
-              ? pending.options.map((choice) => (
-                  <button
-                    key={choice}
-                    type="button"
-                    className="ww-btn is-accent"
-                    onClick={() => act({ type: 'award', choice })}
-                  >
-                    {choice === 'vp' ? 'Claim Region VP' : 'Build a Castle'}
-                  </button>
-                ))
-              : null}
-
-            {pending?.kind === 'forge' ? (
-              <div className="ww-forge-box">
-                <div className="ww-forge-chips">
-                  <span className="ww-kicker">1. Pick chip to forge:</span>
-                  {forgeChipOptions(game).map((chip) => (
-                    <ChipToken
-                      key={chip.id}
-                      chip={chip}
-                      players={game.players}
-                      fallbackFaction={game.players[pending.seat]?.faction}
-                      size="md"
-                      selected={forgeId === chip.id}
-                      onClick={() => setForgeId(chip.id)}
-                    />
-                  ))}
-                </div>
-                <div className="ww-forge-tracks">
-                  <span className="ww-kicker">2. Place on track:</span>
-                  {forgeTracksOpen(game, pending.seat).map((track) => (
-                    <button
-                      key={track}
-                      type="button"
-                      className="ww-btn"
-                      disabled={!forgeId}
-                      onClick={() => forgeId && act({ type: 'forge', chipId: forgeId, track })}
-                    >
-                      <img src={FORGE_CHIP_ART} alt="" className="ww-mini-tok" /> {TRACK_LABEL[track]}
-                    </button>
-                  ))}
-                  {!game.players[pending.seat]?.starUsed ? (
-                    <button
-                      type="button"
-                      className="ww-btn"
-                      disabled={!forgeId}
-                      onClick={() => forgeId && act({ type: 'forge', chipId: forgeId, track: 'star' })}
-                    >
-                      ★ Star Slot (+4 VP)
-                    </button>
-                  ) : null}
-                  <button type="button" className="ww-btn" onClick={() => act({ type: 'forge-skip' })}>
-                    Skip Forge
-                  </button>
-                </div>
-              </div>
-            ) : null}
-
-            {game.phase === 'wager' && game.battle
-              ? game.battle.participants.map((seat) => {
-                  const p = game.players[seat];
-                  if (!p) return null;
-                  return (
-                    <button
-                      key={seat}
-                      type="button"
-                      className="ww-btn ww-btn-chip"
-                      onClick={() => act({ type: 'wager', pick: seat })}
-                    >
-                      <img src={FACTION_FIG_ART[p.faction]} alt={p.name} className="ww-btn-tok" />
-                      <span>
-                        Wager on <b>{p.name}</b> ({game.battle?.strength[seat] ?? 0} STR)
-                      </span>
-                    </button>
-                  );
-                })
-              : null}
-
-            {game.phase === 'battle' && !pending ? (
-              <>
-                <button type="button" className="ww-go ww-battle-btn" onClick={() => act({ type: 'draw' })}>
-                  Draw Chip from Bag
-                </button>
-                <button type="button" className="ww-btn ww-battle-btn" onClick={() => act({ type: 'halt' })}>
-                  <Shield size={14} /> Halt Drawing
-                </button>
-              </>
-            ) : null}
-
-            {game.phase === 'tea' && !pending && card && picked != null && active ? (
-              <TeaConfirm
-                card={card}
-                hatter={active.faction === 'hatter' && !active.hatterRefilled}
-                refill={armRefill}
-                setRefill={setArmRefill}
-                onTake={(action) => act({ ...action, plate: picked })}
-              />
-            ) : null}
-
-            {game.phase === 'venture' && !pending ? (
-              <span className="ww-hint-pill">Click any highlighted region below to deploy your Leader.</span>
-            ) : null}
-            {pending?.kind === 'poison' ? (
-              <span className="ww-hint-pill">
-                <img src={POISON_CHIP_ART} alt="" className="ww-mini-tok" /> Click a cup on the tea table to poison it.
-              </span>
-            ) : null}
-            {(pending?.kind === 'supporters' || pending?.kind === 'figure' || pending?.kind === 'castle') && (
-              <span className="ww-hint-pill">Click any highlighted region below to place.</span>
-            )}
-          </>
-        )}
-      </div>
-
-      {picked != null && card ? (
-        <div className="ww-selected-cup">
-          <strong>{card.label}:</strong> {describe(card)}
-        </div>
-      ) : null}
-      {pending?.kind === 'figure' ? (
-        <div className="ww-selected-cup">
-          <strong>{wonderById(pending.wonderId)?.name}:</strong> {wonderById(pending.wonderId)?.blurb}
-        </div>
-      ) : null}
-
-      <div className="ww-log">
-        {game.log.slice(0, 6).map((line, index) => (
-          <span key={`${index}-${line}`}>{line}</span>
-        ))}
-      </div>
     </div>
   );
 }
@@ -1749,14 +2479,14 @@ function TeaConfirm({
       {hatter ? (
         <label className="ww-check">
           <input type="checkbox" checked={refill} onChange={(event) => setRefill(event.target.checked)} />
-          Hatter Power: Refill empty cups &amp; take without moving
+          Hatter Power: Refill &amp; take free
         </label>
       ) : null}
       {halves.flatMap((half) =>
         corrupts.map((corrupt) => {
           const label = [
-            half == null ? 'Take This Cup' : half === 0 ? 'Take First Choice' : 'Take Second Choice',
-            corrupt == null ? '' : corrupt ? '+ Roll Shards (Bonus)' : '(No Shards)',
+            half == null ? 'Draft This Cup' : half === 0 ? 'Take First Choice' : 'Take Second Choice',
+            corrupt == null ? '' : corrupt ? '+ Roll Shards' : '(No Shards)',
           ]
             .filter(Boolean)
             .join(' ');

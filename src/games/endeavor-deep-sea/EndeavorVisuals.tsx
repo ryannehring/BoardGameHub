@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, RefreshCw, X, ZoomIn } from 'lucide-react';
+import { BookOpen, Info, RefreshCw, X, ZoomIn } from 'lucide-react';
 import {
   DISC_ART,
   DIVE_BACK_ART,
@@ -226,6 +226,13 @@ export function referenceGalleryZoom(scenarioId: EndeavorState['scenarioId'], fa
   };
 }
 
+export interface ZoneDirectActions {
+  dive?: { stepIndex: number; count: number };
+  sonar: { trackId: string; stepIndex: number; trackNum: number; desc: string }[];
+  conserve: { siteId: string; stepIndex: number; cost: number; canPay: boolean; desc: string }[];
+  journal: { siteId: string; journalId: string; stepIndex: number; cost: number; canPay: boolean; title: string }[];
+}
+
 export const SpecialistCardTile: React.FC<{
   defId: string;
   senior?: boolean;
@@ -236,6 +243,7 @@ export const SpecialistCardTile: React.FC<{
   highlightLabel?: string;
   onClick?: () => void;
   onZoom: (spec: ZoomSpec) => void;
+  onInspect?: () => void;
 }> = ({
   defId,
   senior = false,
@@ -246,6 +254,7 @@ export const SpecialistCardTile: React.FC<{
   highlightLabel,
   onClick,
   onZoom,
+  onInspect,
 }) => {
   const def = specialistById(defId);
   const src = specialistArt(defId, senior, faction);
@@ -279,13 +288,14 @@ export const SpecialistCardTile: React.FC<{
         type="button"
         className="eds-zoom-fab"
         aria-label={`Inspect ${name}`}
-        title={`Expand ${name}`}
+        title={`Inspect ${name}`}
         onClick={(e) => {
           e.stopPropagation();
-          onZoom(specialistZoom(def, senior, faction));
+          if (onInspect) onInspect();
+          else onZoom(specialistZoom(def, senior, faction));
         }}
       >
-        <ZoomIn size={12} />
+        {onInspect ? <Info size={12} /> : <ZoomIn size={12} />}
       </button>
     </div>
   );
@@ -299,7 +309,8 @@ export const JournalCardTile: React.FC<{
   onClick?: () => void;
   onSlotClick?: (slotIndex: number) => void;
   onZoom: (spec: ZoomSpec) => void;
-}> = ({ journalId, usedSlots, faction, selectable, onClick, onSlotClick, onZoom }) => {
+  onInspect?: () => void;
+}> = ({ journalId, usedSlots, faction, selectable, onClick, onSlotClick, onZoom, onInspect }) => {
   const def = journalById(journalId);
   return (
     <div
@@ -307,6 +318,16 @@ export const JournalCardTile: React.FC<{
       onClick={selectable && onClick ? onClick : undefined}
       role={selectable ? 'button' : undefined}
       tabIndex={selectable ? 0 : undefined}
+      onKeyDown={
+        selectable && onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
     >
       <div className="eds-jcard-img-wrap">
         <img src={journalArt(journalId)} alt={def.title} loading="lazy" />
@@ -314,12 +335,14 @@ export const JournalCardTile: React.FC<{
           type="button"
           className="eds-zoom-fab"
           aria-label={`Inspect ${def.title}`}
+          title={`Inspect ${def.title}`}
           onClick={(e) => {
             e.stopPropagation();
-            onZoom(journalZoom(def));
+            if (onInspect) onInspect();
+            else onZoom(journalZoom(def));
           }}
         >
-          <ZoomIn size={12} />
+          {onInspect ? <Info size={12} /> : <ZoomIn size={12} />}
         </button>
       </div>
       <div className="eds-jcard-foot">
@@ -360,9 +383,29 @@ export const OceanZoneTile: React.FC<{
   selected: boolean;
   highlightTravel?: boolean;
   highlightLaunch?: boolean;
+  zoneActions?: ZoneDirectActions;
   onSelect: () => void;
+  onDirectDive?: (stepIndex: number) => void;
+  onDirectSonar?: (trackId: string, stepIndex: number) => void;
+  onDirectConserve?: (siteId: string, stepIndex: number) => void;
+  onDirectJournal?: (siteId: string, journalId: string, stepIndex: number) => void;
   onZoom: (spec: ZoomSpec) => void;
-}> = ({ state, placed, selected, highlightTravel, highlightLaunch, onSelect, onZoom }) => {
+  onInspect?: () => void;
+}> = ({
+  state,
+  placed,
+  selected,
+  highlightTravel,
+  highlightLaunch,
+  zoneActions,
+  onSelect,
+  onDirectDive,
+  onDirectSonar,
+  onDirectConserve,
+  onDirectJournal,
+  onZoom,
+  onInspect,
+}) => {
   const def = zoneById(placed.zoneId);
   const vesselsHere = state.players.flatMap((p) =>
     p.vessels.filter((v) => v.zoneId === placed.zoneId).map((v) => ({ vessel: v, player: p }))
@@ -375,6 +418,16 @@ export const OceanZoneTile: React.FC<{
   const openConserve = def.conserveSites.filter((c) => placed.discs[c.id] === undefined).length;
   const openJournal = def.journalSites.filter((j) => placed.discs[j.id] === undefined).length;
 
+  const payableConserve = zoneActions?.conserve.filter((c) => c.canPay) ?? [];
+  const payableJournal = zoneActions?.journal.filter((j) => j.canPay) ?? [];
+  const hasDirectSiteAction = Boolean(
+    zoneActions &&
+      (zoneActions.dive ||
+        zoneActions.sonar.length > 0 ||
+        payableConserve.length > 0 ||
+        payableJournal.length > 0)
+  );
+
   return (
     <div
       className={[
@@ -382,7 +435,10 @@ export const OceanZoneTile: React.FC<{
         `depth-${placed.depth}`,
         selected ? 'is-selected' : '',
         highlightTravel || highlightLaunch ? 'is-target' : '',
-      ].join(' ')}
+        hasDirectSiteAction ? 'is-actionable' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       onClick={onSelect}
       role="button"
       tabIndex={0}
@@ -402,13 +458,14 @@ export const OceanZoneTile: React.FC<{
           type="button"
           className="eds-zoom-fab"
           aria-label={`Inspect ${def.name}`}
-          title={`Expand ${def.name}`}
+          title={`Inspect ${def.name}`}
           onClick={(e) => {
             e.stopPropagation();
-            onZoom(zoneZoom(placed));
+            if (onInspect) onInspect();
+            else onZoom(zoneZoom(placed));
           }}
         >
-          <ZoomIn size={11} />
+          {onInspect ? <Info size={11} /> : <ZoomIn size={11} />}
         </button>
       </div>
 
@@ -424,6 +481,69 @@ export const OceanZoneTile: React.FC<{
               title={`${player.name}'s Submersible`}
             />
           ))}
+        </div>
+      ) : null}
+
+      {/* Direct on-board legal action chips (Dive / Sonar / Conserve / Journal) */}
+      {hasDirectSiteAction && zoneActions ? (
+        <div className="eds-zone-direct-bar" onClick={(e) => e.stopPropagation()}>
+          {zoneActions.dive && onDirectDive ? (
+            <button
+              type="button"
+              className="eds-zone-act-chip is-dive"
+              title={`Dive in ${def.name} (${zoneActions.dive.count} tokens left)`}
+              onClick={() => onDirectDive(zoneActions.dive!.stepIndex)}
+            >
+              🤿 Dive
+            </button>
+          ) : null}
+          {zoneActions.sonar.slice(0, 2).map((s) => (
+            <button
+              key={`${s.trackId}-${s.stepIndex}`}
+              type="button"
+              className="eds-zone-act-chip is-sonar"
+              title={`Sonar Track ${s.trackNum}: ${s.desc}`}
+              onClick={() => onDirectSonar?.(s.trackId, s.stepIndex)}
+            >
+              📡 {zoneActions.sonar.length > 1 ? `Scan ${s.trackNum}` : 'Sonar'}
+            </button>
+          ))}
+          {payableConserve.slice(0, 2).map((c) => (
+            <button
+              key={`${c.siteId}-${c.stepIndex}`}
+              type="button"
+              className="eds-zone-act-chip is-conserve"
+              title={`Conserve (${c.cost} Research): ${c.desc}`}
+              onClick={() => onDirectConserve?.(c.siteId, c.stepIndex)}
+            >
+              🐢 {c.cost}🧬
+            </button>
+          ))}
+          {payableJournal.length === 1 && onDirectJournal ? (
+            <button
+              type="button"
+              className="eds-zone-act-chip is-journal"
+              title={`Publish "${payableJournal[0]!.title}" (${payableJournal[0]!.cost} Research)`}
+              onClick={() =>
+                onDirectJournal(
+                  payableJournal[0]!.siteId,
+                  payableJournal[0]!.journalId,
+                  payableJournal[0]!.stepIndex
+                )
+              }
+            >
+              📓 Publish
+            </button>
+          ) : payableJournal.length > 1 ? (
+            <button
+              type="button"
+              className="eds-zone-act-chip is-journal"
+              title={`${payableJournal.length} matching Journals available — click to choose in Prompt Ribbon`}
+              onClick={onSelect}
+            >
+              📓 {payableJournal.length} Journals
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -450,8 +570,8 @@ export const OceanZoneTile: React.FC<{
         ) : null}
       </div>
 
-      {highlightTravel ? <span className="eds-zone-cta">Travel Here</span> : null}
-      {highlightLaunch ? <span className="eds-zone-cta">Launch Here</span> : null}
+      {highlightTravel ? <span className="eds-zone-cta">⚓ Travel Here</span> : null}
+      {highlightLaunch ? <span className="eds-zone-cta">⚓ Launch Here</span> : null}
     </div>
   );
 };
@@ -462,7 +582,8 @@ export const ImpactBoardView: React.FC<{
   legalHexIds: string[];
   onPickHex: (hexId: string) => void;
   onZoomMission: () => void;
-}> = ({ state, canPick, legalHexIds, onPickHex, onZoomMission }) => {
+  onInspectImpact?: () => void;
+}> = ({ state, canPick, legalHexIds, onPickHex, onZoomMission, onInspectImpact }) => {
   const scenario = scenarioById(state.scenarioId);
   const legalSet = new Set(legalHexIds);
 
@@ -473,9 +594,16 @@ export const ImpactBoardView: React.FC<{
           <h4>{scenario.name} — Impact Board</h4>
           <small>Place Impact markers on entry hexes or adjacent to any occupied hex.</small>
         </div>
-        <button type="button" className="eds-btn eds-btn-sm" onClick={onZoomMission}>
-          <ZoomIn size={13} /> Full Mission Sheet
-        </button>
+        <div className="eds-chip-row">
+          {onInspectImpact ? (
+            <button type="button" className="eds-btn eds-btn-sm" onClick={onInspectImpact}>
+              <Info size={13} /> Impact Rules
+            </button>
+          ) : null}
+          <button type="button" className="eds-btn eds-btn-sm" onClick={onZoomMission}>
+            <ZoomIn size={13} /> Full Mission Sheet
+          </button>
+        </div>
       </div>
 
       <div className="eds-impact-canvas">

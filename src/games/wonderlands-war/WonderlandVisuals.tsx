@@ -40,8 +40,9 @@ export const ChipToken: React.FC<{
   fallbackFaction?: FactionId;
   size?: 'sm' | 'md' | 'lg';
   selected?: boolean;
+  className?: string;
   onClick?: () => void;
-}> = ({ chip, players, fallbackFaction, size = 'md', selected, onClick }) => {
+}> = ({ chip, players, fallbackFaction, size = 'md', selected, className, onClick }) => {
   const src = chipArt(chip, players, fallbackFaction);
   const badgeText =
     chip.kind === 'madness'
@@ -52,7 +53,7 @@ export const ChipToken: React.FC<{
           ? `${chip.strength}⚒`
           : `${chip.strength}`;
   const isDanger = chip.kind === 'madness' || chip.kind === 'poison';
-  const title = `${chip.name}${chip.kind === 'madness' ? ` (Madness ${chip.madness ?? 1})` : chip.kind === 'poison' ? ' (Poison)' : ` · Strength ${chip.strength}`}`;
+  const title = `${chip.name}${chip.kind === 'madness' ? ` (Madness ${chip.madness ?? 1})` : chip.kind === 'poison' ? ' (Poison)' : ` · Strength ${chip.strength}`}${onClick ? ' — click to inspect' : ''}`;
 
   const content = (
     <>
@@ -65,7 +66,7 @@ export const ChipToken: React.FC<{
     return (
       <button
         type="button"
-        className={`ww-tok ww-tok-${size} ${selected ? 'is-selected' : ''} is-clickable`}
+        className={`ww-tok ww-tok-${size} ${selected ? 'is-selected' : ''} is-clickable ${className ?? ''}`.trim()}
         onClick={onClick}
         title={title}
       >
@@ -75,7 +76,7 @@ export const ChipToken: React.FC<{
   }
 
   return (
-    <span className={`ww-tok ww-tok-${size}`} title={title}>
+    <span className={`ww-tok ww-tok-${size} ${className ?? ''}`.trim()} title={title}>
       {content}
     </span>
   );
@@ -86,13 +87,18 @@ export const WonderCardView: React.FC<{
   selectable?: boolean;
   compact?: boolean;
   onSelect?: () => void;
+  onInspect?: () => void;
   onZoom: (item: ZoomItem) => void;
-}> = ({ wonder, selectable, compact, onSelect, onZoom }) => {
+}> = ({ wonder, selectable, compact, onSelect, onInspect, onZoom }) => {
   const art = WONDER_ART[wonder.id];
   const fig = WONDER_FIG_ART[wonder.id];
 
   const handleZoom = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (onInspect) {
+      onInspect();
+      return;
+    }
     onZoom({
       title: wonder.name,
       subtitle:
@@ -201,10 +207,12 @@ export const TeaPlateCard: React.FC<{
   picked: boolean;
   crosses: boolean;
   locked: boolean;
+  legal?: boolean;
+  poisonMode?: boolean;
   style: React.CSSProperties;
   onPick: () => void;
   onZoom: (item: ZoomItem) => void;
-}> = ({ card, round, poison, picked, crosses, locked, style, onPick, onZoom }) => {
+}> = ({ card, round, poison, picked, crosses, locked, legal, poisonMode, style, onPick, onZoom }) => {
   const safeRound: 1 | 2 | 3 = round === 1 ? 1 : round === 2 ? 2 : 3;
 
   if (!card) {
@@ -262,7 +270,9 @@ export const TeaPlateCard: React.FC<{
         picked ? 'is-on' : '',
         crosses ? 'is-cross' : '',
         locked ? 'is-locked' : '',
-      ].join(' ')}
+        legal && !locked ? 'is-legal-target' : '',
+        poisonMode && legal && !locked ? 'is-poison-target' : '',
+      ].filter(Boolean).join(' ')}
       style={style}
       role="button"
       tabIndex={locked ? -1 : 0}

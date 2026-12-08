@@ -20,10 +20,14 @@ Follow the canonical architecture and design philosophies in [tool.md](../../../
    * `CardHandFan` (`src/hub/CardHandFan.tsx`) for arched, jitter-free card hands.
    * `RollingDie` / `RollingCustomDie` (`src/hub/RollingDie.tsx`) for StrictMode-safe dice animations synced with board effects.
    * `useLanRoom` (`src/hub/useLanRoom.ts`) + `createRng` / `SeedInputRow` (`src/hub/random.ts`, `src/hub/SeedControls.tsx`) for deterministic LAN-ready multiplayer.
-3. **Optimize visual assets locally**:
+3. **Apply the 3-Tier Tabletop Layout & Unified Inspector**:
+   * Slim sticky top Flow Bar (`GameMenu` + Chronicle drawer toggle badge) + Contextual Prompt/Action Ribbon + full-width interactive board (no permanent log sidebars; collapse rival boards into clickable summary cards).
+   * Ship a single `<Game>HelpCard.tsx` for both click-anywhere object inspection (sibling zoom triggers, never nested `<button>`) and tabbed Quick Rules/Catalog browsing, plus `Escape` keyboard dismissal.
+   * When draft/turn order matters during setup, include `1st / 2nd` badges and a 1-click `⇄ Swap` button in both Local/AI setup and LAN Lobby.
+4. **Optimize visual assets locally**:
    * Save cropped WebP art under `public/assets/<game-id>/` and a 960×540 16:9 banner at `public/assets/hub/cover-<game-id>.webp`.
-   * Prefer tactile pieces/meeples, direct board target highlights, visual scenario/faction cards, and click-to-inspect contextual help cards over walls of text.
-4. **Keep engine pure & verify everything**:
+   * Prefer tactile pieces/meeples, glowing direct-click board targets (with lock-reason pills for blocked spaces), and visual scenario/faction setup cards over walls of text.
+5. **Keep engine pure & verify everything**:
    * Separate pure serializable `engine.ts` from React UI; keep all hooks above early returns; guard host-only AI turns in LAN rooms.
    * Register the lazy `GameModule` in `src/games/registry.ts` and update `README.md`.
    * Verify with:

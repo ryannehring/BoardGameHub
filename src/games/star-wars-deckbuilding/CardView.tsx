@@ -104,7 +104,88 @@ export const PlanetOrb: React.FC<{ base: BaseDef; size?: number }> = ({ base, si
 export interface ForceTrackBarProps {
   forceTrack: number;
   activeFaction: Faction;
+  onInspectForce?: () => void;
 }
+
+/**
+ * Slim Spirit-Island-style inline Force meter embedded inside the Top Flow Bar.
+ */
+export const CompactForceMeter: React.FC<ForceTrackBarProps> = ({
+  forceTrack,
+  activeFaction,
+  onInspectForce,
+}) => {
+  const nodes = [-3, -2, -1, 0, 1, 2, 3];
+  const ownerShort =
+    forceTrack < 0
+      ? `Empire${forceTrack === -3 ? ' +1' : ''}`
+      : forceTrack > 0
+      ? `Rebels${forceTrack === 3 ? ' +1' : ''}`
+      : 'Balanced';
+  const activeHasForce =
+    (activeFaction === 'empire' && forceTrack < 0) ||
+    (activeFaction === 'rebel' && forceTrack > 0);
+
+  return (
+    <button
+      type="button"
+      className={`sw-compact-force ${
+        forceTrack < 0 ? 'is-empire' : forceTrack > 0 ? 'is-rebel' : 'is-neutral'
+      } ${activeHasForce ? 'is-active-holder' : ''}`}
+      onClick={onInspectForce}
+      title={`Balance of the Force: ${
+        forceTrack < 0
+          ? `Empire (${Math.abs(forceTrack)}/3)${forceTrack === -3 ? ' · +1 Res/turn' : ''}`
+          : forceTrack > 0
+          ? `Rebels (${forceTrack}/3)${forceTrack === 3 ? ' · +1 Res/turn' : ''}`
+          : 'Balanced (0)'
+      } — click for Force rules`}
+      aria-label={`Balance of the Force: ${ownerShort}`}
+    >
+      <span className={`sw-cf-side is-empire ${forceTrack === -3 ? 'is-max' : ''}`}>
+        <FactionEmblem affiliation="empire" size={13} />
+      </span>
+
+      <span className="sw-cf-track" aria-hidden="true">
+        <span className="sw-cf-rail">
+          <span
+            className="sw-force-rail-fill-empire"
+            style={{ width: `${forceTrack < 0 ? (Math.abs(forceTrack) / 3) * 50 : 0}%` }}
+          />
+          <span
+            className="sw-force-rail-fill-rebel"
+            style={{ width: `${forceTrack > 0 ? (forceTrack / 3) * 50 : 0}%` }}
+          />
+        </span>
+        {nodes.map((n) => {
+          const isCurrent = forceTrack === n;
+          const sideClass = n < 0 ? 'node-empire' : n > 0 ? 'node-rebel' : 'node-neutral';
+          return (
+            <span
+              key={n}
+              className={`sw-cf-node ${sideClass} ${isCurrent ? 'node-current' : ''}`}
+            >
+              {isCurrent ? <Sparkles size={9} /> : n === -3 || n === 3 ? '+1' : n === 0 ? '0' : Math.abs(n)}
+            </span>
+          );
+        })}
+      </span>
+
+      <span className={`sw-cf-side is-rebel ${forceTrack === 3 ? 'is-max' : ''}`}>
+        <FactionEmblem affiliation="rebel" size={13} />
+      </span>
+
+      <span
+        className={`sw-cf-owner-badge ${
+          forceTrack < 0 ? 'is-empire' : forceTrack > 0 ? 'is-rebel' : 'is-neutral'
+        }`}
+      >
+        <Sparkles size={10} />
+        {ownerShort}
+      </span>
+    </button>
+  );
+};
 
 export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({ forceTrack, activeFaction }) => {
   const nodes = [-3, -2, -1, 0, 1, 2, 3];
@@ -196,6 +277,8 @@ export interface DeckCardViewProps {
   canAttackRow?: boolean;
   canAttackShip?: boolean;
   attackVerb?: string;
+  damagePreview?: string;
+  hitFlash?: boolean;
   abilityLabel?: string;
   abilityEnabled?: boolean;
   abilityReason?: string;
@@ -219,6 +302,8 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   canAttackRow = false,
   canAttackShip = false,
   attackVerb = 'Target',
+  damagePreview,
+  hitFlash = false,
   abilityLabel,
   abilityEnabled = false,
   abilityReason,
@@ -244,8 +329,17 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   const shipRemHp = Math.max(0, shipHp - shipDmg);
   const hasRealImg = Boolean(def.imageUrl && !imgFailed);
 
-  // If no primary onClick is passed (e.g. viewing card in Galaxy Row or Catalog), clicking the card image expands it!
-  const rootClick = onClick ?? (onExpand ? () => onExpand(def, instance) : undefined);
+  // Direct-click ergonomics: explicit onClick wins; otherwise in Galaxy Row,
+  // if uniquely buyable or uniquely attackable, clicking the card executes it; else opens Inspector.
+  const rootClick =
+    onClick ??
+    (variant === 'galaxy' && canBuy && !canAttackRow && onBuy
+      ? onBuy
+      : variant === 'galaxy' && canAttackRow && !canBuy && onAttackRow
+      ? onAttackRow
+      : onExpand
+      ? () => onExpand(def, instance)
+      : undefined);
 
   const classes = [
     'sw-card',
@@ -257,7 +351,10 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
     instance?.attacked ? 'sw-card-exhausted' : '',
     dimmed ? 'sw-card-dimmed' : '',
     rootClick ? 'sw-card-clickable' : '',
+    variant === 'galaxy' && canBuy ? 'sw-card-buyable' : '',
+    variant === 'galaxy' && canAttackRow ? 'sw-card-sabotage-target' : '',
     canAttackShip ? 'sw-card-targetable' : '',
+    hitFlash ? 'sw-hit-flash' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -281,13 +378,13 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
           : undefined
       }
     >
-      {/* Floating Expand / Zoom Button (like Tag Team & Spirit Island!) */}
+      {/* Floating Inspect / Zoom Button */}
       {onExpand && (
         <button
           type="button"
           className="sw-expand-btn"
-          title={`Expand ${def.name}`}
-          aria-label={`Expand ${def.name}`}
+          title={`Inspect ${def.name}`}
+          aria-label={`Inspect ${def.name}`}
           onClick={(e) => {
             e.stopPropagation();
             onExpand(def, instance);
@@ -325,13 +422,36 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
             {selected && !instance?.attacked && (
               <span className="sw-live-pill pill-selected">COMMITTED</span>
             )}
+            {variant === 'galaxy' && canAttackRow && def.reward && (
+              <span className="sw-live-pill pill-bounty" title={`Defeat reward: ${def.reward.summary}`}>
+                <Crosshair size={10} /> {def.reward.summary}
+              </span>
+            )}
           </div>
 
-          {/* Live Capital Ship HP bar overlay */}
+          {/* Direct-click Enemy Capital Ship damage preview banner */}
+          {canAttackShip && damagePreview && (
+            <div className="sw-target-preview-banner">
+              <Crosshair size={11} />
+              <span>{damagePreview}</span>
+            </div>
+          )}
+
+          {/* Live Capital Ship HP bar & Shield Pips overlay */}
           {isShip && instance && (
             <div className="sw-ship-live-hp">
-              <div className="sw-ship-hp-label">
-                <Shield size={10} /> {shipRemHp} / {shipHp} HP
+              <div className="sw-ship-hp-row">
+                <span className="sw-ship-hp-label">
+                  <Shield size={10} /> {shipRemHp}/{shipHp}
+                </span>
+                <span className="sw-shield-pips" aria-hidden="true">
+                  {Array.from({ length: Math.min(shipHp, 8) }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`sw-shield-pip ${i < shipRemHp ? 'intact' : 'broken'}`}
+                    />
+                  ))}
+                </span>
               </div>
               <div className="sw-hp-bar-wrap">
                 <div
@@ -389,6 +509,10 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
             )}
           </div>
 
+          {canAttackShip && damagePreview && (
+            <div className="sw-target-preview-inline">{damagePreview}</div>
+          )}
+
           {variant !== 'compact' && <div className="sw-card-ability">{def.abilityText}</div>}
         </div>
       )}
@@ -398,7 +522,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
           {onBuy && (
             <button
               type="button"
-              className="btn btn-sm sw-btn-buy"
+              className={`btn btn-sm sw-btn-buy ${canBuy ? 'is-ready' : ''}`}
               disabled={!canBuy}
               onClick={onBuy}
             >
@@ -408,7 +532,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
           {onAttackRow && (
             <button
               type="button"
-              className="btn btn-sm sw-btn-sabotage"
+              className={`btn btn-sm sw-btn-sabotage ${canAttackRow ? 'is-ready' : ''}`}
               disabled={!canAttackRow}
               onClick={onAttackRow}
             >
@@ -418,7 +542,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
           {abilityLabel && onActivateAbility && (
             <button
               type="button"
-              className="btn btn-sm sw-btn-ability"
+              className={`btn btn-sm sw-btn-ability ${abilityEnabled ? 'is-ready' : ''}`}
               disabled={!abilityEnabled}
               title={abilityReason ?? abilityLabel}
               onClick={onActivateAbility}
@@ -441,7 +565,10 @@ export interface BaseCardViewProps {
   isOpponent: boolean;
   canAttackBase?: boolean;
   attackPreview?: number;
+  damagePreviewLabel?: string;
   shipsBlocking?: number;
+  hothShieldActive?: boolean;
+  hitFlash?: boolean;
   abilityLabel?: string;
   abilityEnabled?: boolean;
   abilityReason?: string;
@@ -460,7 +587,10 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
   isOpponent,
   canAttackBase = false,
   attackPreview = 0,
+  damagePreviewLabel,
   shipsBlocking = 0,
+  hothShieldActive = false,
+  hitFlash = false,
   abilityLabel,
   abilityEnabled = false,
   abilityReason,
@@ -473,20 +603,42 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
   const baseDef = baseState ? getBaseDef(baseState.defId) : null;
   const remHp = baseDef && baseState ? Math.max(0, baseDef.hp - baseState.damage) : 0;
   const hpPct = baseDef ? (remHp / baseDef.hp) * 100 : 0;
+  const isDirectAttackTarget = Boolean(isOpponent && canAttackBase && onAttackBase && baseDef);
 
   return (
     <div
       className={`sw-base-card sw-aff-${faction} ${isOpponent ? 'is-opponent' : 'is-self'} ${
-        canAttackBase ? 'can-attack' : ''
-      }`}
+        isDirectAttackTarget ? 'can-attack is-direct-target' : ''
+      } ${hitFlash ? 'sw-hit-flash' : ''}`}
       onMouseEnter={() => baseDef && onInspectBase?.(baseDef)}
+      onClick={isDirectAttackTarget ? onAttackBase : undefined}
+      role={isDirectAttackTarget ? 'button' : undefined}
+      tabIndex={isDirectAttackTarget ? 0 : undefined}
+      onKeyDown={
+        isDirectAttackTarget
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onAttackBase?.();
+              }
+            }
+          : undefined
+      }
+      title={
+        isDirectAttackTarget
+          ? `Click to attack ${baseDef?.name} (${damagePreviewLabel ?? `${attackPreview} Atk`})`
+          : undefined
+      }
     >
       <div className="sw-base-visual">
         {baseDef && baseDef.imageUrl && !imgFailed ? (
           <div
             className="sw-base-img-frame"
-            onClick={() => onExpandBase?.(baseDef)}
-            title={`Click to expand ${baseDef.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onExpandBase?.(baseDef);
+            }}
+            title={`Inspect ${baseDef.name}`}
           >
             <img
               src={baseDef.imageUrl}
@@ -500,8 +652,8 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
               <button
                 type="button"
                 className="sw-expand-btn"
-                title={`Expand ${baseDef.name}`}
-                aria-label={`Expand ${baseDef.name}`}
+                title={`Inspect ${baseDef.name}`}
+                aria-label={`Inspect ${baseDef.name}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   onExpandBase(baseDef);
@@ -516,7 +668,7 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
         ) : (
           <div className="sw-base-destroyed-orb">💥</div>
         )}
-        <div className="sw-base-trophies" title={`Bases destroyed: ${destroyedCount} / ${basesToWin}`}>
+        <div className="sw-base-trophies" title={`Bases lost: ${destroyedCount} / ${basesToWin}`}>
           {Array.from({ length: basesToWin }).map((_, i) => (
             <span key={i} className={`sw-trophy-pip ${i < destroyedCount ? 'lost' : ''}`} />
           ))}
@@ -533,9 +685,16 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
             <strong>{baseDef ? baseDef.name : 'Base Destroyed'}</strong>
           </div>
           {baseDef && (
-            <span className="sw-base-hp-badge">
-              <Heart size={12} /> {remHp} / {baseDef.hp}
-            </span>
+            <div className="sw-base-badges">
+              {hothShieldActive && (
+                <span className="sw-hoth-shield-badge" title="Hoth Planetary Shield: First base attack reduced by 2">
+                  <Shield size={10} /> −2
+                </span>
+              )}
+              <span className={`sw-base-hp-badge ${hpPct <= 35 ? 'is-critical' : ''}`}>
+                <Heart size={12} /> {remHp}/{baseDef.hp}
+              </span>
+            </div>
           )}
         </div>
         <div className="sw-base-owner-line">{playerName}</div>
@@ -556,16 +715,18 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
           </p>
         )}
 
-        <div className="sw-base-actions">
+        <div className="sw-base-actions" onClick={(e) => e.stopPropagation()}>
           {isOpponent && onAttackBase && baseDef && (
             <button
               type="button"
-              className="btn btn-sm btn-danger"
+              className={`btn btn-sm btn-danger ${canAttackBase ? 'sw-btn-attack-pulse' : ''}`}
               disabled={!canAttackBase}
               onClick={onAttackBase}
             >
               <Swords size={12} />{' '}
-              {shipsBlocking > 0
+              {canAttackBase && damagePreviewLabel
+                ? damagePreviewLabel
+                : shipsBlocking > 0
                 ? `Strike Fleet & Base (${attackPreview} Atk)`
                 : `Attack Base (${attackPreview} Atk)`}
             </button>
@@ -573,7 +734,7 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
           {!isOpponent && abilityLabel && onActivateBase && (
             <button
               type="button"
-              className="btn btn-sm sw-btn-ability"
+              className={`btn btn-sm sw-btn-ability ${abilityEnabled ? 'is-ready' : ''}`}
               disabled={!abilityEnabled}
               title={abilityReason ?? abilityLabel}
               onClick={onActivateBase}

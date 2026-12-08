@@ -2,25 +2,31 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Bot,
   Check,
   Compass,
   Copy,
+  HelpCircle,
+  Info,
   Layers,
-  Map,
+  Map as MapIcon,
+  ScrollText,
   Shield,
   Sparkles,
   Trophy,
   Users,
   Wifi,
+  X,
   ZoomIn,
 } from 'lucide-react';
-import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
+import { CardHandFan } from '../../hub/CardHandFan';
+import { GameMenu } from '../../hub/GameMenu';
+import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { takeAiStep } from './ai';
 import {
   DISC_ART,
-  DIVE_BACK_ART,
   PLAYER_BOARD_ART,
   SCENARIO_ART,
   SUB_ART,
@@ -65,6 +71,20 @@ import {
   promptSummary,
   reachableZonesForVessel,
 } from './engine';
+import {
+  EndeavorHelpCard,
+  type HelpTarget,
+} from './EndeavorHelpCard';
+import {
+  ImpactBoardView,
+  JournalCardTile,
+  OceanZoneTile,
+  SpecialistCardTile,
+  ZoomReaderModal,
+  referenceGalleryZoom,
+  type ZoneDirectActions,
+  type ZoomSpec,
+} from './EndeavorVisuals';
 import type {
   ActionChoice,
   CoopDifficulty,
@@ -74,15 +94,6 @@ import type {
   GameMode,
   ScenarioDef,
 } from './types';
-import {
-  ImpactBoardView,
-  JournalCardTile,
-  OceanZoneTile,
-  SpecialistCardTile,
-  ZoomReaderModal,
-  referenceGalleryZoom,
-  type ZoomSpec,
-} from './EndeavorVisuals';
 import './endeavorDeepSea.css';
 
 interface SeatConfig {
@@ -91,11 +102,11 @@ interface SeatConfig {
   ai: boolean;
 }
 
-function defaultSeats(count: number): SeatConfig[] {
+function defaultSeats(count: number, withAi = true): SeatConfig[] {
   return Array.from({ length: count }, (_, idx) => ({
-    name: idx === 0 ? 'Captain 1' : `Expedition AI ${idx}`,
+    name: idx === 0 ? 'Captain 1' : withAi ? `Expedition AI ${idx}` : `Captain ${idx + 1}`,
     faction: FACTIONS[idx] ?? 'sharks',
-    ai: idx > 0,
+    ai: withAi ? idx > 0 : false,
   }));
 }
 
@@ -106,16 +117,35 @@ function randomRoomCode(): string {
   return out;
 }
 
+function depthSummaryBadges(sc: ScenarioDef): { depth: number; count: number }[] {
+  const counts: Record<number, number> = {};
+  for (const sz of sc.startingZones) {
+    counts[sz.depth] = (counts[sz.depth] ?? 0) + 1;
+  }
+  return Object.entries(counts)
+    .map(([d, c]) => ({ depth: Number(d), count: c }))
+    .sort((a, b) => a.depth - b.depth);
+}
+
+const PHASE_STEPS: { id: 'recruit' | 'reassign' | 'activation'; label: string }[] = [
+  { id: 'recruit', label: 'Recruit' },
+  { id: 'reassign', label: 'Rest / Reassign' },
+  { id: 'activation', label: 'Action' },
+];
+
 export const EndeavorDeepSeaApp: React.FC<{
   initialRoomCode: string | null;
   onBackHome: () => void;
 }> = ({ initialRoomCode, onBackHome }) => {
-  const [setupChannel, setSetupChannel] = useState<'local' | 'lan'>(initialRoomCode ? 'lan' : 'local');
+  // Setup state (all hooks declared unconditionally at the top!)
+  const [setupChannel, setSetupChannel] = useState<'ai' | 'local' | 'lan'>(
+    initialRoomCode ? 'lan' : 'ai'
+  );
   const [scenarioId, setScenarioId] = useState<ScenarioDef['id']>('mission-1');
   const [gameMode, setGameMode] = useState<GameMode>('competitive');
   const [coopDiff, setCoopDiff] = useState<CoopDifficulty>(5);
   const [playerCount, setPlayerCount] = useState(2);
-  const [seats, setSeats] = useState<SeatConfig[]>(() => defaultSeats(2));
+  const [seats, setSeats] = useState<SeatConfig[]>(() => defaultSeats(2, true));
   const [seedInput, setSeedInput] = useState('');
 
   // Active game state & UI selections
@@ -127,6 +157,8 @@ export const EndeavorDeepSeaApp: React.FC<{
   const [selectedDiscoverZone, setSelectedDiscoverZone] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [zoomSpec, setZoomSpec] = useState<ZoomSpec | null>(null);
+  const [helpTarget, setHelpTarget] = useState<HelpTarget | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
 
   // LAN Setup state
   const [lanName, setLanName] = useState('Oceanographer');
@@ -174,6 +206,34 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   const topPending = game?.pending[0] ?? null;
 
+  // Global Escape key handler to close modals, log drawer, or selections
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (zoomSpec) {
+        setZoomSpec(null);
+        return;
+      }
+      if (helpTarget) {
+        setHelpTarget(null);
+        return;
+      }
+      if (logOpen) {
+        setLogOpen(false);
+        return;
+      }
+      if (discoverPickDepths.length > 0) {
+        setDiscoverPickDepths([]);
+        return;
+      }
+      if (selectedDiscoverZone) {
+        setSelectedDiscoverZone(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomSpec, helpTarget, logOpen, discoverPickDepths.length, selectedDiscoverZone]);
+
   // Auto-switch helpful tab when a specific prompt arrives
   useEffect(() => {
     if (!game) return;
@@ -182,11 +242,15 @@ export const EndeavorDeepSeaApp: React.FC<{
     else if (game.phase === 'recruit' && !topPending) setActiveTab('tray');
   }, [game?.phase, topPending?.kind]);
 
-  // Reset discovery selection when prompt changes
+  // Reset / auto-prime discovery selection when prompt changes
   useEffect(() => {
     setDiscoverPickDepths([]);
-    setSelectedDiscoverZone(null);
-  }, [topPending?.kind]);
+    if (topPending?.kind === 'discover-place' && topPending.drawnIds.length > 0) {
+      setSelectedDiscoverZone(topPending.drawnIds[0] ?? null);
+    } else {
+      setSelectedDiscoverZone(null);
+    }
+  }, [topPending]);
 
   // Auto-select first vessel of acting player
   useEffect(() => {
@@ -268,11 +332,138 @@ export const EndeavorDeepSeaApp: React.FC<{
     );
   }, [game, activeTravelStep, actor, selectedVesselId]);
 
+  // Direct legal on-board actions (Dive / Sonar / Conserve / Journal) per Ocean Zone
+  const zoneDirectActionsMap = useMemo<Record<string, ZoneDirectActions>>(() => {
+    const map: Record<string, ZoneDirectActions> = {};
+    if (!game || !canActLocally || topPending?.kind !== 'action-step' || !actorPlayer) {
+      return map;
+    }
+
+    const vesselZoneIds = new Set(actorPlayer.vessels.map((v) => v.zoneId));
+    const vesselDepths = new Set(
+      actorPlayer.vessels
+        .map((v) => game.zones.find((z) => z.zoneId === v.zoneId)?.depth)
+        .filter((d): d is 1 | 2 | 3 | 4 | 5 => d != null)
+    );
+
+    for (const placed of game.zones) {
+      const def = zoneById(placed.zoneId);
+      const hasVesselHere = vesselZoneIds.has(placed.zoneId);
+      const hasSameDepthVessel = vesselDepths.has(placed.depth);
+
+      const entry: ZoneDirectActions = {
+        sonar: [],
+        conserve: [],
+        journal: [],
+      };
+      const seenSonar = new Set<string>();
+      const seenConserve = new Set<string>();
+      const seenJournal = new Set<string>();
+
+      topPending.remaining.forEach((choice, stepIdx) => {
+        if (!entry.dive && choice.options.includes('dive') && hasVesselHere && placed.diveTokens.length > 0) {
+          entry.dive = { stepIndex: stepIdx, count: placed.diveTokens.length };
+        }
+
+        if (choice.options.includes('sonar') && hasVesselHere && actorPlayer.stagingDiscs >= 1) {
+          def.sonarTracks.forEach((tr, ti) => {
+            if (seenSonar.has(tr.id)) return;
+            const nextSp = tr.spaces.find((sp) => placed.discs[sp.id] === undefined);
+            if (!nextSp) return;
+            seenSonar.add(tr.id);
+            const desc = nextSp.discover
+              ? `Discover D${nextSp.discover[0]}–${nextSp.discover[1]}`
+              : (nextSp.rewards ?? []).map(rewardText).join(', ');
+            entry.sonar.push({ trackId: tr.id, stepIndex: stepIdx, trackNum: ti + 1, desc });
+          });
+        }
+
+        if (
+          choice.options.includes('conserve') &&
+          (hasVesselHere || (choice.anySameDepth && hasSameDepthVessel)) &&
+          actorPlayer.stagingDiscs >= 1
+        ) {
+          def.conserveSites.forEach((site) => {
+            if (placed.discs[site.id] !== undefined) return;
+            const cost = Math.max(0, site.cost - (choice.discount ?? 0));
+            const key = `${site.id}:${cost}`;
+            if (seenConserve.has(key)) return;
+            seenConserve.add(key);
+            const desc =
+              site.rewards.map(rewardText).join(', ') ||
+              (site.discover ? `Discover D${site.discover[0]}–${site.discover[1]}` : 'Link');
+            entry.conserve.push({
+              siteId: site.id,
+              stepIndex: stepIdx,
+              cost,
+              canPay: actorPlayer.research >= cost,
+              desc,
+            });
+          });
+        }
+
+        if (choice.options.includes('journal') && hasVesselHere && actorPlayer.stagingDiscs >= 1) {
+          def.journalSites.forEach((site) => {
+            if (placed.discs[site.id] !== undefined) return;
+            game.journalDisplay.forEach((jId) => {
+              const jDef = journalById(jId);
+              if (!jDef.fields.includes(site.field)) return;
+              const key = `${site.id}:${jId}`;
+              if (seenJournal.has(key)) return;
+              seenJournal.add(key);
+              entry.journal.push({
+                siteId: site.id,
+                journalId: jId,
+                stepIndex: stepIdx,
+                cost: jDef.cost,
+                canPay: actorPlayer.research >= jDef.cost,
+                title: jDef.title,
+              });
+            });
+          });
+        }
+      });
+
+      if (
+        entry.dive ||
+        entry.sonar.length > 0 ||
+        entry.conserve.length > 0 ||
+        entry.journal.length > 0
+      ) {
+        map[placed.zoneId] = entry;
+      }
+    }
+
+    return map;
+  }, [game, canActLocally, topPending, actorPlayer]);
+
   const liveScores = useMemo(() => (game ? computeAllScores(game) : []), [game]);
   const liveCoop = useMemo(
     () => (game && (game.mode === 'coop' || game.mode === 'solo') ? evaluateCoopGoals(game) : null),
     [game]
   );
+
+  function switchSetupChannel(next: 'ai' | 'local' | 'lan') {
+    setSetupChannel(next);
+    if (next === 'ai') {
+      setSeats((cur) =>
+        cur.map((s, idx) => ({
+          ...s,
+          ai: idx > 0,
+          name: idx === 0 ? s.name : s.name.includes('AI') ? s.name : `Expedition AI ${idx}`,
+        }))
+      );
+    } else if (next === 'local') {
+      if (gameMode === 'solo') setGameMode('competitive');
+      setSeats((cur) =>
+        cur.map((s, idx) => ({
+          ...s,
+          ai: false,
+          name: s.name.includes('AI') ? `Captain ${idx + 1}` : s.name,
+        }))
+      );
+    }
+  }
 
   function startLocalGame() {
     const activeCount = gameMode === 'solo' ? 1 : playerCount;
@@ -281,6 +472,7 @@ export const EndeavorDeepSeaApp: React.FC<{
       ai: gameMode === 'solo' && i === 0 ? false : s.ai,
     }));
     setNote('');
+    setLogOpen(false);
     setGame(
       createGame({
         players: list,
@@ -523,16 +715,25 @@ export const EndeavorDeepSeaApp: React.FC<{
         </div>
 
         <ZoomReaderModal item={zoomSpec} onClose={() => setZoomSpec(null)} />
+        <EndeavorHelpCard
+          target={helpTarget}
+          activeScenarioId={lobbySc}
+          onClose={() => setHelpTarget(null)}
+          onSelectTarget={setHelpTarget}
+          onOpenFullSheet={() => {
+            setHelpTarget(null);
+            setZoomSpec(referenceGalleryZoom(lobbySc, 'sharks'));
+          }}
+        />
       </div>
     );
   }
 
-  // ==================== SETUP / TITLE VIEW ====================
+  // ==================== VISUAL SETUP / SCENARIO PICKER VIEW ====================
   if (!game) {
     const activeSeats = gameMode === 'solo' ? seats.slice(0, 1) : seats.slice(0, playerCount);
     const taken = new Set(activeSeats.map((s) => s.faction));
     const duplicate = taken.size !== activeSeats.length;
-    const currentSc = scenarioById(scenarioId);
 
     return (
       <div className="eds">
@@ -540,105 +741,180 @@ export const EndeavorDeepSeaApp: React.FC<{
           <button type="button" className="eds-back" onClick={onBackHome}>
             <ArrowLeft size={16} /> Hub
           </button>
+          <div className="eds-top-title">
+            <span className="eds-kicker">Kennerspiel des Jahres · 1–4 Players</span>
+            <h1>Endeavor: Deep Sea</h1>
+          </div>
           <div className="eds-top-right">
+            <button
+              type="button"
+              className="eds-btn eds-btn-sm"
+              onClick={() => setHelpTarget({ kind: 'guide', tab: 'actions' })}
+            >
+              <HelpCircle size={14} /> Guide &amp; Icons
+            </button>
             <button
               type="button"
               className="eds-btn eds-btn-sm"
               onClick={() => setZoomSpec(referenceGalleryZoom(scenarioId, 'sharks'))}
             >
-              <BookOpen size={14} /> Inspect Boards &amp; Missions
+              <MapIcon size={14} /> Official Boards
             </button>
           </div>
         </header>
 
         <div className="eds-setup-grid">
+          {/* LEFT: VISUAL SCENARIO PICKER (ZERO WALLS OF PROSE) */}
           <div className="eds-hero-col">
-            <span className="eds-kicker">Kennerspiel des Jahres · 1–4 Players</span>
-            <h1 className="eds-hero-title">Endeavor: Deep Sea</h1>
-            <p className="eds-hero-lede">
-              Lead an independent marine research institute across six rounds of ocean discovery. Recruit and promote specialists, expand your submersible fleet into abyssal zones, publish groundbreaking journals, and maximize your positive Impact on the world&apos;s oceans.
-            </p>
-
-            <div className="eds-mission-preview">
-              <img src={SCENARIO_ART[scenarioId]} alt={currentSc.name} />
-              <div className="eds-mission-preview-bar">
-                <div>
-                  <strong>{currentSc.name}</strong>
-                  <small>{currentSc.subtitle}</small>
-                </div>
-                <button
-                  type="button"
-                  className="eds-btn eds-btn-sm"
-                  onClick={() => setZoomSpec(referenceGalleryZoom(scenarioId, 'sharks'))}
-                >
-                  <ZoomIn size={13} /> Expand
-                </button>
-              </div>
+            <div className="eds-setup-section-head">
+              <span className="eds-kicker">Select Mission Scenario</span>
+              <span className="eds-muted">3 Official Boards · Modular 5×5 Ocean</span>
             </div>
 
-            <div className="eds-scenario-cards">
-              {SCENARIOS.map((sc) => (
-                <button
-                  key={sc.id}
-                  type="button"
-                  className={`eds-sc-pill ${scenarioId === sc.id ? 'is-on' : ''}`}
-                  onClick={() => setScenarioId(sc.id)}
-                >
-                  <strong>Mission {sc.number}</strong>
-                  <span>{sc.name.replace(/^Mission \d+:\s*/, '')}</span>
-                </button>
-              ))}
+            <div className="eds-sc-visual-list">
+              {SCENARIOS.map((sc) => {
+                const isSelected = scenarioId === sc.id;
+                const depths = depthSummaryBadges(sc);
+                const launchLabel =
+                  sc.launchZoneId === 'any-depth-1'
+                    ? 'Any Depth 1'
+                    : zoneById(sc.launchZoneId).name;
+
+                return (
+                  <div
+                    key={sc.id}
+                    className={`eds-sc-visual-card ${isSelected ? 'is-on' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setScenarioId(sc.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setScenarioId(sc.id);
+                      }
+                    }}
+                  >
+                    <div className="eds-sc-thumb">
+                      <img src={SCENARIO_ART[sc.id]} alt={sc.name} />
+                      <span className="eds-sc-num">Mission {sc.number}</span>
+                      <button
+                        type="button"
+                        className="eds-zoom-fab"
+                        aria-label={`Inspect ${sc.name}`}
+                        title={`Inspect ${sc.name} goals & Impact board`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHelpTarget({ kind: 'scenario', scenarioId: sc.id });
+                        }}
+                      >
+                        <Info size={12} />
+                      </button>
+                    </div>
+
+                    <div className="eds-sc-content">
+                      <div className="eds-sc-title-row">
+                        <strong>{sc.name.replace(/^Mission \d+:\s*/, '')}</strong>
+                        <span className="eds-sc-launch">⚓ {launchLabel}</span>
+                      </div>
+
+                      <div className="eds-sc-depth-row">
+                        {depths.map((d) => (
+                          <span key={d.depth} className={`eds-sc-depth-badge d-${d.depth}`}>
+                            D{d.depth} ×{d.count}
+                          </span>
+                        ))}
+                        <span className="eds-sc-depth-badge is-hex">
+                          ★ {sc.impactHexes.length} Impact Hexes
+                        </span>
+                      </div>
+
+                      <div className="eds-sc-goal-badges">
+                        {sc.goals.map((g, gi) => (
+                          <span key={g.id} className="eds-sc-goal-pill" title={g.description}>
+                            <b>G{gi + 1}</b> {g.title.replace(/^Goal \d+:\s*/, '')}
+                            <em>+{g.firstBonus}</em>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
+          {/* RIGHT: EXPEDITION SETUP PANEL */}
           <div className="eds-card eds-setup-panel">
-            <div className="eds-mode-tabs">
+            <div className="eds-mode-tabs is-three">
+              <button
+                type="button"
+                className={setupChannel === 'ai' ? 'eds-tab-btn is-on' : 'eds-tab-btn'}
+                onClick={() => switchSetupChannel('ai')}
+              >
+                <Bot size={15} /> vs AI / Solo
+              </button>
               <button
                 type="button"
                 className={setupChannel === 'local' ? 'eds-tab-btn is-on' : 'eds-tab-btn'}
-                onClick={() => setSetupChannel('local')}
+                onClick={() => switchSetupChannel('local')}
               >
-                <Users size={15} /> Local / Solo / vs AI
+                <Users size={15} /> Local
               </button>
               <button
                 type="button"
                 className={setupChannel === 'lan' ? 'eds-tab-btn is-on' : 'eds-tab-btn'}
-                onClick={() => setSetupChannel('lan')}
+                onClick={() => switchSetupChannel('lan')}
               >
-                <Wifi size={15} /> LAN Multiplayer (1–4P)
+                <Wifi size={15} /> LAN
               </button>
             </div>
 
-            {setupChannel === 'local' ? (
+            {setupChannel !== 'lan' ? (
               <>
                 <div className="eds-row-group">
-                  <span className="eds-kicker">Game Mode</span>
-                  <div className="eds-chip-row">
-                    {(
-                      [
-                        ['competitive', 'Competitive (2–4P)'],
-                        ['coop', 'Cooperative (2–4P)'],
-                        ['solo', 'Solo (1P · 7 Rounds)'],
-                      ] as const
-                    ).map(([m, lbl]) => (
+                  <span className="eds-kicker">Expedition Mode</span>
+                  <div className="eds-mode-toggle-grid">
+                    <button
+                      type="button"
+                      className={`eds-mode-tile ${gameMode === 'competitive' ? 'is-on' : ''}`}
+                      onClick={() => {
+                        setGameMode('competitive');
+                        if (playerCount < 2) setPlayerCount(2);
+                      }}
+                    >
+                      <Trophy size={15} />
+                      <strong>Competitive</strong>
+                      <small>6 Rounds · Most VP</small>
+                    </button>
+                    <button
+                      type="button"
+                      className={`eds-mode-tile ${gameMode === 'coop' ? 'is-on' : ''}`}
+                      onClick={() => {
+                        setGameMode('coop');
+                        if (playerCount < 2) setPlayerCount(2);
+                      }}
+                    >
+                      <Shield size={15} />
+                      <strong>Cooperative</strong>
+                      <small>Team Goals + Setbacks</small>
+                    </button>
+                    {setupChannel === 'ai' ? (
                       <button
-                        key={m}
                         type="button"
-                        className={`eds-btn eds-btn-sm ${gameMode === m ? 'is-on' : ''}`}
-                        onClick={() => {
-                          setGameMode(m);
-                          if (m !== 'solo' && playerCount < 2) setPlayerCount(2);
-                        }}
+                        className={`eds-mode-tile ${gameMode === 'solo' ? 'is-on' : ''}`}
+                        onClick={() => setGameMode('solo')}
                       >
-                        {lbl}
+                        <Compass size={15} />
+                        <strong>Solo</strong>
+                        <small>1P · 7 Rounds</small>
                       </button>
-                    ))}
+                    ) : null}
                   </div>
                 </div>
 
                 {gameMode !== 'solo' ? (
                   <div className="eds-row-group">
-                    <span className="eds-kicker">Players</span>
+                    <span className="eds-kicker">Institutes</span>
                     <div className="eds-chip-row">
                       {[2, 3, 4].map((n) => (
                         <button
@@ -649,7 +925,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                             setPlayerCount(n);
                             setSeats((cur) => {
                               const next = cur.slice(0, n);
-                              while (next.length < n) next.push(defaultSeats(n)[next.length]!);
+                              const defaults = defaultSeats(n, setupChannel === 'ai');
+                              while (next.length < n) next.push(defaults[next.length]!);
                               return next;
                             });
                           }}
@@ -663,14 +940,14 @@ export const EndeavorDeepSeaApp: React.FC<{
 
                 {gameMode === 'coop' || gameMode === 'solo' ? (
                   <div className="eds-row-group">
-                    <span className="eds-kicker">Mission Difficulty (Goals Needed)</span>
+                    <span className="eds-kicker">Co-op Target (Goals Needed)</span>
                     <div className="eds-chip-row">
                       {(
                         [
-                          [4, 'Beginner (4/7)'],
-                          [5, 'Intermediate (5/7)'],
-                          [6, 'Expert (6/7)'],
-                          [7, 'Legendary (7/7)'],
+                          [4, '4/7 Beginner'],
+                          [5, '5/7 Standard'],
+                          [6, '6/7 Expert'],
+                          [7, '7/7 Legend'],
                         ] as const
                       ).map(([d, lbl]) => (
                         <button
@@ -734,21 +1011,37 @@ export const EndeavorDeepSeaApp: React.FC<{
 
                 <SeedInputRow value={seedInput} onChange={setSeedInput} />
                 <button type="button" className="eds-go" disabled={duplicate} onClick={startLocalGame}>
-                  Launch Expedition
+                  Launch Mission {scenarioById(scenarioId).number}
                 </button>
                 {duplicate ? <p className="eds-err">Each institute must choose a unique faction.</p> : null}
               </>
             ) : (
               <div className="eds-lan-form">
-                <p className="eds-muted">
-                  Create or join a live 1–4 player LAN room. Play competitively or cooperatively across devices.
-                </p>
+                <div className="eds-row-group">
+                  <span className="eds-kicker">Room Mode</span>
+                  <div className="eds-chip-row">
+                    <button
+                      type="button"
+                      className={`eds-btn eds-btn-sm ${gameMode !== 'coop' ? 'is-on' : ''}`}
+                      onClick={() => setGameMode('competitive')}
+                    >
+                      <Trophy size={13} /> Competitive
+                    </button>
+                    <button
+                      type="button"
+                      className={`eds-btn eds-btn-sm ${gameMode === 'coop' ? 'is-on' : ''}`}
+                      onClick={() => setGameMode('coop')}
+                    >
+                      <Shield size={13} /> Cooperative
+                    </button>
+                  </div>
+                </div>
                 <label className="eds-field">
-                  <span>Your Name</span>
+                  <span>Your Captain Name</span>
                   <input value={lanName} onChange={(e) => setLanName(e.target.value)} />
                 </label>
                 <label className="eds-field">
-                  <span>Room Code (optional when hosting)</span>
+                  <span>Room Code (blank to auto-generate)</span>
                   <input
                     value={lanRoomInput}
                     onChange={(e) => setLanRoomInput(e.target.value.toUpperCase())}
@@ -775,6 +1068,16 @@ export const EndeavorDeepSeaApp: React.FC<{
         </div>
 
         <ZoomReaderModal item={zoomSpec} onClose={() => setZoomSpec(null)} />
+        <EndeavorHelpCard
+          target={helpTarget}
+          activeScenarioId={scenarioId}
+          onClose={() => setHelpTarget(null)}
+          onSelectTarget={setHelpTarget}
+          onOpenFullSheet={() => {
+            setHelpTarget(null);
+            setZoomSpec(referenceGalleryZoom(scenarioId, 'sharks'));
+          }}
+        />
       </div>
     );
   }
@@ -791,46 +1094,156 @@ export const EndeavorDeepSeaApp: React.FC<{
   const activeStepChoices: ActionChoice[] =
     canActLocally && topPending?.kind === 'action-step' ? topPending.remaining : [];
 
+  const lanUrl = isLan && lan.roomId
+    ? `${window.location.origin}${window.location.pathname}?game=endeavor-deep-sea&room=${lan.roomId}`
+    : undefined;
+
+  const leaderScore = liveScores[0];
+  const wavePlayerObj = game.players[game.wavePlayer];
+
   return (
     <div className="eds">
-      <header className="eds-top">
-        <button
-          type="button"
-          className="eds-back"
-          onClick={() => {
-            if (isLan) void lan.leaveRoom();
-            onBackHome();
-          }}
-        >
-          <ArrowLeft size={16} /> Hub
-        </button>
-
-        <div className="eds-top-title">
-          <div className="eds-kicker-row">
-            <span className="eds-kicker">
-              {scenario.name} · Round {game.round}/{game.maxRounds} · {game.phase.toUpperCase()}
+      {/* ===== SLIM TOP FLOW BAR WITH SHARED <GameMenu theme="maritime" /> ===== */}
+      <header className="eds-flowbar">
+        <div className="eds-flow-left">
+          <div className="eds-flow-round" title={`${scenario.name} · Round ${game.round} of ${game.maxRounds}`}>
+            <Compass size={15} />
+            <span>
+              R<b>{game.round}</b>/{game.maxRounds}
             </span>
-            <span className="eds-wave-pill" title="Wave Start Player">
-              <img src={WAVE_ART} alt="Wave" /> {game.players[game.wavePlayer]?.name}
-            </span>
-            {isLan ? (
-              <span className={`eds-conn ${lan.connected ? 'is-ok' : ''}`}>
-                <Wifi size={12} /> {lan.roomId} ({lan.clientsCount})
-              </span>
-            ) : null}
           </div>
-          <h1>{promptSummary(game)}</h1>
+
+          <div className="eds-phase-stepper" aria-label="Round phase">
+            {game.phase === 'game-over' ? (
+              <span className="eds-phase-step is-active is-done">Expedition Complete</span>
+            ) : (
+              PHASE_STEPS.map((st) => (
+                <span
+                  key={st.id}
+                  className={`eds-phase-step ${game.phase === st.id ? 'is-active' : ''}`}
+                >
+                  {st.label}
+                </span>
+              ))
+            )}
+          </div>
         </div>
 
-        <div className="eds-top-right">
+        <div className="eds-flow-center">
+          {actorPlayer ? (
+            <div
+              className="eds-active-crew-pill"
+              style={{ '--fc': FACTION_META[actorPlayer.faction].color } as React.CSSProperties}
+              title={`Active Institute: ${actorPlayer.name} (${FACTION_META[actorPlayer.faction].name})`}
+            >
+              <img src={DISC_ART[actorPlayer.faction]} alt="" className="eds-tiny-tok" />
+              <strong>{actorPlayer.name}</strong>
+              {actorPlayer.ai ? <span className="eds-tag">AI</span> : null}
+              <span className="eds-crew-stat">
+                <b>{actorPlayer.stagingDiscs}</b> disc{actorPlayer.stagingDiscs === 1 ? '' : 's'}
+              </span>
+              <span className="eds-crew-stat">
+                🧬<b>{actorPlayer.research}</b>
+              </span>
+            </div>
+          ) : null}
+
+          {wavePlayerObj ? (
+            <span className="eds-wave-pill" title={`Wave Start Player: ${wavePlayerObj.name}`}>
+              <img src={WAVE_ART} alt="Wave" /> {wavePlayerObj.name}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="eds-flow-right">
           <button
             type="button"
-            className="eds-btn eds-btn-sm"
-            onClick={() => setZoomSpec(referenceGalleryZoom(game.scenarioId, viewerPlayer.faction))}
+            className="eds-flow-badge is-goals"
+            title="View Scenario Goals & Impact Board"
+            onClick={() => setHelpTarget({ kind: 'scenario', scenarioId: game.scenarioId })}
           >
-            <Map size={14} /> Mission &amp; Mat
+            <Trophy size={14} />
+            {liveCoop ? (
+              <span>
+                Goals <b>{liveCoop.achieved}/{liveCoop.needed}</b>
+              </span>
+            ) : (
+              <span>
+                M{scenario.number}
+                {leaderScore ? ` · Top ${leaderScore.total}VP` : ' · Goals'}
+              </span>
+            )}
           </button>
-          <SeedBadge seed={game.seed} />
+
+          <button
+            type="button"
+            className={`eds-flow-badge ${logOpen ? 'is-on' : ''}`}
+            aria-label="Toggle Expedition Log"
+            title="Toggle Expedition Log Drawer"
+            onClick={() => setLogOpen((v) => !v)}
+          >
+            <ScrollText size={14} />
+            <span>Log</span>
+            <b className="eds-count-dot">{game.log.length}</b>
+          </button>
+
+          <GameMenu
+            theme="maritime"
+            seed={game.seed}
+            lan={
+              isLan && lan.roomId
+                ? {
+                    roomId: lan.roomId,
+                    connected: lan.connected,
+                    clientsCount: lan.clientsCount,
+                    url: lanUrl,
+                  }
+                : null
+            }
+            infoItems={[
+              {
+                id: 'scenario',
+                icon: <Compass size={14} />,
+                label: `${scenario.name} (${game.mode.toUpperCase()})`,
+              },
+              {
+                id: 'wave',
+                icon: <Sparkles size={14} />,
+                label: `Wave Player: ${wavePlayerObj?.name ?? '—'}`,
+              },
+            ]}
+            actions={[
+              {
+                id: 'guide',
+                label: 'Scenario & Specialist Guide',
+                icon: <HelpCircle size={15} />,
+                onClick: () => setHelpTarget({ kind: 'guide', tab: 'actions' }),
+              },
+              {
+                id: 'sheets',
+                label: 'Official Mission & Mat Sheets',
+                icon: <MapIcon size={15} />,
+                onClick: () => setZoomSpec(referenceGalleryZoom(game.scenarioId, viewerPlayer.faction)),
+              },
+              {
+                id: 'log',
+                label: logOpen ? 'Hide Expedition Log' : 'Show Expedition Log',
+                icon: <ScrollText size={15} />,
+                badge: String(game.log.length),
+                onClick: () => setLogOpen((v) => !v),
+              },
+            ]}
+            onNewGame={() => {
+              if (isLan) void lan.leaveRoom();
+              setLogOpen(false);
+              setGame(null);
+            }}
+            newGameLabel={isLan ? 'Leave Room' : 'New Expedition'}
+            onBackHome={() => {
+              if (isLan) void lan.leaveRoom();
+              onBackHome();
+            }}
+          />
         </div>
       </header>
 
@@ -850,6 +1263,550 @@ export const EndeavorDeepSeaApp: React.FC<{
         </div>
       ) : null}
 
+      {/* ===== CONTEXTUAL EXPEDITION PROMPT RIBBON ===== */}
+      {game.phase !== 'game-over' ? (
+        <section className="eds-prompt-ribbon" aria-live="polite">
+          <div className="eds-prompt-top">
+            <div className="eds-prompt-lead">
+              <span className="eds-prompt-pulse" aria-hidden="true" />
+              <strong>{promptSummary(game)}</strong>
+              {note ? <span className="eds-err">{note}</span> : null}
+            </div>
+
+            {/* Crisp primary phase buttons right in the ribbon */}
+            {canActLocally && !topPending && game.phase === 'activation' && actorPlayer ? (
+              <div className="eds-chip-row">
+                {actorPlayer.storedDiveToken ? (
+                  <>
+                    <button
+                      type="button"
+                      className="eds-btn eds-btn-sm"
+                      onClick={() => dispatch({ type: 'use-stored-dive', mode: 'research' })}
+                    >
+                      🤿 +{diveTokenById(actorPlayer.storedDiveToken).research} Res
+                    </button>
+                    <button
+                      type="button"
+                      className="eds-btn eds-btn-sm"
+                      onClick={() => dispatch({ type: 'use-stored-dive', mode: 'effect' })}
+                    >
+                      🤿 {diveTokenById(actorPlayer.storedDiveToken).effectLabel}
+                    </button>
+                  </>
+                ) : null}
+                {game.turnActivated ? (
+                  <button
+                    type="button"
+                    className="eds-go eds-btn-sm"
+                    onClick={() => dispatch({ type: 'end-turn' })}
+                  >
+                    End Turn
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="eds-btn eds-btn-sm"
+                    onClick={() => dispatch({ type: 'pass' })}
+                  >
+                    <Shield size={13} /> Pass Round {game.round}
+                  </button>
+                )}
+              </div>
+            ) : null}
+
+            {canActLocally && topPending?.kind === 'action-step' ? (
+              <div className="eds-chip-row">
+                {topPending.remaining.map((c, idx) => (
+                  <span key={idx} className="eds-step-pill">
+                    {c.options.map((o) => o.toUpperCase()).join(' / ')}
+                  </span>
+                ))}
+                {actorPlayer?.storedDiveToken ? (
+                  <button
+                    type="button"
+                    className="eds-btn eds-btn-xs"
+                    onClick={() => dispatch({ type: 'use-stored-dive', mode: 'research' })}
+                    title="Spend stored Dive token for Research right now"
+                  >
+                    🤿 +{diveTokenById(actorPlayer.storedDiveToken).research} Res
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="eds-btn eds-btn-xs"
+                  onClick={() => dispatch({ type: 'skip-action-step' })}
+                >
+                  Done / Skip
+                </button>
+              </div>
+            ) : null}
+
+            {canActLocally && topPending?.kind === 'reassign' ? (
+              <button
+                type="button"
+                className="eds-go eds-btn-sm"
+                onClick={() => dispatch({ type: 'reassign-done' })}
+              >
+                Finish Reassign
+              </button>
+            ) : null}
+
+            {canActLocally && topPending?.kind === 'promote' ? (
+              <button
+                type="button"
+                className="eds-btn eds-btn-sm"
+                onClick={() => dispatch({ type: 'choose-promote', uid: null })}
+              >
+                Skip Promotion
+              </button>
+            ) : null}
+          </div>
+
+          {/* Contextual inline controls when player must pick or resolve */}
+          {!canActLocally ? (
+            <div className="eds-prompt-sub">
+              <span className="eds-muted">
+                {actorPlayer?.ai
+                  ? `${actorPlayer.name} (AI) is executing expedition orders…`
+                  : `Waiting for ${actorPlayer?.name ?? 'other player'}…`}
+              </span>
+            </div>
+          ) : (
+            <div className="eds-prompt-sub">
+              {/* Pending: Attribute Choice */}
+              {(topPending?.kind === 'any-attr' || topPending?.kind === 'lowest-attr') && (
+                <div className="eds-chip-row">
+                  {(topPending.kind === 'lowest-attr' ? topPending.options : ATTRIBUTES).map((attr) => (
+                    <button
+                      key={attr}
+                      type="button"
+                      className="eds-btn eds-btn-sm is-accent"
+                      style={{ borderColor: ATTR_META[attr].color }}
+                      onClick={() => dispatch({ type: 'choose-attr', attr })}
+                    >
+                      +1 {ATTR_META[attr].name} ({actorPlayer?.attributes[attr] ?? 0} →{' '}
+                      {Math.min(12, (actorPlayer?.attributes[attr] ?? 0) + 1)})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Pending: Promote Specialist */}
+              {topPending?.kind === 'promote' && actorPlayer && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">Click a glowing Junior Specialist below or pick here:</span>
+                  {actorPlayer.specialists
+                    .filter((s) => !s.senior)
+                    .map((s) => {
+                      const d = specialistById(s.defId);
+                      return (
+                        <button
+                          key={s.uid}
+                          type="button"
+                          className="eds-btn eds-btn-xs is-accent"
+                          onClick={() => dispatch({ type: 'choose-promote', uid: s.uid })}
+                        >
+                          ⭐ {d.juniorName} → {d.seniorName}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+
+              {/* Pending: Impact Board Hex */}
+              {topPending?.kind === 'impact' && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">
+                    Click any glowing hex on the <b>Impact Board</b> below to place your Impact marker.
+                  </span>
+                  {activeTab !== 'impact' ? (
+                    <button
+                      type="button"
+                      className="eds-go eds-btn-xs"
+                      onClick={() => setActiveTab('impact')}
+                    >
+                      Jump to Impact Board
+                    </button>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Pending: Reassign */}
+              {topPending?.kind === 'reassign' && actorPlayer && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">
+                    Reclaim up to {topPending.remaining} occupied Specialist disc(s):
+                  </span>
+                  {actorPlayer.specialists
+                    .filter((s) => s.occupied)
+                    .map((s) => {
+                      const d = specialistById(s.defId);
+                      return (
+                        <button
+                          key={s.uid}
+                          type="button"
+                          className="eds-btn eds-btn-xs is-accent"
+                          onClick={() => dispatch({ type: 'reassign-pick', uid: s.uid })}
+                        >
+                          Reclaim {s.senior ? d.seniorName : d.juniorName}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+
+              {/* Pending: Dive Token Resolution */}
+              {topPending?.kind === 'dive-resolve' && (() => {
+                const tok = diveTokenById(topPending.tokenId);
+                return (
+                  <div className="eds-dive-resolve">
+                    <img src={diveTokenArt(tok.id)} alt={tok.name} className="eds-dive-big" />
+                    <div>
+                      <strong>{tok.name}</strong>
+                      <p className="eds-muted">
+                        Choose +{tok.research} Research, trigger <b>{tok.effectLabel}</b>, or Store 1 on your mat.
+                      </p>
+                      <div className="eds-chip-row" style={{ marginTop: 6 }}>
+                        <button
+                          type="button"
+                          className="eds-go eds-btn-sm"
+                          onClick={() => dispatch({ type: 'resolve-dive', mode: 'research' })}
+                        >
+                          +{tok.research} Research
+                        </button>
+                        <button
+                          type="button"
+                          className="eds-btn eds-btn-sm is-accent"
+                          onClick={() => dispatch({ type: 'resolve-dive', mode: 'effect' })}
+                        >
+                          Use: {tok.effectLabel}
+                        </button>
+                        <button
+                          type="button"
+                          className="eds-btn eds-btn-sm"
+                          onClick={() => dispatch({ type: 'resolve-dive', mode: 'store' })}
+                        >
+                          Store for Later
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Pending: Discover Draw (Pick 2 depths) */}
+              {topPending?.kind === 'discover-draw' && (() => {
+                const depths = legalDiscoverDepths(game, topPending.minDepth, topPending.maxDepth);
+                return (
+                  <div className="eds-chip-row">
+                    <span className="eds-hint">
+                      Draw 2 Ocean Zones ({discoverPickDepths.length}/2 picked):
+                    </span>
+                    {depths.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className="eds-btn eds-btn-sm is-accent"
+                        onClick={() => {
+                          const next = [...discoverPickDepths, d];
+                          if (next.length === 2) {
+                            dispatch({ type: 'discover-draw', depths: [next[0]!, next[1]!] });
+                            setDiscoverPickDepths([]);
+                          } else {
+                            setDiscoverPickDepths(next);
+                          }
+                        }}
+                      >
+                        Draw Depth {d} ({game.zoneDecks[d].length} left)
+                      </button>
+                    ))}
+                    {discoverPickDepths.length > 0 ? (
+                      <button
+                        type="button"
+                        className="eds-btn eds-btn-xs"
+                        onClick={() => setDiscoverPickDepths([])}
+                      >
+                        Reset
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })()}
+
+              {/* Pending: Discover Place (Choose 1 of 2 drawn zones + click glowing Ocean slot) */}
+              {topPending?.kind === 'discover-place' && (
+                <div className="eds-discover-cards">
+                  {topPending.drawnIds.map((zid) => {
+                    const d = zoneById(zid);
+                    const cols = legalColsForDepth(game, d.depth);
+                    const isSel = selectedDiscoverZone === zid;
+                    return (
+                      <div
+                        key={zid}
+                        className={`eds-discover-card ${isSel ? 'is-on' : ''}`}
+                        onClick={() => setSelectedDiscoverZone(zid)}
+                      >
+                        <img src={zoneArt(zid)} alt={d.name} />
+                        <div className="eds-discover-card-info">
+                          <strong>
+                            {d.name} (D{d.depth})
+                          </strong>
+                          <small>
+                            Discovery: {d.discoveryBonus.map(rewardText).join(', ') || 'None'}
+                          </small>
+                          <div className="eds-chip-row">
+                            {cols.map((col) => (
+                              <button
+                                key={col}
+                                type="button"
+                                className="eds-btn eds-btn-xs is-accent"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  dispatch({ type: 'discover-place', zoneId: zid, col });
+                                }}
+                              >
+                                Place {'ABCDE'[col]}{d.depth}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Pending: Copy Specialist */}
+              {topPending?.kind === 'copy-specialist' && actorPlayer && (
+                <div className="eds-chip-row">
+                  {actorPlayer.specialists
+                    .filter((s) => {
+                      const d = specialistById(s.defId);
+                      const acts = s.senior ? d.seniorActions : d.juniorActions;
+                      return acts.length > 0 && !acts.some((a) => a.copySpecialist);
+                    })
+                    .map((s) => {
+                      const d = specialistById(s.defId);
+                      return (
+                        <button
+                          key={s.uid}
+                          type="button"
+                          className="eds-btn eds-btn-sm is-accent"
+                          onClick={() => dispatch({ type: 'choose-copy', uid: s.uid })}
+                        >
+                          Copy {s.senior ? d.seniorName : d.juniorName}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+
+              {/* Pending: Action Step controls (Vessel selector + Selected Zone site actions) */}
+              {topPending?.kind === 'action-step' && actorPlayer && (
+                <div className="eds-action-step-box">
+                  {activeTravelStep && actorPlayer.vessels.length > 0 ? (
+                    <div className="eds-chip-row">
+                      <span className="eds-muted">Travel Submersible:</span>
+                      {actorPlayer.vessels.map((v, i) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          className={`eds-btn eds-btn-xs ${selectedVesselId === v.id ? 'is-on' : ''}`}
+                          onClick={() => setSelectedVesselId(v.id)}
+                        >
+                          <img src={SUB_ART[actorPlayer.faction]} alt="" className="eds-tiny-sub" />
+                          Sub #{i + 1} ({zoneById(v.zoneId).name})
+                        </button>
+                      ))}
+                      <small className="eds-hint">→ Click any glowing Ocean Zone below</small>
+                    </div>
+                  ) : null}
+
+                  {selectedPlaced && selectedDef ? (
+                    <div className="eds-chip-row">
+                      <span className="eds-kicker">
+                        {selectedDef.name} (D{selectedDef.depth}):
+                      </span>
+                      {activeStepChoices.map((choice, stepIdx) => {
+                        const hasVesselHere = actorPlayer.vessels.some(
+                          (v) => v.zoneId === selectedPlaced.zoneId
+                        );
+                        const hasSameDepthVessel = actorPlayer.vessels.some(
+                          (v) =>
+                            game.zones.find((z) => z.zoneId === v.zoneId)?.depth ===
+                            selectedPlaced.depth
+                        );
+                        const btns: React.ReactNode[] = [];
+
+                        if (
+                          choice.options.includes('dive') &&
+                          hasVesselHere &&
+                          selectedPlaced.diveTokens.length > 0
+                        ) {
+                          btns.push(
+                            <button
+                              key={`dive-${stepIdx}`}
+                              type="button"
+                              className="eds-btn eds-btn-xs is-accent"
+                              onClick={() =>
+                                dispatch({
+                                  type: 'do-dive',
+                                  zoneId: selectedPlaced.zoneId,
+                                  stepIndex: stepIdx,
+                                })
+                              }
+                            >
+                              🤿 Dive ({selectedPlaced.diveTokens.length} left)
+                            </button>
+                          );
+                        }
+
+                        if (
+                          choice.options.includes('sonar') &&
+                          hasVesselHere &&
+                          actorPlayer.stagingDiscs >= 1
+                        ) {
+                          selectedDef.sonarTracks.forEach((tr, ti) => {
+                            const nextSp = tr.spaces.find((sp) => selectedPlaced.discs[sp.id] === undefined);
+                            if (!nextSp) return;
+                            const desc = nextSp.discover
+                              ? `Discover D${nextSp.discover[0]}–${nextSp.discover[1]}`
+                              : (nextSp.rewards ?? []).map(rewardText).join(', ');
+                            btns.push(
+                              <button
+                                key={`sonar-${stepIdx}-${tr.id}`}
+                                type="button"
+                                className="eds-btn eds-btn-xs is-accent"
+                                onClick={() =>
+                                  dispatch({
+                                    type: 'do-sonar',
+                                    zoneId: selectedPlaced.zoneId,
+                                    trackId: tr.id,
+                                    stepIndex: stepIdx,
+                                  })
+                                }
+                              >
+                                📡 Sonar T{ti + 1}: {desc}
+                              </button>
+                            );
+                          });
+                        }
+
+                        if (
+                          choice.options.includes('conserve') &&
+                          (hasVesselHere || (choice.anySameDepth && hasSameDepthVessel)) &&
+                          actorPlayer.stagingDiscs >= 1
+                        ) {
+                          selectedDef.conserveSites.forEach((site, ci) => {
+                            if (selectedPlaced.discs[site.id] !== undefined) return;
+                            const cost = Math.max(0, site.cost - (choice.discount ?? 0));
+                            const canPay = actorPlayer.research >= cost;
+                            const rw =
+                              site.rewards.map(rewardText).join(', ') ||
+                              (site.discover ? `Discover D${site.discover[0]}–${site.discover[1]}` : 'Link');
+                            btns.push(
+                              <button
+                                key={`cons-${stepIdx}-${site.id}`}
+                                type="button"
+                                className="eds-btn eds-btn-xs is-accent"
+                                disabled={!canPay}
+                                onClick={() =>
+                                  dispatch({
+                                    type: 'do-conserve',
+                                    zoneId: selectedPlaced.zoneId,
+                                    siteId: site.id,
+                                    stepIndex: stepIdx,
+                                  })
+                                }
+                              >
+                                🐢 Conserve #{ci + 1} ({cost}🧬): {rw}
+                              </button>
+                            );
+                          });
+                        }
+
+                        if (
+                          choice.options.includes('journal') &&
+                          hasVesselHere &&
+                          actorPlayer.stagingDiscs >= 1
+                        ) {
+                          selectedDef.journalSites.forEach((site) => {
+                            if (selectedPlaced.discs[site.id] !== undefined) return;
+                            game.journalDisplay.forEach((jId) => {
+                              const jDef = journalById(jId);
+                              if (!jDef.fields.includes(site.field)) return;
+                              const canPay = actorPlayer.research >= jDef.cost;
+                              btns.push(
+                                <button
+                                  key={`j-${stepIdx}-${site.id}-${jId}`}
+                                  type="button"
+                                  className="eds-btn eds-btn-xs is-accent"
+                                  disabled={!canPay}
+                                  onClick={() =>
+                                    dispatch({
+                                      type: 'do-journal',
+                                      zoneId: selectedPlaced.zoneId,
+                                      siteId: site.id,
+                                      journalId: jId,
+                                      stepIndex: stepIdx,
+                                    })
+                                  }
+                                >
+                                  📓 Publish &ldquo;{jDef.title.slice(0, 22)}&rdquo; ({jDef.cost}🧬)
+                                </button>
+                              );
+                            });
+                          });
+                        }
+                        return btns;
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Idle Recruitment hint */}
+              {!topPending && game.phase === 'recruit' && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">
+                    Recruit any glowing Specialist in the <b>Specialist Tray</b> (up to Tier{' '}
+                    {attributeLevel(actorPlayer?.attributes.reputation ?? 0)}).
+                  </span>
+                  {activeTab !== 'tray' ? (
+                    <button
+                      type="button"
+                      className="eds-go eds-btn-xs"
+                      onClick={() => setActiveTab('tray')}
+                    >
+                      Open Specialist Tray
+                    </button>
+                  ) : null}
+                </div>
+              )}
+
+              {/* Idle Activation hint */}
+              {!topPending && game.phase === 'activation' && !game.turnActivated && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">
+                    Spend 1 Staging Disc on a ready Specialist in <b>My Institute</b> or a Journal slot, spend a Dive Token, or Pass.
+                  </span>
+                  {activeTab !== 'institute' ? (
+                    <button
+                      type="button"
+                      className="eds-btn eds-btn-xs is-accent"
+                      onClick={() => setActiveTab('institute')}
+                    >
+                      View My Crew
+                    </button>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {/* ===== MAIN FULL-WIDTH BOARD-FIRST PLAYFIELD ===== */}
       <div className="eds-play">
         {game.phase === 'game-over' ? (
           <EndGameScoreboard
@@ -860,1005 +1817,9 @@ export const EndeavorDeepSeaApp: React.FC<{
             }}
           />
         ) : (
-          <div className="eds-layout">
-            {/* ===== MAIN LEFT COLUMN: OCEAN + COMMAND DOCK + SUB-BOARDS ===== */}
-            <div className="eds-main">
-              {/* Modular 5x5 Ocean Grid */}
-              <section className="eds-ocean-panel">
-                <div className="eds-ocean-head">
-                  <div className="eds-ocean-title">
-                    <Compass size={15} />
-                    <strong>Modular Ocean Map</strong>
-                    <small>
-                      {game.zones.length} Zones Discovered · Click any zone to inspect sites or travel
-                    </small>
-                  </div>
-                  <div className="eds-depth-decks">
-                    {([1, 2, 3, 4, 5] as const).map((d) => (
-                      <span key={d} className="eds-deck-chip" title={DEPTH_NAMES[d]}>
-                        D{d}: <b>{game.zoneDecks[d].length}</b>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="eds-ocean-grid">
-                  {/* Column Headers A-E */}
-                  <div className="eds-grid-corner" />
-                  {Array.from({ length: scenario.columns }, (_, col) => (
-                    <div key={col} className="eds-col-head">
-                      Col {'ABCDE'[col]}
-                    </div>
-                  ))}
-
-                  {/* Depth Rows 1..5 (render all placed depths + 1 row deeper for discovery) */}
-                  {([1, 2, 3, 4, 5] as const)
-                    .filter((d) => {
-                      const maxPlaced = Math.max(...game.zones.map((z) => z.depth), 2);
-                      return d <= Math.min(5, maxPlaced + 1);
-                    })
-                    .map((depth) => (
-                      <React.Fragment key={depth}>
-                        <div className={`eds-depth-label d-${depth}`}>
-                          <b>D{depth}</b>
-                          <small>{DEPTH_NAMES[depth].split(' ')[0]}</small>
-                        </div>
-                        {Array.from({ length: scenario.columns }, (_, col) => {
-                          const placed = game.zones.find((z) => z.depth === depth && z.col === col);
-                          if (placed) {
-                            const isTravelTarget = Boolean(
-                              activeTravelStep && reachableZoneIds.has(placed.zoneId)
-                            );
-                            const isLaunchTarget = Boolean(
-                              canActLocally && topPending?.kind === 'pick-launch' && placed.depth === 1
-                            );
-                            return (
-                              <OceanZoneTile
-                                key={`${col}-${depth}`}
-                                state={game}
-                                placed={placed}
-                                selected={selectedZoneId === placed.zoneId}
-                                highlightTravel={isTravelTarget}
-                                highlightLaunch={isLaunchTarget}
-                                onSelect={() => {
-                                  if (isLaunchTarget) {
-                                    dispatch({ type: 'choose-launch', zoneId: placed.zoneId });
-                                    return;
-                                  }
-                                  if (isTravelTarget && selectedVesselId && activeTravelStep) {
-                                    dispatch({
-                                      type: 'do-travel',
-                                      vesselId: selectedVesselId,
-                                      targetZoneId: placed.zoneId,
-                                      stepIndex: activeTravelStep.stepIndex,
-                                    });
-                                    setSelectedZoneId(placed.zoneId);
-                                    return;
-                                  }
-                                  setSelectedZoneId(placed.zoneId);
-                                }}
-                                onZoom={setZoomSpec}
-                              />
-                            );
-                          }
-
-                          // Empty slot — check if legal placement during discover-place
-                          const canPlaceSelectedDiscover = Boolean(
-                            canActLocally &&
-                              topPending?.kind === 'discover-place' &&
-                              selectedDiscoverZone &&
-                              zoneById(selectedDiscoverZone).depth === depth &&
-                              legalColsForDepth(game, depth).includes(col)
-                          );
-                          const canDiscoverHere = legalColsForDepth(game, depth).includes(col);
-
-                          return (
-                            <button
-                              key={`${col}-${depth}`}
-                              type="button"
-                              className={`eds-zone-empty ${canPlaceSelectedDiscover ? 'is-placeable' : ''} ${canDiscoverHere ? 'is-open' : ''}`}
-                              disabled={!canPlaceSelectedDiscover}
-                              onClick={() => {
-                                if (canPlaceSelectedDiscover && selectedDiscoverZone) {
-                                  dispatch({
-                                    type: 'discover-place',
-                                    zoneId: selectedDiscoverZone,
-                                    col,
-                                  });
-                                }
-                              }}
-                            >
-                              {canPlaceSelectedDiscover ? (
-                                <span>Place Here ({'ABCDE'[col]}{depth})</span>
-                              ) : (
-                                <small>{'ABCDE'[col]}{depth}</small>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </React.Fragment>
-                    ))}
-                </div>
-              </section>
-
-              {/* ===== CONTEXTUAL COMMAND & ACTION DOCK ===== */}
-              <section className="eds-dock">
-                <div className="eds-dock-head">
-                  <strong>{promptSummary(game)}</strong>
-                  {note ? <span className="eds-err">{note}</span> : null}
-                </div>
-
-                {!canActLocally ? (
-                  <p className="eds-muted">
-                    {actorPlayer?.ai
-                      ? `${actorPlayer.name} (AI) is executing its expedition orders…`
-                      : `Waiting for ${actorPlayer?.name ?? 'other player'}…`}
-                  </p>
-                ) : (
-                  <div className="eds-dock-body">
-                    {/* Pending: Attribute Choice */}
-                    {(topPending?.kind === 'any-attr' || topPending?.kind === 'lowest-attr') && (
-                      <div className="eds-chip-row">
-                        {(topPending.kind === 'lowest-attr' ? topPending.options : ATTRIBUTES).map((attr) => (
-                          <button
-                            key={attr}
-                            type="button"
-                            className="eds-btn is-accent"
-                            style={{ borderColor: ATTR_META[attr].color }}
-                            onClick={() => dispatch({ type: 'choose-attr', attr })}
-                          >
-                            +1 {ATTR_META[attr].name} ({actorPlayer?.attributes[attr] ?? 0} →{' '}
-                            {Math.min(12, (actorPlayer?.attributes[attr] ?? 0) + 1)})
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Pending: Promote Specialist */}
-                    {topPending?.kind === 'promote' && actorPlayer && (
-                      <div className="eds-chip-row">
-                        {actorPlayer.specialists
-                          .filter((s) => !s.senior)
-                          .map((s) => {
-                            const d = specialistById(s.defId);
-                            return (
-                              <button
-                                key={s.uid}
-                                type="button"
-                                className="eds-btn is-accent"
-                                onClick={() => dispatch({ type: 'choose-promote', uid: s.uid })}
-                              >
-                                Promote {d.juniorName} → {d.seniorName}
-                              </button>
-                            );
-                          })}
-                        <button
-                          type="button"
-                          className="eds-btn"
-                          onClick={() => dispatch({ type: 'choose-promote', uid: null })}
-                        >
-                          Skip Promotion
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Pending: Impact Board Hex */}
-                    {topPending?.kind === 'impact' && (
-                      <p className="eds-hint">
-                        Click any glowing hex on the <b>Impact Board</b> tab below to place your Impact marker!
-                      </p>
-                    )}
-
-                    {/* Pending: Reassign */}
-                    {topPending?.kind === 'reassign' && actorPlayer && (
-                      <div className="eds-chip-row">
-                        <span className="eds-hint">
-                          Pick {topPending.remaining} occupied Specialist(s) to reclaim their discs:
-                        </span>
-                        {actorPlayer.specialists
-                          .filter((s) => s.occupied)
-                          .map((s) => {
-                            const d = specialistById(s.defId);
-                            return (
-                              <button
-                                key={s.uid}
-                                type="button"
-                                className="eds-btn is-accent"
-                                onClick={() => dispatch({ type: 'reassign-pick', uid: s.uid })}
-                              >
-                                Reclaim {s.senior ? d.seniorName : d.juniorName}
-                              </button>
-                            );
-                          })}
-                        <button
-                          type="button"
-                          className="eds-btn"
-                          onClick={() => dispatch({ type: 'reassign-done' })}
-                        >
-                          Done
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Pending: Dive Token Resolution */}
-                    {topPending?.kind === 'dive-resolve' && (() => {
-                      const tok = diveTokenById(topPending.tokenId);
-                      return (
-                        <div className="eds-dive-resolve">
-                          <img src={diveTokenArt(tok.id)} alt={tok.name} className="eds-dive-big" />
-                          <div>
-                            <strong>{tok.name}</strong>
-                            <p className="eds-muted">
-                              Gain +{tok.research} Research, trigger <b>{tok.effectLabel}</b>, or Store on your mat.
-                            </p>
-                            <div className="eds-chip-row">
-                              <button
-                                type="button"
-                                className="eds-btn is-accent"
-                                onClick={() => dispatch({ type: 'resolve-dive', mode: 'research' })}
-                              >
-                                +{tok.research} Research
-                              </button>
-                              <button
-                                type="button"
-                                className="eds-btn is-accent"
-                                onClick={() => dispatch({ type: 'resolve-dive', mode: 'effect' })}
-                              >
-                                Use Effect: {tok.effectLabel}
-                              </button>
-                              <button
-                                type="button"
-                                className="eds-btn"
-                                onClick={() => dispatch({ type: 'resolve-dive', mode: 'store' })}
-                              >
-                                Store for Later
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Pending: Discover Draw (Pick 2 depths) */}
-                    {topPending?.kind === 'discover-draw' && (() => {
-                      const depths = legalDiscoverDepths(game, topPending.minDepth, topPending.maxDepth);
-                      return (
-                        <div className="eds-discover-box">
-                          <span>
-                            Choose 2 depths to draw from ({discoverPickDepths.length}/2 picked):
-                          </span>
-                          <div className="eds-chip-row">
-                            {depths.map((d) => (
-                              <button
-                                key={d}
-                                type="button"
-                                className="eds-btn is-accent"
-                                onClick={() => {
-                                  const next = [...discoverPickDepths, d];
-                                  if (next.length === 2) {
-                                    dispatch({ type: 'discover-draw', depths: [next[0]!, next[1]!] });
-                                    setDiscoverPickDepths([]);
-                                  } else {
-                                    setDiscoverPickDepths(next);
-                                  }
-                                }}
-                              >
-                                Draw Depth {d} ({game.zoneDecks[d].length} left)
-                              </button>
-                            ))}
-                            {discoverPickDepths.length > 0 ? (
-                              <button
-                                type="button"
-                                className="eds-btn eds-btn-sm"
-                                onClick={() => setDiscoverPickDepths([])}
-                              >
-                                Reset
-                              </button>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Pending: Discover Place (Choose 1 of 2 drawn zones + column) */}
-                    {topPending?.kind === 'discover-place' && (
-                      <div className="eds-discover-place">
-                        <div className="eds-discover-cards">
-                          {topPending.drawnIds.map((zid) => {
-                            const d = zoneById(zid);
-                            const cols = legalColsForDepth(game, d.depth);
-                            const isSel = selectedDiscoverZone === zid;
-                            return (
-                              <div
-                                key={zid}
-                                className={`eds-discover-card ${isSel ? 'is-on' : ''}`}
-                                onClick={() => setSelectedDiscoverZone(zid)}
-                              >
-                                <img src={zoneArt(zid)} alt={d.name} />
-                                <div className="eds-discover-card-info">
-                                  <strong>
-                                    {d.name} (Depth {d.depth})
-                                  </strong>
-                                  <small>
-                                    Discovery: {d.discoveryBonus.map(rewardText).join(', ') || 'None'}
-                                  </small>
-                                  <div className="eds-chip-row">
-                                    {cols.map((col) => (
-                                      <button
-                                        key={col}
-                                        type="button"
-                                        className="eds-btn eds-btn-xs is-accent"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          dispatch({ type: 'discover-place', zoneId: zid, col });
-                                        }}
-                                      >
-                                        Place at {'ABCDE'[col]}{d.depth}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Pending: Copy Specialist (Robotics Engineer) */}
-                    {topPending?.kind === 'copy-specialist' && actorPlayer && (
-                      <div className="eds-chip-row">
-                        {actorPlayer.specialists
-                          .filter((s) => {
-                            const d = specialistById(s.defId);
-                            const acts = s.senior ? d.seniorActions : d.juniorActions;
-                            return acts.length > 0 && !acts.some((a) => a.copySpecialist);
-                          })
-                          .map((s) => {
-                            const d = specialistById(s.defId);
-                            return (
-                              <button
-                                key={s.uid}
-                                type="button"
-                                className="eds-btn is-accent"
-                                onClick={() => dispatch({ type: 'choose-copy', uid: s.uid })}
-                              >
-                                Copy {s.senior ? d.seniorName : d.juniorName}
-                              </button>
-                            );
-                          })}
-                      </div>
-                    )}
-
-                    {/* Pending: Action Step (Travel / Sonar / Dive / Conserve / Journal) */}
-                    {topPending?.kind === 'action-step' && actorPlayer && (
-                      <div className="eds-action-step-box">
-                        <div className="eds-step-header">
-                          <span>
-                            Remaining actions from <b>{topPending.sourceLabel}</b>:
-                          </span>
-                          {topPending.remaining.map((c, idx) => (
-                            <span key={idx} className="eds-step-pill">
-                              {c.options.map((o) => o.toUpperCase()).join(' / ')}
-                            </span>
-                          ))}
-                          <button
-                            type="button"
-                            className="eds-btn eds-btn-xs"
-                            onClick={() => dispatch({ type: 'skip-action-step' })}
-                          >
-                            Done / Skip Remaining
-                          </button>
-                        </div>
-
-                        {/* Vessel selector for Travel */}
-                        {activeTravelStep && actorPlayer.vessels.length > 0 && (
-                          <div className="eds-chip-row">
-                            <span className="eds-muted">Travel Vessel:</span>
-                            {actorPlayer.vessels.map((v, i) => (
-                              <button
-                                key={v.id}
-                                type="button"
-                                className={`eds-btn eds-btn-xs ${selectedVesselId === v.id ? 'is-on' : ''}`}
-                                onClick={() => setSelectedVesselId(v.id)}
-                              >
-                                <img src={SUB_ART[actorPlayer.faction]} alt="" className="eds-tiny-sub" />
-                                Sub #{i + 1} ({zoneById(v.zoneId).name})
-                              </button>
-                            ))}
-                            <small className="eds-muted">→ Click any highlighted Ocean Zone above</small>
-                          </div>
-                        )}
-
-                        {/* Site actions for currently selected Ocean Zone */}
-                        {selectedPlaced && selectedDef && (
-                          <div className="eds-zone-actions-bar">
-                            <span className="eds-kicker">
-                              Actions in {selectedDef.name} (Depth {selectedDef.depth}):
-                            </span>
-                            <div className="eds-chip-row">
-                              {activeStepChoices.map((choice, stepIdx) => {
-                                const hasVesselHere = actorPlayer.vessels.some(
-                                  (v) => v.zoneId === selectedPlaced.zoneId
-                                );
-                                const hasSameDepthVessel = actorPlayer.vessels.some(
-                                  (v) =>
-                                    game.zones.find((z) => z.zoneId === v.zoneId)?.depth ===
-                                    selectedPlaced.depth
-                                );
-                                const btns: React.ReactNode[] = [];
-
-                                if (choice.options.includes('dive') && hasVesselHere && selectedPlaced.diveTokens.length > 0) {
-                                  btns.push(
-                                    <button
-                                      key={`dive-${stepIdx}`}
-                                      type="button"
-                                      className="eds-btn eds-btn-sm is-accent"
-                                      onClick={() =>
-                                        dispatch({
-                                          type: 'do-dive',
-                                          zoneId: selectedPlaced.zoneId,
-                                          stepIndex: stepIdx,
-                                        })
-                                      }
-                                    >
-                                      🤿 Dive ({selectedPlaced.diveTokens.length} left)
-                                    </button>
-                                  );
-                                }
-
-                                if (choice.options.includes('sonar') && hasVesselHere && actorPlayer.stagingDiscs >= 1) {
-                                  selectedDef.sonarTracks.forEach((tr, ti) => {
-                                    const nextSp = tr.spaces.find((sp) => selectedPlaced.discs[sp.id] === undefined);
-                                    if (!nextSp) return;
-                                    const desc = nextSp.discover
-                                      ? `Discover D${nextSp.discover[0]}–${nextSp.discover[1]}`
-                                      : (nextSp.rewards ?? []).map(rewardText).join(', ');
-                                    btns.push(
-                                      <button
-                                        key={`sonar-${stepIdx}-${tr.id}`}
-                                        type="button"
-                                        className="eds-btn eds-btn-sm is-accent"
-                                        onClick={() =>
-                                          dispatch({
-                                            type: 'do-sonar',
-                                            zoneId: selectedPlaced.zoneId,
-                                            trackId: tr.id,
-                                            stepIndex: stepIdx,
-                                          })
-                                        }
-                                      >
-                                        📡 Sonar Track {ti + 1}: {desc}
-                                      </button>
-                                    );
-                                  });
-                                }
-
-                                if (
-                                  choice.options.includes('conserve') &&
-                                  (hasVesselHere || (choice.anySameDepth && hasSameDepthVessel)) &&
-                                  actorPlayer.stagingDiscs >= 1
-                                ) {
-                                  selectedDef.conserveSites.forEach((site, ci) => {
-                                    if (selectedPlaced.discs[site.id] !== undefined) return;
-                                    const cost = Math.max(0, site.cost - (choice.discount ?? 0));
-                                    const canPay = actorPlayer.research >= cost;
-                                    const rw =
-                                      site.rewards.map(rewardText).join(', ') ||
-                                      (site.discover ? `Discover D${site.discover[0]}–${site.discover[1]}` : 'Link');
-                                    btns.push(
-                                      <button
-                                        key={`cons-${stepIdx}-${site.id}`}
-                                        type="button"
-                                        className="eds-btn eds-btn-sm is-accent"
-                                        disabled={!canPay}
-                                        onClick={() =>
-                                          dispatch({
-                                            type: 'do-conserve',
-                                            zoneId: selectedPlaced.zoneId,
-                                            siteId: site.id,
-                                            stepIndex: stepIdx,
-                                          })
-                                        }
-                                      >
-                                        🐢 Conserve #{ci + 1} (Cost {cost} Res): {rw}
-                                      </button>
-                                    );
-                                  });
-                                }
-
-                                if (choice.options.includes('journal') && hasVesselHere && actorPlayer.stagingDiscs >= 1) {
-                                  selectedDef.journalSites.forEach((site) => {
-                                    if (selectedPlaced.discs[site.id] !== undefined) return;
-                                    game.journalDisplay.forEach((jId) => {
-                                      const jDef = journalById(jId);
-                                      if (!jDef.fields.includes(site.field)) return;
-                                      const canPay = actorPlayer.research >= jDef.cost;
-                                      btns.push(
-                                        <button
-                                          key={`j-${stepIdx}-${site.id}-${jId}`}
-                                          type="button"
-                                          className="eds-btn eds-btn-sm is-accent"
-                                          disabled={!canPay}
-                                          onClick={() =>
-                                            dispatch({
-                                              type: 'do-journal',
-                                              zoneId: selectedPlaced.zoneId,
-                                              siteId: site.id,
-                                              journalId: jId,
-                                              stepIndex: stepIdx,
-                                            })
-                                          }
-                                        >
-                                          📓 Publish &ldquo;{jDef.title.slice(0, 24)}…&rdquo; ({jDef.cost} Res)
-                                        </button>
-                                      );
-                                    });
-                                  });
-                                }
-                                return btns;
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Main Phase Controls when no pending prompt */}
-                    {!topPending && game.phase === 'recruit' && (
-                      <p className="eds-hint">
-                        Select any glowing Specialist in the <b>Specialist Tray</b> below (up to Tier{' '}
-                        {attributeLevel(actorPlayer?.attributes.reputation ?? 0)}).
-                      </p>
-                    )}
-
-                    {!topPending && game.phase === 'activation' && actorPlayer && (
-                      <div className="eds-chip-row">
-                        {!game.turnActivated ? (
-                          <span className="eds-hint">
-                            Click any ready Specialist in <b>My Institute</b> (costs 1 disc), use a stored Dive Token, or Pass:
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="eds-go eds-btn-sm"
-                            onClick={() => dispatch({ type: 'end-turn' })}
-                          >
-                            End Turn
-                          </button>
-                        )}
-                        {actorPlayer.storedDiveToken ? (
-                          <>
-                            <button
-                              type="button"
-                              className="eds-btn eds-btn-sm"
-                              onClick={() => dispatch({ type: 'use-stored-dive', mode: 'research' })}
-                            >
-                              Spend Dive Token (+{diveTokenById(actorPlayer.storedDiveToken).research} Res)
-                            </button>
-                            <button
-                              type="button"
-                              className="eds-btn eds-btn-sm"
-                              onClick={() => dispatch({ type: 'use-stored-dive', mode: 'effect' })}
-                            >
-                              Trigger Dive ({diveTokenById(actorPlayer.storedDiveToken).effectLabel})
-                            </button>
-                          </>
-                        ) : null}
-                        {!game.turnActivated ? (
-                          <button
-                            type="button"
-                            className="eds-btn eds-btn-sm"
-                            onClick={() => dispatch({ type: 'pass' })}
-                          >
-                            <Shield size={13} /> Pass Round {game.round}
-                          </button>
-                        ) : null}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {/* ===== LOWER WORKSPACE TABS (INSTITUTE / SPECIALIST TRAY / JOURNALS / IMPACT BOARD) ===== */}
-              <section className="eds-subpanel">
-                <div className="eds-subtabs">
-                  <button
-                    type="button"
-                    className={activeTab === 'institute' ? 'eds-tab is-on' : 'eds-tab'}
-                    onClick={() => setActiveTab('institute')}
-                  >
-                    <Sparkles size={14} /> My Institute ({viewerPlayer.name})
-                  </button>
-                  <button
-                    type="button"
-                    className={activeTab === 'tray' ? 'eds-tab is-on' : 'eds-tab'}
-                    onClick={() => setActiveTab('tray')}
-                  >
-                    <Layers size={14} /> Specialist Tray
-                    {game.phase === 'recruit' && !topPending && canActLocally ? ' ●' : ''}
-                  </button>
-                  <button
-                    type="button"
-                    className={activeTab === 'journals' ? 'eds-tab is-on' : 'eds-tab'}
-                    onClick={() => setActiveTab('journals')}
-                  >
-                    <BookOpen size={14} /> Journals ({game.journalDisplay.length} open)
-                  </button>
-                  <button
-                    type="button"
-                    className={activeTab === 'impact' ? 'eds-tab is-on' : 'eds-tab'}
-                    onClick={() => setActiveTab('impact')}
-                  >
-                    <Trophy size={14} /> Impact Board &amp; Goals
-                    {topPending?.kind === 'impact' && canActLocally ? ' ●' : ''}
-                  </button>
-                </div>
-
-                {/* TAB 1: MY INSTITUTE (Tracks, Resources, Specialists, Owned Journals) */}
-                {activeTab === 'institute' && (
-                  <div className="eds-institute">
-                    <div className="eds-tracks-grid">
-                      {ATTRIBUTES.map((attr) => {
-                        const val = viewerPlayer.attributes[attr];
-                        const lvl = attributeLevel(val);
-                        const vp = attributeVp(val);
-                        return (
-                          <div
-                            key={attr}
-                            className="eds-track-card"
-                            style={{ '--tc': ATTR_META[attr].color } as React.CSSProperties}
-                          >
-                            <div className="eds-track-head">
-                              <strong>{ATTR_META[attr].name}</strong>
-                              <span>
-                                Lvl <b>{lvl}</b> · {vp} VP
-                              </span>
-                            </div>
-                            <div className="eds-track-pips">
-                              {Array.from({ length: 13 }, (_, idx) => (
-                                <span
-                                  key={idx}
-                                  className={[
-                                    'eds-tpip',
-                                    idx <= val ? 'is-on' : '',
-                                    idx === val ? 'is-cur' : '',
-                                    idx === 10 ? 'is-imp' : '',
-                                    attr === 'ingenuity' && (idx === 2 || idx === 7) ? 'is-sub' : '',
-                                  ].join(' ')}
-                                  title={`Space ${idx}`}
-                                >
-                                  {idx === 10 ? '★' : attr === 'ingenuity' && (idx === 2 || idx === 7) ? '⚓' : idx}
-                                </span>
-                              ))}
-                            </div>
-                            <small>{ATTR_META[attr].effect}</small>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="eds-res-bar">
-                      <div className="eds-res-pill">
-                        <span>Staging Discs</span>
-                        <div className="eds-disc-row">
-                          <img src={DISC_ART[viewerPlayer.faction]} alt="" className="eds-tiny-tok" />
-                          <b>{viewerPlayer.stagingDiscs}</b>
-                        </div>
-                      </div>
-                      <div className="eds-res-pill">
-                        <span>Research Track (max 12)</span>
-                        <b>🧬 {viewerPlayer.research} / 12</b>
-                      </div>
-                      <div className="eds-res-pill">
-                        <span>Vessels Active</span>
-                        <b>
-                          <img src={SUB_ART[viewerPlayer.faction]} alt="" className="eds-tiny-sub" />{' '}
-                          {viewerPlayer.vessels.length} / 3
-                        </b>
-                      </div>
-                      <div className="eds-res-pill">
-                        <span>Stored Dive Token</span>
-                        {viewerPlayer.storedDiveToken ? (
-                          <div className="eds-stored-dive">
-                            <img
-                              src={diveTokenArt(viewerPlayer.storedDiveToken)}
-                              alt=""
-                              className="eds-stored-img"
-                            />
-                            <small>{diveTokenById(viewerPlayer.storedDiveToken).name}</small>
-                          </div>
-                        ) : (
-                          <small className="eds-muted">Empty</small>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        className="eds-btn eds-btn-sm"
-                        onClick={() =>
-                          setZoomSpec({
-                            title: `${FACTION_META[viewerPlayer.faction].name} Player Mat`,
-                            subtitle: 'Official attribute tracks, scoring brackets, and vessel unlocks',
-                            image: PLAYER_BOARD_ART[viewerPlayer.faction],
-                          })
-                        }
-                      >
-                        <ZoomIn size={13} /> Mat Art
-                      </button>
-                    </div>
-
-                    <div className="eds-spec-section">
-                      <span className="eds-kicker">
-                        Your Specialists ({viewerPlayer.specialists.length}) — Click a ready Specialist to activate
-                      </span>
-                      <div className="eds-spec-row">
-                        {viewerPlayer.specialists.map((sp) => {
-                          const canActivate = Boolean(
-                            canActLocally &&
-                              actor === viewerPlayer.id &&
-                              game.phase === 'activation' &&
-                              !topPending &&
-                              !game.turnActivated &&
-                              !sp.occupied &&
-                              viewerPlayer.stagingDiscs >= 1
-                          );
-                          const canPromote = Boolean(
-                            canActLocally &&
-                              actor === viewerPlayer.id &&
-                              topPending?.kind === 'promote' &&
-                              !sp.senior
-                          );
-                          const canReassign = Boolean(
-                            canActLocally &&
-                              actor === viewerPlayer.id &&
-                              topPending?.kind === 'reassign' &&
-                              sp.occupied
-                          );
-                          return (
-                            <SpecialistCardTile
-                              key={sp.uid}
-                              defId={sp.defId}
-                              senior={sp.senior}
-                              occupied={sp.occupied}
-                              faction={viewerPlayer.faction}
-                              selectable={canActivate || canPromote || canReassign}
-                              highlightLabel={
-                                canPromote
-                                  ? 'Promote'
-                                  : canReassign
-                                    ? 'Reclaim'
-                                    : canActivate
-                                      ? 'Activate'
-                                      : undefined
-                              }
-                              onClick={() => {
-                                if (canPromote) dispatch({ type: 'choose-promote', uid: sp.uid });
-                                else if (canReassign) dispatch({ type: 'reassign-pick', uid: sp.uid });
-                                else if (canActivate) dispatch({ type: 'activate-specialist', uid: sp.uid });
-                              }}
-                              onZoom={setZoomSpec}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {viewerPlayer.journals.length > 0 ? (
-                      <div className="eds-spec-section">
-                        <span className="eds-kicker">Published Journals ({viewerPlayer.journals.length})</span>
-                        <div className="eds-journal-row">
-                          {viewerPlayer.journals.map((j) => {
-                            const canSlot = Boolean(
-                              canActLocally &&
-                                actor === viewerPlayer.id &&
-                                game.phase === 'activation' &&
-                                !topPending &&
-                                !game.turnActivated &&
-                                viewerPlayer.stagingDiscs >= 1
-                            );
-                            return (
-                              <JournalCardTile
-                                key={j.defId}
-                                journalId={j.defId}
-                                usedSlots={j.usedSlots}
-                                faction={viewerPlayer.faction}
-                                onSlotClick={
-                                  canSlot
-                                    ? (slotIndex) =>
-                                        dispatch({
-                                          type: 'activate-journal',
-                                          journalId: j.defId,
-                                          slotIndex,
-                                        })
-                                    : undefined
-                                }
-                                onZoom={setZoomSpec}
-                              />
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-
-                {/* TAB 2: SPECIALIST TRAY (Tiers 1–5) */}
-                {activeTab === 'tray' && (() => {
-                  const legalIds =
-                    canActLocally && game.phase === 'recruit' && !topPending && actor != null
-                      ? new Set(availableSpecialistsForPlayer(game, actor))
-                      : new Set<string>();
-                  return (
-                    <div className="eds-tray">
-                      {([1, 2, 3, 4] as const).map((tier) => (
-                        <div key={tier} className="eds-tray-col">
-                          <span className="eds-kicker">Tier {tier}</span>
-                          {SPECIALISTS.filter((s) => s.tier === tier).map((sp) => {
-                            const left = game.specialistSupply[sp.id] ?? 0;
-                            const pickable = legalIds.has(sp.id);
-                            return (
-                              <SpecialistCardTile
-                                key={sp.id}
-                                defId={sp.id}
-                                supplyCount={left}
-                                selectable={pickable}
-                                highlightLabel={pickable ? 'Recruit' : undefined}
-                                onClick={() => pickable && dispatch({ type: 'recruit', defId: sp.id })}
-                                onZoom={setZoomSpec}
-                              />
-                            );
-                          })}
-                        </div>
-                      ))}
-                      <div className="eds-tray-col">
-                        <span className="eds-kicker">Tier 5 (Unique)</span>
-                        {game.tier5Pockets.map((pocket, pi) => {
-                          const topId = pocket[0];
-                          if (!topId) {
-                            return (
-                              <div key={pi} className="eds-empty-slot">
-                                Empty
-                              </div>
-                            );
-                          }
-                          const pickable = legalIds.has(topId);
-                          return (
-                            <SpecialistCardTile
-                              key={`${pi}-${topId}`}
-                              defId={topId}
-                              supplyCount={pocket.length}
-                              selectable={pickable}
-                              highlightLabel={pickable ? 'Recruit' : undefined}
-                              onClick={() => pickable && dispatch({ type: 'recruit', defId: topId })}
-                              onZoom={setZoomSpec}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* TAB 3: JOURNAL DISPLAY */}
-                {activeTab === 'journals' && (
-                  <div className="eds-journals-tab">
-                    <div className="eds-ocean-head">
-                      <span className="eds-kicker">
-                        Available Journals ({game.journalDeck.length} left in deck)
-                      </span>
-                      <small className="eds-muted">
-                        Match a Field symbol on an unoccupied Journal site in a zone with your Vessel.
-                      </small>
-                    </div>
-                    <div className="eds-journal-row">
-                      {game.journalDisplay.map((jId) => (
-                        <JournalCardTile key={jId} journalId={jId} onZoom={setZoomSpec} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 4: IMPACT BOARD & MISSION GOALS */}
-                {activeTab === 'impact' && (
-                  <div className="eds-impact-tab">
-                    <ImpactBoardView
-                      state={game}
-                      canPick={Boolean(canActLocally && topPending?.kind === 'impact')}
-                      legalHexIds={availableImpactHexes(game)}
-                      onPickHex={(hexId) => dispatch({ type: 'choose-impact', hexId })}
-                      onZoomMission={() =>
-                        setZoomSpec(referenceGalleryZoom(game.scenarioId, viewerPlayer.faction))
-                      }
-                    />
-
-                    <div className="eds-goals-grid">
-                      {scenario.goals.map((g) => (
-                        <div key={g.id} className="eds-goal-card">
-                          <strong>{g.title}</strong>
-                          <small>{g.description}</small>
-                          <div className="eds-goal-bars">
-                            {game.players.map((p) => (
-                              <span
-                                key={p.id}
-                                style={{ borderColor: FACTION_META[p.faction].color }}
-                              >
-                                {p.name}: <b>{goalMetricForPlayer(game, p.id, g.metric)}</b>
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {liveCoop ? (
-                      <div className="eds-coop-panel">
-                        <h4>
-                          Co-op / Solo Mission Progress ({liveCoop.achieved}/{liveCoop.needed} Goals Met)
-                        </h4>
-                        <div className="eds-coop-list">
-                          {liveCoop.details.map((d, i) => (
-                            <div key={i} className={`eds-coop-row ${d.met ? 'is-met' : ''}`}>
-                              <span>
-                                {d.met ? '✓ ' : '○ '}
-                                {d.title}
-                              </span>
-                              <b>
-                                {d.current} / {d.target}
-                              </b>
-                            </div>
-                          ))}
-                        </div>
-                        {game.activeBonusGoals.length > 0 ? (
-                          <div className="eds-coop-cards">
-                            {game.activeBonusGoals.map((bgId) => {
-                              const bg = BONUS_GOALS.find((b) => b.id === bgId);
-                              return (
-                                <button
-                                  key={bgId}
-                                  type="button"
-                                  className="eds-mini-coop-card"
-                                  onClick={() =>
-                                    setZoomSpec({
-                                      title: bg?.title ?? bgId,
-                                      subtitle: 'Co-op Bonus Goal',
-                                      image: bonusGoalArt(bgId),
-                                    })
-                                  }
-                                >
-                                  <img src={bonusGoalArt(bgId)} alt={bg?.title ?? bgId} />
-                                </button>
-                              );
-                            })}
-                            {game.triggeredSetbacks.map((sbId) => {
-                              const sb = SETBACKS.find((s) => s.id === sbId);
-                              return (
-                                <button
-                                  key={sbId}
-                                  type="button"
-                                  className="eds-mini-coop-card"
-                                  onClick={() =>
-                                    setZoomSpec({
-                                      title: sb?.title ?? sbId,
-                                      subtitle: 'Setback Card',
-                                      image: setbackArt(sbId),
-                                    })
-                                  }
-                                >
-                                  <img src={setbackArt(sbId)} alt={sb?.title ?? sbId} />
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            {/* ===== RIGHT SIDEBAR: CREW OVERVIEW + ZONE INSPECTOR + LOG ===== */}
-            <aside className="eds-rail">
+          <div className="eds-stage">
+            {/* Compact Horizontal Crew Status Strip */}
+            <section className="eds-crew-strip" aria-label="Institutes overview">
               {game.players.map((p) => {
                 const sc = liveScores.find((s) => s.seat === p.id);
                 const isAct = actor === p.id;
@@ -1891,93 +1852,808 @@ export const EndeavorDeepSeaApp: React.FC<{
                       ))}
                     </div>
                     <div className="eds-pcard-meta">
-                      <span>Discs: <b>{p.stagingDiscs}</b></span>
-                      <span>Res: <b>{p.research}</b></span>
-                      <span>Subs: <b>{p.vessels.length}</b></span>
-                      <span>Specs: <b>{p.specialists.length}</b></span>
+                      <span>Discs <b>{p.stagingDiscs}</b></span>
+                      <span>Res <b>{p.research}</b></span>
+                      <span>Subs <b>{p.vessels.length}</b></span>
+                      <span>Crew <b>{p.specialists.length}</b></span>
                     </div>
                   </article>
                 );
               })}
+            </section>
 
-              {/* Selected Ocean Zone Inspector */}
-              {selectedPlaced && selectedDef && (
-                <section className="eds-card eds-zone-inspector">
-                  <div className="eds-insp-head">
-                    <div>
-                      <strong>{selectedDef.name}</strong>
-                      <small>
-                        Depth {selectedDef.depth} · Col {'ABCDE'[selectedPlaced.col]}
-                      </small>
+            {/* HERO: MODULAR 5x5 OCEAN MAP */}
+            <section className="eds-ocean-panel">
+              <div className="eds-ocean-head">
+                <div className="eds-ocean-title">
+                  <Compass size={15} />
+                  <strong>Modular Ocean Map</strong>
+                  <small>
+                    {game.zones.length} Zones · Click glowing tiles or action chips directly on the board
+                  </small>
+                </div>
+                <div className="eds-depth-decks">
+                  {([1, 2, 3, 4, 5] as const).map((d) => (
+                    <span key={d} className="eds-deck-chip" title={DEPTH_NAMES[d]}>
+                      D{d}: <b>{game.zoneDecks[d].length}</b>
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="eds-ocean-grid">
+                {/* Column Headers A-E */}
+                <div className="eds-grid-corner" />
+                {Array.from({ length: scenario.columns }, (_, col) => (
+                  <div key={col} className="eds-col-head">
+                    Col {'ABCDE'[col]}
+                  </div>
+                ))}
+
+                {/* Depth Rows 1..5 */}
+                {([1, 2, 3, 4, 5] as const)
+                  .filter((d) => {
+                    const maxPlaced = Math.max(...game.zones.map((z) => z.depth), 2);
+                    return d <= Math.min(5, maxPlaced + 1);
+                  })
+                  .map((depth) => (
+                    <React.Fragment key={depth}>
+                      <div className={`eds-depth-label d-${depth}`} title={DEPTH_NAMES[depth]}>
+                        <b>D{depth}</b>
+                        <small>{DEPTH_NAMES[depth].split(' ')[0]}</small>
+                      </div>
+                      {Array.from({ length: scenario.columns }, (_, col) => {
+                        const placed = game.zones.find((z) => z.depth === depth && z.col === col);
+                        if (placed) {
+                          const isTravelTarget = Boolean(
+                            activeTravelStep && reachableZoneIds.has(placed.zoneId)
+                          );
+                          const isLaunchTarget = Boolean(
+                            canActLocally && topPending?.kind === 'pick-launch' && placed.depth === 1
+                          );
+                          const directActions = zoneDirectActionsMap[placed.zoneId];
+
+                          return (
+                            <OceanZoneTile
+                              key={`${col}-${depth}`}
+                              state={game}
+                              placed={placed}
+                              selected={selectedZoneId === placed.zoneId}
+                              highlightTravel={isTravelTarget}
+                              highlightLaunch={isLaunchTarget}
+                              zoneActions={directActions}
+                              onSelect={() => {
+                                if (isLaunchTarget) {
+                                  dispatch({ type: 'choose-launch', zoneId: placed.zoneId });
+                                  return;
+                                }
+                                if (isTravelTarget && selectedVesselId && activeTravelStep) {
+                                  dispatch({
+                                    type: 'do-travel',
+                                    vesselId: selectedVesselId,
+                                    targetZoneId: placed.zoneId,
+                                    stepIndex: activeTravelStep.stepIndex,
+                                  });
+                                  setSelectedZoneId(placed.zoneId);
+                                  return;
+                                }
+                                setSelectedZoneId(placed.zoneId);
+                              }}
+                              onDirectDive={(stepIndex) => {
+                                setSelectedZoneId(placed.zoneId);
+                                dispatch({ type: 'do-dive', zoneId: placed.zoneId, stepIndex });
+                              }}
+                              onDirectSonar={(trackId, stepIndex) => {
+                                setSelectedZoneId(placed.zoneId);
+                                dispatch({ type: 'do-sonar', zoneId: placed.zoneId, trackId, stepIndex });
+                              }}
+                              onDirectConserve={(siteId, stepIndex) => {
+                                setSelectedZoneId(placed.zoneId);
+                                dispatch({ type: 'do-conserve', zoneId: placed.zoneId, siteId, stepIndex });
+                              }}
+                              onDirectJournal={(siteId, journalId, stepIndex) => {
+                                setSelectedZoneId(placed.zoneId);
+                                dispatch({
+                                  type: 'do-journal',
+                                  zoneId: placed.zoneId,
+                                  siteId,
+                                  journalId,
+                                  stepIndex,
+                                });
+                              }}
+                              onZoom={setZoomSpec}
+                              onInspect={() => setHelpTarget({ kind: 'zone', placed })}
+                            />
+                          );
+                        }
+
+                        const canPlaceSelectedDiscover = Boolean(
+                          canActLocally &&
+                            topPending?.kind === 'discover-place' &&
+                            selectedDiscoverZone &&
+                            zoneById(selectedDiscoverZone).depth === depth &&
+                            legalColsForDepth(game, depth).includes(col)
+                        );
+                        const canDiscoverHere = legalColsForDepth(game, depth).includes(col);
+
+                        return (
+                          <button
+                            key={`${col}-${depth}`}
+                            type="button"
+                            className={`eds-zone-empty ${canPlaceSelectedDiscover ? 'is-placeable' : ''} ${canDiscoverHere ? 'is-open' : ''}`}
+                            disabled={!canPlaceSelectedDiscover}
+                            onClick={() => {
+                              if (canPlaceSelectedDiscover && selectedDiscoverZone) {
+                                dispatch({
+                                  type: 'discover-place',
+                                  zoneId: selectedDiscoverZone,
+                                  col,
+                                });
+                              }
+                            }}
+                          >
+                            {canPlaceSelectedDiscover ? (
+                              <span>+ Place ({'ABCDE'[col]}{depth})</span>
+                            ) : (
+                              <small>{'ABCDE'[col]}{depth}</small>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </React.Fragment>
+                  ))}
+              </div>
+
+              {/* Compact Selected Zone Footer Bar */}
+              {selectedPlaced && selectedDef ? (
+                <div className="eds-zone-footer-bar">
+                  <div className="eds-zone-footer-info">
+                    <strong>
+                      {selectedDef.name} <span>(D{selectedDef.depth} · Col {'ABCDE'[selectedPlaced.col]})</span>
+                    </strong>
+                    <span>
+                      <b>Arrival:</b> {selectedDef.arrivalBonus.map(rewardText).join(', ') || 'None'}
+                    </span>
+                    {selectedDef.diveCount ? (
+                      <span>
+                        <b>🤿 Dive:</b> {selectedPlaced.diveTokens.length}/{selectedDef.diveCount}
+                      </span>
+                    ) : null}
+                    {selectedDef.journalSites.length > 0 ? (
+                      <span>
+                        <b>📓</b>{' '}
+                        {selectedDef.journalSites
+                          .map((j) => `${FIELD_META[j.field].glyph}${selectedPlaced.discs[j.id] !== undefined ? '✓' : ''}`)
+                          .join(' ')}
+                      </span>
+                    ) : null}
+                    {selectedDef.conserveSites.length > 0 ? (
+                      <span>
+                        <b>🐢</b>{' '}
+                        {selectedDef.conserveSites
+                          .map(
+                            (c) =>
+                              `${c.cost}🧬→${c.rewards.map(rewardText).join('+') || 'Discover'}${selectedPlaced.discs[c.id] !== undefined ? '✓' : ''}`
+                          )
+                          .join(' · ')}
+                      </span>
+                    ) : null}
+                    {selectedDef.specialRule ? (
+                      <span className="eds-insp-special">★ {selectedDef.specialRule}</span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className="eds-btn eds-btn-xs"
+                    onClick={() => setHelpTarget({ kind: 'zone', placed: selectedPlaced })}
+                  >
+                    <Info size={12} /> Zone Details
+                  </button>
+                </div>
+              ) : null}
+            </section>
+
+            {/* LOWER WORKSPACE: MY INSTITUTE (CardHandFan) / SPECIALIST TRAY / JOURNALS / IMPACT BOARD */}
+            <section className="eds-subpanel">
+              <div className="eds-subtabs">
+                <button
+                  type="button"
+                  className={activeTab === 'institute' ? 'eds-tab is-on' : 'eds-tab'}
+                  onClick={() => setActiveTab('institute')}
+                >
+                  <Sparkles size={14} /> My Institute ({viewerPlayer.name})
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === 'tray' ? 'eds-tab is-on' : 'eds-tab'}
+                  onClick={() => setActiveTab('tray')}
+                >
+                  <Layers size={14} /> Specialist Tray
+                  {game.phase === 'recruit' && !topPending && canActLocally ? ' ●' : ''}
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === 'journals' ? 'eds-tab is-on' : 'eds-tab'}
+                  onClick={() => setActiveTab('journals')}
+                >
+                  <BookOpen size={14} /> Journals ({game.journalDisplay.length} open)
+                </button>
+                <button
+                  type="button"
+                  className={activeTab === 'impact' ? 'eds-tab is-on' : 'eds-tab'}
+                  onClick={() => setActiveTab('impact')}
+                >
+                  <Trophy size={14} /> Impact Board &amp; Goals
+                  {topPending?.kind === 'impact' && canActLocally ? ' ●' : ''}
+                </button>
+              </div>
+
+              {/* TAB 1: MY INSTITUTE */}
+              {activeTab === 'institute' && (
+                <div className="eds-institute">
+                  <div className="eds-tracks-grid">
+                    {ATTRIBUTES.map((attr) => {
+                      const val = viewerPlayer.attributes[attr];
+                      const lvl = attributeLevel(val);
+                      const vp = attributeVp(val);
+                      return (
+                        <div
+                          key={attr}
+                          className="eds-track-card"
+                          style={{ '--tc': ATTR_META[attr].color } as React.CSSProperties}
+                        >
+                          <div className="eds-track-head">
+                            <strong>{ATTR_META[attr].name}</strong>
+                            <div className="eds-track-head-r">
+                              <span>
+                                Lvl <b>{lvl}</b> · {vp} VP
+                              </span>
+                              <button
+                                type="button"
+                                className="eds-icon-btn"
+                                aria-label={`Inspect ${ATTR_META[attr].name} track`}
+                                title={`${ATTR_META[attr].name} track rules & brackets`}
+                                onClick={() => setHelpTarget({ kind: 'track', attr })}
+                              >
+                                <Info size={12} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="eds-track-pips">
+                            {Array.from({ length: 13 }, (_, idx) => (
+                              <span
+                                key={idx}
+                                className={[
+                                  'eds-tpip',
+                                  idx <= val ? 'is-on' : '',
+                                  idx === val ? 'is-cur' : '',
+                                  idx === 10 ? 'is-imp' : '',
+                                  attr === 'ingenuity' && (idx === 2 || idx === 7) ? 'is-sub' : '',
+                                ].join(' ')}
+                                title={`Space ${idx}`}
+                              >
+                                {idx === 10 ? '★' : attr === 'ingenuity' && (idx === 2 || idx === 7) ? '⚓' : idx}
+                              </span>
+                            ))}
+                          </div>
+                          <small>{ATTR_META[attr].effect}</small>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="eds-res-bar">
+                    <div className="eds-res-pill">
+                      <span>Staging Discs</span>
+                      <div className="eds-disc-row">
+                        <img src={DISC_ART[viewerPlayer.faction]} alt="" className="eds-tiny-tok" />
+                        <b>{viewerPlayer.stagingDiscs}</b>
+                      </div>
+                    </div>
+                    <div className="eds-res-pill">
+                      <span>Research (max 12)</span>
+                      <b>🧬 {viewerPlayer.research} / 12</b>
+                    </div>
+                    <div className="eds-res-pill">
+                      <span>Vessels Active</span>
+                      <b>
+                        <img src={SUB_ART[viewerPlayer.faction]} alt="" className="eds-tiny-sub" />{' '}
+                        {viewerPlayer.vessels.length} / 3
+                      </b>
+                    </div>
+                    <div className="eds-res-pill">
+                      <span>Stored Dive Token</span>
+                      {viewerPlayer.storedDiveToken ? (
+                        <div className="eds-stored-dive">
+                          <img
+                            src={diveTokenArt(viewerPlayer.storedDiveToken)}
+                            alt=""
+                            className="eds-stored-img"
+                          />
+                          <small>{diveTokenById(viewerPlayer.storedDiveToken).name}</small>
+                        </div>
+                      ) : (
+                        <small className="eds-muted">Empty</small>
+                      )}
                     </div>
                     <button
                       type="button"
-                      className="eds-btn eds-btn-xs"
+                      className="eds-btn eds-btn-sm"
                       onClick={() =>
                         setZoomSpec({
-                          title: selectedDef.name,
-                          subtitle: `Depth ${selectedDef.depth} Ocean Zone`,
-                          image: zoneArt(selectedDef.id),
+                          title: `${FACTION_META[viewerPlayer.faction].name} Player Mat`,
+                          subtitle: 'Official attribute tracks, scoring brackets, and vessel unlocks',
+                          image: PLAYER_BOARD_ART[viewerPlayer.faction],
                         })
                       }
                     >
-                      <ZoomIn size={12} /> Expand
+                      <ZoomIn size={13} /> Mat Art
                     </button>
                   </div>
-                  <p className="eds-insp-line">
-                    <b>Arrival:</b> {selectedDef.arrivalBonus.map(rewardText).join(', ') || 'None'}
-                  </p>
-                  {selectedDef.diveCount ? (
-                    <p className="eds-insp-line">
-                      <b>Dive Site:</b> {selectedPlaced.diveTokens.length}/{selectedDef.diveCount} tokens
-                      {selectedDef.diveBonus?.length
-                        ? ` (+${selectedDef.diveBonus.map(rewardText).join(', ')})`
-                        : ''}
-                    </p>
+
+                  {/* Fanned Specialist Hand using shared CardHandFan */}
+                  <div className="eds-spec-section">
+                    <div className="eds-spec-section-head">
+                      <span className="eds-kicker">
+                        Your Specialists ({viewerPlayer.specialists.length}) — Click a ready Specialist to activate
+                      </span>
+                      <small className="eds-muted">Click ⓘ on any card to inspect Junior &amp; Senior abilities</small>
+                    </div>
+                    <div className="eds-hand-wrap">
+                      <CardHandFan
+                        items={viewerPlayer.specialists}
+                        getKey={(sp) => sp.uid}
+                        ariaLabel="Your Specialists"
+                        className="eds-spec-fan"
+                        maxStepDeg={2.8}
+                        maxHalfSpreadDeg={9}
+                        arcDepth={1.6}
+                        maxDropPx={14}
+                        overlapPx={viewerPlayer.specialists.length <= 5 ? 6 : -6}
+                        isPlayable={(sp) => {
+                          const canActivate = Boolean(
+                            canActLocally &&
+                              actor === viewerPlayer.id &&
+                              game.phase === 'activation' &&
+                              !topPending &&
+                              !game.turnActivated &&
+                              !sp.occupied &&
+                              viewerPlayer.stagingDiscs >= 1
+                          );
+                          const canPromote = Boolean(
+                            canActLocally &&
+                              actor === viewerPlayer.id &&
+                              topPending?.kind === 'promote' &&
+                              !sp.senior
+                          );
+                          const canReassign = Boolean(
+                            canActLocally &&
+                              actor === viewerPlayer.id &&
+                              topPending?.kind === 'reassign' &&
+                              sp.occupied
+                          );
+                          return canActivate || canPromote || canReassign;
+                        }}
+                        isDim={(sp) =>
+                          sp.occupied &&
+                          !(canActLocally && actor === viewerPlayer.id && topPending?.kind === 'reassign')
+                        }
+                        renderItem={(sp) => {
+                          const canActivate = Boolean(
+                            canActLocally &&
+                              actor === viewerPlayer.id &&
+                              game.phase === 'activation' &&
+                              !topPending &&
+                              !game.turnActivated &&
+                              !sp.occupied &&
+                              viewerPlayer.stagingDiscs >= 1
+                          );
+                          const canPromote = Boolean(
+                            canActLocally &&
+                              actor === viewerPlayer.id &&
+                              topPending?.kind === 'promote' &&
+                              !sp.senior
+                          );
+                          const canReassign = Boolean(
+                            canActLocally &&
+                              actor === viewerPlayer.id &&
+                              topPending?.kind === 'reassign' &&
+                              sp.occupied
+                          );
+                          return (
+                            <SpecialistCardTile
+                              defId={sp.defId}
+                              senior={sp.senior}
+                              occupied={sp.occupied}
+                              faction={viewerPlayer.faction}
+                              selectable={canActivate || canPromote || canReassign}
+                              highlightLabel={
+                                canPromote
+                                  ? 'Promote'
+                                  : canReassign
+                                    ? 'Reclaim'
+                                    : canActivate
+                                      ? 'Activate'
+                                      : undefined
+                              }
+                              onClick={() => {
+                                if (canPromote) dispatch({ type: 'choose-promote', uid: sp.uid });
+                                else if (canReassign) dispatch({ type: 'reassign-pick', uid: sp.uid });
+                                else if (canActivate) dispatch({ type: 'activate-specialist', uid: sp.uid });
+                              }}
+                              onZoom={setZoomSpec}
+                              onInspect={() =>
+                                setHelpTarget({
+                                  kind: 'specialist',
+                                  defId: sp.defId,
+                                  senior: sp.senior,
+                                  faction: viewerPlayer.faction,
+                                })
+                              }
+                            />
+                          );
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Published Journals in CardHandFan */}
+                  {viewerPlayer.journals.length > 0 ? (
+                    <div className="eds-spec-section">
+                      <span className="eds-kicker">Published Journals ({viewerPlayer.journals.length})</span>
+                      <div className="eds-hand-wrap">
+                        <CardHandFan
+                          items={viewerPlayer.journals}
+                          getKey={(j) => j.defId}
+                          ariaLabel="Published Journals"
+                          className="eds-journal-fan"
+                          maxStepDeg={2.2}
+                          maxHalfSpreadDeg={6}
+                          arcDepth={1.2}
+                          maxDropPx={10}
+                          overlapPx={8}
+                          renderItem={(j) => {
+                            const canSlot = Boolean(
+                              canActLocally &&
+                                actor === viewerPlayer.id &&
+                                game.phase === 'activation' &&
+                                !topPending &&
+                                !game.turnActivated &&
+                                viewerPlayer.stagingDiscs >= 1
+                            );
+                            return (
+                              <JournalCardTile
+                                journalId={j.defId}
+                                usedSlots={j.usedSlots}
+                                faction={viewerPlayer.faction}
+                                onSlotClick={
+                                  canSlot
+                                    ? (slotIndex) =>
+                                        dispatch({
+                                          type: 'activate-journal',
+                                          journalId: j.defId,
+                                          slotIndex,
+                                        })
+                                    : undefined
+                                }
+                                onZoom={setZoomSpec}
+                                onInspect={() => setHelpTarget({ kind: 'journal', journalId: j.defId })}
+                              />
+                            );
+                          }}
+                        />
+                      </div>
+                    </div>
                   ) : null}
-                  {selectedDef.journalSites.length > 0 ? (
-                    <p className="eds-insp-line">
-                      <b>Journals:</b>{' '}
-                      {selectedDef.journalSites
-                        .map(
-                          (j) =>
-                            `${FIELD_META[j.field].glyph} ${FIELD_META[j.field].name}${selectedPlaced.discs[j.id] !== undefined ? ' ✓' : ''}`
-                        )
-                        .join(', ')}
-                    </p>
-                  ) : null}
-                  {selectedDef.conserveSites.length > 0 ? (
-                    <p className="eds-insp-line">
-                      <b>Conserve:</b>{' '}
-                      {selectedDef.conserveSites
-                        .map(
-                          (c) =>
-                            `${c.cost}🧬→${c.rewards.map(rewardText).join('+') || 'Discover'}${selectedPlaced.discs[c.id] !== undefined ? ' ✓' : ''}`
-                        )
-                        .join(' · ')}
-                    </p>
-                  ) : null}
-                  {selectedDef.specialRule ? (
-                    <p className="eds-insp-special">★ {selectedDef.specialRule}</p>
-                  ) : null}
-                </section>
+                </div>
               )}
 
-              {/* Expedition Log */}
-              <section className="eds-card eds-log-box">
-                <span className="eds-kicker">Expedition Log</span>
-                <div className="eds-log-lines">
-                  {game.log.slice(0, 14).map((line, i) => (
-                    <span key={`${i}-${line}`}>{line}</span>
-                  ))}
+              {/* TAB 2: SPECIALIST TRAY (Tiers 1–5 with fanned cards) */}
+              {activeTab === 'tray' && (() => {
+                const legalIds =
+                  canActLocally && game.phase === 'recruit' && !topPending && actor != null
+                    ? new Set(availableSpecialistsForPlayer(game, actor))
+                    : new Set<string>();
+                const repLvl = attributeLevel(actorPlayer?.attributes.reputation ?? 0);
+                return (
+                  <div className="eds-tray-tiered">
+                    {([1, 2, 3, 4] as const).map((tier) => {
+                      const tierSpecs = SPECIALISTS.filter((s) => s.tier === tier);
+                      const unlocked = tier <= repLvl;
+                      return (
+                        <div key={tier} className={`eds-tray-tier-band ${unlocked ? 'is-unlocked' : 'is-locked'}`}>
+                          <div className="eds-tray-tier-label">
+                            <span className="eds-kicker">Tier {tier}</span>
+                            <small>{unlocked ? 'Available' : `Need REP Lvl ${tier}`}</small>
+                          </div>
+                          <CardHandFan
+                            items={tierSpecs}
+                            getKey={(sp) => sp.id}
+                            ariaLabel={`Tier ${tier} Specialists`}
+                            className="eds-tray-fan"
+                            maxStepDeg={2.2}
+                            maxHalfSpreadDeg={6}
+                            arcDepth={1.1}
+                            maxDropPx={8}
+                            overlapPx={8}
+                            isPlayable={(sp) => legalIds.has(sp.id)}
+                            isDim={(sp) => (game.specialistSupply[sp.id] ?? 0) === 0 || (!unlocked && game.phase === 'recruit')}
+                            renderItem={(sp) => {
+                              const left = game.specialistSupply[sp.id] ?? 0;
+                              const pickable = legalIds.has(sp.id);
+                              return (
+                                <SpecialistCardTile
+                                  defId={sp.id}
+                                  supplyCount={left}
+                                  selectable={pickable}
+                                  highlightLabel={pickable ? 'Recruit' : undefined}
+                                  onClick={() => pickable && dispatch({ type: 'recruit', defId: sp.id })}
+                                  onZoom={setZoomSpec}
+                                  onInspect={() =>
+                                    setHelpTarget({
+                                      kind: 'specialist',
+                                      defId: sp.id,
+                                      senior: false,
+                                      faction: viewerPlayer.faction,
+                                    })
+                                  }
+                                />
+                              );
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+
+                    <div className={`eds-tray-tier-band ${repLvl >= 5 ? 'is-unlocked' : 'is-locked'}`}>
+                      <div className="eds-tray-tier-label">
+                        <span className="eds-kicker">Tier 5</span>
+                        <small>{repLvl >= 5 ? 'Unique' : 'Need REP Lvl 5'}</small>
+                      </div>
+                      <CardHandFan
+                        items={game.tier5Pockets.map((pocket, pi) => ({ pocket, pi }))}
+                        getKey={(x) => `${x.pi}-${x.pocket[0] ?? 'empty'}`}
+                        ariaLabel="Tier 5 Specialists"
+                        className="eds-tray-fan"
+                        maxStepDeg={2.2}
+                        maxHalfSpreadDeg={6}
+                        arcDepth={1.1}
+                        maxDropPx={8}
+                        overlapPx={8}
+                        isPlayable={(x) => Boolean(x.pocket[0] && legalIds.has(x.pocket[0]))}
+                        renderItem={({ pocket }) => {
+                          const topId = pocket[0];
+                          if (!topId) {
+                            return <div className="eds-empty-slot">Empty</div>;
+                          }
+                          const pickable = legalIds.has(topId);
+                          return (
+                            <SpecialistCardTile
+                              defId={topId}
+                              supplyCount={pocket.length}
+                              selectable={pickable}
+                              highlightLabel={pickable ? 'Recruit' : undefined}
+                              onClick={() => pickable && dispatch({ type: 'recruit', defId: topId })}
+                              onZoom={setZoomSpec}
+                              onInspect={() =>
+                                setHelpTarget({
+                                  kind: 'specialist',
+                                  defId: topId,
+                                  senior: false,
+                                  faction: viewerPlayer.faction,
+                                })
+                              }
+                            />
+                          );
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* TAB 3: JOURNAL DISPLAY (CardHandFan) */}
+              {activeTab === 'journals' && (
+                <div className="eds-journals-tab">
+                  <div className="eds-ocean-head">
+                    <span className="eds-kicker">
+                      Available Journals ({game.journalDeck.length} left in deck)
+                    </span>
+                    <small className="eds-muted">
+                      Match a Field symbol on an unoccupied Journal site in a zone with your Vessel.
+                    </small>
+                  </div>
+                  <div className="eds-hand-wrap">
+                    <CardHandFan
+                      items={game.journalDisplay}
+                      getKey={(jId) => jId}
+                      ariaLabel="Available Journals"
+                      className="eds-journal-fan"
+                      maxStepDeg={2.4}
+                      maxHalfSpreadDeg={7}
+                      arcDepth={1.3}
+                      maxDropPx={10}
+                      overlapPx={10}
+                      renderItem={(jId) => (
+                        <JournalCardTile
+                          journalId={jId}
+                          onZoom={setZoomSpec}
+                          onInspect={() => setHelpTarget({ kind: 'journal', journalId: jId })}
+                        />
+                      )}
+                    />
+                  </div>
                 </div>
-              </section>
-            </aside>
+              )}
+
+              {/* TAB 4: IMPACT BOARD & MISSION GOALS */}
+              {activeTab === 'impact' && (
+                <div className="eds-impact-tab">
+                  <ImpactBoardView
+                    state={game}
+                    canPick={Boolean(canActLocally && topPending?.kind === 'impact')}
+                    legalHexIds={availableImpactHexes(game)}
+                    onPickHex={(hexId) => dispatch({ type: 'choose-impact', hexId })}
+                    onZoomMission={() =>
+                      setZoomSpec(referenceGalleryZoom(game.scenarioId, viewerPlayer.faction))
+                    }
+                    onInspectImpact={() => setHelpTarget({ kind: 'impact', scenarioId: game.scenarioId })}
+                  />
+
+                  <div className="eds-goals-grid">
+                    {scenario.goals.map((g) => (
+                      <div key={g.id} className="eds-goal-card">
+                        <div className="eds-goal-card-head">
+                          <strong>{g.title}</strong>
+                          <button
+                            type="button"
+                            className="eds-icon-btn"
+                            aria-label={`Inspect ${g.title}`}
+                            onClick={() =>
+                              setHelpTarget({
+                                kind: 'scenario',
+                                scenarioId: game.scenarioId,
+                                goalId: g.id,
+                              })
+                            }
+                          >
+                            <Info size={12} />
+                          </button>
+                        </div>
+                        <small>{g.description}</small>
+                        <div className="eds-goal-bars">
+                          {game.players.map((p) => (
+                            <span
+                              key={p.id}
+                              style={{ borderColor: FACTION_META[p.faction].color }}
+                            >
+                              {p.name}: <b>{goalMetricForPlayer(game, p.id, g.metric)}</b>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {liveCoop ? (
+                    <div className="eds-coop-panel">
+                      <h4>
+                        Co-op / Solo Mission Progress ({liveCoop.achieved}/{liveCoop.needed} Goals Met)
+                      </h4>
+                      <div className="eds-coop-list">
+                        {liveCoop.details.map((d, i) => (
+                          <div key={i} className={`eds-coop-row ${d.met ? 'is-met' : ''}`}>
+                            <span>
+                              {d.met ? '✓ ' : '○ '}
+                              {d.title}
+                            </span>
+                            <b>
+                              {d.current} / {d.target}
+                            </b>
+                          </div>
+                        ))}
+                      </div>
+                      {game.activeBonusGoals.length > 0 ? (
+                        <div className="eds-coop-cards">
+                          {game.activeBonusGoals.map((bgId) => {
+                            const bg = BONUS_GOALS.find((b) => b.id === bgId);
+                            return (
+                              <button
+                                key={bgId}
+                                type="button"
+                                className="eds-mini-coop-card"
+                                onClick={() =>
+                                  setZoomSpec({
+                                    title: bg?.title ?? bgId,
+                                    subtitle: 'Co-op Bonus Goal',
+                                    image: bonusGoalArt(bgId),
+                                  })
+                                }
+                              >
+                                <img src={bonusGoalArt(bgId)} alt={bg?.title ?? bgId} />
+                              </button>
+                            );
+                          })}
+                          {game.triggeredSetbacks.map((sbId) => {
+                            const sb = SETBACKS.find((s) => s.id === sbId);
+                            return (
+                              <button
+                                key={sbId}
+                                type="button"
+                                className="eds-mini-coop-card"
+                                onClick={() =>
+                                  setZoomSpec({
+                                    title: sb?.title ?? sbId,
+                                    subtitle: 'Setback Card',
+                                    image: setbackArt(sbId),
+                                  })
+                                }
+                              >
+                                <img src={setbackArt(sbId)} alt={sb?.title ?? sbId} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </section>
           </div>
         )}
       </div>
 
+      {/* ===== COLLAPSIBLE RIGHT-HAND EXPEDITION LOG DRAWER ===== */}
+      {logOpen ? (
+        <div
+          className="eds-drawer-backdrop"
+          onClick={() => setLogOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
+      <aside
+        className={`eds-log-drawer ${logOpen ? 'is-open' : ''}`}
+        aria-label="Expedition Log"
+        aria-hidden={!logOpen}
+      >
+        <header className="eds-drawer-head">
+          <div>
+            <span className="eds-kicker">Mission Telemetry</span>
+            <h3>Expedition Log</h3>
+          </div>
+          <button
+            type="button"
+            className="eds-modal-close"
+            onClick={() => setLogOpen(false)}
+            aria-label="Close Expedition Log"
+          >
+            <X size={16} />
+          </button>
+        </header>
+        <div className="eds-drawer-list">
+          {game.log.map((line, i) => (
+            <div key={`${i}-${line}`} className={`eds-log-entry ${i === 0 ? 'is-latest' : ''}`}>
+              <span className="eds-log-num">#{game.log.length - i}</span>
+              <span>{line}</span>
+            </div>
+          ))}
+        </div>
+      </aside>
+
       <ZoomReaderModal item={zoomSpec} onClose={() => setZoomSpec(null)} />
+      <EndeavorHelpCard
+        target={helpTarget}
+        state={game}
+        activeScenarioId={game.scenarioId}
+        viewerFaction={viewerPlayer.faction}
+        onClose={() => setHelpTarget(null)}
+        onSelectTarget={setHelpTarget}
+        onOpenFullSheet={() => {
+          setHelpTarget(null);
+          setZoomSpec(referenceGalleryZoom(game.scenarioId, viewerPlayer.faction));
+        }}
+      />
     </div>
   );
 };

@@ -9,6 +9,7 @@ interface FightCardViewProps {
   compact?: boolean;
   flipped?: boolean;
   badgeText?: string;
+  width?: number;
   onClick?: () => void;
   onZoom?: () => void;
 }
@@ -19,147 +20,77 @@ export const FightCardView: React.FC<FightCardViewProps> = ({
   compact,
   flipped,
   badgeText,
+  width: widthOverride,
   onClick,
   onZoom,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const fighter = FIGHTERS[card.fighterId];
-  const width = compact ? 138 : 196;
+  const width = widthOverride ?? (compact ? 128 : 186);
 
-  // If no selection onClick is provided, clicking the entire card enlarges it!
+  // If no selection onClick is provided, clicking the entire card opens the inspector!
   const primaryClick = onClick ?? onZoom;
-  const cursorStyle = onClick
-    ? 'pointer'
-    : onZoom
-    ? 'zoom-in'
-    : 'default';
+  const cardBtnClass = [
+    'tt-card-btn',
+    onClick ? 'is-selectable' : onZoom ? 'is-zoomable' : '',
+    selected ? 'is-selected' : '',
+    flipped ? 'is-flipped' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div
-      style={{
-        position: 'relative',
-        width,
-        minWidth: width,
-        display: 'inline-flex',
-      }}
+      className="tt-card-wrap"
+      style={
+        {
+          width,
+          minWidth: width,
+          '--tt-card-accent': fighter.color,
+        } as React.CSSProperties
+      }
     >
       <button
         type="button"
+        className={cardBtnClass}
         onClick={primaryClick}
         onDoubleClick={onZoom ? () => onZoom() : undefined}
         disabled={!primaryClick}
+        aria-label={`${fighter.name} — ${card.name}`}
         title={
           onZoom && !onClick
-            ? `Click to enlarge ${fighter.name} — ${card.name}`
+            ? `Click to inspect ${fighter.name} — ${card.name}`
             : `${fighter.name} — ${card.name}: ${
                 flipped && card.flippedDescription
                   ? card.flippedDescription
                   : card.description
               }`
         }
-        style={{
-          textAlign: 'left',
-          width: '100%',
-          padding: 0,
-          borderRadius: 11,
-          overflow: 'hidden',
-          background: '#111e2d',
-          border: `2.5px solid ${
-            selected
-              ? '#fde047'
-              : flipped
-              ? '#4ade80'
-              : `${fighter.color}88`
-          }`,
-          boxShadow: selected
-            ? '0 0 20px rgba(250, 204, 21, 0.45)'
-            : '0 6px 16px rgba(0,0,0,0.4)',
-          display: 'flex',
-          flexDirection: 'column',
-          cursor: cursorStyle,
-          opacity: 1,
-          position: 'relative',
-          transition: 'transform 0.14s, border-color 0.14s',
-          transform: selected ? 'translateY(-4px)' : undefined,
-        }}
       >
-        {/* Top Floating Badge */}
         {(badgeText || flipped) && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 6,
-              left: 6,
-              zIndex: 5,
-              display: 'flex',
-              gap: 4,
-            }}
-          >
-            {badgeText && (
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 800,
-                  padding: '2px 6px',
-                  borderRadius: 5,
-                  background: 'rgba(9, 17, 26, 0.88)',
-                  border: '1px solid rgba(250, 204, 21, 0.6)',
-                  color: '#fde047',
-                }}
-              >
-                {badgeText}
-              </span>
-            )}
-            {flipped && (
-              <span
-                style={{
-                  fontSize: 9.5,
-                  fontWeight: 800,
-                  padding: '2px 6px',
-                  borderRadius: 5,
-                  background: 'rgba(22, 163, 74, 0.92)',
-                  color: '#fff',
-                }}
-              >
-                FLIPPED!
-              </span>
-            )}
+          <div className="tt-card-badges">
+            {badgeText && <span className="tt-card-badge">{badgeText}</span>}
+            {flipped && <span className="tt-card-badge is-flipped">FLIPPED!</span>}
           </div>
         )}
 
-        {/* Official Card Image (with crisp text fallback if offline) */}
         {!imgFailed ? (
-          <div
-            style={{
-              width: '100%',
-              aspectRatio: '0.715',
-              overflow: 'hidden',
-              background: '#0b131e',
-            }}
-          >
+          <div className="tt-card-art-frame">
             <img
               src={card.imageUrl}
               alt={`${fighter.name} - ${card.name}`}
               loading="lazy"
               decoding="async"
               onError={() => setImgFailed(true)}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                display: 'block',
-                transform: flipped ? 'rotate(180deg)' : undefined,
-              }}
+              className={`tt-card-art-img${flipped ? ' is-flipped' : ''}`}
             />
           </div>
         ) : (
           <div
+            className="tt-card-fallback"
             style={{
               padding: compact ? 8 : 11,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 5,
-              minHeight: compact ? 155 : 220,
+              minHeight: compact ? 150 : 216,
             }}
           >
             <div
@@ -210,31 +141,16 @@ export const FightCardView: React.FC<FightCardViewProps> = ({
         )}
       </button>
 
-      {/* Corner Zoom Button (shown whenever onZoom is provided alongside an onClick) */}
       {onZoom && onClick && (
         <button
           type="button"
+          className="tt-card-zoom-btn"
           onClick={(e) => {
             e.stopPropagation();
             onZoom();
           }}
-          title="Enlarge card"
-          style={{
-            position: 'absolute',
-            top: 6,
-            right: 6,
-            zIndex: 10,
-            width: 26,
-            height: 26,
-            borderRadius: '50%',
-            background: 'rgba(9, 17, 26, 0.88)',
-            border: '1px solid rgba(250, 204, 21, 0.65)',
-            color: '#fde047',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'zoom-in',
-          }}
+          title={`Inspect ${card.name}`}
+          aria-label={`Inspect ${card.name}`}
         >
           <ZoomIn size={13} />
         </button>

@@ -21,9 +21,23 @@
     radial-gradient(rgba(255, 255, 255, 0.03) 0.7px, transparent 0.7px),
     radial-gradient(920px 440px at 0% -10%, rgba(164, 96, 152, 0.22), transparent 58%),
     radial-gradient(760px 400px at 100% 0%, rgba(198, 161, 90, 0.18), transparent 52%),
-    linear-gradient(180deg, #1f1b38 0%, var(--cloth) 40%, var(--cloth-deep) 100%);
-  background-size: 8px 8px, auto, auto, auto;
+    linear-gradient(180deg, rgba(31, 27, 56, 0.78) 0%, rgba(20, 22, 40, 0.84) 40%, rgba(11, 13, 26, 0.9) 100%),
+    url('/assets/pax-pamir/bg-tabletop.webp');
+  background-size: 8px 8px, auto, auto, auto, cover;
+  background-position: center;
+  background-attachment: fixed;
   font-family: 'Nunito Sans', 'Segoe UI', sans-serif;
+}
+
+.pp.is-playing {
+  background-color: var(--cloth-deep);
+  background-image:
+    radial-gradient(ellipse at 50% 35%, rgba(16, 17, 34, 0.56) 0%, rgba(9, 11, 22, 0.86) 86%),
+    linear-gradient(180deg, rgba(18, 16, 34, 0.72) 0%, rgba(11, 13, 26, 0.78) 100%),
+    var(--pp-tabletop-bg);
+  background-size: cover, cover, cover;
+  background-position: center;
+  background-attachment: fixed;
 }
 
 .pp h1,
@@ -222,10 +236,61 @@
 }
 
 .pp-rupee-img {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+
+.pp-favored-marker-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+
+.pp-block-sprite {
+  width: 18px;
+  height: 14px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+
+.pp-block-sprite.is-xs {
+  width: 13px;
+  height: 11px;
+}
+
+.pp-block-sprite.is-road {
+  width: 14px;
+  height: 11px;
+}
+
+.pp-block-sprite.is-lg {
+  width: 24px;
+  height: 20px;
+}
+
+.pp-cylinder-sprite {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+}
+
+.pp-cylinder-sprite.is-md {
+  width: 18px;
+  height: 18px;
+}
+
+.pp-stat-with-sprite {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* ===================== SETUP SCREEN ===================== */
@@ -506,6 +571,9 @@
 }
 
 .pp-score-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 10px;
   color: var(--muted);
 }
@@ -790,7 +858,10 @@
 }
 
 .pp-road-block {
-  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
   border-radius: 4px;
   color: #fff;
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
@@ -873,9 +944,10 @@
 }
 
 .pp-price-coin {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex: none;
 }
 
 /* ===================== LITHOGRAPH COURT / EVENT / DOMINANCE CARDS ===================== */
@@ -1514,6 +1586,9 @@
 }
 
 .pp-loyalty-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   font-weight: 700;
   padding: 1px 7px;

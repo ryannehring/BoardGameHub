@@ -164,4 +164,43 @@ describe('Endeavor: Deep Sea engine', () => {
     expect(state.round).toBe(6);
     expect(state.coopResult?.details.length).toBe(7);
   });
+
+  it('breaks competitive final VP ties by most Impact markers on the Impact Board', () => {
+    let state = createGame({
+      scenarioId: 'mission-1',
+      mode: 'competitive',
+      seed: 707,
+      players: [
+        { name: 'Institute A', faction: 'sharks', ai: false },
+        { name: 'Institute B', faction: 'rangers', ai: false },
+      ],
+    });
+    // Jump cleanly to the end of the final round with equal total VP
+    state.round = state.maxRounds;
+    state.phase = 'activation';
+    state.pending = [];
+    state.players[0]!.stagingDiscs = 0;
+    state.players[1]!.stagingDiscs = 0;
+    state.players[0]!.research = 0;
+    state.players[1]!.research = 0;
+    // Give both players equal attribute VP (reputation 2 -> 2 VP)
+    state.players[0]!.attributes.reputation = 2;
+    state.players[1]!.attributes.reputation = 2;
+    // Seat 1 has 2 zero-VP Impact markers while Seat 0 has 1 zero-VP Impact marker
+    state.impactOccupancy = {
+      'h-r1': [1],
+      'h-i1': [1],
+      'h-c1': [0],
+    };
+    state.players[0]!.passed = true;
+    state.players[1]!.passed = false;
+    state.activePlayer = 1;
+
+    state = applyAction(state, { type: 'pass' });
+    expect(state.phase).toBe('game-over');
+    expect(state.scores).toHaveLength(2);
+    expect(state.scores[0]!.total).toBe(state.scores[1]!.total);
+    expect(state.scores[0]!.seat).toBe(1);
+    expect(state.scores[1]!.seat).toBe(0);
+  });
 });

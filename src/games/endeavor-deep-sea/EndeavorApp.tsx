@@ -76,6 +76,7 @@ import {
   promptSummary,
   reachableZonesForVessel,
 } from './engine';
+import { ENDEAVOR_DELUXE_ASSETS } from './endeavorCutoutAssets';
 import {
   EndeavorHelpCard,
   type HelpTarget,
@@ -600,7 +601,10 @@ export const EndeavorDeepSeaApp: React.FC<{
     const allReady = members.every((m) => m.ready);
 
     return (
-      <div className="eds">
+      <div
+        className="eds"
+        style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <header className="eds-top">
           <button
             type="button"
@@ -774,7 +778,10 @@ export const EndeavorDeepSeaApp: React.FC<{
     const duplicate = taken.size !== activeSeats.length;
 
     return (
-      <div className="eds">
+      <div
+        className="eds"
+        style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <header className="eds-top">
           <button type="button" className="eds-back" onClick={onBackHome}>
             <ArrowLeft size={16} /> Hub
@@ -1140,7 +1147,10 @@ export const EndeavorDeepSeaApp: React.FC<{
   const wavePlayerObj = game.players[game.wavePlayer];
 
   return (
-    <div className="eds">
+    <div
+      className="eds"
+      style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+    >
       <SetupStageToast setup={setupAnim} />
       {/* ===== SLIM TOP FLOW BAR WITH SHARED <GameMenu theme="maritime" /> ===== */}
       <header className="eds-flowbar">
@@ -1181,8 +1191,9 @@ export const EndeavorDeepSeaApp: React.FC<{
               <span className="eds-crew-stat">
                 <b>{actorPlayer.stagingDiscs}</b> disc{actorPlayer.stagingDiscs === 1 ? '' : 's'}
               </span>
-              <span className="eds-crew-stat">
-                🧬<b>{actorPlayer.research}</b>
+              <span className="eds-crew-stat" title="Research">
+                <img src={ENDEAVOR_DELUXE_ASSETS.tokens.research} alt="Research" className="eds-tiny-tok" />
+                <b>{actorPlayer.research}</b>
               </span>
             </div>
           ) : null}
@@ -1201,7 +1212,7 @@ export const EndeavorDeepSeaApp: React.FC<{
             title="View Scenario Goals & Impact Board"
             onClick={() => setHelpTarget({ kind: 'scenario', scenarioId: game.scenarioId })}
           >
-            <Trophy size={14} />
+            <img src={ENDEAVOR_DELUXE_ASSETS.tokens.impactBadge} alt="" className="eds-tiny-tok" />
             {liveCoop ? (
               <span>
                 Goals <b>{liveCoop.achieved}/{liveCoop.needed}</b>

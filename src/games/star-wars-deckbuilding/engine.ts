@@ -12,6 +12,7 @@ import type {
   CardDef,
   CardInstance,
   Faction,
+  GameActionEvent,
   MatchSettings,
   PendingPrompt,
   PlayerState,
@@ -81,6 +82,28 @@ function addLog(
   });
   if (state.log.length > 140) {
     state.log.length = 140;
+  }
+}
+
+function pushActionEvent(
+  state: StarWarsDeckState,
+  event: Omit<GameActionEvent, 'id'>
+): void {
+  if (!state.recentEvents) state.recentEvents = [];
+  const id = state.nextEventId ? state.nextEventId++ : (state.nextEventId = 2, 1);
+  state.recentEvents.push({ id, ...event });
+  if (state.recentEvents.length > 12) {
+    state.recentEvents.splice(0, state.recentEvents.length - 12);
+  }
+}
+
+function resetCardInstance(card: CardInstance, preserveExileEot = false): void {
+  card.damage = 0;
+  card.attacked = false;
+  card.abilityUsed = false;
+  card.bonusAttack = 0;
+  if (!preserveExileEot) {
+    card.exileAtEndOfTurn = false;
   }
 }
 
@@ -210,19 +233,28 @@ function dealDirectDamageToBase(
   const baseDef = getBaseDef(opp.activeBase.defId);
 
   let finalDamage = rawDamage;
-  // Hoth Planetary Shield: first attack against Hoth each turn deals 2 less damage
-  if (
-    isCombatAttack &&
-    baseDef.abilityId === 'hoth-shield' &&
-    !state.turnPool.baseAttackedThisTurn
-  ) {
-    finalDamage = Math.max(0, rawDamage - 2);
-    addLog(
-      state,
-      opp.faction,
-      'base',
-      `Hoth Planetary Shield absorbs 2 damage (${rawDamage} → ${finalDamage}).`
-    );
+  // Hoth Planetary Shield: prevent the first 2 damage dealt to Hoth each turn (any source!)
+  if (baseDef.abilityId === 'hoth-shield') {
+    const shieldUsed = state.turnPool.hothShieldUsedThisTurn ?? 0;
+    const shieldRem = Math.max(0, 2 - shieldUsed);
+    if (shieldRem > 0) {
+      const blocked = Math.min(shieldRem, rawDamage);
+      finalDamage = rawDamage - blocked;
+      state.turnPool.hothShieldUsedThisTurn = shieldUsed + blocked;
+      addLog(
+        state,
+        opp.faction,
+        'base',
+        `Hoth Planetary Shield prevents ${blocked} damage (${rawDamage} → ${finalDamage}).`
+      );
+      pushActionEvent(state, {
+        faction: opp.faction,
+        kind: 'base-trigger',
+        title: 'Hoth Planetary Shield',
+        detail: `Prevented ${blocked} damage (${rawDamage} → ${finalDamage})`,
+        baseDefId: baseDef.id,
+      });
+    }
   }
   if (isCombatAttack) {
     state.turnPool.baseAttackedThisTurn = true;
@@ -246,6 +278,13 @@ function dealDirectDamageToBase(
       'base',
       `💥 ${baseDef.name} DESTROYED! (${opp.destroyedBaseIds.length}/${state.settings.basesToWin} bases destroyed)`
     );
+    pushActionEvent(state, {
+      faction: attackerFaction,
+      kind: 'attack',
+      title: `${baseDef.name} Destroyed!`,
+      detail: `${sourceLabel} dealt ${finalDamage} damage (${opp.destroyedBaseIds.length}/${state.settings.basesToWin})`,
+      baseDefId: baseDef.id,
+    });
     if (opp.destroyedBaseIds.length >= state.settings.basesToWin) {
       state.winner = attackerFaction;
       state.winReason = `${getPlayer(state, attackerFaction).name} destroyed ${opp.destroyedBaseIds.length} enemy Bases!`;
@@ -266,6 +305,13 @@ function triggerYavin4IfActive(
   if (player.activeBase && getBaseDef(player.activeBase.defId).abilityId === 'yavin4-discard-dmg') {
     for (let i = 0; i < discardedCount; i++) {
       if (state.winner) break;
+      pushActionEvent(state, {
+        faction: activeFaction,
+        kind: 'base-trigger',
+        title: 'Yavin 4 Triggers!',
+        detail: 'Opponent discarded → 2 direct damage to enemy Base',
+        baseDefId: 'base-yavin4',
+      });
       dealDirectDamageToBase(state, activeFaction, 2, 'Yavin 4', false);
     }
   }
@@ -293,15 +339,18 @@ function forceOpponentDiscard(
     return;
   }
 
-  // Random discard happens immediately (works identically in vs AI, Local 2P, and LAN!)
+  // Random discard happens immediately ONLY when card explicitly specifies random (Rebel Commando + Force)
   if (random) {
     const discardedNames: string[] = [];
+    const discardedIds: string[] = [];
     for (let i = 0; i < actualCount; i++) {
       if (opp.hand.length === 0) break;
       const idx = Math.floor(nextStateRandom(state) * opp.hand.length);
       const [removed] = opp.hand.splice(idx, 1);
+      resetCardInstance(removed);
       opp.discard.push(removed);
       discardedNames.push(getCardDef(removed.defId).name);
+      discardedIds.push(removed.defId);
     }
     state.canUndo = false;
     addLog(
@@ -310,27 +359,48 @@ function forceOpponentDiscard(
       'play',
       `${sourceName} (Force random): ${opp.name} discards ${discardedNames.join(', ')}.`
     );
+    if (discardedIds[0]) {
+      pushActionEvent(state, {
+        faction: opp.faction,
+        kind: 'discard',
+        title: `${opp.name} Discards (Random)`,
+        detail: `${sourceName} (Force): ${discardedNames.join(', ')} discarded at random`,
+        cardDefId: discardedIds[0],
+      });
+    }
     triggerYavin4IfActive(state, activeFaction, discardedNames.length);
     return;
   }
 
-  // If opponent is AI, let AI discard immediately during active player's turn so Yavin 4 & hand count update live!
+  // If opponent is AI, let AI choose its discard immediately during active player's turn and reveal it via spotlight!
   if (opp.isAI) {
     const sorted = [...opp.hand].sort(
       (a, b) => aiDiscardPriority(b.defId) - aiDiscardPriority(a.defId)
     );
     const chosen = sorted.slice(0, actualCount);
     const names: string[] = [];
+    const ids: string[] = [];
     for (const c of chosen) {
       const idx = opp.hand.findIndex((h) => h.uid === c.uid);
       if (idx !== -1) {
         const [removed] = opp.hand.splice(idx, 1);
+        resetCardInstance(removed);
         opp.discard.push(removed);
         names.push(getCardDef(removed.defId).name);
+        ids.push(removed.defId);
       }
     }
     state.canUndo = false;
-    addLog(state, opp.faction, 'play', `${sourceName}: ${opp.name} discards ${names.join(', ')}.`);
+    addLog(state, opp.faction, 'play', `${sourceName}: ${opp.name} chooses to discard ${names.join(', ')}.`);
+    if (ids[0]) {
+      pushActionEvent(state, {
+        faction: opp.faction,
+        kind: 'discard',
+        title: `${opp.name} Discards`,
+        detail: `${sourceName}: ${opp.name} chose to discard ${names.join(', ')}`,
+        cardDefId: ids[0],
+      });
+    }
     triggerYavin4IfActive(state, activeFaction, names.length);
     return;
   }
@@ -371,10 +441,11 @@ export function getEffectivePurchaseCost(_state: StarWarsDeckState, cardDefId: s
 export function getEffectiveCardAttack(
   state: StarWarsDeckState,
   card: CardInstance,
-  _isTargetGalaxyRow: boolean
+  _isTargetGalaxyRow: boolean,
+  ownerFaction: Faction = state.activeFaction
 ): number {
   const def = getCardDef(card.defId);
-  const faction = state.activeFaction;
+  const faction = ownerFaction;
   const player = getPlayer(state, faction);
 
   let atk = def.attack + card.bonusAttack;
@@ -532,6 +603,7 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
       nextBuyToTop: false,
       nextBuyToHand: false,
       baseAttackedThisTurn: false,
+      hothShieldUsedThisTurn: 0,
       purchasedCountThisTurn: 0,
     },
     prompt: null,
@@ -540,8 +612,10 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
     winner: null,
     winReason: null,
     log: [],
+    recentEvents: [],
     nextUid: 1,
     nextLogId: 1,
+    nextEventId: 1,
     canUndo: true,
   };
 
@@ -593,6 +667,7 @@ function beginTurn(state: StarWarsDeckState): void {
     nextBuyToTop: false,
     nextBuyToHand: false,
     baseAttackedThisTurn: false,
+    hothShieldUsedThisTurn: 0,
     purchasedCountThisTurn: 0,
   };
   state.canUndo = true;
@@ -696,6 +771,13 @@ export function chooseNextBase(state: StarWarsDeckState, baseId: string): StarWa
 
   const baseDef = getBaseDef(baseId);
   addLog(next, faction, 'base', `🪐 ${player.name} deploys ${baseDef.name} (${baseDef.hp} HP)!`);
+  pushActionEvent(next, {
+    faction,
+    kind: 'base-trigger',
+    title: `${player.name} Deploys ${baseDef.name}`,
+    detail: baseDef.abilityText,
+    baseDefId: baseDef.id,
+  });
 
   // Trigger "When revealed" & start-of-turn abilities on newly deployed Base
   switch (baseDef.abilityId) {
@@ -839,6 +921,8 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
   if (handIdx === -1) return state;
 
   const [card] = player.hand.splice(handIdx, 1);
+  // Guarantee no stale tapped/used/damage flags ever carry over from previous turns or discards
+  resetCardInstance(card, true);
   const def = getCardDef(card.defId);
 
   if (def.type === 'capital-ship') {
@@ -862,6 +946,22 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
     `${player.name} plays ${def.name}${def.type === 'capital-ship' ? ' (Capital Ship deployed)' : ''}.`
   );
 
+  // Emit action spotlight for opponent/AI plays and notable special plays
+  if (player.isAI || def.type === 'capital-ship' || def.cost >= 3) {
+    const statParts: string[] = [];
+    if (def.attack > 0) statParts.push(`+${def.attack} Atk`);
+    if (def.resources > 0) statParts.push(`+${def.resources} Res`);
+    if (def.force > 0) statParts.push(`+${def.force} Force`);
+    if (def.type === 'capital-ship' && def.hp) statParts.push(`${def.hp} HP`);
+    pushActionEvent(next, {
+      faction,
+      kind: 'play',
+      title: `${player.name} plays ${def.name}`,
+      detail: statParts.length > 0 ? statParts.join(' · ') : def.abilityText,
+      cardDefId: def.id,
+    });
+  }
+
   // Base passive: Ring of Kafrene / Bespin — first Neutral card played each turn → draw 1 card
   if (
     def.affiliation === 'neutral' &&
@@ -872,12 +972,20 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
     player.activeBase.passiveUsedThisTurn = true;
     const drawn = drawCards(next, faction, 1);
     if (drawn > 0) {
+      const bDef = getBaseDef(player.activeBase.defId);
       addLog(
         next,
         faction,
         'base',
-        `${getBaseDef(player.activeBase.defId).name} triggers on Neutral play → drew 1 card!`
+        `${bDef.name} triggers on Neutral play → drew 1 card!`
       );
+      pushActionEvent(next, {
+        faction,
+        kind: 'base-trigger',
+        title: `${bDef.name} Triggers!`,
+        detail: `First Neutral play (${def.name}) → Drew 1 card`,
+        baseDefId: bDef.id,
+      });
     }
   }
 
@@ -1028,6 +1136,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
 
     case 'if-ship-draw-1':
       if (player.capitalShips.length > 0) {
+        card.abilityUsed = true;
         const d = drawCards(next, faction, 1);
         if (d > 0) addLog(next, faction, 'play', `${def.name} (Capital Ship in play) → drew 1 card!`);
       }
@@ -1035,6 +1144,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
 
     case 'if-opp-ship-draw-1':
       if (opp.capitalShips.length > 0) {
+        card.abilityUsed = true;
         const d = drawCards(next, faction, 1);
         if (d > 0) addLog(next, faction, 'play', `${def.name} (enemy Capital Ship in play) → drew 1 card!`);
       }
@@ -1047,6 +1157,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
         return d.traits.includes('Trooper') || d.traits.includes('Vehicle');
       });
       if (hasSynergy) {
+        card.abilityUsed = true;
         const d = drawCards(next, faction, 1);
         if (d > 0) addLog(next, faction, 'play', `${def.name} (Trooper/Vehicle in play) → drew 1 card!`);
       }
@@ -1054,6 +1165,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
     }
 
     case 'krennic-draw': {
+      card.abilityUsed = true;
       const isDeathStar = player.activeBase?.defId === 'base-death-star';
       const count = isDeathStar ? 2 : 1;
       const d = drawCards(next, faction, count);
@@ -1070,6 +1182,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
 
     case 'if-force-draw-1':
       if (hasForce(next, faction)) {
+        card.abilityUsed = true;
         const d = drawCards(next, faction, 1);
         if (d > 0) addLog(next, faction, 'play', `${def.name} (Force) → drew 1 card!`);
       }
@@ -1077,6 +1190,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
 
     case 'if-force-repair-3':
       if (hasForce(next, faction)) {
+        card.abilityUsed = true;
         repairBase(next, faction, 3, `${def.name} (Force)`);
       }
       break;
@@ -1086,6 +1200,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
         (c) => c.uid !== card.uid && getCardDef(c.defId).unique
       );
       if (otherUnique) {
+        card.abilityUsed = true;
         const d = drawCards(next, faction, 1);
         if (d > 0) addLog(next, faction, 'play', `Chewbacca (Unique unit in play) → drew 1 card!`);
       }
@@ -1093,6 +1208,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
     }
 
     case 'han-falcon-draw': {
+      card.abilityUsed = true;
       const hasFalcon = player.inPlay.some((c) => c.defId === 'reb-falcon');
       const count = hasFalcon ? 2 : 1;
       const d = drawCards(next, faction, count);
@@ -1111,6 +1227,7 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
       const d = drawCards(next, faction, 1);
       if (d > 0) addLog(next, faction, 'play', `Lando Calrissian → drew 1 card!`);
       if (hasForce(next, faction)) {
+        card.abilityUsed = true;
         forceOpponentDiscard(next, faction, 1, false, 'Lando Calrissian (Force)');
       }
       break;
@@ -1392,6 +1509,81 @@ export function getCardAbilityAvailability(
       };
     }
 
+    case 'if-ship-draw-1': {
+      const ok = player.capitalShips.length > 0;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && ok,
+        label: 'Ship Bonus: Draw 1',
+        reason: !ok ? 'Requires a Capital Ship in play' : undefined,
+      };
+    }
+
+    case 'if-opp-ship-draw-1': {
+      const ok = opp.capitalShips.length > 0;
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && ok,
+        label: 'Enemy Ship: Draw 1',
+        reason: !ok ? 'Requires enemy Capital Ship in play' : undefined,
+      };
+    }
+
+    case 'if-trooper-or-vehicle-draw-1': {
+      const ok = player.inPlay.some((c) => {
+        if (c.uid === card.uid) return false;
+        const d = getCardDef(c.defId);
+        return d.traits.includes('Trooper') || d.traits.includes('Vehicle');
+      });
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && ok,
+        label: 'Synergy: Draw 1',
+        reason: !ok ? 'Requires another Trooper or Vehicle in play' : undefined,
+      };
+    }
+
+    case 'if-force-draw-1': {
+      const ok = hasForce(state, faction);
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && ok,
+        label: 'Force: Draw 1',
+        reason: !ok ? 'Requires the Force' : undefined,
+      };
+    }
+
+    case 'if-force-repair-3': {
+      const okForce = hasForce(state, faction);
+      const damaged = Boolean(player.activeBase && player.activeBase.damage > 0);
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && okForce && damaged,
+        label: 'Force: Repair 3',
+        reason: !okForce ? 'Requires the Force' : !damaged ? 'Base is at full HP' : undefined,
+      };
+    }
+
+    case 'chewie-unique-draw': {
+      const ok = player.inPlay.some((c) => c.uid !== card.uid && getCardDef(c.defId).unique);
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && ok,
+        label: 'Unique Ally: Draw 1',
+        reason: !ok ? 'Requires another Unique unit in play' : undefined,
+      };
+    }
+
+    case 'lando-draw-force-discard': {
+      const ok = hasForce(state, faction);
+      return {
+        hasAbility: true,
+        canUse: !state.prompt && ok,
+        label: 'Force: Opp Discards 1',
+        reason: !ok ? 'Requires the Force' : undefined,
+      };
+    }
+
     default:
       return { hasAbility: false, canUse: false, label: '' };
   }
@@ -1515,6 +1707,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
         fromHand: true,
         fromDiscard: false,
         drawOnExile: drawCount,
+        sourceCardUid: card.uid,
         reason: `Jabba the Hutt: Exile 1 card from your hand to draw ${drawCount} card${drawCount > 1 ? 's' : ''}.`,
       });
       break;
@@ -1528,6 +1721,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
         count: 1,
         rewardDraw: 1,
         sourceCardUid: card.uid,
+        canCancel: true,
         reason: 'Gozanti Cruiser: Discard 1 card from your hand to draw 1 card.',
       });
       break;
@@ -1540,6 +1734,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
         count: 1,
         rewardRepair: 3,
         sourceCardUid: card.uid,
+        canCancel: true,
         reason: 'C-ROC Cruiser: Discard 1 card from your hand to repair 3 damage from your base.',
       });
       break;
@@ -1552,6 +1747,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
         maxCount: 1,
         fromHand: true,
         fromDiscard: true,
+        sourceCardUid: card.uid,
         reason: `${def.name}: Exile up to 1 card from your hand or discard pile.`,
       });
       break;
@@ -1616,6 +1812,27 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
         allowAnyGalaxyShips: false,
         selfCardUidToExile: card.uid,
       });
+      break;
+
+    case 'if-ship-draw-1':
+    case 'if-opp-ship-draw-1':
+    case 'if-trooper-or-vehicle-draw-1':
+    case 'if-force-draw-1':
+    case 'chewie-unique-draw': {
+      card.abilityUsed = true;
+      const d = drawCards(next, faction, 1);
+      if (d > 0) addLog(next, faction, 'play', `${def.name} → drew 1 card!`);
+      break;
+    }
+
+    case 'if-force-repair-3':
+      card.abilityUsed = true;
+      repairBase(next, faction, 3, `${def.name} (Force)`);
+      break;
+
+    case 'lando-draw-force-discard':
+      card.abilityUsed = true;
+      forceOpponentDiscard(next, faction, 1, false, 'Lando Calrissian (Force)');
       break;
 
     default:
@@ -1804,22 +2021,51 @@ export function resolveDiscardFromHand(
   if (state.winner || state.prompt?.type !== 'discard-from-hand') return state;
   const prompt = state.prompt;
   const uniqueUids = Array.from(new Set(cardUids));
+
+  // Allow cancelling optional activated discard abilities (Gozanti / C-ROC) without burning abilityUsed
+  if (uniqueUids.length === 0 && prompt.canCancel) {
+    const next = cloneState(state);
+    const player = getPlayer(next, prompt.faction);
+    if (prompt.sourceCardUid) {
+      const src =
+        player.inPlay.find((c) => c.uid === prompt.sourceCardUid) ??
+        player.capitalShips.find((c) => c.uid === prompt.sourceCardUid);
+      if (src) src.abilityUsed = false;
+    }
+    next.prompt = null;
+    flushPendingPrompts(next);
+    next.version++;
+    return next;
+  }
+
   if (uniqueUids.length !== prompt.count) return state;
 
   const next = cloneState(state);
   const player = getPlayer(next, prompt.faction);
   const discardedNames: string[] = [];
+  const discardedIds: string[] = [];
 
   for (const uid of uniqueUids) {
     const idx = player.hand.findIndex((c) => c.uid === uid);
     if (idx === -1) return state;
     const [removed] = player.hand.splice(idx, 1);
+    resetCardInstance(removed);
     player.discard.push(removed);
     discardedNames.push(getCardDef(removed.defId).name);
+    discardedIds.push(removed.defId);
   }
 
   next.prompt = null;
   addLog(next, prompt.faction, 'play', `${player.name} discards: ${discardedNames.join(', ')}.`);
+  if (discardedIds[0]) {
+    pushActionEvent(next, {
+      faction: prompt.faction,
+      kind: 'discard',
+      title: `${player.name} Discards`,
+      detail: `Discarded ${discardedNames.join(', ')}`,
+      cardDefId: discardedIds[0],
+    });
+  }
 
   if (prompt.rewardDraw && prompt.rewardDraw > 0) {
     const drawn = drawCards(next, prompt.faction, prompt.rewardDraw);
@@ -1898,6 +2144,13 @@ export function resolveExileCards(
       }
     }
   } else {
+    // Refund abilityUsed if player cancelled Jabba or Rodian without exiling anything
+    if (prompt.sourceCardUid) {
+      const src =
+        player.inPlay.find((c) => c.uid === prompt.sourceCardUid) ??
+        player.capitalShips.find((c) => c.uid === prompt.sourceCardUid);
+      if (src) src.abilityUsed = false;
+    }
     addLog(next, prompt.faction, 'play', `${player.name} chose not to exile any cards.`);
   }
 
@@ -1958,6 +2211,7 @@ function finishCardAcquisition(
     destLabel = 'top of deck';
   } else if (
     isPurchase &&
+    next.turnPool.purchasedCountThisTurn === 0 &&
     player.activeBase &&
     getBaseDef(player.activeBase.defId).abilityId === 'sullust-first-buy-top' &&
     !player.activeBase.passiveUsedThisTurn
@@ -2216,6 +2470,7 @@ export function resolveRecoverDiscard(
     const idx = player.discard.findIndex((c) => c.uid === cardUid);
     if (idx === -1) return state;
     const [card] = player.discard.splice(idx, 1);
+    resetCardInstance(card);
     player.hand.push(card);
     addLog(
       next,
@@ -2260,7 +2515,7 @@ export function resolveDestroyCapitalShip(
     const idx = opp.capitalShips.findIndex((s) => s.uid === target.uid);
     if (idx === -1) return state;
     const [destroyed] = opp.capitalShips.splice(idx, 1);
-    destroyed.damage = 0;
+    resetCardInstance(destroyed);
     opp.discard.push(destroyed);
     addLog(
       next,
@@ -2268,6 +2523,13 @@ export function resolveDestroyCapitalShip(
       'combat',
       `💥 ${prompt.sourceName} destroys ${getCardDef(destroyed.defId).name}!`
     );
+    pushActionEvent(next, {
+      faction: prompt.faction,
+      kind: 'attack',
+      title: `${prompt.sourceName} Destroys Ship!`,
+      detail: `${getCardDef(destroyed.defId).name} destroyed`,
+      cardDefId: destroyed.defId,
+    });
   } else {
     const idx = next.galaxyRow.findIndex((c) => c.uid === target.uid);
     if (idx === -1) return state;
@@ -2335,7 +2597,7 @@ export function resolveChooseDamageTarget(
     ship.damage += prompt.damage;
     if (ship.damage >= shipHp) {
       opp.capitalShips.splice(idx, 1);
-      ship.damage = 0;
+      resetCardInstance(ship);
       opp.discard.push(ship);
       addLog(
         next,
@@ -2343,6 +2605,13 @@ export function resolveChooseDamageTarget(
         'combat',
         `💥 ${prompt.sourceName} deals ${prompt.damage} damage and destroys ${shipDef.name}!`
       );
+      pushActionEvent(next, {
+        faction: prompt.faction,
+        kind: 'attack',
+        title: `${prompt.sourceName} Destroys ${shipDef.name}!`,
+        detail: `Dealt ${prompt.damage} direct damage`,
+        cardDefId: shipDef.id,
+      });
     } else {
       addLog(
         next,
@@ -2350,6 +2619,13 @@ export function resolveChooseDamageTarget(
         'combat',
         `⚔️ ${prompt.sourceName} deals ${prompt.damage} damage to ${shipDef.name} (${ship.damage}/${shipHp}).`
       );
+      pushActionEvent(next, {
+        faction: prompt.faction,
+        kind: 'attack',
+        title: `${prompt.sourceName} Hits ${shipDef.name}`,
+        detail: `Dealt ${prompt.damage} direct damage (${ship.damage}/${shipHp})`,
+        cardDefId: shipDef.id,
+      });
     }
   }
 
@@ -2513,6 +2789,15 @@ export function purchaseGalaxyCard(state: StarWarsDeckState, cardUid: string): S
   replenishGalaxyRow(next);
   next.canUndo = false;
   addLog(next, faction, 'buy', `${player.name} purchases ${def.name} (${cost} Res → ${destLabel}).`);
+  if (player.isAI) {
+    pushActionEvent(next, {
+      faction,
+      kind: 'buy',
+      title: `${player.name} Purchases ${def.name}`,
+      detail: `Cost ${cost} Res → ${destLabel}`,
+      cardDefId: def.id,
+    });
+  }
   next.version++;
   return next;
 }
@@ -2548,18 +2833,14 @@ export function getReadyUnitAttack(state: StarWarsDeckState, isTargetGalaxyRow: 
   const unitSum = player.inPlay
     .filter((c) => !c.attacked)
     .reduce((sum, c) => sum + getEffectiveCardAttack(state, c, isTargetGalaxyRow), 0);
-  return unitSum + state.turnPool.bonusAttack;
+  const shipSum = player.capitalShips
+    .filter((c) => !c.attacked)
+    .reduce((sum, c) => sum + getEffectiveCardAttack(state, c, isTargetGalaxyRow), 0);
+  return unitSum + shipSum + state.turnPool.bonusAttack;
 }
 
 export function getReadyTotalAttack(state: StarWarsDeckState): number {
-  const player = getPlayer(state, state.activeFaction);
-  const unitSum = player.inPlay
-    .filter((c) => !c.attacked)
-    .reduce((sum, c) => sum + getEffectiveCardAttack(state, c, false), 0);
-  const shipSum = player.capitalShips
-    .filter((c) => !c.attacked)
-    .reduce((sum, c) => sum + getEffectiveCardAttack(state, c, false), 0);
-  return unitSum + shipSum + state.turnPool.bonusAttack;
+  return getReadyUnitAttack(state, false);
 }
 
 export function isOrdMantellNeutralBountyReady(state: StarWarsDeckState): boolean {
@@ -2599,9 +2880,11 @@ export function canAttackGalaxyCard(
   if (attackerUids && attackerUids.length > 0) {
     let total = 0;
     for (const uid of attackerUids) {
-      const unit = player.inPlay.find((c) => c.uid === uid && !c.attacked);
-      if (!unit) return false;
-      total += getEffectiveCardAttack(state, unit, true);
+      const attacker =
+        player.inPlay.find((c) => c.uid === uid && !c.attacked) ??
+        player.capitalShips.find((c) => c.uid === uid && !c.attacked);
+      if (!attacker) return false;
+      total += getEffectiveCardAttack(state, attacker, true);
     }
     return total + state.turnPool.bonusAttack >= targetVal;
   }
@@ -2624,7 +2907,7 @@ export function selectMinimalAttackersForRow(
   targetVal: number
 ): { unitUids: string[]; useBonusAttack: boolean } | null {
   const player = getPlayer(state, state.activeFaction);
-  const readyUnits = player.inPlay
+  const readyAttackers = [...player.inPlay, ...player.capitalShips]
     .filter((c) => !c.attacked && getEffectiveCardAttack(state, c, true) > 0)
     .sort((a, b) => {
       const aTrig = isBountyTriggerUnit(getCardDef(a.defId)) ? 1 : 0;
@@ -2636,10 +2919,13 @@ export function selectMinimalAttackersForRow(
   let bestUids: string[] | null = null;
   let bestScore = -Infinity;
   let bestUseBonus = false;
+  let visits = 0;
 
   const search = (index: number, currentUids: string[], currentSum: number, triggerCount: number) => {
+    if (visits > 2500) return;
+    visits++;
     if (currentSum >= targetVal) {
-      // Strongly prefer including bounty-trigger units, then minimal overshoot, then fewer units
+      // Strongly prefer including bounty-trigger units, then minimal overshoot, then fewer attackers
       const score = triggerCount * 50 - (currentSum - targetVal) * 4 - currentUids.length;
       if (score > bestScore) {
         bestScore = score;
@@ -2657,8 +2943,8 @@ export function selectMinimalAttackersForRow(
         bestUseBonus = true;
       }
     }
-    if (index >= readyUnits.length || currentUids.length >= 6) return;
-    const u = readyUnits[index];
+    if (index >= readyAttackers.length || currentUids.length >= 6) return;
+    const u = readyAttackers[index];
     const atk = getEffectiveCardAttack(state, u, true);
     const trig = isBountyTriggerUnit(getCardDef(u.defId)) ? 1 : 0;
     search(index + 1, [...currentUids, u.uid], currentSum + atk, triggerCount + trig);
@@ -2670,12 +2956,98 @@ export function selectMinimalAttackersForRow(
     return { unitUids: bestUids, useBonusAttack: bestUseBonus };
   }
 
-  const allUids = readyUnits.map((u) => u.uid);
-  const allSum = readyUnits.reduce((s, u) => s + getEffectiveCardAttack(state, u, true), 0);
+  const allUids = readyAttackers.map((u) => u.uid);
+  const allSum = readyAttackers.reduce((s, u) => s + getEffectiveCardAttack(state, u, true), 0);
   if (allSum + state.turnPool.bonusAttack >= targetVal) {
     return { unitUids: allUids, useBonusAttack: allSum < targetVal };
   }
   return null;
+}
+
+/**
+ * Selects the minimal subset of ready attackers (Units + Capital Ships) needed to destroy
+ * a single enemy Capital Ship (minimizing wasted overkill since excess damage never spills over).
+ * If total ready attack is less than targetHp, commits all ready attackers to maximize chip damage.
+ */
+export function selectMinimalAttackersForTarget(
+  state: StarWarsDeckState,
+  targetHp: number
+): { attackerUids: string[]; useBonusAttack: boolean; totalAttack: number } | null {
+  const player = getPlayer(state, state.activeFaction);
+  const readyAttackers = [...player.inPlay, ...player.capitalShips]
+    .filter((c) => !c.attacked && getEffectiveCardAttack(state, c, false) > 0)
+    .sort((a, b) => getEffectiveCardAttack(state, a, false) - getEffectiveCardAttack(state, b, false));
+
+  const bonus = state.turnPool.bonusAttack;
+  const attacks = readyAttackers.map((c) => getEffectiveCardAttack(state, c, false));
+  const allSum = attacks.reduce((s, v) => s + v, 0);
+  if (allSum + bonus <= 0) return null;
+
+  // Cannot destroy in one strike: commit all ready attackers + bonus to deal maximum chip damage
+  if (allSum + bonus < targetHp) {
+    return {
+      attackerUids: readyAttackers.map((c) => c.uid),
+      useBonusAttack: bonus > 0,
+      totalAttack: allSum + bonus,
+    };
+  }
+
+  const suffixSum = new Array<number>(attacks.length + 1).fill(0);
+  for (let i = attacks.length - 1; i >= 0; i--) {
+    suffixSum[i] = suffixSum[i + 1] + attacks[i];
+  }
+
+  let bestUids: string[] | null = null;
+  let bestUseBonus = false;
+  let bestTotal = 0;
+  let bestScore = -Infinity;
+  let visits = 0;
+
+  const search = (index: number, currentUids: string[], currentSum: number) => {
+    if (visits > 2500) return;
+    visits++;
+
+    if (currentSum >= targetHp) {
+      const overshoot = currentSum - targetHp;
+      const score = -overshoot * 10 - currentUids.length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestUids = [...currentUids];
+        bestUseBonus = false;
+        bestTotal = currentSum;
+      }
+      return;
+    }
+
+    if (bonus > 0 && currentSum + bonus >= targetHp) {
+      const overshoot = currentSum + bonus - targetHp;
+      const score = -overshoot * 10 - currentUids.length - 0.5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestUids = [...currentUids];
+        bestUseBonus = true;
+        bestTotal = currentSum + bonus;
+      }
+    }
+
+    if (index >= readyAttackers.length || currentUids.length >= 8) return;
+    if (currentSum + suffixSum[index] + bonus < targetHp) return;
+
+    const card = readyAttackers[index];
+    search(index + 1, [...currentUids, card.uid], currentSum + attacks[index]);
+    search(index + 1, currentUids, currentSum);
+  };
+
+  search(0, [], 0);
+  if (bestUids !== null) {
+    return { attackerUids: bestUids, useBonusAttack: bestUseBonus, totalAttack: bestTotal };
+  }
+
+  return {
+    attackerUids: readyAttackers.map((c) => c.uid),
+    useBonusAttack: allSum < targetHp && bonus > 0,
+    totalAttack: allSum + (allSum < targetHp ? bonus : 0),
+  };
 }
 
 export function attackGalaxyCard(
@@ -2700,8 +3072,10 @@ export function attackGalaxyCard(
   if (explicitAttackerUids && explicitAttackerUids.length > 0) {
     chosenUids = explicitAttackerUids;
     const sum = chosenUids.reduce((acc, uid) => {
-      const u = player.inPlay.find((c) => c.uid === uid && !c.attacked);
-      return acc + (u ? getEffectiveCardAttack(next, u, true) : 0);
+      const attacker =
+        player.inPlay.find((c) => c.uid === uid && !c.attacked) ??
+        player.capitalShips.find((c) => c.uid === uid && !c.attacked);
+      return acc + (attacker ? getEffectiveCardAttack(next, attacker, true) : 0);
     }, 0);
     if (sum < targetVal) {
       if (sum + next.turnPool.bonusAttack < targetVal) return state;
@@ -2720,6 +3094,11 @@ export function attackGalaxyCard(
     if (unit) {
       unit.attacked = true;
       committedUnits.push(unit);
+      continue;
+    }
+    const ship = player.capitalShips.find((c) => c.uid === uid);
+    if (ship) {
+      ship.attacked = true;
     }
   }
   if (useBonus) {
@@ -2750,6 +3129,13 @@ export function attackGalaxyCard(
     'combat',
     `🎯 ${player.name} ${verb} ${targetDef.name} (Target ${targetVal}) → ${rewardSummary}.`
   );
+  pushActionEvent(next, {
+    faction,
+    kind: 'attack',
+    title: `${player.name} ${verb} ${targetDef.name}`,
+    detail: `Reward: ${rewardSummary}`,
+    cardDefId: targetDef.id,
+  });
 
   // Grant printed reward (or Ord Mantell / optional neutral reward)
   if (isOrdMantellHit) {
@@ -2836,14 +3222,113 @@ export function attackOpponent(
 
   if (!opp.activeBase && opp.capitalShips.length === 0) return state;
 
+  // Official FFG Rule: While any enemy Capital Ship is in play, an attack MUST target
+  // one single enemy Capital Ship, and excess damage NEVER spills over to another ship or the Base!
+  if (opp.capitalShips.length > 0) {
+    const shipIdx = targetShipUid
+      ? opp.capitalShips.findIndex((s) => s.uid === targetShipUid)
+      : 0;
+    const resolvedIdx = shipIdx !== -1 ? shipIdx : 0;
+    const targetShip = opp.capitalShips[resolvedIdx];
+    const shipDef = getCardDef(targetShip.defId);
+    const shipHp = shipDef.hp ?? 3;
+    const neededHp = Math.max(1, shipHp - targetShip.damage);
+
+    let totalAttack = 0;
+    const committedNames: string[] = [];
+
+    if (explicitAttackerUids && explicitAttackerUids.length > 0) {
+      for (const uid of explicitAttackerUids) {
+        const card =
+          player.inPlay.find((c) => c.uid === uid && !c.attacked) ??
+          player.capitalShips.find((c) => c.uid === uid && !c.attacked);
+        if (!card) return state;
+        const atk = getEffectiveCardAttack(next, card, false);
+        card.attacked = true;
+        totalAttack += atk;
+        committedNames.push(getCardDef(card.defId).name);
+      }
+      if (totalAttack < neededHp && next.turnPool.bonusAttack > 0) {
+        totalAttack += next.turnPool.bonusAttack;
+        next.turnPool.bonusAttack = 0;
+      }
+    } else {
+      const auto = selectMinimalAttackersForTarget(next, neededHp);
+      if (!auto) return state;
+      for (const uid of auto.attackerUids) {
+        const card =
+          player.inPlay.find((c) => c.uid === uid && !c.attacked) ??
+          player.capitalShips.find((c) => c.uid === uid && !c.attacked);
+        if (card) {
+          card.attacked = true;
+          totalAttack += getEffectiveCardAttack(next, card, false);
+          committedNames.push(getCardDef(card.defId).name);
+        }
+      }
+      if (auto.useBonusAttack && next.turnPool.bonusAttack > 0) {
+        totalAttack += next.turnPool.bonusAttack;
+        next.turnPool.bonusAttack = 0;
+      }
+    }
+
+    if (totalAttack <= 0) return state;
+
+    const sourceSummary =
+      committedNames.length === 0
+        ? 'Bonus Attack'
+        : committedNames.length <= 2
+        ? committedNames.join(' + ')
+        : `${committedNames.length} attackers`;
+
+    targetShip.damage += totalAttack;
+    if (targetShip.damage >= shipHp) {
+      opp.capitalShips.splice(resolvedIdx, 1);
+      resetCardInstance(targetShip);
+      opp.discard.push(targetShip);
+      addLog(
+        next,
+        faction,
+        'combat',
+        `💥 ${player.name} destroys ${shipDef.name} (${totalAttack} atk from ${sourceSummary}; no spillover)!`
+      );
+      pushActionEvent(next, {
+        faction,
+        kind: 'attack',
+        title: `${shipDef.name} Destroyed!`,
+        detail: `${sourceSummary} dealt ${totalAttack} attack (no spillover)`,
+        cardDefId: shipDef.id,
+      });
+    } else {
+      addLog(
+        next,
+        faction,
+        'combat',
+        `⚔️ ${player.name} deals ${totalAttack} damage to ${shipDef.name} (${targetShip.damage}/${shipHp}).`
+      );
+      pushActionEvent(next, {
+        faction,
+        kind: 'attack',
+        title: `Strike on ${shipDef.name}`,
+        detail: `${sourceSummary} dealt ${totalAttack} damage (${targetShip.damage}/${shipHp})`,
+        cardDefId: shipDef.id,
+      });
+    }
+
+    next.version++;
+    return next;
+  }
+
+  // 0 enemy Capital Ships in play -> attack the opponent's Active Base directly
+  if (!opp.activeBase) return state;
+
   let totalAttack = 0;
   const committedNames: string[] = [];
 
   if (explicitAttackerUids && explicitAttackerUids.length > 0) {
     for (const uid of explicitAttackerUids) {
-      const unit = player.inPlay.find((c) => c.uid === uid && !c.attacked);
-      const ship = player.capitalShips.find((c) => c.uid === uid && !c.attacked);
-      const card = unit ?? ship;
+      const card =
+        player.inPlay.find((c) => c.uid === uid && !c.attacked) ??
+        player.capitalShips.find((c) => c.uid === uid && !c.attacked);
       if (!card) return state;
       const atk = getEffectiveCardAttack(next, card, false);
       card.attacked = true;
@@ -2883,67 +3368,23 @@ export function attackOpponent(
 
   if (totalAttack <= 0) return state;
 
-  let remainingDmg = totalAttack;
   const sourceSummary =
-    committedNames.length <= 2 ? committedNames.join(' + ') : `${committedNames.length} attackers`;
+    committedNames.length === 0
+      ? 'Bonus Attack'
+      : committedNames.length <= 2
+      ? committedNames.join(' + ')
+      : `${committedNames.length} attackers`;
 
-  // Apply damage to Capital Ships first (targeted ship first, then remaining ships)
-  if (opp.capitalShips.length > 0) {
-    const orderedIndices: number[] = [];
-    if (targetShipUid) {
-      const tIdx = opp.capitalShips.findIndex((s) => s.uid === targetShipUid);
-      if (tIdx !== -1) orderedIndices.push(tIdx);
-    }
-    for (let i = 0; i < opp.capitalShips.length; i++) {
-      if (!orderedIndices.includes(i)) orderedIndices.push(i);
-    }
-
-    const destroyedUids = new Set<string>();
-    for (const idx of orderedIndices) {
-      if (remainingDmg <= 0) break;
-      const ship = opp.capitalShips[idx];
-      const shipDef = getCardDef(ship.defId);
-      const shipHp = shipDef.hp ?? 3;
-      const needed = Math.max(0, shipHp - ship.damage);
-      const dealt = Math.min(remainingDmg, needed);
-      ship.damage += dealt;
-      remainingDmg -= dealt;
-
-      if (ship.damage >= shipHp) {
-        destroyedUids.add(ship.uid);
-        addLog(
-          next,
-          faction,
-          'combat',
-          `💥 ${player.name} destroys ${shipDef.name} (${dealt} dmg from ${sourceSummary})!`
-        );
-      } else {
-        addLog(
-          next,
-          faction,
-          'combat',
-          `⚔️ ${player.name} deals ${dealt} damage to ${shipDef.name} (${ship.damage}/${shipHp}).`
-        );
-      }
-    }
-
-    if (destroyedUids.size > 0) {
-      const survivors: CardInstance[] = [];
-      for (const s of opp.capitalShips) {
-        if (destroyedUids.has(s.uid)) {
-          s.damage = 0;
-          opp.discard.push(s);
-        } else {
-          survivors.push(s);
-        }
-      }
-      opp.capitalShips = survivors;
-    }
-  }
-
-  // Overflow damage hits the opponent's Active Base
-  if (remainingDmg > 0 && opp.activeBase) {
-    dealDirectDamageToBase(next, faction, remainingDmg, sourceSummary, true);
+  const oppBaseBefore = opp.activeBase ? getBaseDef(opp.activeBase.defId) : null;
+  dealDirectDamageToBase(next, faction, totalAttack, sourceSummary, true);
+  if (oppBaseBefore && opp.activeBase !== null) {
+    pushActionEvent(next, {
+      faction,
+      kind: 'attack',
+      title: `Assault on ${oppBaseBefore.name}`,
+      detail: `${sourceSummary} attacks for ${totalAttack} (${Math.max(0, oppBaseBefore.hp - opp.activeBase.damage)}/${oppBaseBefore.hp} HP)`,
+      baseDefId: oppBaseBefore.id,
+    });
   }
 
   next.version++;
@@ -2980,6 +3421,7 @@ export function endTurn(state: StarWarsDeckState): StarWarsDeckState {
   player.inPlay = filterEot(player.inPlay);
   player.capitalShips = filterEot(player.capitalShips);
   player.discard = filterEot(player.discard);
+  player.deck = filterEot(player.deck);
 
   if (exiledEotNames.length > 0) {
     addLog(
@@ -2992,15 +3434,11 @@ export function endTurn(state: StarWarsDeckState): StarWarsDeckState {
 
   // Move remaining hand and played units to discard (Capital Ships remain in play!)
   for (const c of player.hand) {
-    c.attacked = false;
-    c.abilityUsed = false;
-    c.bonusAttack = 0;
+    resetCardInstance(c);
     player.discard.push(c);
   }
   for (const c of player.inPlay) {
-    c.attacked = false;
-    c.abilityUsed = false;
-    c.bonusAttack = 0;
+    resetCardInstance(c);
     player.discard.push(c);
   }
   player.hand = [];

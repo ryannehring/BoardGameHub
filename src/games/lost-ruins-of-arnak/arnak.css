@@ -1829,7 +1829,7 @@
   font-weight: 800;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
 }
-.arnak-focus-cost-pill img { width: 18px; height: 18px; }
+.arnak-focus-cost-pill img { width: 18px; height: 18px; object-fit: contain; }
 
 .arnak-focus-visual {
   position: relative;

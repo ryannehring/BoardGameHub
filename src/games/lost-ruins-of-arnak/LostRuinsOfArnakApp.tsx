@@ -34,8 +34,8 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import './arnak.css';
+import { ARNAK_DELUXE_ASSETS } from './arnakCutoutAssets';
 import {
-  BOARD_URL,
   CARD_BACK_URL,
   PLAYER_COLOR_HEX,
   RULEBOOK_URL,
@@ -46,7 +46,6 @@ import {
   ArnakMarketRow,
   ArnakResearchTrack,
   BirdTempleArt,
-  IslandVistaBg,
   type BoardHandlers,
   type BoardTargets,
 } from './components/ArnakBoard';
@@ -803,7 +802,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     return (
       <div
         className="arnak-shell arnak-setup-backdrop"
-        style={{ backgroundImage: `url(${BOARD_URL})` }}
+        style={{ backgroundImage: `url(${ARNAK_DELUXE_ASSETS.tabletopBg})` }}
       >
         <div className="arnak-setup-topbar">
           <div style={{ display: 'flex', gap: 8 }}>
@@ -965,7 +964,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     return (
       <div
         className="arnak-shell arnak-setup-backdrop"
-        style={{ backgroundImage: `url(${BOARD_URL})` }}
+        style={{ backgroundImage: `url(${ARNAK_DELUXE_ASSETS.tabletopBg})` }}
       >
         {/* Top Header */}
         <header className="arnak-setup-topbar">
@@ -1462,9 +1461,9 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     <div className="arnak-shell arnak-game">
       <SetupStageToast setup={setupAnim} />
 
-      {/* Lush Atmospheric Painted Island Valley Backdrop */}
+      {/* Lush Atmospheric Arnak Tabletop Backdrop */}
       <div className={`arnak-world-bg ${setupAnim.waveClass('board', 'slide')}`}>
-        <IslandVistaBg />
+        <img src={ARNAK_DELUXE_ASSETS.tabletopBg} alt="" aria-hidden="true" />
       </div>
 
       {toast && <div className="arnak-toast">{toast}</div>}

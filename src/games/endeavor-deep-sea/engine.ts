@@ -1,4 +1,4 @@
-import { createSeededRng, shuffleArray } from '../../hub/random';
+import { createSeededRng, generateCryptoSeed, resolveGameSeed, shuffleArray } from '../../hub/random';
 import {
   ALL_JOURNALS,
   ANCHOR_JOURNALS,
@@ -93,7 +93,7 @@ export function createGame(options: CreateEndeavorOptions): EndeavorState {
   const scenario = scenarioById(scenarioId);
   const mode = options.players.length === 1 ? 'solo' : (options.mode ?? 'competitive');
   const maxRounds = mode === 'solo' ? 7 : 6;
-  const seed = options.seed ?? Math.floor(Math.random() * 999999) + 1;
+  const seed = options.seed != null ? resolveGameSeed(options.seed) : generateCryptoSeed();
 
   const state: EndeavorState = {
     scenarioId,
@@ -1490,7 +1490,11 @@ export function evaluateCoopGoals(state: EndeavorState): NonNullable<EndeavorSta
 function finishGame(state: EndeavorState): void {
   state.phase = 'game-over';
   state.pending = [];
-  state.scores = computeAllScores(state).sort((a, b) => b.total - a.total);
+  const impactCount = (seat: number) =>
+    Object.values(state.impactOccupancy).reduce((n, occ) => n + occ.filter((s) => s === seat).length, 0);
+  state.scores = computeAllScores(state).sort(
+    (a, b) => b.total - a.total || impactCount(b.seat) - impactCount(a.seat)
+  );
   if (state.mode === 'coop' || state.mode === 'solo') {
     state.coopResult = evaluateCoopGoals(state);
     pushLog(

@@ -12,7 +12,7 @@ export const endeavorDeepSeaModule: GameModule = {
   shortBadge: 'DEEP SEA',
   category: 'OCEAN EXPLORATION',
   genreGroup: 'euro',
-  coverImage: '/assets/endeavor-deep-sea/boards/mission-1.webp',
+  coverImage: '/assets/hub/cover-endeavor-deep-sea.webp',
   architectureSummary: 'Modular Ocean Discovery + Specialist Engine + 1–4P Competitive / Co-op / Solo & LAN',
   playersLabel: '1–4 Players · LAN / Co-op / Solo / AI',
   description:

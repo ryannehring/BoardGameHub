@@ -82,10 +82,26 @@ function cloneState(state: HegemonyState): HegemonyState {
   return structuredClone(state);
 }
 
-let workerSeq = 1;
-function makeWorker(owner: 'working' | 'middle', skill: WorkerSkill, idHint?: string): WorkerToken {
+function makeWorker(
+  state: HegemonyState,
+  owner: 'working' | 'middle',
+  skill: WorkerSkill,
+  idHint?: string
+): WorkerToken {
+  if (idHint) {
+    return {
+      id: idHint,
+      owner,
+      skill,
+      committed: false,
+    };
+  }
+  const seq =
+    state.nextWorkerSeq ??
+    getTotalWorkersForClass(state, 'working') + getTotalWorkersForClass(state, 'middle') + 1;
+  state.nextWorkerSeq = seq + 1;
   return {
-    id: idHint ?? `${owner[0]}w_${workerSeq++}_${Math.random().toString(36).slice(2, 5)}`,
+    id: `${owner[0]}w_r${state.round}_${seq}`,
     owner,
     skill,
     committed: false,
@@ -353,10 +369,10 @@ function drawImmigration(state: HegemonyState, count: number, forRoles: ('workin
     if (!card) break;
     state.immigrationDeck.push(card);
     if (forRoles.includes('working')) {
-      state.unemployedWorkers.push(makeWorker('working', card.workingSkill));
+      state.unemployedWorkers.push(makeWorker(state, 'working', card.workingSkill));
     }
     if (forRoles.includes('middle') && state.playerCount >= 3) {
-      state.unemployedWorkers.push(makeWorker('middle', card.middleSkill));
+      state.unemployedWorkers.push(makeWorker(state, 'middle', card.middleSkill));
     }
   }
 }
@@ -489,6 +505,7 @@ export function createHegemonyGame(opts: CreateHegemonyOptions): HegemonyState {
   const state: HegemonyState = {
     seed,
     rngState: seed >>> 0,
+    nextWorkerSeq: 1,
     playerCount,
     round: 1,
     phase: 'action',
@@ -576,54 +593,54 @@ export function createHegemonyGame(opts: CreateHegemonyOptions): HegemonyState {
   const findCo = (defId: string) => state.companies.find((c) => c.defId === defId)!;
   if (playerCount === 2) {
     findCo('cap_start_supermarket').workers.push(
-      makeWorker('working', 'agriculture', 'wc_s1'),
-      makeWorker('working', 'unskilled', 'wc_s2')
+      makeWorker(state, 'working', 'agriculture', 'wc_s1'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s2')
     );
     findCo('cap_start_mall').workers.push(
-      makeWorker('working', 'luxury', 'wc_s3'),
-      makeWorker('working', 'unskilled', 'wc_s4')
+      makeWorker(state, 'working', 'luxury', 'wc_s3'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s4')
     );
     findCo('pub_hosp_1').workers.push(
-      makeWorker('working', 'healthcare', 'wc_s5'),
-      makeWorker('working', 'unskilled', 'wc_s6')
+      makeWorker(state, 'working', 'healthcare', 'wc_s5'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s6')
     );
     findCo('pub_univ_1').workers.push(
-      makeWorker('working', 'education', 'wc_s7'),
-      makeWorker('working', 'unskilled', 'wc_s8')
+      makeWorker(state, 'working', 'education', 'wc_s7'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s8')
     );
-    state.unemployedWorkers.push(makeWorker('working', 'unskilled', 'wc_u1'));
+    state.unemployedWorkers.push(makeWorker(state, 'working', 'unskilled', 'wc_u1'));
     drawImmigration(state, 1, ['working']);
   } else {
     // 3P or 4P Official Setup
     findCo('cap_start_supermarket').workers.push(
-      makeWorker('working', 'agriculture', 'wc_s1'),
-      makeWorker('working', 'unskilled', 'wc_s2')
+      makeWorker(state, 'working', 'agriculture', 'wc_s1'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s2')
     );
     findCo('cap_start_college').workers.push(
-      makeWorker('working', 'education', 'wc_s3'),
-      makeWorker('working', 'unskilled', 'wc_s4')
+      makeWorker(state, 'working', 'education', 'wc_s3'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s4')
     );
     findCo('pub_univ_hosp_1').workers.push(
-      makeWorker('working', 'healthcare', 'wc_s5'),
-      makeWorker('working', 'unskilled', 'wc_s6'),
-      makeWorker('working', 'unskilled', 'wc_s7')
+      makeWorker(state, 'working', 'healthcare', 'wc_s5'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s6'),
+      makeWorker(state, 'working', 'unskilled', 'wc_s7')
     );
-    state.unemployedWorkers.push(makeWorker('working', 'unskilled', 'wc_u1'));
+    state.unemployedWorkers.push(makeWorker(state, 'working', 'unskilled', 'wc_u1'));
     drawImmigration(state, 2, ['working']);
 
     // Middle Class starters
     findCo('pub_tech_univ_1').workers.push(
-      makeWorker('middle', 'education', 'mc_s1'),
-      makeWorker('middle', 'unskilled', 'mc_s2'),
-      makeWorker('middle', 'unskilled', 'mc_s3')
+      makeWorker(state, 'middle', 'education', 'mc_s1'),
+      makeWorker(state, 'middle', 'unskilled', 'mc_s2'),
+      makeWorker(state, 'middle', 'unskilled', 'mc_s3')
     );
     findCo('cap_start_mall').workers.push(
-      makeWorker('middle', 'luxury', 'mc_s4'),
-      makeWorker('middle', 'unskilled', 'mc_s5')
+      makeWorker(state, 'middle', 'luxury', 'mc_s4'),
+      makeWorker(state, 'middle', 'unskilled', 'mc_s5')
     );
-    findCo('mid_start_conv_store').workers.push(makeWorker('middle', 'agriculture', 'mc_s6'));
-    findCo('mid_start_doctors').workers.push(makeWorker('middle', 'healthcare', 'mc_s7'));
-    state.unemployedWorkers.push(makeWorker('middle', 'luxury', 'mc_u1'));
+    findCo('mid_start_conv_store').workers.push(makeWorker(state, 'middle', 'agriculture', 'mc_s6'));
+    findCo('mid_start_doctors').workers.push(makeWorker(state, 'middle', 'healthcare', 'mc_s7'));
+    state.unemployedWorkers.push(makeWorker(state, 'middle', 'luxury', 'mc_u1'));
     drawImmigration(state, 2, ['middle']);
   }
 
@@ -744,7 +761,7 @@ export function playActionCardEffect(
       case 'spawn_worker': {
         if (role === 'working' || role === 'middle') {
           for (let k = 0; k < (eff.amount ?? 1); k++) {
-            state.unemployedWorkers.push(makeWorker(role, 'unskilled'));
+            state.unemployedWorkers.push(makeWorker(state, role, 'unskilled'));
           }
         }
         break;
@@ -1308,7 +1325,7 @@ export function performFreeAction(
       const pop = getPopulation(state, role);
       if (p.goods.health < pop) return prevState;
       p.goods.health -= pop;
-      state.unemployedWorkers.push(makeWorker(role, 'unskilled'));
+      state.unemployedWorkers.push(makeWorker(state, role, 'unskilled'));
       const vpGain = gainProsperity(state, role, 1);
       p.vp += 2;
       p.usedFreeActionThisTurn = true;
@@ -1750,7 +1767,13 @@ function resolveActiveElection(state: HegemonyState): void {
   }
 
   const tally = getElectionTally(state, el);
-  const passed = tally.favor >= tally.against;
+  let passed = tally.favor > tally.against;
+  let tieBrokenByProposer = false;
+  if (tally.favor === tally.against && state.players[el.proposer].goods.influence >= 1) {
+    state.players[el.proposer].goods.influence -= 1;
+    passed = true;
+    tieBrokenByProposer = true;
+  }
 
   // Return losing cubes back into Voting Bag; winning cubes return to player reserves!
   for (const cube of el.drawnCubes) {
@@ -1784,7 +1807,7 @@ function resolveActiveElection(state: HegemonyState): void {
     }
     pushLog(
       state,
-      `BILL PASSED (${tally.favor}–${tally.against}): ${POLICY_DEFS[el.policyId].name} shifted ${el.fromSection} → ${el.targetSection}! ${state.players[el.proposer].name} +3 VP.`
+      `BILL PASSED (${tally.favor}–${tally.against}${tieBrokenByProposer ? ', tie broken with 1 Influence' : ''}): ${POLICY_DEFS[el.policyId].name} shifted ${el.fromSection} → ${el.targetSection}! ${state.players[el.proposer].name} +3 VP.`
     );
   } else {
     pushLog(

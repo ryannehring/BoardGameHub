@@ -2,13 +2,11 @@ import React, { useState } from 'react';
 import {
   Bird,
   Check,
-  CircleDot,
   Layers,
   Minus,
   MoveHorizontal,
   RefreshCw,
   Turtle,
-  Zap,
   ZoomIn,
 } from 'lucide-react';
 import {
@@ -22,6 +20,7 @@ import { ALL_POWERS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import { ALL_ELEMENTS, type GameState, type PlayerState } from '../engine/types';
 import { powerRangeLabel, powerTargetLabel } from '../powerPresentation';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
 import { SpiritPortrait } from './SpiritPortrait';
@@ -33,20 +32,6 @@ export function cornerPositionsFor(count: number): CornerPos[] {
   if (count === 2) return ['pos-tl', 'pos-br'];
   if (count === 3) return ['pos-tl', 'pos-tr', 'pos-bl'];
   return ['pos-tl', 'pos-tr', 'pos-bl', 'pos-br'];
-}
-
-/** Return [startDeg, endDeg] for the 8-element orbit so tokens always face inward toward the ocean. */
-function orbitAngles(pos: CornerPos): [number, number] {
-  switch (pos) {
-    case 'pos-tr':
-      return [56, 194];
-    case 'pos-bl':
-      return [-118, 20];
-    case 'pos-br':
-      return [-194, -56];
-    default:
-      return [-18, 120];
-  }
 }
 
 interface SpiritCornerHubProps {
@@ -103,7 +88,6 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
     meetsElementThreshold(elements, t.elements)
   ).length;
 
-  const [startDeg, endDeg] = orbitAngles(position);
   const showGrowthCard =
     spiritPhase && !player.growthDone && !readOnly && !state.pending && !growthCollapsed;
 
@@ -113,7 +97,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
       style={{ '--spirit-color': player.color, ...setupStyle } as React.CSSProperties}
       aria-label={`${player.name} (${spirit.name})`}
     >
-      {/* Circular Spirit Portrait Medallion + Orbital Elements */}
+      {/* Circular Spirit Portrait Medallion (clean perimeter with zero icon collisions) */}
       <div className="si-medallion-shell">
         <button
           type="button"
@@ -130,7 +114,12 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
         {/* Energy & Income Coins */}
         <div className="si-coin-stack">
           <span className="si-energy-coin" title={`${player.energy} Energy available`}>
-            {player.energy}
+            <img
+              src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.energy}
+              alt=""
+              className="si-energy-coin-art"
+            />
+            <span>{player.energy}</span>
           </span>
           <span className="si-income-coin" title={`+${income} Energy per turn`}>
             +{income}
@@ -192,20 +181,17 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
             {player.readyForNextPhase ? '✓ Ready' : 'Playing...'}
           </button>
         )}
+      </div>
 
-        {/* Curved Orbital 8-Element Ring */}
-        <div className="si-element-orbit">
-          {ALL_ELEMENTS.map((el, idx) => {
+      {/* Right/Left Body Stack: Clean Aligned 8-Element Strip + Growth / Played Cards / Innate */}
+      <div className="si-corner-body">
+        <div className="si-element-bar" aria-label={`${player.name} gathered elements`}>
+          {ALL_ELEMENTS.map((el) => {
             const count = elements[el];
-            const deg = startDeg + ((endDeg - startDeg) * idx) / (ALL_ELEMENTS.length - 1);
-            const rad = (deg * Math.PI) / 180;
-            const x = 89 + Math.cos(rad) * 82;
-            const y = 87 + Math.sin(rad) * 82;
             return (
               <div
                 key={el}
-                className={`si-orbit-el ${count > 0 ? 'active' : 'inactive'}`}
-                style={{ left: `${x}px`, top: `${y}px` }}
+                className={`si-bar-el ${count > 0 ? 'active' : 'inactive'}`}
                 title={`${el}: ${count}`}
               >
                 <ElementIcon element={el} size={15} />
@@ -214,10 +200,9 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
             );
           })}
         </div>
-      </div>
 
-      {/* Floating Tray Beside Medallion: Growth Panel OR Played Cards + Innate Power */}
-      <div className="si-corner-tray">
+        {/* Floating Tray Beside Medallion: Growth Panel OR Played Cards + Innate Power */}
+        <div className="si-corner-tray">
         {/* Spirit Phase: Inline Floating Parchment Growth Picker (si_2.jpg!) */}
         {showGrowthCard && (
           <div className="si-growth-float">
@@ -263,13 +248,13 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                       if (act.type === 'gain_energy') {
                         return (
                           <span key={ai} className="si-growth-chip">
-                            <Zap size={10} /> +{act.amount}
+                            <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.energy} alt="" className="si-growth-tok" /> +{act.amount}
                           </span>
                         );
                       }
                       return (
                         <span key={ai} className="si-growth-chip">
-                          <CircleDot size={10} /> +Pres (R{act.range})
+                          <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence} alt="" className="si-growth-tok" /> +Pres (R{act.range})
                         </span>
                       );
                     })}
@@ -417,6 +402,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
             <Layers size={13} /> {handOpen ? 'Hide Hand' : `Hand (${player.hand.length})`}
           </button>
         )}
+        </div>
       </div>
     </div>
   );

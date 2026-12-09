@@ -1184,12 +1184,19 @@ function finishGame(state: CobGameState): void {
   const scores = computeFinalScoring(state);
   scores.sort((a, b) => {
     if (b.totalVp !== a.totalVp) return b.totalVp - a.totalVp;
-    return a.emptyEstateHexes - b.emptyEstateHexes;
+    if (a.emptyEstateHexes !== b.emptyEstateHexes) return a.emptyEstateHexes - b.emptyEstateHexes;
+    return state.turnOrder.indexOf(b.playerId) - state.turnOrder.indexOf(a.playerId);
   });
 
   const best = scores[0];
+  const bestTurnIdx = state.turnOrder.indexOf(best.playerId);
   const winners = scores
-    .filter((s) => s.totalVp === best.totalVp && s.emptyEstateHexes === best.emptyEstateHexes)
+    .filter(
+      (s) =>
+        s.totalVp === best.totalVp &&
+        s.emptyEstateHexes === best.emptyEstateHexes &&
+        state.turnOrder.indexOf(s.playerId) === bestTurnIdx
+    )
     .map((s) => s.playerId);
 
   state.gameOver = true;

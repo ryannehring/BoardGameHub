@@ -27,7 +27,7 @@
   display: grid;
   /* Game-flow bar runs along the TOP of the screen. */
   grid-template-rows: 72px minmax(0, 1fr);
-  background: #2f7d99;
+  background: #0e242b url('/assets/spirit-island/bg-tabletop.webp') center / cover no-repeat;
   color: var(--si-ink);
   user-select: none;
 }
@@ -39,8 +39,7 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  /* Matches the island table's sea so there is never a visible seam/border. */
-  background: #18667a;
+  background: transparent;
 }
 
 .si-ocean-map-wrap {
@@ -155,19 +154,19 @@
 .si-corner-hub.pos-br { bottom: 8px; right: 8px; flex-direction: row-reverse; align-items: flex-end; }
 .si-corner-hub.pos-solo { top: 8px; left: 10px; flex-direction: row; max-width: calc(100vw - 24px); }
 
-/* Spirit Portrait Medallion + Orbital Elements */
+/* Spirit Portrait Medallion (clean non-overlapping perimeter) */
 .si-medallion-shell {
   position: relative;
-  width: 178px;
-  height: 178px;
+  width: 152px;
+  height: 158px;
   flex: 0 0 auto;
 }
 
 .si-medallion-disc {
   position: relative;
-  width: 146px;
-  height: 146px;
-  margin: 14px auto 0;
+  width: 132px;
+  height: 132px;
+  margin: 10px auto 0;
   border-radius: 50%;
   border: 3px solid var(--spirit-color, #e6b85c);
   background: radial-gradient(circle at 50% 42%, #294542, #122120);
@@ -258,34 +257,52 @@
 /* Energy Coin + Income Coin + Hand/Plays Badges around Medallion (si_0.jpg) */
 .si-coin-stack {
   position: absolute;
-  top: 4px;
-  left: 10px;
+  top: 0;
+  left: 0;
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   pointer-events: none;
 }
 .si-corner-hub.pos-tr .si-coin-stack,
 .si-corner-hub.pos-br .si-coin-stack {
   left: auto;
-  right: 10px;
+  right: 0;
 }
 
 .si-energy-coin {
-  width: 34px;
-  height: 34px;
+  position: relative;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #f5e2a8, #b69454 68%, #6c5328 100%);
-  border: 2px solid #443318;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--si-display);
   font-weight: 900;
   font-size: 16px;
-  color: #1c1308;
+  color: #fff9e4;
+  text-shadow: 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, 0.9);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+.si-energy-coin-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.si-energy-coin > span {
+  position: relative;
+  z-index: 1;
+}
+.si-growth-tok {
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 .si-income-coin {
   width: 28px;
@@ -304,8 +321,8 @@
 
 .si-card-counters {
   position: absolute;
-  top: 42px;
-  left: 4px;
+  top: 38px;
+  left: 0;
   z-index: 5;
   display: flex;
   gap: 3px;
@@ -314,7 +331,7 @@
 .si-corner-hub.pos-tr .si-card-counters,
 .si-corner-hub.pos-br .si-card-counters {
   left: auto;
-  right: 4px;
+  right: 0;
 }
 .si-mini-card-pill {
   width: 22px;
@@ -364,7 +381,7 @@
 
 .si-ready-chip {
   position: absolute;
-  bottom: -4px;
+  bottom: -14px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
@@ -387,35 +404,55 @@
   border-color: #6b522c;
 }
 
-/* Curved Orbital Element Arc around Spirit Medallion (si_0.jpg) */
-.si-element-orbit {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
+/* Clean Aligned 8-Element Strip beside Medallion (never overlaps coins/tracks/board) */
+.si-corner-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
 }
-.si-orbit-el {
-  position: absolute;
+.si-corner-hub.pos-tr .si-corner-body,
+.si-corner-hub.pos-br .si-corner-body {
+  align-items: flex-end;
+}
+.si-corner-hub.pos-bl .si-corner-body,
+.si-corner-hub.pos-br .si-corner-body {
+  flex-direction: column-reverse;
+}
+
+.si-element-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: rgba(13, 30, 36, 0.78);
+  border: 1.5px solid rgba(230, 184, 92, 0.48);
+  box-shadow: 0 4px 12px rgba(4, 18, 26, 0.48);
+  backdrop-filter: blur(4px);
+}
+
+.si-bar-el {
+  position: relative;
   width: 23px;
   height: 23px;
   border-radius: 50%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(16, 34, 42, 0.42);
-  border: 1px solid rgba(255, 245, 220, 0.22);
-  transform: translate(-50%, -50%);
-  transition: transform 0.15s ease, opacity 0.15s ease;
-  pointer-events: auto;
+  background: rgba(16, 34, 42, 0.55);
+  border: 1px solid rgba(255, 245, 220, 0.2);
+  transition: transform 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
 }
-.si-orbit-el.inactive {
-  opacity: 0.34;
-  filter: grayscale(0.65);
+.si-bar-el.inactive {
+  opacity: 0.36;
+  filter: grayscale(0.6);
 }
-.si-orbit-el.active {
-  background: rgba(25, 42, 34, 0.88);
+.si-bar-el.active {
+  background: rgba(28, 48, 36, 0.96);
   border-color: #ffe39e;
-  box-shadow: 0 0 10px rgba(255, 224, 130, 0.72);
+  box-shadow: 0 0 9px rgba(255, 224, 130, 0.78);
   opacity: 1;
 }
 .si-orbit-count {
@@ -443,31 +480,31 @@
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-  padding-top: 6px;
+  padding-top: 0;
 }
 .si-corner-hub.pos-tr .si-corner-tray,
 .si-corner-hub.pos-br .si-corner-tray {
   flex-direction: row-reverse;
 }
 
-/* Floating Parchment Growth Panel right beside Spirit (si_2.jpg!) */
+/* Floating Parchment Growth Panel right beside Spirit (compact so it never overlaps map tools) */
 .si-growth-float {
   background: linear-gradient(180deg, rgba(238, 227, 198, 0.96), rgba(220, 204, 165, 0.96));
   border: 2px solid #4f4127;
   border-radius: 5px;
-  padding: 6px 8px 8px;
+  padding: 5px 6px 6px;
   box-shadow: 0 8px 22px rgba(7, 25, 34, 0.52), inset 0 0 0 1px rgba(255, 252, 240, 0.6);
   color: var(--si-ink);
-  max-width: 440px;
+  max-width: 316px;
 }
 .si-growth-float-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   font-family: var(--si-display);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -475,13 +512,13 @@
 }
 .si-growth-float-row {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: nowrap;
 }
 .si-growth-tile {
   flex: 1 1 0;
-  min-width: 96px;
-  padding: 6px 7px;
+  min-width: 82px;
+  padding: 5px 5px;
   border-radius: 5px;
   border: 1.5px solid #59472a;
   background: linear-gradient(180deg, #faf3df, #e8d9b4);
@@ -783,8 +820,8 @@
 .si-right-flow-dock {
   position: absolute;
   right: 12px;
-  top: 48%;
-  transform: translateY(-50%);
+  top: 196px;
+  transform: none;
   z-index: 24;
   display: flex;
   flex-direction: column;
@@ -1091,17 +1128,18 @@
 }
 
 /* ==========================================================================
-   FLOATING LAND INSPECTOR & CHRONICLE POPOVER (No Permanent Side Rail!)
+   FLOATING LAND INSPECTOR & CHRONICLE POPOVER (Positioned clear of ALL 4 corner hubs!)
    ========================================================================== */
 .si-floating-drawer {
   position: absolute;
   right: 14px;
-  bottom: 82px;
-  width: min(320px, 90vw);
-  max-height: min(440px, 60vh);
+  top: 294px;
+  bottom: auto;
+  width: min(310px, 86vw);
+  max-height: min(320px, calc(100% - 478px));
   overflow-y: auto;
   z-index: 42;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 8px;
   background: linear-gradient(180deg, #f6eed6 0%, #e5d4ab 100%);
   border: 2px solid #4e3c20;
@@ -1425,7 +1463,12 @@
 
 /* Scale the corner spirit hubs with the screen so they stay in proportion to the island. */
 @media (max-height: 820px), (max-width: 1280px) {
-  .si-corner-hub { zoom: 0.86; }
+  .si-corner-hub { zoom: 0.84; }
+  .si-right-flow-dock { top: 162px; }
+  .si-floating-drawer {
+    top: 252px;
+    max-height: min(280px, calc(100% - 418px));
+  }
 }
 @media (min-width: 1800px) and (min-height: 1000px) {
   .si-corner-hub { zoom: 1.12; }

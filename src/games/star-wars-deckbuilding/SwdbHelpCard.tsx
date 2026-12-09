@@ -41,7 +41,7 @@ function extractContextNotes(target: NonNullable<HelpInspectTarget>): KeywordNot
   if (target.kind === 'base') {
     notes.push({
       title: 'Planetary Base',
-      body: 'Enemy attacks must destroy all defending Capital Ships before overflow damage hits your Base. Destroy 3 enemy Bases to win.',
+      body: 'Enemy attacks must destroy all defending Capital Ships before attacking your Base (excess damage never spills over onto another ship or your Base). Destroy 3 enemy Bases to win.',
     });
     if (/exile/i.test(target.def.abilityText)) {
       notes.push({
@@ -62,7 +62,7 @@ function extractContextNotes(target: NonNullable<HelpInspectTarget>): KeywordNot
   if (def.type === 'capital-ship') {
     notes.push({
       title: 'Capital Ship',
-      body: 'Stays in play between turns, produces its Resources & Attack every turn, and absorbs incoming damage before your Base.',
+      body: 'Stays in play between turns, produces its Resources & Attack every turn (can attack enemy ships, bases, or Galaxy Row units), and must be destroyed before your Base can be attacked.',
     });
   }
   if (def.unique) {
@@ -87,7 +87,7 @@ function extractContextNotes(target: NonNullable<HelpInspectTarget>): KeywordNot
     const verb = def.affiliation === 'rebel' ? 'Bounty Hunt (Empire)' : def.affiliation === 'empire' ? 'Sabotage (Rebels)' : 'Galaxy Row Target';
     notes.push({
       title: verb,
-      body: `Opposing ready Units (not Capital Ships) with Attack ≥ ${def.targetValue} can defeat this card in the Galaxy Row to claim: ${def.reward.summary}.`,
+      body: `Opposing ready Units and Capital Ships with Attack ≥ ${def.targetValue} can defeat this card in the Galaxy Row to claim: ${def.reward.summary}.`,
     });
   }
   return notes;
@@ -459,23 +459,24 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                 </div>
                 <p>
                   Spend <strong>Resources</strong> to purchase your faction&apos;s cards, Neutral
-                  cards, or Outer Rim Pilots (cost 2). Use ready <strong>Units</strong> (never Capital
-                  Ships) to attack opposing cards in the Galaxy Row: if Attack ≥ Target Value, the
-                  card is discarded, replaced, and you immediately claim its printed{' '}
-                  <strong>Reward</strong>.
+                  cards, or Outer Rim Pilots (cost 2). Use ready <strong>Units &amp; Capital Ships</strong>{' '}
+                  to attack opposing Units in the Galaxy Row (Capital Ships in the Galaxy Row cannot be
+                  targeted directly): if Attack ≥ Target Value, the card is discarded, replaced, and you
+                  immediately claim its printed <strong>Reward</strong>.
                 </p>
               </div>
 
               <div className="sw-help-rule-card">
                 <div className="sw-help-rule-head">
                   <Swords size={16} />
-                  <h4>Capital Ships &amp; Overflow Combat</h4>
+                  <h4>Capital Ships &amp; Zero-Spillover Combat</h4>
                 </div>
                 <p>
-                  Enemy <strong>Capital Ships</strong> act as shields protecting the enemy Base —
-                  every attack hits Capital Ships first. If an attack destroys a Capital Ship, all{' '}
-                  <strong>excess damage overflows</strong> onto the next Capital Ship and then onto
-                  the enemy Base! Click any glowing enemy Ship or Base directly to attack.
+                  Enemy <strong>Capital Ships</strong> shield the enemy Base — while any enemy Capital
+                  Ship is in play, each attack must target a single Capital Ship (you cannot attack the
+                  Base until 0 enemy Capital Ships remain). Excess damage from an attack on a Capital
+                  Ship <strong>never spills over</strong> to another ship or the Base; remaining ready
+                  attackers can declare separate follow-up attacks!
                 </p>
               </div>
             </div>
@@ -521,9 +522,10 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                   <h4>Bounty Hunt &amp; Sabotage</h4>
                   <p>
                     Empire <strong>Bounty Hunts</strong> Rebel units in the Galaxy Row; Rebels{' '}
-                    <strong>Sabotage</strong> Empire units. Only ready Units (not Capital Ships) can
-                    attack the Galaxy Row, and Capital Ships in the Galaxy Row cannot be attacked
-                    (only destroyed by special effects like Hammerhead Corvette or Death Star).
+                    <strong>Sabotage</strong> Empire units. Both ready Units and deployed Capital Ships
+                    can attack opposing units in the Galaxy Row, while Capital Ships <em>in</em> the
+                    Galaxy Row cannot be attacked (only destroyed by special effects like Hammerhead
+                    Corvette or Death Star).
                   </p>
                 </div>
                 <div className="sw-help-rule-card">

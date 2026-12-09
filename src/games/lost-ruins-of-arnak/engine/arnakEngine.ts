@@ -893,8 +893,14 @@ function finishGame(state: ArnakState): void {
     else if (cmp === 0) best.push(i);
   }
   state.winners = best;
-  if (state.rivalScore && scores[0].total <= state.rivalScore.total) {
-    state.winners = scores[0].total === state.rivalScore.total ? [0] : [];
+  if (state.rivalScore) {
+    if (scores[0].total < state.rivalScore.total) {
+      state.winners = [];
+    } else if (scores[0].total === state.rivalScore.total) {
+      const humanOrder = state.players[0].templeOrder ?? 99;
+      const rivalOrder = state.rival?.templeOrder ?? 98; // Rival wins tie if neither reached Temple
+      state.winners = humanOrder < rivalOrder ? [0] : [];
+    }
   }
   addLog(state, null, 'The moon is full — the expedition is over!');
   state.lastEvent = 'gameOver';

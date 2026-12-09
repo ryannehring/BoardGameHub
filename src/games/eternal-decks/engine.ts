@@ -143,9 +143,23 @@ export function canPlace(state: EternalState, card: Card, rowId: RowId, face?: F
 
   const prev = row.cards[row.cards.length - 1];
   if (!prev || prev.kind === 'mark' || isWild(prev)) {
-    if (prev && isWild(prev)) {
-      if (row.rule === 'mountain' && card.n < 2) return false;
-      if (row.rule === 'cave' && card.n > 8) return false;
+    if (prev && isWild(prev) && (row.rule === 'mountain' || row.rule === 'cave')) {
+      let contiguousWilds = 0;
+      let idx = row.cards.length - 1;
+      while (idx >= 0 && isWild(row.cards[idx])) {
+        contiguousWilds += 1;
+        idx -= 1;
+      }
+      const anchor = idx >= 0 ? row.cards[idx] : undefined;
+      const anchorN = anchor ? placedNumber(anchor) : null;
+      if (anchorN != null) {
+        const stepsBack = 1 + contiguousWilds;
+        if (row.rule === 'mountain' && card.n < anchorN + stepsBack) return false;
+        if (row.rule === 'cave' && card.n > anchorN - stepsBack) return false;
+      } else {
+        if (row.rule === 'mountain' && card.n < 1 + contiguousWilds) return false;
+        if (row.rule === 'cave' && card.n > 9 - contiguousWilds) return false;
+      }
     }
     return true;
   }

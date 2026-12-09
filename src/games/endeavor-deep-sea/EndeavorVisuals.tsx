@@ -21,6 +21,7 @@ import {
   specialistById,
   zoneById,
 } from './data';
+import { ENDEAVOR_DELUXE_ASSETS } from './endeavorCutoutAssets';
 import type {
   EndeavorState,
   FactionId,
@@ -511,7 +512,8 @@ export const OceanZoneTile: React.FC<{
               title={`Sonar Track ${s.trackNum}: ${s.desc}`}
               onClick={() => onDirectSonar?.(s.trackId, s.stepIndex)}
             >
-              📡 {zoneActions.sonar.length > 1 ? `Scan ${s.trackNum}` : 'Sonar'}
+              <img src={ENDEAVOR_DELUXE_ASSETS.tokens.sonar} alt="" className="eds-tiny-tok" />
+              {zoneActions.sonar.length > 1 ? `Scan ${s.trackNum}` : 'Sonar'}
             </button>
           ))}
           {payableConserve.slice(0, 2).map((c) => (
@@ -522,7 +524,8 @@ export const OceanZoneTile: React.FC<{
               title={`Conserve (${c.cost} Research): ${c.desc}`}
               onClick={() => onDirectConserve?.(c.siteId, c.stepIndex)}
             >
-              🐢 {c.cost}🧬
+              🐢 {c.cost}
+              <img src={ENDEAVOR_DELUXE_ASSETS.tokens.research} alt="Research" className="eds-tiny-tok" />
             </button>
           ))}
           {payableJournal.length === 1 && onDirectJournal ? (
@@ -561,7 +564,12 @@ export const OceanZoneTile: React.FC<{
             {placed.diveTokens.length}
           </span>
         ) : null}
-        {openSonar > 0 ? <span className="eds-zone-pill">📡 {openSonar}</span> : null}
+        {openSonar > 0 ? (
+          <span className="eds-zone-pill" title={`${openSonar} open Sonar track(s)`}>
+            <img src={ENDEAVOR_DELUXE_ASSETS.tokens.sonar} alt="Sonar" className="eds-tiny-tok" />
+            {openSonar}
+          </span>
+        ) : null}
         {openConserve > 0 ? <span className="eds-zone-pill">🐢 {openConserve}</span> : null}
         {openJournal > 0 ? <span className="eds-zone-pill">📓 {openJournal}</span> : null}
 
@@ -576,8 +584,16 @@ export const OceanZoneTile: React.FC<{
         ) : null}
       </div>
 
-      {highlightTravel ? <span className="eds-zone-cta">⚓ Travel Here</span> : null}
-      {highlightLaunch ? <span className="eds-zone-cta">⚓ Launch Here</span> : null}
+      {highlightTravel ? (
+        <span className="eds-zone-cta">
+          <img src={ENDEAVOR_DELUXE_ASSETS.tokens.submersible} alt="" className="eds-tiny-tok" /> Travel Here
+        </span>
+      ) : null}
+      {highlightLaunch ? (
+        <span className="eds-zone-cta">
+          <img src={ENDEAVOR_DELUXE_ASSETS.tokens.submersible} alt="" className="eds-tiny-tok" /> Launch Here
+        </span>
+      ) : null}
     </div>
   );
 };
@@ -597,7 +613,10 @@ export const ImpactBoardView: React.FC<{
     <div className="eds-impact-wrap">
       <div className="eds-impact-head">
         <div>
-          <h4>{scenario.name} — Impact Board</h4>
+          <h4 className="eds-impact-title">
+            <img src={ENDEAVOR_DELUXE_ASSETS.tokens.impactBadge} alt="" className="eds-impact-badge-ico" />
+            {scenario.name} — Impact Board
+          </h4>
           <small>Place Impact markers on entry hexes or adjacent to any occupied hex.</small>
         </div>
         <div className="eds-chip-row">

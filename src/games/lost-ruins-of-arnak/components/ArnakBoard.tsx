@@ -23,11 +23,13 @@ import {
   TEMPLE_POINTS,
   TEMPLE_STACKS,
 } from '../data/board';
+import { ARNAK_DELUXE_ASSETS } from '../arnakCutoutAssets';
 import { TEMPLE_TILES } from '../boardLayout';
 import { cardDef } from '../data/cards';
 import { guardianDef, siteName } from '../engine/arnakEngine';
 import type {
   ArnakState,
+  PlayerColor,
   Res,
   ResBag,
   ResearchSpaceId,
@@ -120,22 +122,52 @@ export const IslandVistaBg: React.FC = () => (
   </svg>
 );
 
-export const Meeple: React.FC<{ color: string; size?: number; title?: string }> = ({
+const HEX_TO_PLAYER_COLOR: Record<string, PlayerColor> = {
+  [PLAYER_COLOR_HEX.red]: 'red',
+  [PLAYER_COLOR_HEX.blue]: 'blue',
+  [PLAYER_COLOR_HEX.yellow]: 'yellow',
+  [PLAYER_COLOR_HEX.green]: 'green',
+};
+
+export const Meeple: React.FC<{ color: string; size?: number; title?: string; playerColor?: PlayerColor }> = ({
   color,
   size = 26,
   title,
-}) => (
-  <svg width={size} height={size * 1.15} viewBox="0 0 40 46" aria-label={title}>
-    {title && <title>{title}</title>}
-    <path
-      d="M20 3c-4.6 0-7.4 2.7-7.6 6.2H7.5c-1.4 0-1.9 1.7-.7 2.4l4.4 2.3c.6 3.3 3.8 5.6 8.8 5.6s8.2-2.3 8.8-5.6l4.4-2.3c1.2-.7.7-2.4-.7-2.4h-4.9C27.4 5.7 24.6 3 20 3zM12 22c-4 1.5-6.6 5.3-7.2 10.4L4 42c-.1 1.2.8 2 2 2h9.2l1.4-9.5h6.8l1.4 9.5H34c1.2 0 2.1-.8 2-2l-.8-9.6C34.6 27.3 32 23.5 28 22c-2.3 1.2-5 1.8-8 1.8s-5.7-.6-8-1.8z"
-      fill={color}
-      stroke="#191008"
-      strokeWidth="2.4"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+  playerColor,
+}) => {
+  const matchedColor = playerColor ?? HEX_TO_PLAYER_COLOR[color];
+  if (matchedColor) {
+    return (
+      <img
+        src={ARNAK_DELUXE_ASSETS.archaeologists[matchedColor]}
+        alt={title ?? `${matchedColor} archaeologist`}
+        title={title}
+        width={size}
+        height={Math.round(size * 1.15)}
+        style={{
+          width: size,
+          height: Math.round(size * 1.15),
+          objectFit: 'contain',
+          display: 'block',
+          filter: 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7))',
+        }}
+        draggable={false}
+      />
+    );
+  }
+  return (
+    <svg width={size} height={size * 1.15} viewBox="0 0 40 46" aria-label={title}>
+      {title && <title>{title}</title>}
+      <path
+        d="M20 3c-4.6 0-7.4 2.7-7.6 6.2H7.5c-1.4 0-1.9 1.7-.7 2.4l4.4 2.3c.6 3.3 3.8 5.6 8.8 5.6s8.2-2.3 8.8-5.6l4.4-2.3c1.2-.7.7-2.4-.7-2.4h-4.9C27.4 5.7 24.6 3 20 3zM12 22c-4 1.5-6.6 5.3-7.2 10.4L4 42c-.1 1.2.8 2 2 2h9.2l1.4-9.5h6.8l1.4 9.5H34c1.2 0 2.1-.8 2-2l-.8-9.6C34.6 27.3 32 23.5 28 22c-2.3 1.2-5 1.8-8 1.8s-5.7-.6-8-1.8z"
+        fill={color}
+        stroke="#191008"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
 
 const ResIcons: React.FC<{ bag: ResBag }> = ({ bag }) => {
   const entries = (Object.entries(bag) as [Res, number][]).filter(([, n]) => n > 0);

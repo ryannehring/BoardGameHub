@@ -305,10 +305,41 @@
 
 /* === GAME TABLE SHELL === */
 .sw-table-shell {
-  background:
-    radial-gradient(circle at 20% 10%, rgba(185, 28, 28, 0.08) 0%, transparent 40%),
-    radial-gradient(circle at 80% 90%, rgba(14, 165, 233, 0.09) 0%, transparent 40%),
-    #070d17;
+  background-color: #070d17;
+  background-image:
+    radial-gradient(ellipse at 50% 45%, rgba(7, 13, 23, 0.56) 0%, rgba(5, 10, 18, 0.9) 86%),
+    radial-gradient(circle at 20% 10%, rgba(185, 28, 28, 0.1) 0%, transparent 40%),
+    radial-gradient(circle at 80% 90%, rgba(14, 165, 233, 0.1) 0%, transparent 40%),
+    var(--sw-tabletop-bg);
+  background-size: cover, auto, auto, cover;
+  background-position: center;
+}
+
+.sw-token-sprite {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+
+.sw-force-marker-sprite {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  display: block;
+}
+
+.sw-force-marker-sprite.is-lg {
+  width: 18px;
+  height: 18px;
+}
+
+.sw-card-back-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .sw-topbar {
@@ -3704,6 +3735,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   width: 40px;
   height: 56px;
   border-radius: 5px;
+  overflow: hidden;
   border: 1.25px solid rgba(148, 179, 209, 0.48);
   background: linear-gradient(155deg, #1b283c 0%, #0d1522 100%);
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.68);
@@ -4062,4 +4094,324 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
     padding-top: 8px;
     justify-content: flex-start;
   }
+}
+
+.sw-base-back-mini {
+  width: 24px;
+  height: 17px;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  flex-shrink: 0;
+}
+
+.sw-dmg-tok-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgba(185, 28, 28, 0.38);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+  font-size: 9.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sw-base-title-group {
+  min-width: 0;
+}
+
+.sw-base-title-group strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-base-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.sw-mini-tok {
+  width: 12px;
+  height: 12px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+/* =========================================================================
+   UNIFIED PLAY AREA + FLOATING HAND OVERLAY (Hovers cleanly over play area)
+   ========================================================================= */
+
+.sw-unified-play-zone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: visible;
+}
+
+.sw-unified-play-zone .sw-dock-bar {
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(148, 179, 209, 0.14);
+}
+
+.sw-hand-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.sw-hand-floating-overlay {
+  position: relative;
+  margin-top: 4px;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+@media (min-width: 1024px) and (min-height: 700px) {
+  .sw-unified-play-zone {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
+  .sw-unified-play-zone .sw-zone-row {
+    align-items: flex-start;
+    padding-bottom: 108px;
+    transition: padding-bottom 0.2s ease;
+  }
+
+  .sw-unified-play-zone.is-hand-tucked .sw-zone-row {
+    padding-bottom: 26px;
+  }
+
+  .sw-hand-floating-overlay {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -4px;
+    margin-top: 0;
+    z-index: 22;
+    pointer-events: none;
+    padding: 10px 10px 4px;
+    background: linear-gradient(
+      180deg,
+      rgba(5, 11, 22, 0) 0%,
+      rgba(5, 11, 22, 0.56) 52%,
+      rgba(4, 9, 18, 0.88) 100%
+    );
+    border-radius: 0 0 12px 12px;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-stage {
+    padding: 0 8px 2px;
+    align-items: flex-end;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-stack,
+  .sw-hand-floating-overlay .sw-fan-slot,
+  .sw-hand-floating-overlay .sw-hand-empty-pill {
+    pointer-events: auto;
+  }
+
+  .sw-hand-floating-overlay .hub-hand-fan.sw-hand-fan {
+    min-height: 112px;
+    padding: 4px 16px 6px;
+    --hf-lift-y: -36px;
+    --hf-hover-scale: 1.28;
+    --hf-selected-y: -38px;
+    --hf-selected-scale: 1.28;
+  }
+
+  .sw-hand-floating-overlay.is-empty-hand .hub-hand-fan.sw-hand-fan {
+    min-height: 54px;
+  }
+
+  .sw-hand-floating-overlay.is-tucked {
+    transform: translateY(72%);
+    opacity: 0.78;
+  }
+
+  .sw-hand-floating-overlay.is-tucked:hover {
+    transform: translateY(18%);
+    opacity: 1;
+  }
+
+  /* Compact Opponent Played Units sitting beside Enemy Capital Ships */
+  .sw-zone-opponent .sw-card.sw-card-has-img.sw-card-play {
+    width: clamp(66px, 5.4vw, 80px);
+    min-width: 64px;
+  }
+}
+
+/* =========================================================================
+   PEEK BOARD MODAL HEADER & RETURN BANNER
+   ========================================================================= */
+
+.sw-modal-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.sw-modal-head-row .modal-title {
+  margin-bottom: 0;
+}
+
+.sw-peek-board-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+  background: rgba(14, 116, 144, 0.22);
+}
+
+.sw-peek-board-btn:hover {
+  background: rgba(14, 116, 144, 0.42);
+  border-color: rgba(125, 211, 252, 0.7);
+}
+
+.sw-peek-banner {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(8, 17, 32, 0.94);
+  border: 1.5px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65), 0 0 18px rgba(56, 189, 248, 0.28);
+  color: #e0f2fe;
+  font-size: 12.5px;
+  backdrop-filter: blur(8px);
+}
+
+/* =========================================================================
+   CARD ACTION SPOTLIGHT ANIMATION (Play / Attack / Discard / Base Effect)
+   ========================================================================= */
+
+@keyframes sw-spotlight-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-50%) translateX(26px) scale(0.9);
+  }
+  14% {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-50%) translateX(12px) scale(0.96);
+  }
+}
+
+.sw-action-spotlight {
+  position: fixed;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 960;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 340px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(8, 15, 28, 0.94);
+  border: 1.5px solid rgba(148, 179, 209, 0.45);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+  animation: sw-spotlight-pop 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sw-action-spotlight.is-discard {
+  border-color: rgba(245, 158, 11, 0.78);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(245, 158, 11, 0.3);
+}
+
+.sw-action-spotlight.is-attack {
+  border-color: rgba(239, 68, 68, 0.82);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(239, 68, 68, 0.32);
+}
+
+.sw-action-spotlight.is-base-trigger {
+  border-color: rgba(56, 189, 248, 0.82);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 24px rgba(56, 189, 248, 0.32);
+}
+
+.sw-spotlight-art-wrap {
+  width: 64px;
+  aspect-ratio: 5 / 7;
+  border-radius: 7px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.sw-spotlight-art-wrap.is-base {
+  width: 108px;
+  aspect-ratio: 7 / 5;
+}
+
+.sw-spotlight-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sw-spotlight-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sw-spotlight-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.sw-action-spotlight.is-discard .sw-spotlight-tag {
+  color: #fcd34d;
+}
+
+.sw-action-spotlight.is-attack .sw-spotlight-tag {
+  color: #fca5a5;
+}
+
+.sw-spotlight-copy strong {
+  font-size: 13.5px;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.sw-spotlight-copy p {
+  margin: 0;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.3;
 }

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { ARNAK_DELUXE_ASSETS } from './arnakCutoutAssets';
 import { cardDef } from './data/cards';
 import type { BonusType, IdolType, PlayerColor } from './types';
 
@@ -75,7 +76,7 @@ export function researchTokenUrl(color: PlayerColor, token: 'glass' | 'book'): s
 }
 
 export function resourceUrl(res: 'coin' | 'compass' | 'tablet' | 'arrowhead' | 'jewel'): string {
-  return BASE + `tokens/${res}.webp`;
+  return ARNAK_DELUXE_ASSETS.resources3d[res];
 }
 
 export function rivalTileUrl(id: string): string {

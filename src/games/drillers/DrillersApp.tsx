@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Battery,
+  BatteryCharging,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -17,6 +19,7 @@ import {
   Pickaxe,
   Play,
   Radio,
+  RefreshCw,
   RotateCcw,
   ScrollText,
   ShieldAlert,
@@ -41,16 +44,21 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import { takeAiDrillerStep } from './ai';
+import { DRILLERS_ASSETS } from './assets';
 import {
+  CGE_RULES,
   getDrillerCardDef,
   MECH_BY_ID,
   MECHS,
   MILESTONES,
   MINERAL_INFO,
+  MINERAL_ORDER,
   UPGRADE_COSTS,
 } from './data';
 import {
   CardArtworkSvg,
+  CardBackImg,
+  CreditTokenImg,
   DrillerCardView,
   DroneTokenSvg,
   MechIllustrationSvg,
@@ -62,11 +70,15 @@ import {
   breakBarrier,
   buyShopCard,
   completeUpkeep,
+  convertFuelToDrill,
+  convertFuelToMove,
   createDrillersGame,
+  discardHandCardForCredits,
   drillCorridor,
   finishOperations,
   finishSurfacing,
   getActivePlayer,
+  getAvailableBatteryTiles,
   getCargoCap,
   getFreeHoldLimit,
   getFuelCap,
@@ -86,6 +98,7 @@ import {
   takeEmergencyDamage,
   toggleHoldCard,
   upgradeMechGauge,
+  useShopRefreshTile,
 } from './engine';
 import { MineBoardView } from './MineBoardSvg';
 import type { DrillerCardDef, DrillerCardInstance, DrillersState, MechId } from './types';
@@ -132,7 +145,18 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   // Table UI state
   const [railTab, setRailTab] = useState<RailTab>('shop');
-  const [showRepairModal, setShowRepairModal] = useState<false | 'free' | 'paid-or-drone'>(false);
+  const [showRepairModal, setShowRepairModal] = useState<false | 'free' | 'paid'>(false);
+  const [pendingBatteryBuy, setPendingBatteryBuy] = useState<{
+    tier: 'basic' | 'advanced';
+    cardUid: string;
+    cardName: string;
+    cost: number;
+    viaDrone: boolean;
+  } | null>(null);
+  const [pendingOverflowCard, setPendingOverflowCard] = useState<{
+    cardUid: string;
+    cardName: string;
+  } | null>(null);
   const [showPilesModal, setShowPilesModal] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [zoomedCard, setZoomedCard] = useState<DrillerCardDef | null>(null);
@@ -147,6 +171,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       if (synced) {
         setGameState(synced);
         setShowRepairModal(false);
+        setPendingBatteryBuy(null);
+        setPendingOverflowCard(null);
       }
     },
   });
@@ -189,6 +215,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       if (e.key === 'Escape') {
         setZoomedCard(null);
         setShowRepairModal(false);
+        setPendingBatteryBuy(null);
+        setPendingOverflowCard(null);
         setShowPilesModal(false);
         setShowRulesModal(false);
       }
@@ -285,6 +313,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     if (isLan) await lan.leaveRoom();
     setGameState(null);
     setShowRepairModal(false);
+    setPendingBatteryBuy(null);
+    setPendingOverflowCard(null);
     setShowPilesModal(false);
     setZoomedCard(null);
   };
@@ -323,7 +353,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     const allReady = lan.lobby.members.length >= 2 && lan.lobby.members.every((m) => m.ready);
 
     return (
-      <div className="setup-screen dr-setup-bg">
+      <div
+        className="setup-screen dr-setup-bg"
+        style={{ '--dr-tabletop-bg': `url(${DRILLERS_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <div className="setup-container" style={{ maxWidth: 880 }}>
           <div className="dr-setup-topbar">
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleExit}>
@@ -428,7 +461,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // === SETUP SCREEN ===
   if (!gameState) {
     return (
-      <div className="setup-screen dr-setup-bg">
+      <div
+        className="setup-screen dr-setup-bg"
+        style={{ '--dr-tabletop-bg': `url(${DRILLERS_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <div className="setup-container" style={{ maxWidth: 960 }}>
           <div className="dr-setup-topbar">
             <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
@@ -672,6 +708,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const mechDef = MECH_BY_ID[viewerPlayer.mechId];
   const holdCost = getHoldFuelCost(viewerPlayer, gameState.holdUids.length);
   const freeHolds = getFreeHoldLimit(viewerPlayer);
+  const availableBatteries = getAvailableBatteryTiles(viewerPlayer);
   const nextFuelUpgradeCost =
     viewerPlayer.fuelCapLevel < 3 ? UPGRADE_COSTS[viewerPlayer.fuelCapLevel] : null;
   const nextCargoUpgradeCost =
@@ -681,9 +718,9 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     isOps &&
     !viewerPlayer.torsoUsedThisTurn &&
     ((viewerPlayer.mechId === 'titan' && viewerPlayer.fuel >= 1) ||
-      viewerPlayer.mechId === 'strider' ||
+      (viewerPlayer.mechId === 'strider' && viewerPlayer.fuel >= 1) ||
       (viewerPlayer.mechId === 'hauler' && viewerPlayer.floor >= 2) ||
-      (viewerPlayer.mechId === 'vector' && viewerPlayer.fuel >= 1));
+      (viewerPlayer.mechId === 'vector' && viewerPlayer.fuel >= 2));
 
   const canUseWinch =
     isOps &&
@@ -698,12 +735,44 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     viewerPlayer.floor < gameState.floors.length &&
     gameState.floors[viewerPlayer.floor].revealed;
 
+  const canConvertFuelMove = isOps && viewerPlayer.fuel >= CGE_RULES.defaultMoveFuelCost;
+  const canConvertFuelDrill = isOps && viewerPlayer.fuel >= CGE_RULES.defaultDrillFuelCost;
+  const canOverdrive =
+    isOps && !viewerPlayer.overdriveUsedThisTurn && viewerPlayer.fuel < fuelCap;
+
   const canDroneOrRemoteSell =
     isOps && (gameState.pool.remoteSells > 0 || viewerPlayer.dronesReady > 0);
   const canDroneBuy = isOps && viewerPlayer.dronesReady > 0;
-  const canPaidOrDroneRepair =
-    (isSurfacing && !gameState.pool.surfaceRepairedPaid && viewerPlayer.credits >= 2) ||
-    (isOps && viewerPlayer.dronesReady > 0);
+  const canPaidSurfaceRepair =
+    isSurfacing &&
+    !gameState.pool.surfaceRepairedPaid &&
+    viewerPlayer.credits >= CGE_RULES.surfacePaidRepairCost;
+  const canUseShopRefresh = (isSurfacing || isOps) && viewerPlayer.shopRefreshReady;
+
+  const handleShopBuyClick = (
+    tier: 'basic' | 'advanced',
+    card: DrillerCardInstance,
+    viaDrone: boolean
+  ) => {
+    const def = getDrillerCardDef(card.defId);
+    const needsBattery = tier === 'advanced' || Boolean(def.requiresBattery);
+    if (needsBattery) {
+      if (availableBatteries.length === 0) return;
+      if (availableBatteries.length > 1) {
+        setPendingBatteryBuy({
+          tier,
+          cardUid: card.uid,
+          cardName: def.name,
+          cost: def.cost,
+          viaDrone,
+        });
+        return;
+      }
+      commitMove((s) => buyShopCard(s, tier, card.uid, viaDrone, availableBatteries[0].id));
+      return;
+    }
+    commitMove((s) => buyShopCard(s, tier, card.uid, viaDrone));
+  };
 
   // Contextual guidance prompt (Spirit Island / CoB style)
   const guidanceText = setupAnim.isAnimating
@@ -712,14 +781,17 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     ? `Waiting for ${activePlayer.name} (${activePlayer.isCorpBot ? 'MAYDAY Corp Bot running automated descent…' : 'taking turn…'})`
     : isOps
     ? viewerPlayer.floor === 0
-      ? 'Operations on Surface: Play cards for Moves & Drills to descend into the shaft, or end Operations here to Surface & buy upgrades.'
-      : `Operations on Floor ${viewerPlayer.floor}: Play cards for Fuel or Actions, click glowing Corridors / Gems / Barriers to drill, or click the shaft to move.`
+      ? 'Operations on Surface: Play cards or convert Fuel (-3F Move / -4F Drill) to descend, or end Operations here to Surface & buy upgrades.'
+      : `Operations on Floor ${viewerPlayer.floor}: Play cards for Fuel or Actions, convert Fuel (-3F Move / -4F Drill), click glowing Corridors / Ore / Barriers, or click the shaft to move.`
     : isSurfacing
-    ? 'Surfacing Phase: Fuel Tank refilled & Drones recharged! Sell your Cargo, upgrade Fuel/Cargo, repair junk cards, or buy cards from the Shop on the right.'
+    ? `Surfacing Phase: Fuel refilled & Drones recharged! Sell Storage Ore into escalating Market columns, discard hand cards for +${CGE_RULES.surfaceDiscardCardCredits} Cr, upgrade, Repair (${CGE_RULES.surfacePaidRepairCost} Cr), or buy Shop cards (Advanced requires 🔋).`
     : `Upkeep Phase: Click cards in your Hand to HOLD for next turn (${freeHolds} free, +1 Fuel per extra), then Confirm Upkeep to draw 3 cards.`;
 
   return (
-    <div className="app-shell dr-table-shell">
+    <div
+      className="app-shell dr-table-shell"
+      style={{ '--dr-tabletop-bg': `url(${DRILLERS_ASSETS.tabletopBg})` } as React.CSSProperties}
+    >
       <SetupStageToast setup={setupAnim} />
       {/* === 1. RIVETED INDUSTRIAL TOP BAR === */}
       <header className="dr-industrial-topbar">
@@ -892,36 +964,92 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <div className="dr-shop-drawer">
                 {isSurfacing ? (
                   <div className="dr-shop-status is-open">
-                    Surfacing Open · You have <strong>{viewerPlayer.credits} Cr</strong>. Action cards go straight to the <strong>top of your deck</strong>!
+                    Surfacing Open · <strong>{viewerPlayer.credits} Cr</strong> ·{' '}
+                    <span className="dr-inline-bat">
+                      <BatteryCharging size={12} /> {availableBatteries.length} Ready
+                    </span>{' '}
+                    · Action cards go to <strong>top of your deck</strong>!
                   </div>
                 ) : canDroneBuy ? (
                   <div className="dr-shop-status is-drone">
-                    <Radio size={13} /> Underground Drone Ready ({viewerPlayer.dronesReady}): Buy 1 card remotely with <strong>{viewerPlayer.credits} Cr</strong>.
+                    <Radio size={13} /> Drone Ready ({viewerPlayer.dronesReady}): Buy remotely ·{' '}
+                    <strong>{viewerPlayer.credits} Cr</strong> ·{' '}
+                    <span className="dr-inline-bat">
+                      <BatteryCharging size={12} /> {availableBatteries.length}
+                    </span>
                   </div>
                 ) : (
                   <div className="dr-shop-status">
-                    Surface (or exhaust a Drone) to purchase upgrades. Balance: <strong>{viewerPlayer.credits} Cr</strong>.
+                    Surface (or flip a Drone) to buy. Balance: <strong>{viewerPlayer.credits} Cr</strong> ·{' '}
+                    <span className="dr-inline-bat">
+                      <BatteryCharging size={12} /> {availableBatteries.length}
+                    </span>
                   </div>
                 )}
 
+                {/* 1/Game Shop Refresh Tile */}
+                <div className={`dr-refresh-tile-bar ${viewerPlayer.shopRefreshReady ? 'is-ready' : 'is-used'}`}>
+                  <div className="dr-refresh-tile-info">
+                    <RefreshCw size={12} />
+                    <span>
+                      {viewerPlayer.shopRefreshReady
+                        ? `Shop Refresh Tile Ready (+${CGE_RULES.unusedShopRefreshVP} VP if unused)`
+                        : 'Shop Refresh Tile Used'}
+                    </span>
+                  </div>
+                  {viewerPlayer.shopRefreshReady && (
+                    <div className="dr-refresh-tile-btns">
+                      <button
+                        type="button"
+                        className="dr-btn-mini"
+                        disabled={!canUseShopRefresh}
+                        title="Flip your 1/game Shop Refresh Tile to replace all Basic Shop cards"
+                        onClick={() => commitMove((s) => useShopRefreshTile(s, 'basic'))}
+                      >
+                        Refresh Basic
+                      </button>
+                      <button
+                        type="button"
+                        className="dr-btn-mini"
+                        disabled={!canUseShopRefresh}
+                        title="Flip your 1/game Shop Refresh Tile to replace all Advanced Shop cards"
+                        onClick={() => commitMove((s) => useShopRefreshTile(s, 'advanced'))}
+                      >
+                        Refresh Adv
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="dr-shop-group-head">
-                  <span>BASIC SHOP ({gameState.basicShop.length})</span>
+                  <span className="dr-shop-head-with-back">
+                    <CardBackImg tier="basic" className="dr-shop-back-thumb" />
+                    BASIC SHOP ({gameState.basicShop.length})
+                  </span>
                   <small>Deck: {gameState.basicDeck.length}</small>
                 </div>
                 <div className="dr-shop-cards-grid">
                   {gameState.basicShop.map((c) => {
                     const def = getDrillerCardDef(c.defId);
-                    const canBuy = (isSurfacing || canDroneBuy) && viewerPlayer.credits >= def.cost;
+                    const needsBat = Boolean(def.requiresBattery);
+                    const canBuy =
+                      (isSurfacing || canDroneBuy) &&
+                      viewerPlayer.credits >= def.cost &&
+                      (!needsBat || availableBatteries.length > 0);
+                    const label =
+                      needsBat && availableBatteries.length === 0
+                        ? `Need 🔋 (${def.cost} Cr)`
+                        : isSurfacing
+                        ? `Buy (${def.cost} Cr${needsBat ? ' + 🔋' : ''})`
+                        : `Drone (${def.cost} Cr${needsBat ? ' + 🔋' : ''})`;
                     return (
                       <DrillerCardView
                         key={c.uid}
                         instance={c}
                         mode="shop"
                         canBuy={canBuy}
-                        buyLabel={isSurfacing ? `Buy (${def.cost} Cr)` : `Drone Buy (${def.cost} Cr)`}
-                        onBuy={() =>
-                          commitMove((s) => buyShopCard(s, 'basic', c.uid, !isSurfacing))
-                        }
+                        buyLabel={label}
+                        onBuy={() => handleShopBuyClick('basic', c, !isSurfacing)}
                         onInspect={(d) => setZoomedCard(d)}
                       />
                     );
@@ -929,27 +1057,33 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 </div>
 
                 <div className="dr-shop-group-head" style={{ marginTop: 12 }}>
-                  <span>
+                  <span className="dr-shop-head-with-back">
+                    <CardBackImg tier="advanced" className="dr-shop-back-thumb" />
                     ADVANCED SHOP ({gameState.advancedShop.length}/{gameState.advancedShopExpanded ? 5 : 3})
                   </span>
                   <small>
-                    {gameState.advancedShopExpanded ? 'Expanded!' : 'Floor 4 unlocks +2'}
+                    🔋 Req · {gameState.advancedShopExpanded ? `Deck ${gameState.advancedDeck.length}` : 'F4 unlocks +2'}
                   </small>
                 </div>
                 <div className="dr-shop-cards-grid">
                   {gameState.advancedShop.map((c) => {
                     const def = getDrillerCardDef(c.defId);
-                    const canBuy = (isSurfacing || canDroneBuy) && viewerPlayer.credits >= def.cost;
+                    const hasBat = availableBatteries.length > 0;
+                    const canBuy =
+                      (isSurfacing || canDroneBuy) && viewerPlayer.credits >= def.cost && hasBat;
+                    const label = !hasBat
+                      ? `Need 🔋 (${def.cost} Cr)`
+                      : isSurfacing
+                      ? `Buy (${def.cost} Cr + 🔋)`
+                      : `Drone (${def.cost} Cr + 🔋)`;
                     return (
                       <DrillerCardView
                         key={c.uid}
                         instance={c}
                         mode="shop"
                         canBuy={canBuy}
-                        buyLabel={isSurfacing ? `Buy (${def.cost} Cr)` : `Drone Buy (${def.cost} Cr)`}
-                        onBuy={() =>
-                          commitMove((s) => buyShopCard(s, 'advanced', c.uid, !isSurfacing))
-                        }
+                        buyLabel={label}
+                        onBuy={() => handleShopBuyClick('advanced', c, !isSurfacing)}
                         onInspect={(d) => setZoomedCard(d)}
                       />
                     );
@@ -1001,7 +1135,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
                 <div className="dr-shop-group-head" style={{ marginTop: 14 }}>
                   <span>EXPEDITION MILESTONES</span>
-                  <small>+5 VP each</small>
+                  <small>+3 to +6 VP</small>
                 </div>
                 <div className="dr-milestones-drawer-list">
                   {MILESTONES.map((def) => {
@@ -1078,7 +1212,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           {/* Crisp Resource & Pool Counter Strip */}
           <div className="dr-pool-counters">
             <span className="dr-counter c-cr">
-              <Coins size={13} /> <strong>{viewerPlayer.credits}</strong> Cr
+              <CreditTokenImg size={16} /> <strong>{viewerPlayer.credits}</strong> Cr
             </span>
             <span className="dr-counter c-mv">
               <ArrowDown size={13} /> <strong>{isMyTurn ? gameState.pool.moves : 0}</strong> Move
@@ -1093,52 +1227,88 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           </div>
 
-          {/* Segmented Progress Track (Tiles left -> right, Overflow right -> left) */}
+          {/* Segmented Progress Track (Tiles + Batteries left -> right, Overflow right -> left) */}
           <div className="dr-track-block">
             <div className="dr-track-head">
               <span>PROGRESS TRACK</span>
-              <span>
+              <span className="dr-track-meta">
                 {viewerPlayer.progressTiles.length} Tiles
-                {viewerPlayer.overflow.length > 0 && ` + ${viewerPlayer.overflow.length} Overflow`} /{' '}
+                {viewerPlayer.overflow.length > 0 && ` + ${viewerPlayer.overflow.length} Ov`} /{' '}
                 {gameState.settings.progressTrackLength}
+                <em className="dr-bat-count-pill" title="Charged Battery Progress Tiles ready to flip for Advanced Shop">
+                  <BatteryCharging size={10} /> {availableBatteries.length}
+                </em>
               </span>
             </div>
             <div className="dr-track-bar">
               {Array.from({ length: gameState.settings.progressTrackLength }).map((_, i) => {
                 const tile = viewerPlayer.progressTiles[i];
-                const ovIdx = i - (gameState.settings.progressTrackLength - viewerPlayer.overflow.length);
+                const ovIdx =
+                  i - (gameState.settings.progressTrackLength - viewerPlayer.overflow.length);
                 const ovMin = ovIdx >= 0 ? viewerPlayer.overflow[ovIdx] : null;
+                const effectiveVp = tile
+                  ? Math.max(0, tile.vp - (tile.exhausted ? CGE_RULES.batteryExhaustVpPenalty : 0))
+                  : 0;
                 return (
                   <div
                     key={i}
-                    className={`dr-track-cell ${tile ? 'has-tile' : ovMin ? 'has-overflow' : ''}`}
+                    className={`dr-track-cell ${
+                      tile
+                        ? `has-tile ${tile.hasBattery ? (tile.exhausted ? 'is-bat-spent' : 'is-bat-ready') : ''}`
+                        : ovMin
+                        ? 'has-overflow'
+                        : ''
+                    }`}
                     title={
                       tile
-                        ? `${tile.name} (+${tile.vp} VP)`
+                        ? `${tile.name} (+${effectiveVp} VP${
+                            tile.hasBattery
+                              ? tile.exhausted
+                                ? `, Battery flipped: -${CGE_RULES.batteryExhaustVpPenalty} VP`
+                                : ', Charged Battery ready for Advanced Shop'
+                              : ''
+                          })`
                         : ovMin
-                        ? `Overflow ${MINERAL_INFO[ovMin].name} (shortens Progress Track!)`
+                        ? `Overflow ${MINERAL_INFO[ovMin].name} (+${MINERAL_INFO[ovMin].vp} VP, shortens Progress Track!)`
                         : 'Open slot'
                     }
                   >
-                    {tile ? `+${tile.vp}` : ovMin ? <MineralGemSvg mineral={ovMin} size={14} /> : ''}
+                    {tile ? (
+                      <span className="dr-track-tile-inner">
+                        <span>+{effectiveVp}</span>
+                        {tile.hasBattery &&
+                          (tile.exhausted ? (
+                            <Battery size={9} className="dr-bat-icon spent" />
+                          ) : (
+                            <BatteryCharging size={9} className="dr-bat-icon ready" />
+                          ))}
+                      </span>
+                    ) : ovMin ? (
+                      <MineralGemSvg mineral={ovMin} size={14} />
+                    ) : (
+                      ''
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Cargo Hold + Quick Context Actions */}
-          <div className="dr-cargo-strip">
-            <span className="dr-cargo-title">
-              <Package size={12} /> Cargo ({viewerPlayer.cargo.length}/{cargoCap})
-            </span>
-            <div className="dr-cargo-slots">
-              {viewerPlayer.cargo.length === 0 && viewerPlayer.overflow.length === 0 ? (
-                <span className="dr-cargo-empty">Empty hold</span>
-              ) : (
-                <>
-                  {viewerPlayer.cargo.map((m, idx) => {
+          {/* Storage (Cargo), Overflow & Escalating Mineral Market Columns */}
+          <div className="dr-storage-market-panel">
+            <div className="dr-cargo-strip">
+              <span className="dr-cargo-title">
+                <Package size={12} /> Storage ({viewerPlayer.cargo.length}/{cargoCap})
+              </span>
+              <div className="dr-cargo-slots">
+                {viewerPlayer.cargo.length === 0 ? (
+                  <span className="dr-cargo-empty">Empty</span>
+                ) : (
+                  viewerPlayer.cargo.map((m, idx) => {
                     const canSell = isSurfacing || canDroneOrRemoteSell;
+                    const sellPrice = getMineralSellPrice(viewerPlayer, m);
+                    const colFull =
+                      (viewerPlayer.market?.[m] ?? 0) >= MINERAL_INFO[m].marketSlots.length;
                     return (
                       <button
                         key={`c-${m}-${idx}`}
@@ -1147,8 +1317,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         className={`dr-cargo-chip ${canSell ? 'is-sellable' : ''}`}
                         title={
                           canSell
-                            ? `Click to sell ${MINERAL_INFO[m].name} for +${getMineralSellPrice(viewerPlayer, m)} Cr${!isSurfacing ? ' (via Drone/Chute)' : ''}`
-                            : MINERAL_INFO[m].name
+                            ? `Sell ${MINERAL_INFO[m].name} for +${sellPrice} Cr${colFull ? ' (column full → Overflow!)' : ''}${!isSurfacing ? ' (via Drone/Chute)' : ''}`
+                            : `${MINERAL_INFO[m].name} (next price: ${sellPrice} Cr)`
                         }
                         onClick={() => commitMove((s) => sellMineral(s, idx, false, !isSurfacing))}
                       >
@@ -1156,25 +1326,52 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         <span>{MINERAL_INFO[m].short}</span>
                       </button>
                     );
-                  })}
-                  {viewerPlayer.overflow.map((m, idx) => {
-                    const canSell = isSurfacing || canDroneOrRemoteSell;
-                    return (
-                      <button
-                        key={`o-${m}-${idx}`}
-                        type="button"
-                        disabled={!canSell}
-                        className={`dr-cargo-chip is-overflow ${canSell ? 'is-sellable' : ''}`}
-                        title={`Overflow ${MINERAL_INFO[m].name} — sell to clear Progress Track!`}
-                        onClick={() => commitMove((s) => sellMineral(s, idx, true, !isSurfacing))}
-                      >
-                        <MineralGemSvg mineral={m} size={15} />
-                        <span>⚠</span>
-                      </button>
-                    );
-                  })}
-                </>
+                  })
+                )}
+              </div>
+
+              {viewerPlayer.overflow.length > 0 && (
+                <div className="dr-overflow-inline" title="Overflow minerals sit on the right of your Progress Track and score VP at endgame">
+                  <span className="dr-ov-label">Ov ({viewerPlayer.overflow.length}):</span>
+                  {viewerPlayer.overflow.map((m, idx) => (
+                    <span key={`o-${m}-${idx}`} className="dr-cargo-chip is-overflow">
+                      <MineralGemSvg mineral={m} size={13} />
+                    </span>
+                  ))}
+                </div>
               )}
+            </div>
+
+            {/* Escalating Mineral Market Columns */}
+            <div className="dr-market-strip" title="Your personal Escalating Mineral Market (filling a column pushes further sales into Overflow)">
+              {MINERAL_ORDER.map((m) => {
+                const info = MINERAL_INFO[m];
+                const filled = viewerPlayer.market?.[m] ?? 0;
+                const bonus = hasPermanent(viewerPlayer, 'sell-bonus-1') ? 1 : 0;
+                const full = filled >= info.marketSlots.length;
+                return (
+                  <div
+                    key={m}
+                    className={`dr-market-col ${full ? 'is-full' : ''}`}
+                    style={{ '--gem-color': info.color } as React.CSSProperties}
+                    title={`${info.name} Market (${filled}/${info.marketSlots.length} filled) · Next: ${getMineralSellPrice(viewerPlayer, m)} Cr · Overflow: ${info.overflowCredits + bonus} Cr`}
+                  >
+                    <MineralGemSvg mineral={m} size={13} />
+                    <div className="dr-market-col-pips">
+                      {info.marketSlots.map((val, sIdx) => (
+                        <span
+                          key={sIdx}
+                          className={`dr-mcol-slot ${
+                            sIdx < filled ? 'filled' : sIdx === filled ? 'next' : ''
+                          }`}
+                        >
+                          {val + bonus}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -1191,6 +1388,24 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 >
                   <Cpu size={12} /> {mechDef.torsoTitle.split(' (')[0]}
                 </button>
+                <button
+                  type="button"
+                  className="dr-btn-steel"
+                  disabled={!canConvertFuelMove}
+                  title={`Default Mech Function: Spend ${CGE_RULES.defaultMoveFuelCost} Fuel for +1 Move`}
+                  onClick={() => commitMove((s) => convertFuelToMove(s))}
+                >
+                  <Fuel size={11} /> -{CGE_RULES.defaultMoveFuelCost}F → +1M
+                </button>
+                <button
+                  type="button"
+                  className="dr-btn-steel"
+                  disabled={!canConvertFuelDrill}
+                  title={`Default Mech Function: Spend ${CGE_RULES.defaultDrillFuelCost} Fuel for +1 Drill`}
+                  onClick={() => commitMove((s) => convertFuelToDrill(s))}
+                >
+                  <Pickaxe size={11} /> -{CGE_RULES.defaultDrillFuelCost}F → +1D
+                </button>
                 {hasPermanent(viewerPlayer, 'free-move-up') && (
                   <button
                     type="button"
@@ -1204,22 +1419,26 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 <button
                   type="button"
                   className="dr-btn-hazard"
-                  disabled={viewerPlayer.fuel >= fuelCap}
-                  title="Emergency Overdrive: Take 1 Hull Damage (-2 VP) to immediately gain +2 Fuel"
+                  disabled={!canOverdrive}
+                  title={
+                    viewerPlayer.overdriveUsedThisTurn
+                      ? 'Reactor Overdrive already used this turn (1/turn)'
+                      : `Reactor Overdrive (1/turn): Draw 1 Damage (-2 VP) from Damage Supply (${gameState.damageSupply} left) to gain +${CGE_RULES.overdriveFuelGain} Fuel`
+                  }
                   onClick={() => commitMove((s) => takeEmergencyDamage(s))}
                 >
-                  <Flame size={12} /> Overdrive (+2F)
+                  <Flame size={12} />{' '}
+                  {viewerPlayer.overdriveUsedThisTurn
+                    ? 'Overdrive Used'
+                    : `Overdrive (+${CGE_RULES.overdriveFuelGain}F)`}
                 </button>
-                {(gameState.pool.repairs > 0 || canPaidOrDroneRepair) && (
+                {gameState.pool.repairs > 0 && (
                   <button
                     type="button"
                     className="dr-btn-steel"
-                    onClick={() =>
-                      setShowRepairModal(gameState.pool.repairs > 0 ? 'free' : 'paid-or-drone')
-                    }
+                    onClick={() => setShowRepairModal('free')}
                   >
-                    <Wrench size={12} />{' '}
-                    {gameState.pool.repairs > 0 ? `Repair (${gameState.pool.repairs})` : 'Drone Repair'}
+                    <Wrench size={12} /> Repair ({gameState.pool.repairs})
                   </button>
                 )}
               </>
@@ -1230,10 +1449,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 <button
                   type="button"
                   className="dr-btn-amber"
-                  disabled={viewerPlayer.cargo.length + viewerPlayer.overflow.length === 0}
+                  disabled={viewerPlayer.cargo.length === 0}
                   onClick={() => commitMove((s) => sellAllMineralsOnSurface(s))}
                 >
-                  <Coins size={12} /> Sell All Ore
+                  <Coins size={12} /> Sell All Storage
                 </button>
                 <button
                   type="button"
@@ -1249,18 +1468,26 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   disabled={nextCargoUpgradeCost === null || viewerPlayer.credits < nextCargoUpgradeCost}
                   onClick={() => commitMove((s) => upgradeMechGauge(s, 'cargo'))}
                 >
-                  <Package size={12} /> {nextCargoUpgradeCost ? `Cargo+ (${nextCargoUpgradeCost}Cr)` : 'Cargo MAX'}
+                  <Package size={12} /> {nextCargoUpgradeCost ? `Storage+ (${nextCargoUpgradeCost}Cr)` : 'Storage MAX'}
                 </button>
-                {(gameState.pool.repairs > 0 || canPaidOrDroneRepair) && (
+                {(gameState.pool.repairs > 0 || !gameState.pool.surfaceRepairedPaid) && (
                   <button
                     type="button"
                     className="dr-btn-steel"
+                    disabled={gameState.pool.repairs === 0 && !canPaidSurfaceRepair}
+                    title={
+                      gameState.pool.repairs > 0
+                        ? 'Use free Repair charge (repairing from Hand draws 1 replacement!)'
+                        : `Surface Paid Repair (${CGE_RULES.surfacePaidRepairCost} Cr, 1/Surfacing; repairing from Hand draws 1 replacement!)`
+                    }
                     onClick={() =>
-                      setShowRepairModal(gameState.pool.repairs > 0 ? 'free' : 'paid-or-drone')
+                      setShowRepairModal(gameState.pool.repairs > 0 ? 'free' : 'paid')
                     }
                   >
                     <Wrench size={12} />{' '}
-                    {gameState.pool.repairs > 0 ? `Free Repair (${gameState.pool.repairs})` : 'Repair (2Cr)'}
+                    {gameState.pool.repairs > 0
+                      ? `Free Repair (${gameState.pool.repairs})`
+                      : `Repair (${CGE_RULES.surfacePaidRepairCost}Cr)`}
                   </button>
                 )}
               </>
@@ -1295,6 +1522,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 HAND ({viewerPlayer.hand.length})
                 {isUpkeep ? (
                   <em> · Click cards to HOLD ({freeHolds} free, +1 Fuel per extra)</em>
+                ) : isSurfacing && viewerPlayer.hand.length > 0 ? (
+                  <span className="dr-shelf-hint">
+                    {' '}· Discard cards for +{CGE_RULES.surfaceDiscardCardCredits} Cr each
+                  </span>
                 ) : isOps && viewerPlayer.hand.length > 0 ? (
                   <span className="dr-shelf-hint"> · Hover to raise · Burn for Fuel or Play Action</span>
                 ) : null}
@@ -1316,9 +1547,12 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               const topDeckDef = topCard ? getDrillerCardDef(topCard.defId) : null;
 
               const isCardPlayable = (card: DrillerCardInstance) => {
-                if (isUpkeep) return true;
+                if (isUpkeep || isSurfacing) return true;
                 if (!isOps) return false;
                 const def = getDrillerCardDef(card.defId);
+                if (def.effect.overflowMineralCost) {
+                  return viewerPlayer.cargo.length > 0 || def.burnFuel > 0;
+                }
                 return viewerPlayer.fuel >= def.fuelCost || (def.burnFuel > 0 && def.fuelCost > 0);
               };
 
@@ -1339,9 +1573,18 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     }
                   >
                     <div className="dr-pile-plate">
-                      <div className="dr-pile-hazard-bar" aria-hidden="true" />
-                      <Layers size={18} className="dr-pile-icon" />
-                      <span className="dr-pile-big-num">{viewerPlayer.deck.length}</span>
+                      {viewerPlayer.deck.length > 0 ? (
+                        <div className="dr-pile-art-thumb">
+                          <CardBackImg tier="basic" className="dr-pile-cardback-img" />
+                          <span className="dr-pile-thumb-count">{viewerPlayer.deck.length}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="dr-pile-hazard-bar" aria-hidden="true" />
+                          <Layers size={18} className="dr-pile-icon" />
+                          <span className="dr-pile-big-num">0</span>
+                        </>
+                      )}
                     </div>
                     <span className="dr-pile-label">DECK</span>
                   </button>
@@ -1373,8 +1616,15 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     renderItem={(card) => {
                       const def = getDrillerCardDef(card.defId);
                       const isHeld = isUpkeep && gameState.holdUids.includes(card.uid);
-                      const canPlayEff = isOps && viewerPlayer.fuel >= def.fuelCost;
-                      const canBurn = isOps && def.burnFuel > 0 && def.fuelCost > 0;
+                      const canPlayEff =
+                        isOps &&
+                        (def.effect.overflowMineralCost
+                          ? viewerPlayer.cargo.length > 0
+                          : viewerPlayer.fuel >= def.fuelCost);
+                      const canBurn =
+                        isOps &&
+                        def.burnFuel > 0 &&
+                        (def.fuelCost > 0 || Boolean(def.effect.overflowMineralCost));
 
                       return (
                         <DrillerCardView
@@ -1382,10 +1632,24 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                           mode="hand"
                           canBurn={canBurn}
                           canPlay={canPlayEff}
+                          canSurfaceDiscard={isSurfacing}
                           isHeld={isHeld}
                           isUpkeepHoldable={isUpkeep}
                           onBurn={() => commitMove((s) => playCardForFuel(s, card.uid))}
-                          onPlay={() => commitMove((s) => playCardForEffect(s, card.uid))}
+                          onPlay={() => {
+                            if (def.effect.overflowMineralCost) {
+                              if (viewerPlayer.cargo.length > 1) {
+                                setPendingOverflowCard({ cardUid: card.uid, cardName: def.name });
+                              } else {
+                                commitMove((s) => playCardForEffect(s, card.uid, 0));
+                              }
+                            } else {
+                              commitMove((s) => playCardForEffect(s, card.uid));
+                            }
+                          }}
+                          onSurfaceDiscard={() =>
+                            commitMove((s) => discardHandCardForCredits(s, card.uid))
+                          }
                           onToggleHold={() => commitMove((s) => toggleHoldCard(s, card.uid))}
                           onInspect={(d) => setZoomedCard(d)}
                         />
@@ -1480,9 +1744,16 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <CardArtworkSvg def={zoomedCard} />
             </div>
             <div className="dr-zoom-stats">
-              {zoomedCard.cost > 0 && <span>Shop Cost: <strong>{zoomedCard.cost} Cr</strong></span>}
+              {zoomedCard.tier !== 'none' && (
+                <span>
+                  Shop Cost: <strong>{zoomedCard.cost} Cr{zoomedCard.requiresBattery ? ' + 1 🔋' : ''}</strong>
+                </span>
+              )}
               {zoomedCard.burnFuel > 0 && <span>Burn Value: <strong>+{zoomedCard.burnFuel} Fuel</strong></span>}
               {zoomedCard.fuelCost > 0 && <span>Activation Cost: <strong>{zoomedCard.fuelCost} Fuel</strong></span>}
+              {zoomedCard.effect.overflowMineralCost && (
+                <span>Activation Cost: <strong>1 Storage Mineral → Overflow</strong></span>
+              )}
               <span>End-Game VP: <strong>{zoomedCard.vp > 0 ? `+${zoomedCard.vp}` : zoomedCard.vp}</strong></span>
             </div>
             <p className="dr-zoom-desc">{zoomedCard.description}</p>
@@ -1553,16 +1824,113 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           modeLabel={
             showRepairModal === 'free'
               ? 'Free Repair'
-              : isSurfacing
-              ? 'Surface Repair Bay (2 Credits)'
-              : 'Logistics Drone Repair'
+              : `Surface Paid Repair (${CGE_RULES.surfacePaidRepairCost} Credits)`
           }
           onPick={(zone, uid) => {
-            commitMove((s) => repairCard(s, zone, uid, showRepairModal === 'paid-or-drone'));
+            commitMove((s) => repairCard(s, zone, uid, showRepairModal === 'paid'));
             setShowRepairModal(false);
           }}
           onClose={() => setShowRepairModal(false)}
         />
+      )}
+
+      {/* === BATTERY TILE PICKER MODAL (Advanced Shop) === */}
+      {pendingBatteryBuy && (
+        <div className="modal-backdrop" onClick={() => setPendingBatteryBuy(null)}>
+          <div className="modal-card dr-picker-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="dr-modal-head">
+              <div>
+                <h2 className="modal-title">Flip 1 Battery Progress Tile</h2>
+                <p className="modal-subtitle">
+                  Buying <strong>{pendingBatteryBuy.cardName}</strong> ({pendingBatteryBuy.cost} Cr) requires flipping 1 charged Battery tile (-{CGE_RULES.batteryExhaustVpPenalty} VP on that tile).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setPendingBatteryBuy(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="dr-picker-list">
+              {availableBatteries.map((tile) => {
+                const afterVp = Math.max(0, tile.vp - CGE_RULES.batteryExhaustVpPenalty);
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    className="dr-picker-option"
+                    onClick={() => {
+                      const req = pendingBatteryBuy;
+                      setPendingBatteryBuy(null);
+                      commitMove((s) =>
+                        buyShopCard(s, req.tier, req.cardUid, req.viaDrone, tile.id)
+                      );
+                    }}
+                  >
+                    <BatteryCharging size={16} color="#34d399" />
+                    <div className="dr-picker-option-meta">
+                      <strong>{tile.name}</strong>
+                      <span>
+                        Floor {tile.floor} · {tile.kind === 'barrier' ? 'Barrier' : 'Corridor'}
+                      </span>
+                    </div>
+                    <span className="dr-picker-vp-shift">
+                      +{tile.vp} VP → +{afterVp} VP
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* === SLAG REACTOR OVERFLOW MINERAL PICKER MODAL === */}
+      {pendingOverflowCard && (
+        <div className="modal-backdrop" onClick={() => setPendingOverflowCard(null)}>
+          <div className="modal-card dr-picker-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="dr-modal-head">
+              <div>
+                <h2 className="modal-title">{pendingOverflowCard.cardName} — Select Storage Mineral</h2>
+                <p className="modal-subtitle">
+                  Choose 1 mineral from your Storage to shunt into your Overflow Zone to activate this card.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setPendingOverflowCard(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="dr-picker-list">
+              {viewerPlayer.cargo.map((m, idx) => (
+                <button
+                  key={`${m}-${idx}`}
+                  type="button"
+                  className="dr-picker-option"
+                  onClick={() => {
+                    const req = pendingOverflowCard;
+                    setPendingOverflowCard(null);
+                    commitMove((s) => playCardForEffect(s, req.cardUid, idx));
+                  }}
+                >
+                  <MineralGemSvg mineral={m} size={22} />
+                  <div className="dr-picker-option-meta">
+                    <strong>{MINERAL_INFO[m].name}</strong>
+                    <span>
+                      Current Market value: {getMineralSellPrice(viewerPlayer, m)} Cr · Endgame +{MINERAL_INFO[m].vp} VP
+                    </span>
+                  </div>
+                  <span className="dr-picker-vp-shift">→ Overflow</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* === RULES MODAL === */}
@@ -1590,9 +1958,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     <th>Driller</th>
                     <th>Tiles</th>
                     <th>Credits</th>
-                    <th>Cargo</th>
+                    <th>Minerals</th>
                     <th>Milestones</th>
                     <th>Upgrades</th>
+                    <th>Refresh</th>
                     <th>Cards</th>
                     <th>Penalties</th>
                     <th>Total VP</th>
@@ -1617,6 +1986,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       <td>{row.cargoVP}</td>
                       <td>{row.milestonesVP}</td>
                       <td>{row.upgradesVP}</td>
+                      <td>{row.shopRefreshVP}</td>
                       <td>{row.cardsVP}</td>
                       <td className="dr-neg-cell">{row.damagePenalty + row.strandedPenalty}</td>
                       <td className="dr-total-cell">{row.totalVP}</td>
@@ -1652,10 +2022,10 @@ const RepairPickerModal: React.FC<{
 }> = ({ player, modeLabel, onPick, onClose }) => {
   const top = getTopDeckCard(player);
   const sections: Array<{ zone: RepairZone; label: string; cards: DrillerCardInstance[] }> = [
-    { zone: 'hand', label: 'Hand', cards: player.hand },
+    { zone: 'hand', label: 'Hand (Draws 1 Replacement Card!)', cards: player.hand },
     { zone: 'played', label: 'Played This Turn', cards: player.played },
     { zone: 'discard', label: 'Discard Pile', cards: player.discard },
-    { zone: 'top-deck', label: 'Top of Draw Deck (Future Sight)', cards: top ? [top] : [] },
+    { zone: 'top-deck', label: 'Top of Draw Deck (Card Stand)', cards: top ? [top] : [] },
   ];
 
   return (
@@ -1665,7 +2035,7 @@ const RepairPickerModal: React.FC<{
           <div>
             <h2 className="modal-title">Repair &amp; Remove Card</h2>
             <p className="modal-subtitle">
-              {modeLabel}: Click any card (e.g., Hull Damage -2 VP or Worn Actuator -1 VP) to permanently remove it from your deck.
+              {modeLabel}: Click any card from Hand, Played, Discard, or Top of Deck to permanently remove it (Damage returns to the 14-card Damage Supply; repairing from Hand draws 1 replacement!).
             </p>
           </div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
@@ -1708,37 +2078,37 @@ const DrillersRulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
       </div>
       <div className="dr-rules-grid">
         <div className="dr-rule-card">
-          <h4>1. Future Sight &amp; Multi-Use Cards</h4>
+          <h4>1. Card Stand, Fuel &amp; Default Functions</h4>
           <p>
-            You start with an 8-card deck (7 starter cards + 1 Hull Damage) and a 3-card hand. The top card of your draw
-            deck is <strong>always visible</strong> on your Future Sight card stand! During Operations, either{' '}
-            <strong>Burn</strong> a card for Fuel (free) or <strong>Pay Fuel</strong> to execute its Moves, Drills, or Effects.
+            You start on the Surface with <strong>10/10 Fuel</strong> and a 9-card deck (Mech Torso on top + 1 Damage), drawing 3 cards.
+            The top card of your deck is <strong>always visible</strong> on your Card Stand. During Operations, burn cards for Fuel,
+            play Effects, use Default Functions (<strong>-3 Fuel → +1 Move</strong>, <strong>-4 Fuel → +1 Drill</strong>),
+            or trigger 1/turn <strong>Reactor Overdrive</strong> (+3 Fuel, draw 1 Damage from the 14-card supply).
           </p>
         </div>
         <div className="dr-rule-card">
-          <h4>2. Mine Shaft, Corridors &amp; Barriers</h4>
+          <h4>2. Mine Shaft, Batteries &amp; Advanced Shop</h4>
           <p>
-            Click glowing Elevator Shaft cells (or the Up/Down buttons) to spend Moves between adjacent open floors.
-            Spend Drills to mine loose Ore cubes (1 Drill each), excavate <strong>Corridors</strong> (claim VP + spawn gems),
-            or smash <strong>Barriers</strong> from the floor directly above. Breaching <strong>Floor 4</strong> permanently
-            expands the Advanced Shop to 5 slots!
+            Spend Moves to travel between open floors and Drills to extract Ore into Storage, excavate <strong>Corridors</strong>,
+            or smash <strong>Barriers</strong>. Many excavated tiles grant a <strong>Battery (🔋)</strong>. Buying any{' '}
+            <strong>Advanced Shop</strong> card requires flipping 1 charged Battery tile (-2 VP on that tile). Breaching Floor 4 expands the Advanced Shop to 5 slots!
           </p>
         </div>
         <div className="dr-rule-card">
-          <h4>3. Surfacing, Drones &amp; Overflow</h4>
+          <h4>3. Escalating Mineral Market &amp; Surfacing</h4>
           <p>
-            Ending Operations on the Surface triggers <strong>Surfacing</strong>: Fuel refills to max, all 3 Drones recharge,
-            and you can Sell ore, Upgrade Fuel/Cargo, Repair junk cards, and Buy cards (Action cards go directly to the{' '}
-            <strong>top of your deck</strong>!). Underground, exhaust Drones to Sell/Buy/Repair remotely. Mining past Cargo
-            capacity pushes gems into <strong>Overflow</strong>, shortening your Progress Track!
+            Selling Ore fills your personal <strong>Escalating Market</strong> columns for rising Credits; once a column is full,
+            extra sales move into <strong>Overflow</strong> on your Progress Track! Ending Operations on the Surface refills Fuel &amp; Drones,
+            lets you sell Storage, discard hand cards for <strong>+2 Cr</strong> each, upgrade, pay <strong>5 Cr to Repair</strong> (repairing from Hand draws 1 replacement),
+            or flip your 1/game <strong>Shop Refresh Tile</strong> (+1 VP if unused).
           </p>
         </div>
         <div className="dr-rule-card">
-          <h4>4. Upkeep, Collapse &amp; Scoring</h4>
+          <h4>4. Upkeep, Collapse &amp; Official Scoring</h4>
           <p>
-            During Upkeep, hold 1 card for free (+1 Fuel per extra held card) and draw 3 new cards. Filling your Progress
-            Track triggers the Final Round! Score VP from Mine Tiles, Credits (1 per 2 Cr), Cargo, Milestones (+5 each),
-            Upgrades, and Cards — minus penalties for Hull Damage (-2), Worn Actuators (-1), and ending stranded underground (-3).
+            During Upkeep, hold 1 card free (+1 Fuel per extra held card) and draw 3 cards. When your Progress Tiles + Overflow fill your track,
+            the Final Round begins! Score VP from Progress Tiles (-2 per flipped Battery), Credits (1 per 5 Cr), all Minerals (Storage, Market &amp; Overflow),
+            Milestones (+3 to +6 VP), Upgrades, unused Shop Refresh (+1 VP), and Cards — minus Damage (-2), starters (-1), and Floor stranded penalties (-1 to -5).
           </p>
         </div>
       </div>

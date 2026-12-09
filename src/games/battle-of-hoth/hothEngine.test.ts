@@ -12,6 +12,7 @@ import {
   discardRidgeCard,
   endTurn,
   evacuateOfficer,
+  hasLineOfSight,
   hexNeighbors,
   leaveOfficer,
   legalDeployHexes,
@@ -395,7 +396,7 @@ describe('Battle of Hoth', () => {
     const blocked = battleReady({
       attackerId: 'echo',
       dice: ['infantry', 'infantry'],
-      terrain: { '5,4': 'rocks' },
+      terrain: { '4,4': 'rocks', '5,4': 'rocks' },
       units: sightUnits.map((unit) => ({ ...unit })),
     });
     expect(legalTargets(blocked, 'echo')).toEqual([]);
@@ -1365,6 +1366,48 @@ describe('Battle of Hoth', () => {
     expect(fa.state.lastRoll?.hits).toBe(1);
     expect(fa.state.lastRoll?.retreats).toBe(0);
     expect(fa.state.units.find((u) => u.id === 'echo')?.row).toBe(5);
+  });
+
+  it('resolves spine-straddling line of sight symmetrically and only blocks when both sides of the spine are blocked', () => {
+    const a = { col: 4, row: 5 };
+    const b = { col: 4, row: 3 };
+    const baseUnits: FieldUnit[] = [
+      { id: 'echo', side: 'rebel', kind: 'echo', col: a.col, row: a.row, figures: 3, medalValue: 1 },
+      { id: 'snow', side: 'empire', kind: 'snowtrooper', col: b.col, row: b.row, figures: 4, medalValue: 1 },
+    ];
+
+    // Only right hex of spine (5,4) has rocks -> LOS remains clear symmetrically in both directions
+    const rightBlocked = battleReady({
+      attackerId: 'echo',
+      dice: ['infantry', 'infantry'],
+      terrain: { '5,4': 'rocks' },
+      units: baseUnits.map((u) => ({ ...u })),
+    });
+    expect(hasLineOfSight(rightBlocked, a, b)).toBe(true);
+    expect(hasLineOfSight(rightBlocked, b, a)).toBe(true);
+    expect(legalTargets(rightBlocked, 'echo')).toContain('snow');
+
+    // Only left hex of spine (4,4) has rocks -> LOS remains clear symmetrically in both directions
+    const leftBlocked = battleReady({
+      attackerId: 'echo',
+      dice: ['infantry', 'infantry'],
+      terrain: { '4,4': 'rocks' },
+      units: baseUnits.map((u) => ({ ...u })),
+    });
+    expect(hasLineOfSight(leftBlocked, a, b)).toBe(true);
+    expect(hasLineOfSight(leftBlocked, b, a)).toBe(true);
+    expect(legalTargets(leftBlocked, 'echo')).toContain('snow');
+
+    // Both hexes straddling the spine (4,4 and 5,4) have rocks -> LOS blocked symmetrically
+    const bothBlocked = battleReady({
+      attackerId: 'echo',
+      dice: ['infantry', 'infantry'],
+      terrain: { '4,4': 'rocks', '5,4': 'rocks' },
+      units: baseUnits.map((u) => ({ ...u })),
+    });
+    expect(hasLineOfSight(bothBlocked, a, b)).toBe(false);
+    expect(hasLineOfSight(bothBlocked, b, a)).toBe(false);
+    expect(legalTargets(bothBlocked, 'echo')).toEqual([]);
   });
 });
 

@@ -257,4 +257,129 @@ describe('The Old King’s Crown — Data, Engine, AI & UI', () => {
     expect(html).toContain('Claim the Old King’s Crown');
     vi.unstubAllGlobals();
   });
+
+  it('enforces once-per-Clash limit on printed Ambush commands and resets in Winter', () => {
+    let st = createOkcGame({
+      players: [
+        { id: 'p1', name: 'Uprising', faction: 'uprising', isAi: false },
+        { id: 'p2', name: 'Nobility', faction: 'nobility', isAi: false },
+      ],
+      maxRounds: 5,
+      seed: 314,
+    });
+
+    st.phase = 'summer_clash_day';
+    st.clashOrder = ['highlands', 'plateau', 'lowlands'];
+    st.currentClashIndex = 0;
+    st.activePlayerId = 'p1';
+
+    // Place Uprising Ruse (printed commands: ['ambush', 'retreat']) revealed in Highlands
+    st.regionCards.highlands = [
+      {
+        card: {
+          uid: 'p1_ruse_printed',
+          defId: 'uprising_ruse',
+          ownerId: 'p1',
+          originalFaction: 'uprising',
+          deployInfluence: 0,
+          tempCommands: [],
+          tempTraits: [],
+        },
+        ownerId: 'p1',
+        revealed: true,
+      },
+    ];
+
+    const firstTarget = st.players[0].hand[0].uid;
+    const secondTarget = st.players[0].hand[1].uid;
+
+    // 1st Ambush succeeds and adds 1 card to Highlands
+    st = applyOkcAction(st, {
+      type: 'USE_COMMAND',
+      playerId: 'p1',
+      cardUid: 'p1_ruse_printed',
+      command: 'ambush',
+      targetCardUid: firstTarget,
+    });
+    expect(st.regionCards.highlands).toHaveLength(2);
+    expect(st.regionCards.highlands[0].card.usedCommandsThisRound).toContain('ambush');
+
+    // 2nd Ambush with the SAME card in the SAME Clash is blocked!
+    const afterSecond = applyOkcAction(st, {
+      type: 'USE_COMMAND',
+      playerId: 'p1',
+      cardUid: 'p1_ruse_printed',
+      command: 'ambush',
+      targetCardUid: secondTarget,
+    });
+    expect(afterSecond).toBe(st);
+    expect(afterSecond.regionCards.highlands).toHaveLength(2);
+  });
+
+  it('cleans up temporary The Sword That Slept token in Winter without leaking into player discard', () => {
+    let st = createOkcGame({
+      players: [
+        { id: 'p1', name: 'Nobility', faction: 'nobility', isAi: false },
+        { id: 'p2', name: 'Gathering', faction: 'gathering', isAi: false },
+      ],
+      maxRounds: 5,
+      seed: 2718,
+    });
+
+    const p1 = st.players[0];
+    const occCard = p1.hand.pop()!;
+    p1.occupiedKingdom.push({
+      kingdomDefId: 'kg_sword_that_slept',
+      occupyingCard: occCard,
+    });
+
+    st.phase = 'summer_clash_day';
+    st.clashOrder = ['highlands', 'plateau', 'lowlands'];
+    st.currentClashIndex = 0;
+    st.activePlayerId = 'p1';
+    st.regionCards.highlands = [
+      {
+        card: {
+          uid: 'p1_active_f1',
+          defId: 'nobility_f1',
+          ownerId: 'p1',
+          originalFaction: 'nobility',
+          deployInfluence: 0,
+          tempCommands: [],
+          tempTraits: [],
+        },
+        ownerId: 'p1',
+        revealed: true,
+      },
+    ];
+
+    // Activate The Sword That Slept -> spawns temporary synthetic cavalry token
+    st = applyOkcAction(st, {
+      type: 'USE_KINGDOM_CARD',
+      playerId: 'p1',
+      kingdomDefId: 'kg_sword_that_slept',
+    });
+    const swordEntry = st.regionCards.highlands.find((rc) => rc.card.uid.startsWith('sword_'));
+    expect(swordEntry).toBeDefined();
+    expect(swordEntry!.card.temporaryToken).toBe(true);
+
+    // Advance directly to Autumn end & trigger Winter cleanup via both players passing
+    st.phase = 'autumn_actions';
+    st.activePlayerId = st.orderTrack[0];
+    for (const p of st.players) p.passedStep = false;
+    st = applyOkcAction(st, { type: 'PASS_STEP', playerId: st.activePlayerId });
+    st = applyOkcAction(st, { type: 'PASS_STEP', playerId: st.activePlayerId });
+
+    // Winter cleanup ran -> round advanced to 2, real card went to discard, temporary sword token vanished!
+    expect(st.round).toBe(2);
+    const allP1Cards = [
+      ...st.players[0].hand,
+      ...st.players[0].deck,
+      ...st.players[0].discard,
+      ...st.players[0].lost,
+      ...st.regionCards.highlands.map((r) => r.card),
+    ];
+    expect(allP1Cards.some((c) => c.uid.startsWith('sword_'))).toBe(false);
+    expect(allP1Cards.some((c) => c.uid === 'p1_active_f1')).toBe(true);
+  });
 });

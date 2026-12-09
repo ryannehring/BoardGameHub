@@ -6,7 +6,6 @@ import {
   Compass,
   Copy,
   Crown,
-  Flame,
   Hammer,
   Info,
   Map,
@@ -34,11 +33,13 @@ import {
 } from '../../hub/useSetupChoreography';
 import {
   BOARD_ART,
+  CASTLE_TOWER_ART,
   FACTION_CARD_ART,
   FACTION_FIG_ART,
   FORGE_CHIP_ART,
   MADNESS_CHIP_ART,
-  POISON_CHIP_ART,
+  MADNESS_SHARD_ART,
+  POISON_CUP_ART,
   QUEST_BACK_ART,
   REGION_ART,
   SHIELD_ART,
@@ -1215,7 +1216,7 @@ export const WonderlandApp: React.FC<{
                 <img src={FACTION_FIG_ART[p.faction]} alt="" />
                 <span className="ww-sp-vp">{sc.total}</span>
                 <span className="ww-sp-mad" title={`${p.shards} Madness Shards`}>
-                  <Flame size={10} />
+                  <img src={MADNESS_SHARD_ART} alt="" className="ww-inline-tok" />
                   {p.shards}
                 </span>
               </button>
@@ -1539,10 +1540,10 @@ export const WonderlandApp: React.FC<{
                         <Swords size={12} /> Ldr {player.leaderStrength}
                       </span>
                       <span title="Castles placed & VP value each">
-                        <Crown size={12} /> {player.castles.length}×{player.castleValue}
+                        <img src={CASTLE_TOWER_ART} alt="Castles" className="ww-inline-tok" /> {player.castles.length}×{player.castleValue}
                       </span>
                       <span title="Madness Shards (negative VP at end)">
-                        <Flame size={12} /> {player.shards}
+                        <img src={MADNESS_SHARD_ART} alt="Shards" className="ww-inline-tok" /> {player.shards}
                       </span>
                       <span title={`Shield: ${player.shield}`}>
                         <img
@@ -1990,7 +1991,7 @@ function PromptRibbon({
 
               {pending?.kind === 'poison' ? (
                 <span className="ww-hint-pill">
-                  <img src={POISON_CHIP_ART} alt="" className="ww-mini-tok" /> Click a glowing cup on the table
+                  <img src={POISON_CUP_ART} alt="" className="ww-mini-tok" /> Click a glowing cup on the table
                 </span>
               ) : null}
 
@@ -2482,7 +2483,13 @@ function RegionStrip({
                             <i className="ww-p-dot" style={{ background: FACTION_COLOR[player.faction] }} />
                           )}
                           <span>{units}</span>
-                          {castle ? <Crown size={10} className="ww-p-castle" /> : null}
+                          {castle ? (
+                            <img
+                              src={CASTLE_TOWER_ART}
+                              alt="Castle"
+                              className="ww-p-castle ww-inline-tok"
+                            />
+                          ) : null}
                           {wondersHere.map((w) => (
                             <img
                               key={w.id}

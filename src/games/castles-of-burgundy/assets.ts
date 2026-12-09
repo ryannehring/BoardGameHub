@@ -1,4 +1,5 @@
 import { AnimalType, BuildingType, HexTile } from './types';
+import { COB_CUTOUT_ASSETS } from './cobCutoutAssets';
 
 /**
  * High-resolution Castles of Burgundy: Special Edition tile & token artwork
@@ -7,8 +8,10 @@ import { AnimalType, BuildingType, HexTile } from './types';
  */
 const BASE = '/assets/cob';
 
-export const COIN_IMAGE_URL = `${BASE}/coin.webp`;
-export const WORKER_IMAGE_URL = `${BASE}/worker.webp`;
+export const COIN_IMAGE_URL = COB_CUTOUT_ASSETS.tokens.silverling;
+export const WORKER_IMAGE_URL = COB_CUTOUT_ASSETS.tokens.worker;
+export const HEX_BACK_STANDARD_URL = COB_CUTOUT_ASSETS.tokens.hexBackStandard;
+export const HEX_BACK_BLACK_URL = COB_CUTOUT_ASSETS.tokens.hexBackBlack;
 
 export const GOODS_IMAGE_URLS: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
   1: `${BASE}/goods_1.webp`,

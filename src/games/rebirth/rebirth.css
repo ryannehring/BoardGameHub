@@ -12,9 +12,9 @@
   min-height: 100vh;
   color: var(--cream);
   background:
-    radial-gradient(ellipse at 50% -10%, rgba(118, 200, 122, 0.18), transparent 52%),
-    radial-gradient(ellipse at 85% 95%, rgba(57, 176, 222, 0.18), transparent 48%),
-    linear-gradient(170deg, #1a3a2b 0%, #0e2219 48%, #0c1b22 100%);
+    radial-gradient(ellipse at 50% -10%, rgba(118, 200, 122, 0.14), transparent 52%),
+    linear-gradient(170deg, rgba(16, 36, 26, 0.80) 0%, rgba(10, 24, 18, 0.86) 50%, rgba(8, 19, 24, 0.90) 100%),
+    var(--rb-tabletop-bg, url('/assets/rebirth/bg-tabletop.webp')) center / cover fixed no-repeat;
   font-family: Figtree, 'Segoe UI', sans-serif;
   display: flex;
   flex-direction: column;
@@ -705,16 +705,12 @@
   z-index: 12;
 }
 
-.rb-castle-crest {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2px solid #fff;
-  color: #111;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.85);
+.rb-castle-piece {
+  width: 96%;
+  height: 96%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.82));
 }
 
 .rb-cath-dots {
@@ -722,6 +718,15 @@
   gap: 2px;
   flex-wrap: wrap;
   justify-content: center;
+  align-items: center;
+}
+
+.rb-cath-piece {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85));
 }
 
 .rb-cath-dot {

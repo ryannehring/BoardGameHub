@@ -1,9 +1,10 @@
 import { useId, useState } from 'react';
 import {
-  BookOpen, Castle, CircleDot, Flame, Layers, Leaf, Ship, Skull, Swords, VenetianMask,
+  BookOpen, Castle, CircleDot, Flame, Layers, Leaf, Ship, Skull, Swords,
 } from 'lucide-react';
 import { BLIGHT_CARDS } from '../engine/powers';
 import type { GameState, InvaderCard, InvaderCardTerrain } from '../engine/types';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { workshopMediaUrl } from '../workshopArt';
 
 interface ResourceProps {
@@ -26,8 +27,8 @@ export function IslandResources({ state, onInspectBlightCard, onInspectLastFearC
   const revealedBlight = state.isBlightedIsland && state.blightCardId ? BLIGHT_CARDS[state.blightCardId] : null;
   const health = state.isBlightedIsland ? 'Blighted' : 'Healthy';
   const resources = [
-    { id: 'fear', label: 'Fear to earn', mark: <VenetianMask size={16} />, value: state.fearPool, max: state.fearPoolMax },
-    { id: 'blight', label: 'Blight pool', mark: <img className="si-blight-sigil" src={workshopMediaUrl('thumbs/1714ce4e')} alt="" width="16" height="16" />, value: state.blightPool },
+    { id: 'fear', label: 'Fear to earn', mark: <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.fear} alt="" width="18" height="18" style={{ objectFit: 'contain' }} />, value: state.fearPool, max: state.fearPoolMax },
+    { id: 'blight', label: 'Blight pool', mark: <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.blight} alt="" width="18" height="18" style={{ objectFit: 'contain' }} />, value: state.blightPool },
     { id: 'terror', label: 'Terror level', mark: <Skull size={16} />, value: roman[state.terrorLevel] },
   ] as const;
 

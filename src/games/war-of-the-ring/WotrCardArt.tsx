@@ -2,6 +2,7 @@ import React from 'react';
 import { CHARACTER_SHEET_URL, DECK_SHEET_URLS, EVENT_CARD_BY_ID } from './cardsData';
 import { COMPANIONS, MINIONS } from './mapData';
 import type { ActionDieFace, CompanionId, EventDeckKind, EventDieIcon, MinionId, Side } from './types';
+import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
 
 export const EVENT_DIE_META: Record<EventDieIcon, { glyph: string; short: string; label: string }> = {
   character: { glyph: '🗡️', short: 'CHR', label: 'Character Die' },
@@ -144,6 +145,9 @@ export const ActionDieView: React.FC<{
   size = 'md',
 }) => {
   const meta = DIE_FACE_META[face];
+  const dieSprites: Partial<Record<ActionDieFace, string>> =
+    side === 'fp' ? WOTR_CUTOUT_ASSETS.fpDice : WOTR_CUTOUT_ASSETS.shadowDice;
+  const spriteUrl = dieSprites[face];
   return (
     <button
       type="button"
@@ -156,7 +160,11 @@ export const ActionDieView: React.FC<{
         used ? 'is-used' : ''
       } ${inHuntBox ? 'is-hunt' : ''}`}
     >
-      <span className="wotr-die-glyph">{meta.glyph}</span>
+      {spriteUrl ? (
+        <img src={spriteUrl} alt={meta.label} className="wotr-die-sprite" draggable={false} />
+      ) : (
+        <span className="wotr-die-glyph">{meta.glyph}</span>
+      )}
       <span className="wotr-die-short">{meta.short}</span>
     </button>
   );

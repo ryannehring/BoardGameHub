@@ -56,6 +56,7 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { TT_CUTOUT_ASSETS } from './ttCutoutAssets';
 import {
   AnimatedActionCard,
   AnimatedBattleTarget,
@@ -1833,14 +1834,18 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           <span className="tt-power-label">Power</span>
           <div className="tt-power-cubes">
             {Array.from({ length: Math.min(8, Math.max(3, shownPower)) }).map(
-              (_, ci) => (
-                <span
-                  key={ci}
-                  className={`tt-power-cube${
-                    ci < shownPower ? ' is-filled' : ''
-                  }`}
-                />
-              )
+              (_, ci) =>
+                ci < shownPower ? (
+                  <img
+                    key={ci}
+                    src={TT_CUTOUT_ASSETS.tokens.powerCube}
+                    alt=""
+                    aria-hidden="true"
+                    className="tt-power-cube-img"
+                  />
+                ) : (
+                  <span key={ci} className="tt-power-cube" />
+                )
             )}
             <strong className="tt-power-val">{shownPower}</strong>
           </div>
@@ -1885,9 +1890,15 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               onClick={openFighterInspector}
               title="Mephisto’s Serpent polarity"
             >
+              <img
+                src={TT_CUTOUT_ASSETS.tokens.serpentCoin}
+                alt=""
+                aria-hidden="true"
+                className="tt-token-icon"
+              />
               {fighter.serpentSide === 'black'
-                ? '⚫ Black Serpent'
-                : '⚪ White Serpent'}
+                ? 'Black Serpent'
+                : 'White Serpent'}
             </button>
           )}
           {fighter.fighterId === 'milady' && (
@@ -1927,7 +1938,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               onClick={() => setInspectTarget({ kind: 'guide', initialTab: 'icons' })}
               title="1-use Golem Shield Token: blocks next incoming Attack"
             >
-              🛡️ Golem Shield
+              <img
+                src={TT_CUTOUT_ASSETS.tokens.golemShield}
+                alt=""
+                aria-hidden="true"
+                className="tt-token-icon"
+              />
+              Golem Shield
             </button>
           )}
           {fighter.hasSheriffToken && (
@@ -1937,7 +1954,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               onClick={() => setInspectTarget({ kind: 'guide', initialTab: 'icons' })}
               title="Wild Bunch Sheriff Token"
             >
-              ⭐ Sheriff
+              <img
+                src={TT_CUTOUT_ASSETS.tokens.sheriffStar}
+                alt=""
+                aria-hidden="true"
+                className="tt-token-icon"
+              />
+              Sheriff
             </button>
           )}
           {fighter.aflameTokens > 0 && (
@@ -1947,7 +1970,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               onClick={() => setInspectTarget({ kind: 'guide', initialTab: 'icons' })}
               title="Shango Aflame! tokens — 5 causes an instant KO!"
             >
-              🔥 Aflame {fighter.aflameTokens}/5
+              <img
+                src={TT_CUTOUT_ASSETS.tokens.aflame}
+                alt=""
+                aria-hidden="true"
+                className="tt-token-icon"
+              />
+              Aflame {fighter.aflameTokens}/5
             </button>
           )}
           {fighter.concentrationTokens > 0 && (
@@ -1957,7 +1986,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               onClick={() => setInspectTarget({ kind: 'guide', initialTab: 'icons' })}
               title="Wong Fei-Hung Concentration tokens"
             >
-              🌀 Conc. ×{fighter.concentrationTokens}
+              <img
+                src={TT_CUTOUT_ASSETS.tokens.concentration}
+                alt=""
+                aria-hidden="true"
+                className="tt-token-icon"
+              />
+              Conc. ×{fighter.concentrationTokens}
             </button>
           )}
         </div>
@@ -2032,18 +2067,14 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               if (!visible) {
                 return (
                   <div className={`tt-card-back${isNext ? ' is-next' : ''}`}>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 800,
-                        color: 'var(--tt-text-muted)',
-                      }}
-                    >
-                      TURN #{i + 1}
-                    </span>
-                    <Lock size={15} color="#64748b" />
-                    <span style={{ fontSize: 10.5, color: 'var(--tt-text-muted)' }}>
-                      Face Down
+                    <img
+                      src={TT_CUTOUT_ASSETS.cardBackFighter}
+                      alt={`Face down Turn #${i + 1}`}
+                      className="tt-card-back-art"
+                    />
+                    <span className="tt-card-back-pill">TURN #{i + 1}</span>
+                    <span className="tt-card-back-footer">
+                      <Lock size={11} /> Face Down
                     </span>
                   </div>
                 );

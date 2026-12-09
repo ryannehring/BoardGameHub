@@ -1,0 +1,5 @@
+# Star Wars: The Deckbuilding Game — Official FFG Combat Patch
+
+In `src/games/star-wars-deckbuilding/engine.ts` (lines 735–947):
+1. **Capital Ships Attacking the Galaxy Row:** Include ready `player.capitalShips` alongside `player.inPlay` inside `getReadyUnitAttack`, `canAttackGalaxyCard`, `selectMinimalAttackersForRow`, and `attackGalaxyCard` so deployed Capital Ships (`Star Destroyer`, `Mon Calamari Cruiser`, `Blockade Runner`, or `Admiral Piett`-buffed ships) can participate in Bounty Hunt / Sabotage attacks on row units.
+2. **Zero Capital Ship Damage Spillover (`attackOpponent`):** Under official FFG rules, each attack targets **either one single enemy Capital Ship OR (when 0 enemy Capital Ships are in play) the enemy Base**. Excess damage from a single attack on a Capital Ship **never spills over** to a second Capital Ship or to the Base. Auto-select minimal ready attackers needed to destroy the targeted Capital Ship (`selectMinimalAttackersForTarget`) so remaining ready units can declare separate follow-up attacks.

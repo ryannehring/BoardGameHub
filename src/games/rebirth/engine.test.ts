@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { takeAiTurn } from './ai';
-import { applyAction, createGame, legalHexesForTile } from './engine';
+import { applyAction, computeFinalScores, createGame, legalHexesForTile } from './engine';
 import { IRELAND_MAP, SCOTLAND_MAP } from './maps';
 
 describe('Rebirth (Scotland & Ireland) engine', () => {
@@ -140,5 +140,61 @@ describe('Rebirth (Scotland & Ireland) engine', () => {
     expect(legalHexesForTile(g, 'energy').length).toBeGreaterThan(10);
     expect(legalHexesForTile(g, 'food').length).toBeGreaterThan(10);
     expect(legalHexesForTile(g, 's1').length).toBeGreaterThan(10);
+  });
+
+  it('restricts Scotland Stirling Castle & Ireland Hill of Tara Tiebreaker #2 strictly to tied leaders', () => {
+    // Scotland: P0 & P1 tied at 95 VP; 3rd-place P2 (40 VP) owns Stirling Castle (tb2)
+    const scot = createGame({
+      mapId: 'scotland',
+      seed: 707,
+      players: [
+        { name: 'Leader A', clan: 'orange', ai: false },
+        { name: 'Leader B', clan: 'blue', ai: false },
+        { name: 'Third Place', clan: 'pink', ai: false },
+      ],
+    });
+    scot.board = {};
+    scot.players[0]!.score = 95;
+    scot.players[1]!.score = 95;
+    scot.players[2]!.score = 40;
+    const stirling = SCOTLAND_MAP.hexes.find((h) => h.tiebreaker === 2)!;
+    scot.castleOwners = { [stirling.id]: 2 };
+
+    const scotRes1 = computeFinalScores(scot);
+    expect(scotRes1.winners).toEqual([0, 1]);
+
+    // When a tied leader (P1) controls Stirling Castle (compensating +5 castle VP so total stays tied)
+    scot.players[1]!.score = 90;
+    scot.castleOwners = { [stirling.id]: 1 };
+    const scotRes2 = computeFinalScores(scot);
+    expect(scotRes2.winners).toEqual([1]);
+
+    // Ireland: P0 & P1 tied at 95 VP; 3rd-place P2 has tiles adjacent to Hill of Tara (tb2)
+    const ire = createGame({
+      mapId: 'ireland',
+      seed: 808,
+      players: [
+        { name: 'Leader A', clan: 'orange', ai: false },
+        { name: 'Leader B', clan: 'blue', ai: false },
+        { name: 'Third Place', clan: 'pink', ai: false },
+      ],
+    });
+    ire.board = {};
+    ire.players[0]!.score = 95;
+    ire.players[1]!.score = 95;
+    ire.players[2]!.score = 40;
+    const tara = IRELAND_MAP.hexes.find((h) => h.tiebreaker === 2)!;
+    const taraNeighbors = IRELAND_MAP.neighbors[tara.id] ?? [];
+    expect(taraNeighbors.length).toBeGreaterThanOrEqual(3);
+    ire.board[taraNeighbors[0]!] = { clan: 'pink', owner: 2, kind: 'energy' };
+    ire.board[taraNeighbors[1]!] = { clan: 'pink', owner: 2, kind: 'food' };
+
+    const ireRes1 = computeFinalScores(ire);
+    expect(ireRes1.winners).toEqual([0, 1]);
+
+    // Now P0 has 1 adjacent tile to Hill of Tara while non-tied P2 has 2 -> P0 wins among tied leaders
+    ire.board[taraNeighbors[2]!] = { clan: 'orange', owner: 0, kind: 'energy' };
+    const ireRes2 = computeFinalScores(ire);
+    expect(ireRes2.winners).toEqual([0]);
   });
 });

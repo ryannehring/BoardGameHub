@@ -118,7 +118,7 @@ export function getArmyCombatStrength(army: ArmyStack | null): number {
   return Math.min(5, total);
 }
 
-export function getArmyLeadership(army: ArmyStack | null): number {
+export function getArmyLeadership(army: ArmyStack | null, sarumanInPlay = false): number {
   if (!army) return 0;
   let lead = 0;
   if (army.side === 'fp') {
@@ -133,10 +133,12 @@ export function getArmyLeadership(army: ArmyStack | null): number {
     for (const mid of army.minions) {
       lead += MINIONS[mid].leadership;
     }
-    // Saruman's Servants of the White Hand: Isengard Elites count as Leaders when Saruman is in play
-    for (const ug of army.units) {
-      if (ug.nation === 'isengard') {
-        lead += ug.elite;
+    // Saruman's Servants of the White Hand: Isengard Elites count as Leaders ONLY when Saruman is on the map
+    if (sarumanInPlay) {
+      for (const ug of army.units) {
+        if (ug.nation === 'isengard') {
+          lead += ug.elite;
+        }
       }
     }
   }
@@ -1887,7 +1889,7 @@ export function actionAttack(
 // TACTICAL COMBAT RESOLUTION
 // ============================================================================
 
-function applyHitsToArmy(state: WotrState, army: ArmyStack, hits: number): number {
+export function applyHitsToArmy(state: WotrState, army: ArmyStack, hits: number): number {
   let rem = hits;
   let removedUnits = 0;
   // 1. Absorb hits by downgrading Elites -> Regulars (1 hit) or removing Regulars (1 hit); prioritize Regulars first when abundant, or downgrade Elite to preserve dice count!
@@ -1901,6 +1903,9 @@ function applyHitsToArmy(state: WotrState, army: ArmyStack, hits: number): numbe
       if (army.side === 'shadow') {
         state.reserves[eliteGroup.nation].elite += 1;
         state.reserves[eliteGroup.nation].regular = Math.max(0, state.reserves[eliteGroup.nation].regular - 1);
+      } else if (state.reserves[eliteGroup.nation].regular > 0) {
+        // Official 2E rule: FP Elite is permanently removed; replacement FP Regular is drawn from reserves if available
+        state.reserves[eliteGroup.nation].regular -= 1;
       }
       rem -= 1;
     } else if (regGroup) {
@@ -1924,6 +1929,9 @@ function applyHitsToArmy(state: WotrState, army: ArmyStack, hits: number): numbe
         if (army.side === 'shadow') {
           state.reserves[eliteGroup.nation].elite += 1;
           state.reserves[eliteGroup.nation].regular = Math.max(0, state.reserves[eliteGroup.nation].regular - 1);
+        } else if (state.reserves[eliteGroup.nation].regular > 0) {
+          // Official 2E rule: FP Elite is permanently removed; replacement FP Regular is drawn from reserves if available
+          state.reserves[eliteGroup.nation].regular -= 1;
         }
         rem -= 1;
       }
@@ -2003,8 +2011,9 @@ function resolveCombatRoundInternal(state: WotrState): void {
   if (defCard?.combatEffect === 'cap_enemy_dice_3') atkDiceCount = Math.min(3, atkDiceCount);
   if (atkCard?.combatEffect === 'cap_enemy_dice_3') defDiceCount = Math.min(3, defDiceCount);
 
-  let atkLead = getArmyLeadership(atkStack);
-  let defLead = getArmyLeadership(defStack);
+  const sarumanInPlay = state.minions.saruman.status === 'on_map';
+  let atkLead = getArmyLeadership(atkStack, sarumanInPlay);
+  let defLead = getArmyLeadership(defStack, sarumanInPlay);
   if (defCard?.combatEffect === 'cancel_enemy_leaders') atkLead = 0;
   if (atkCard?.combatEffect === 'cancel_enemy_leaders') defLead = 0;
 
@@ -2216,6 +2225,12 @@ export function continueOrEndBattle(
     }
     eliteUg.elite -= 1;
     eliteUg.regular += 1;
+    if (b.attackerSide === 'shadow') {
+      next.reserves[eliteUg.nation].elite += 1;
+      next.reserves[eliteUg.nation].regular = Math.max(0, next.reserves[eliteUg.nation].regular - 1);
+    } else if (next.reserves[eliteUg.nation].regular > 0) {
+      next.reserves[eliteUg.nation].regular -= 1;
+    }
     addLog(
       next,
       b.attackerSide,

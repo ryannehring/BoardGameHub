@@ -5,9 +5,9 @@
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(ellipse at 18% 0%, rgba(141, 107, 181, 0.16), transparent 46%),
-    radial-gradient(ellipse at 85% 6%, rgba(216, 178, 102, 0.14), transparent 44%),
-    linear-gradient(180deg, #0b0e14 0%, #111722 50%, #090c12 100%);
+    radial-gradient(ellipse at 18% 0%, rgba(141, 107, 181, 0.14), transparent 46%),
+    linear-gradient(180deg, rgba(9, 12, 18, 0.78) 0%, rgba(13, 18, 28, 0.72) 50%, rgba(8, 10, 16, 0.84) 100%),
+    url('/assets/eternal-decks/bg-tabletop.webp') center / cover fixed no-repeat;
   color: #f3ece0;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
@@ -1074,26 +1074,32 @@
 }
 
 .ed-pile-cardback {
-  width: calc(100% - 8px);
-  height: calc(100% - 8px);
-  border-radius: 5px;
-  border: 1px solid rgba(242, 212, 138, 0.45);
-  background:
-    radial-gradient(circle at 50% 44%, rgba(139, 92, 246, 0.34), transparent 64%),
-    linear-gradient(160deg, #1d2240 0%, #101426 56%, #181c36 100%);
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  border-radius: 6px;
+  border: 1px solid rgba(242, 212, 138, 0.52);
+  overflow: hidden;
+  background: #101426;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
   pointer-events: none;
 }
 
 .ed-pile-cardback img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ed-mini-cardback {
   width: 24px;
-  height: 24px;
-  opacity: 0.88;
-  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.55));
+  height: 34px;
+  object-fit: contain;
+  border-radius: 3px;
+  border: 1px solid rgba(242, 212, 138, 0.42);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
 }
 
 .ed-pile-top-card {

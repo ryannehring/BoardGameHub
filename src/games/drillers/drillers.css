@@ -10,19 +10,54 @@
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
 }
 
+.dr-asset-img {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  user-select: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.52));
+}
+
+.dr-drone-sprite.is-spent {
+  opacity: 0.62;
+  filter: grayscale(0.35) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+
+.dr-card-back-img {
+  display: block;
+  object-fit: contain;
+  border-radius: 3px;
+}
+
+.dr-shop-back-thumb {
+  width: 18px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: 3px;
+  border: 1px solid rgba(232, 193, 112, 0.45);
+  background: #120f0c;
+  flex-shrink: 0;
+}
+
+.dr-pile-cardback-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 2px;
+  opacity: 0.82;
+}
+
 /* === SETUP & LOBBY === */
 .dr-setup-bg {
-  background:
+  background-image:
+    linear-gradient(180deg, rgba(16, 13, 11, 0.78) 0%, rgba(18, 14, 11, 0.88) 100%),
     radial-gradient(circle at 18% 12%, rgba(245, 158, 11, 0.2) 0%, transparent 44%),
     radial-gradient(circle at 82% 86%, rgba(194, 65, 12, 0.16) 0%, transparent 45%),
-    repeating-linear-gradient(
-      135deg,
-      rgba(255, 224, 160, 0.02) 0px,
-      rgba(255, 224, 160, 0.02) 2px,
-      transparent 2px,
-      transparent 16px
-    ),
-    #141210;
+    var(--dr-tabletop-bg, none);
+  background-color: #141210;
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
 }
 
 .dr-setup-topbar {
@@ -583,9 +618,13 @@
 .dr-mine-viewport {
   overflow-y: auto;
   padding: 10px 12px;
-  background:
+  background-image:
+    linear-gradient(180deg, rgba(16, 18, 22, 0.78) 0%, rgba(18, 14, 11, 0.84) 36%, rgba(14, 11, 16, 0.88) 100%),
     radial-gradient(circle at 30% 0%, rgba(56, 189, 248, 0.08) 0%, transparent 35%),
-    linear-gradient(180deg, #191d24 0%, #1a1511 28%, #151116 100%);
+    var(--dr-tabletop-bg, none);
+  background-color: #151116;
+  background-size: cover;
+  background-position: center;
 }
 
 /* === CUTAWAY MINE BOARD === */
@@ -808,22 +847,77 @@
 }
 
 .dr-price-plaque {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(15, 13, 10, 0.88);
+  border: 1px solid color-mix(in srgb, var(--gem-color) 52%, #6b5638);
+  font-size: 11px;
+}
+
+.dr-price-plaque.is-full {
+  border-color: #fb7185;
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.22);
+}
+
+.dr-plaque-top {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: rgba(15, 13, 10, 0.84);
-  border: 1px solid color-mix(in srgb, var(--gem-color) 50%, #6b5638);
-  font-size: 11px;
 }
 
 .dr-plaque-name {
   color: #e7dcc8;
+  font-weight: 700;
 }
 
 .dr-plaque-price {
+  margin-left: auto;
   color: #fde047;
+}
+
+.dr-plaque-slots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dr-market-pip {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(38, 32, 26, 0.9);
+  border: 1px solid #4d4032;
+  color: #9e8f79;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.dr-market-pip.is-filled {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: #34d399;
+  color: #a7f3d0;
+  text-decoration: line-through;
+}
+
+.dr-market-pip.is-next {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
+.dr-market-pip.is-ov-pip {
+  border-style: dashed;
+  border-color: rgba(251, 113, 133, 0.5);
+  color: #fda4af;
+}
+
+.dr-market-pip.is-ov-pip.is-next {
+  background: rgba(225, 29, 72, 0.35);
+  border-color: #fb7185;
+  color: #ffe4e6;
 }
 
 /* Sealed Barrier Chamber */
@@ -911,6 +1005,38 @@
   color: #bae6fd;
   font-size: 10.5px;
   font-weight: 700;
+}
+
+.dr-battery-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid #34d399;
+  color: #a7f3d0;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.dr-corridor-head-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.dr-battery-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.24);
+  border: 1px solid #34d399;
+  color: #6ee7b7;
 }
 
 .dr-break-btn {
@@ -1212,6 +1338,71 @@
   background: rgba(126, 34, 206, 0.22);
   border-color: #c084fc;
   color: #f3e8ff;
+}
+
+.dr-inline-bat {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #6ee7b7;
+  font-weight: 800;
+}
+
+.dr-refresh-tile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 7px;
+  margin-bottom: 10px;
+  font-size: 11px;
+  border: 1px solid #594b39;
+  background: rgba(15, 12, 9, 0.72);
+}
+
+.dr-refresh-tile-bar.is-ready {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(120, 53, 15, 0.22);
+  color: #fde68a;
+}
+
+.dr-refresh-tile-bar.is-used {
+  opacity: 0.65;
+  color: #9e8f79;
+}
+
+.dr-refresh-tile-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.dr-refresh-tile-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.dr-btn-mini {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #4b3d2d 0%, #2d241b 100%);
+  border: 1px solid #c89b52;
+  color: #fef3c7;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.dr-btn-mini:hover:not(:disabled) {
+  filter: brightness(1.14);
+}
+
+.dr-shop-head-with-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .dr-shop-group-head {
@@ -1517,10 +1708,31 @@
 .dr-track-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
   color: #c9bca6;
+}
+
+.dr-track-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dr-bat-count-pill {
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid #34d399;
+  color: #6ee7b7;
+  font-size: 9.5px;
+  font-weight: 800;
 }
 
 .dr-track-bar {
@@ -1530,7 +1742,7 @@
 }
 
 .dr-track-cell {
-  height: 22px;
+  height: 24px;
   border-radius: 4px;
   background: #120f0c;
   border: 1px solid #594b39;
@@ -1547,9 +1759,106 @@
   color: #ecfdf5;
 }
 
+.dr-track-cell.has-tile.is-bat-ready {
+  box-shadow: inset 0 0 0 1px rgba(167, 243, 208, 0.6);
+}
+
+.dr-track-cell.has-tile.is-bat-spent {
+  background: linear-gradient(180deg, #4b5563 0%, #27272a 100%);
+  border-color: #9ca3af;
+  color: #d1d5db;
+}
+
+.dr-track-tile-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  line-height: 1;
+}
+
+.dr-bat-icon.ready {
+  color: #fef08a;
+}
+
+.dr-bat-icon.spent {
+  color: #9ca3af;
+  opacity: 0.8;
+}
+
 .dr-track-cell.has-overflow {
   background: rgba(190, 18, 60, 0.45);
   border-color: #fb7185;
+}
+
+/* Storage, Overflow & Escalating Mineral Market */
+.dr-storage-market-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dr-overflow-inline {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.dr-ov-label {
+  font-size: 10px;
+  font-weight: 800;
+  color: #fda4af;
+}
+
+.dr-market-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.dr-market-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 2px;
+  border-radius: 5px;
+  background: rgba(14, 11, 8, 0.78);
+  border: 1px solid color-mix(in srgb, var(--gem-color) 38%, #4d4032);
+}
+
+.dr-market-col.is-full {
+  border-color: #fb7185;
+  background: rgba(136, 19, 55, 0.25);
+}
+
+.dr-market-col-pips {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.dr-mcol-slot {
+  padding: 0 3px;
+  border-radius: 2px;
+  background: #231e19;
+  color: #9e8f79;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.dr-mcol-slot.filled {
+  background: rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+  text-decoration: line-through;
+}
+
+.dr-mcol-slot.next {
+  background: rgba(245, 158, 11, 0.35);
+  color: #fef08a;
 }
 
 /* Cargo Strip */
@@ -2106,6 +2415,17 @@
   font-weight: 900;
 }
 
+.dr-badge-battery {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.28);
+  border: 1px solid #34d399;
+  color: #6ee7b7;
+}
+
 .dr-badge-vp {
   padding: 1px 5px;
   border-radius: 4px;
@@ -2186,6 +2506,10 @@
 .dr-icon-chip.chip-cost {
   background: rgba(239, 68, 68, 0.25);
   color: #fca5a5;
+}
+.dr-icon-chip.chip-overflow {
+  background: rgba(225, 29, 72, 0.28);
+  color: #fda4af;
 }
 .dr-icon-chip.chip-drill {
   background: rgba(245, 158, 11, 0.28);
@@ -2273,6 +2597,69 @@
 .dr-card-btn.btn-buy {
   background: linear-gradient(180deg, #eab308 0%, #a16207 100%);
   color: #1f1304;
+}
+
+.dr-card-btn.btn-surface-discard {
+  background: linear-gradient(180deg, #0d9488 0%, #115e59 100%);
+  color: #f0fdfa;
+}
+
+/* Battery & Slag Reactor Picker Modals */
+.dr-picker-modal {
+  max-width: 480px;
+}
+
+.dr-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dr-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(16, 13, 10, 0.85);
+  border: 1.5px solid #6b5638;
+  color: #f5ebd6;
+  text-align: left;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.dr-picker-option:hover {
+  border-color: #fbbf24;
+  transform: translateY(-1px);
+}
+
+.dr-picker-option-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dr-picker-option-meta strong {
+  font-size: 13px;
+  color: #fef3c7;
+}
+
+.dr-picker-option-meta span {
+  font-size: 11px;
+  color: #b7a994;
+}
+
+.dr-picker-vp-shift {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 /* === MODALS & ZOOM INSPECTOR === */

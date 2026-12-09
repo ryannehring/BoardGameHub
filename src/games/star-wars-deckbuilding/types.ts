@@ -182,6 +182,8 @@ export interface TurnPool {
   nextBuyToTop: boolean;
   nextBuyToHand: boolean;
   baseAttackedThisTurn: boolean;
+  /** Damage already prevented by Hoth Planetary Shield this turn (max 2 per turn across any damage source) */
+  hothShieldUsedThisTurn: number;
   purchasedCountThisTurn: number;
 }
 
@@ -207,6 +209,7 @@ export type PendingPrompt =
       rewardDraw?: number;
       rewardRepair?: number;
       sourceCardUid?: string;
+      canCancel?: boolean;
       triggerYavin4For?: Faction;
     }
   | {
@@ -241,6 +244,7 @@ export type PendingPrompt =
       fromDiscard: boolean;
       reason: string;
       drawOnExile?: number;
+      sourceCardUid?: string;
       selfCardUidToExile?: string;
     }
   | {
@@ -325,6 +329,16 @@ export type PendingPrompt =
       reason: string;
     };
 
+export interface GameActionEvent {
+  id: number;
+  faction: Faction;
+  kind: 'play' | 'attack' | 'discard' | 'base-trigger' | 'buy' | 'exile';
+  title: string;
+  detail: string;
+  cardDefId?: string;
+  baseDefId?: string;
+}
+
 export interface BattleLogEntry {
   id: number;
   turn: number;
@@ -354,8 +368,10 @@ export interface StarWarsDeckState {
   winner: Faction | null;
   winReason: string | null;
   log: BattleLogEntry[];
+  recentEvents: GameActionEvent[];
   nextUid: number;
   nextLogId: number;
+  nextEventId: number;
   /** True when the current player has not drawn hidden cards or modified random decks since turn start */
   canUndo: boolean;
 }

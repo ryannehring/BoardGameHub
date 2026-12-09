@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  BatteryCharging,
   Check,
   Hammer,
   Lock,
@@ -11,7 +12,7 @@ import {
 import type { SetupChoreographyResult } from '../../hub/useSetupChoreography';
 import { MINERAL_INFO, MINERAL_ORDER } from './data';
 import { MechIllustrationSvg, MineralGemSvg, MineralPricePlaque } from './DrillerArt';
-import { getMineralSellPrice } from './engine';
+import { getCargoCap, getMineralSellPrice, hasPermanent } from './engine';
 import type { DrillerPlayer, DrillersState } from './types';
 
 const FLOOR_DEPTH_LABEL = ['0 m', '-120 m', '-260 m', '-440 m', '-650 m', '-900 m', '-1200 m'];
@@ -42,6 +43,9 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
   setupAnim,
 }) => {
   const activePlayer = state.players[state.activePlayerIndex];
+  const sellBonus = hasPermanent(viewerPlayer, 'sell-bonus-1') ? 1 : 0;
+  const cargoCap = getCargoCap(viewerPlayer);
+  const hasCargoSpace = viewerPlayer.cargo.length < cargoCap;
 
   const renderShaftCell = (level: number, revealed: boolean) => {
     const mechsHere = state.players.filter((p) => p.floor === level);
@@ -175,6 +179,8 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                   key={m}
                   mineral={m}
                   price={getMineralSellPrice(viewerPlayer, m)}
+                  filledCount={viewerPlayer.market?.[m] ?? 0}
+                  bonusCredits={sellBonus}
                 />
               ))}
             </div>
@@ -217,6 +223,11 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                       <strong>{floor.barrier.name}</strong>
                       <span className="dr-floor-name-muted">→ Floor {floor.level}: {floor.name}</span>
                       <span className="dr-vp-medallion">+{floor.barrier.vp} VP</span>
+                      {floor.barrier.hasBattery && (
+                        <span className="dr-battery-pill" title="Grants 1 Battery Progress Tile (required for Advanced Shop)">
+                          <BatteryCharging size={11} /> Battery
+                        </span>
+                      )}
                       {floor.barrier.expandsAdvancedShop && (
                         <span className="dr-shop-unlock-pill">
                           <Sparkles size={11} /> Unlocks +2 Advanced Shop Slots
@@ -254,7 +265,7 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                       <span className="dr-vein-empty">Depleted — drill corridors to expose veins</span>
                     ) : (
                       floor.minerals.map((m, idx) => {
-                        const canMine = isOps && isHere && state.pool.drills >= 1;
+                        const canMine = isOps && isHere && state.pool.drills >= 1 && hasCargoSpace;
                         return (
                           <button
                             key={`${m}-${idx}`}
@@ -269,8 +280,10 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                             }}
                             title={
                               canMine
-                                ? `Extract ${MINERAL_INFO[m].name} (1 Drill)`
-                                : `${MINERAL_INFO[m].name} (${MINERAL_INFO[m].credits} Cr)`
+                                ? `Extract ${MINERAL_INFO[m].name} into Storage (1 Drill)`
+                                : !hasCargoSpace && isOps && isHere
+                                ? `Storage full (${viewerPlayer.cargo.length}/${cargoCap}) — sell Ore first`
+                                : `${MINERAL_INFO[m].name} (next market slot: ${getMineralSellPrice(viewerPlayer, m)} Cr)`
                             }
                             onClick={() => onMineMineral(floor.level, idx)}
                           >
@@ -301,7 +314,17 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                       >
                         <div className="dr-corridor-head">
                           <span className="dr-corridor-name">{c.name}</span>
-                          <span className="dr-vp-medallion">+{c.vp} VP</span>
+                          <div className="dr-corridor-head-badges">
+                            {c.hasBattery && (
+                              <span
+                                className="dr-battery-mini"
+                                title="Progress Tile includes 1 Battery (for Advanced Shop)"
+                              >
+                                <BatteryCharging size={10} />
+                              </span>
+                            )}
+                            <span className="dr-vp-medallion">+{c.vp} VP</span>
+                          </div>
                         </div>
                         {c.excavated ? (
                           <div className="dr-corridor-cleared">

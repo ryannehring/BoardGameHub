@@ -220,4 +220,39 @@ describe('Toy Battle Official 8-Terrain Engine', () => {
       expect(state.log.length).toBeGreaterThan(3);
     }
   });
+
+  it('claims a Medal Region bordering a player’s own uncaptured HQ base without placing a troop on the HQ', () => {
+    let state = createToyBattleGame(
+      {
+        terrainId: 'castle',
+        players: [{ name: 'Blue' }, { name: 'Red' }],
+        startingPlayerIndex: 0,
+        specialBasesEnabled: false,
+      },
+      makeRng(88)
+    );
+
+    // Temporarily include Blue's uncaptured HQ ('hq_b') on the South Courtyard region border
+    const southCourtyard = TERRAINS.castle.regions.find((r) => r.id === 'cf_s')!;
+    const originalBorder = [...southCourtyard.borderBaseIds];
+    southCourtyard.borderBaseIds = ['hq_b', 'b14', 'b15'];
+
+    try {
+      // Blue HQ is uncaptured (empty stack) and cannot have a Blue troop placed on it
+      expect(getTopTile(state, 'hq_b')).toBeNull();
+
+      // Place Blue troop on b14, then deploy final border troop onto b15
+      state.baseStacks['b14'].push({ id: 'b_14', kind: 'star', ownerIndex: 0 });
+      const b15Troop = { id: 'b_15', kind: 'star' as const, ownerIndex: 0 as const };
+      state.players[0].rack = [b15Troop];
+
+      state = deployTroop(state, b15Troop.id, 'b15', makeRng(89));
+
+      expect(getTopTile(state, 'hq_b')).toBeNull();
+      expect(state.claimedRegions['cf_s']).toBe(0);
+      expect(state.players[0].medals).toBe(southCourtyard.medals);
+    } finally {
+      southCourtyard.borderBaseIds = originalBorder;
+    }
+  });
 });

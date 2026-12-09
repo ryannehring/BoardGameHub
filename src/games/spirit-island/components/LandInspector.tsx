@@ -7,6 +7,7 @@ import { getPowerAvailability } from '../engine/gameEngine';
 import { BLIGHT_CARDS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import type { GameState, InvaderSubPhase, LandState, PendingInteraction } from '../engine/types';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { TERRAIN_META } from './ElementIcon';
 import { IslandResources, InvaderTrack } from './IslandTrack';
 import './turnHud.css';
@@ -158,8 +159,8 @@ function LandContent({ land, state }: { land: LandState; state: GameState }) {
     <div className="si-land-content">
       <div className="si-land-facts">
         <span>{land.isCoastal ? 'Coastal' : 'Inland'} {TERRAIN_META[terrain].label}</span>
-        <span>{land.dahan} Dahan{land.dahan > 0 && land.dahanDamage > 0 && ` (${land.dahanDamage} damage)`}</span>
-        <span>{land.blight} Blight</span>
+        <span><img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.dahan} alt="" width="14" height="14" style={{ objectFit: 'contain', verticalAlign: '-2px', marginRight: 3 }} />{land.dahan} Dahan{land.dahan > 0 && land.dahanDamage > 0 && ` (${land.dahanDamage} damage)`}</span>
+        <span><img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.blight} alt="" width="14" height="14" style={{ objectFit: 'contain', verticalAlign: '-2px', marginRight: 3 }} />{land.blight} Blight</span>
         {defend > 0 && <span><Shield size={12} /> Defend {defend}</span>}
         {(land.wilds ?? 0) > 0 && <span className="si-wilds" title="Remove one Wilds to prevent the next Explore here.">Wilds ×{land.wilds}</span>}
         {(land.disease ?? 0) > 0 && <span className="si-disease" title="Remove one Disease to prevent the next Build here.">Disease ×{land.disease}</span>}
@@ -184,7 +185,7 @@ function LandContent({ land, state }: { land: LandState; state: GameState }) {
       {invaders.length > 0 && (
         <ul className="si-land-units">
           {invaders.map(unit => (
-            <li key={unit.id}><span>{unit.type}</span><span className={unit.damage ? 'damaged' : ''}>{invaderMaxHp(unit.type) - unit.damage}/{invaderMaxHp(unit.type)} HP</span></li>
+            <li key={unit.id}><span><img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens[unit.type]} alt="" width="14" height="14" style={{ objectFit: 'contain', verticalAlign: '-2px', marginRight: 4 }} />{unit.type}</span><span className={unit.damage ? 'damaged' : ''}>{invaderMaxHp(unit.type) - unit.damage}/{invaderMaxHp(unit.type)} HP</span></li>
           ))}
         </ul>
       )}

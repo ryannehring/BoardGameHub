@@ -142,9 +142,23 @@ describe('Pax Pamir table', () => {
     expect(state.reason).toBe('Ada leads by four.');
   });
 
-  it('scores cylinders when no coalition is dominant', () => {
+  it('scores cylinders when no coalition is dominant and awards 0 to players with no cylinders in play', () => {
+    let emptyCheck = open();
+    emptyCheck.active = 0;
+    emptyCheck.market[0]![0] = { card: { id: 'dom-empty', kind: 'dominance' }, rupees: 0 };
+    emptyCheck = apply(emptyCheck, { type: 'purchase', row: 0, col: 0 });
+    expect(emptyCheck.checks).toBe(1);
+    expect(emptyCheck.players[0]?.vp).toBe(0);
+    expect(emptyCheck.players[1]?.vp).toBe(0);
+    expect(emptyCheck.over).toBe(false);
+    expect(emptyCheck.log[0]).toMatch(/check fails/i);
+
     let state = open();
     state.active = 0;
+    state.tribes.kabul[0] = 1;
+    state.players[0]!.supply = 9;
+    state.tribes.herat[1] = 1;
+    state.players[1]!.supply = 9;
     state.market[0]![0] = { card: { id: 'dom-y', kind: 'dominance' }, rupees: 0 };
     state = apply(state, { type: 'purchase', row: 0, col: 0 });
     expect(state.checks).toBe(1);

@@ -789,6 +789,11 @@ function eliminateCardInClash(
   card.deployInfluence = 0;
   card.tempCommands = [];
   card.tempTraits = [];
+  card.usedCommandsThisRound = [];
+
+  if (card.temporaryToken) {
+    return true;
+  }
 
   if (
     def.archetype === 'heir' &&
@@ -1396,7 +1401,11 @@ function runWinterAndAdvanceRound(state: OkcState) {
     for (const rc of state.regionCards[rid]) {
       rc.card.tempCommands = [];
       rc.card.tempTraits = [];
+      rc.card.usedCommandsThisRound = [];
       rc.card.copiedDefId = undefined;
+      if (rc.card.temporaryToken) {
+        continue;
+      }
       if (rc.card.deployInfluence > 0) {
         rc.card.deployInfluence -= 1;
         rc.revealed = true;
@@ -1897,6 +1906,7 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
         );
         if (rcIdx < 0) return prev;
         const rc = state.regionCards[curRegion][rcIdx];
+        if (rc.card.usedCommandsThisRound?.includes(action.command)) return prev;
         const cmds = getCardCommands(state, player, rc.card, curRegion);
         if (!cmds.includes(action.command)) return prev;
 
@@ -1915,7 +1925,11 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
             : 0;
           if (cIdx < 0 || !srcList[cIdx]) return prev;
           const [added] = srcList.splice(cIdx, 1);
-          // Remove ambush from card so it only triggers once per Clash
+          // Mark ambush used so neither printed nor temporary Ambush can trigger twice in the same Clash
+          rc.card.usedCommandsThisRound = [
+            ...(rc.card.usedCommandsThisRound ?? []),
+            'ambush',
+          ];
           rc.card.tempCommands = rc.card.tempCommands.filter(
             (c) => c !== 'ambush',
           );
@@ -1936,6 +1950,10 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
 
         if (action.command === 'retreat') {
           const [removed] = state.regionCards[curRegion].splice(rcIdx, 1);
+          removed.card.usedCommandsThisRound = [
+            ...(removed.card.usedCommandsThisRound ?? []),
+            'retreat',
+          ];
           removed.card.deployInfluence = 0;
           player.hand.push(removed.card);
           if (
@@ -1980,6 +1998,10 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
             return prev;
           }
           const [moved] = state.regionCards[curRegion].splice(rcIdx, 1);
+          moved.card.usedCommandsThisRound = [
+            ...(moved.card.usedCommandsThisRound ?? []),
+            'flank',
+          ];
           moved.revealed = true;
           state.regionCards[dest].push(moved);
           if (
@@ -2009,11 +2031,16 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
           );
           if (rIdx < 0) continue;
           const rc = state.regionCards[rid][rIdx];
+          if (rc.card.usedCommandsThisRound?.includes(action.command)) return prev;
           const cmds = getCardCommands(state, player, rc.card, rid);
           if (!cmds.includes(action.command)) return prev;
 
           if (action.command === 'rally_self') {
             const [removed] = state.regionCards[rid].splice(rIdx, 1);
+            removed.card.usedCommandsThisRound = [
+              ...(removed.card.usedCommandsThisRound ?? []),
+              'rally_self',
+            ];
             removed.card.deployInfluence = 0;
             player.hand.push(removed.card);
             addLog(
@@ -2056,6 +2083,10 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
           }
           if (action.command === 'deploy_1') {
             if (rc.card.deployInfluence > 0) return prev;
+            rc.card.usedCommandsThisRound = [
+              ...(rc.card.usedCommandsThisRound ?? []),
+              'deploy_1',
+            ];
             rc.card.deployInfluence += 1;
             if (
               rc.card.defId === 'nobility_adv_gilded_wall' &&
@@ -2934,6 +2965,7 @@ export function applyOkcAction(prev: OkcState, action: OkcAction): OkcState {
               deployInfluence: 0,
               tempCommands: [],
               tempTraits: ['invulnerable'],
+              temporaryToken: true,
             },
             ownerId: player.id,
             revealed: true,

@@ -12,7 +12,7 @@ export const spiritIslandModule: GameModule = {
   shortBadge: 'SPIRIT ISLAND',
   category: 'CO-OP STRATEGY',
   genreGroup: 'coop',
-  coverImage: '/assets/spirit-island/portraits/river.webp',
+  coverImage: '/assets/hub/cover-spirit-island.webp',
   architectureSummary: 'Modular Engine + SVG Island Map + Local WebP Art + Workshop Catalog',
   playersLabel: '1–4 Players',
   description:

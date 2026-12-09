@@ -313,10 +313,9 @@ function checkRegionMedals(state: ToyBattleState): void {
     if (state.claimedRegions[region.id] !== undefined) continue;
 
     for (const pidx of [0, 1] as const) {
-      const ownsAll = region.borderBaseIds.every((bid) => {
-        const top = getTopTile(state, bid);
-        return top !== null && top.ownerIndex === pidx;
-      });
+      const ownsAll = region.borderBaseIds.every(
+        (bid) => getBaseController(state, bid) === pidx
+      );
       if (ownsAll) {
         state.claimedRegions[region.id] = pidx;
         state.players[pidx].medals += region.medals;

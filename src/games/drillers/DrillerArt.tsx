@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  BatteryCharging,
+  Coins,
   Flame,
   Fuel,
   Pickaxe,
@@ -9,7 +11,8 @@ import {
   Zap,
   ZoomIn,
 } from 'lucide-react';
-import { getDrillerCardDef, MINERAL_INFO } from './data';
+import { DRILLERS_ASSETS } from './assets';
+import { CGE_RULES, getDrillerCardDef, MECH_BY_ID, MINERAL_INFO } from './data';
 import type {
   DrillerCardDef,
   DrillerCardInstance,
@@ -17,7 +20,7 @@ import type {
   MineralType,
 } from './types';
 
-/** Bespoke illustrated industrial mining mech SVG (4 player rigs + MAYDAY Corp Bot) */
+/** Official Mech token sprite (uses .webp asset; custom SVG for MAYDAY Corp Bot) */
 export const MechIllustrationSvg: React.FC<{
   mechId: MechId;
   isCorpBot?: boolean;
@@ -53,185 +56,73 @@ export const MechIllustrationSvg: React.FC<{
     );
   }
 
-  switch (mechId) {
-    case 'titan':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="dr-svg-art">
-          <defs>
-            <linearGradient id="titan-armor" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#fbbf24" />
-              <stop offset="60%" stopColor="#d97706" />
-              <stop offset="100%" stopColor="#78350f" />
-            </linearGradient>
-          </defs>
-          {/* Exhaust stacks */}
-          <rect x="17" y="10" width="5" height="14" rx="2" fill="#475569" stroke="#cbd5e1" strokeWidth="1.2" />
-          <rect x="42" y="10" width="5" height="14" rx="2" fill="#475569" stroke="#cbd5e1" strokeWidth="1.2" />
-          {/* Treads */}
-          <rect x="10" y="46" width="18" height="12" rx="5" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-          <rect x="36" y="46" width="18" height="12" rx="5" fill="#1e293b" stroke="#94a3b8" strokeWidth="2" />
-          {/* Chassis */}
-          <rect x="15" y="19" width="34" height="29" rx="6" fill="url(#titan-armor)" stroke="#fef3c7" strokeWidth="1.8" />
-          {/* Hazard stripes */}
-          <path d="M18,41 L24,41 L21,46 L16,46 Z M29,41 L35,41 L32,46 L26,46 Z M40,41 L46,41 L43,46 L37,46 Z" fill="#1c1917" />
-          {/* Cockpit dome */}
-          <rect x="22" y="24" width="20" height="11" rx="4" fill="#0f172a" stroke="#fde68a" strokeWidth="1.4" />
-          <path d="M25,27 L39,27 L37,32 L27,32 Z" fill="#38bdf8" opacity="0.85" />
-          {/* Huge spiral bore drill on right arm */}
-          <polygon points="49,25 62,33 49,41" fill="#e2e8f0" stroke="#475569" strokeWidth="1.6" />
-          <line x1="52" y1="28" x2="52" y2="38" stroke="#64748b" strokeWidth="1.5" />
-          <line x1="56" y1="30" x2="56" y2="36" stroke="#64748b" strokeWidth="1.5" />
-          {/* Claw arm left */}
-          <path d="M15,28 L6,28 L4,34 L9,38 L15,36" fill="none" stroke="#cbd5e1" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      );
-
-    case 'strider':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="dr-svg-art">
-          <defs>
-            <linearGradient id="strider-armor" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#7dd3fc" />
-              <stop offset="55%" stopColor="#0284c7" />
-              <stop offset="100%" stopColor="#0c4a6e" />
-            </linearGradient>
-          </defs>
-          {/* Agile articulated legs */}
-          <path d="M20,40 L11,48 L15,57" fill="none" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M44,40 L53,48 L49,57" fill="none" stroke="#94a3b8" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-          {/* Jump-jet flames */}
-          <polygon points="15,43 11,51 19,48" fill="#fb923c" />
-          <polygon points="49,43 53,51 45,48" fill="#fb923c" />
-          {/* Sleek jet-pack wings */}
-          <polygon points="14,22 6,34 17,36" fill="#0369a1" stroke="#bae6fd" strokeWidth="1.4" />
-          <polygon points="50,22 58,34 47,36" fill="#0369a1" stroke="#bae6fd" strokeWidth="1.4" />
-          {/* Main pod */}
-          <ellipse cx="32" cy="30" rx="16" ry="15" fill="url(#strider-armor)" stroke="#e0f2fe" strokeWidth="1.8" />
-          {/* Visor */}
-          <path d="M21,26 Q32,19 43,26 Q32,33 21,26 Z" fill="#082f49" stroke="#7dd3fc" strokeWidth="1.4" />
-          <circle cx="32" cy="26" r="3" fill="#fef08a" />
-          {/* Antenna */}
-          <line x1="32" y1="15" x2="32" y2="8" stroke="#bae6fd" strokeWidth="2" />
-          <circle cx="32" cy="7" r="2.5" fill="#38bdf8" />
-        </svg>
-      );
-
-    case 'hauler':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="dr-svg-art">
-          <defs>
-            <linearGradient id="hauler-armor" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#6ee7b7" />
-              <stop offset="55%" stopColor="#059669" />
-              <stop offset="100%" stopColor="#064e3b" />
-            </linearGradient>
-          </defs>
-          {/* Rear cargo hopper filled with gems */}
-          <polygon points="10,20 34,20 32,37 12,37" fill="#1e293b" stroke="#6ee7b7" strokeWidth="1.8" />
-          <polygon points="16,19 21,12 26,19" fill="#facc15" />
-          <polygon points="23,19 28,13 32,19" fill="#38bdf8" />
-          {/* Heavy cab */}
-          <rect x="33" y="22" width="21" height="23" rx="4" fill="url(#hauler-armor)" stroke="#d1fae5" strokeWidth="1.8" />
-          <rect x="38" y="26" width="12" height="8" rx="2" fill="#0f172a" stroke="#a7f3d0" strokeWidth="1.3" />
-          <rect x="40" y="28" width="8" height="4" rx="1" fill="#fde047" opacity="0.85" />
-          {/* Bed & bumper */}
-          <rect x="8" y="36" width="48" height="10" rx="3" fill="url(#hauler-armor)" stroke="#d1fae5" strokeWidth="1.6" />
-          {/* Oversized mining wheels */}
-          <circle cx="19" cy="49" r="8" fill="#1e293b" stroke="#94a3b8" strokeWidth="2.5" />
-          <circle cx="19" cy="49" r="3" fill="#34d399" />
-          <circle cx="45" cy="49" r="8" fill="#1e293b" stroke="#94a3b8" strokeWidth="2.5" />
-          <circle cx="45" cy="49" r="3" fill="#34d399" />
-        </svg>
-      );
-
-    case 'vector':
-      return (
-        <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="dr-svg-art">
-          <defs>
-            <linearGradient id="vector-armor" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#d8b4fe" />
-              <stop offset="55%" stopColor="#9333ea" />
-              <stop offset="100%" stopColor="#3b0764" />
-            </linearGradient>
-          </defs>
-          {/* Floating drone satellites */}
-          <circle cx="11" cy="18" r="5" fill="#1e1b4b" stroke="#e9d5ff" strokeWidth="1.5" />
-          <circle cx="11" cy="18" r="2" fill="#38bdf8" />
-          <circle cx="53" cy="18" r="5" fill="#1e1b4b" stroke="#e9d5ff" strokeWidth="1.5" />
-          <circle cx="53" cy="18" r="2" fill="#38bdf8" />
-          {/* Relay dish */}
-          <path d="M24,14 Q32,6 40,14" fill="none" stroke="#e9d5ff" strokeWidth="2.2" strokeLinecap="round" />
-          <line x1="32" y1="10" x2="32" y2="20" stroke="#e9d5ff" strokeWidth="2" />
-          {/* Hexagonal hover hull */}
-          <polygon points="20,20 44,20 51,34 44,46 20,46 13,34" fill="url(#vector-armor)" stroke="#f3e8ff" strokeWidth="1.8" />
-          {/* Core lens */}
-          <circle cx="32" cy="33" r="8" fill="#0f172a" stroke="#c084fc" strokeWidth="1.8" />
-          <circle cx="32" cy="33" r="4" fill="#38bdf8" />
-          {/* Repulsor rings */}
-          <ellipse cx="32" cy="53" rx="14" ry="3.5" fill="none" stroke="#a855f7" strokeWidth="2" opacity="0.85" />
-          <ellipse cx="32" cy="57" rx="9" ry="2" fill="none" stroke="#38bdf8" strokeWidth="1.6" opacity="0.7" />
-        </svg>
-      );
-  }
-};
-
-/** Faceted 3D-shaded Mineral Gem SVG */
-export const MineralGemSvg: React.FC<{ mineral: MineralType; size?: number }> = ({
-  mineral,
-  size = 20,
-}) => {
-  const palette: Record<MineralType, { top: string; mid: string; dark: string; rim: string }> = {
-    silver: { top: '#f8fafc', mid: '#cbd5e1', dark: '#64748b', rim: '#ffffff' },
-    gold: { top: '#fef08a', mid: '#f59e0b', dark: '#92400e', rim: '#fef9c3' },
-    sapphire: { top: '#bae6fd', mid: '#0284c7', dark: '#0c4a6e', rim: '#e0f2fe' },
-    emerald: { top: '#a7f3d0', mid: '#10b981', dark: '#064e3b', rim: '#d1fae5' },
-    ruby: { top: '#fecdd3', mid: '#e11d48', dark: '#881337', rim: '#ffe4e6' },
-  };
-  const p = palette[mineral];
-
-  if (mineral === 'silver' || mineral === 'gold') {
-    return (
-      <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true" className="dr-svg-art">
-        {/* Chunky metallic ore nugget / ingot */}
-        <polygon points="7,6 21,6 25,13 20,23 8,23 3,13" fill={p.mid} stroke={p.dark} strokeWidth="1.6" />
-        <polygon points="7,6 21,6 18,12 10,12" fill={p.top} />
-        <polygon points="10,12 18,12 20,23 8,23" fill={p.mid} />
-        <polygon points="21,6 25,13 20,23 18,12" fill={p.dark} opacity="0.55" />
-        <line x1="9" y1="8.5" x2="15" y2="8.5" stroke={p.rim} strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
-    );
-  }
-
+  const mech = MECH_BY_ID[mechId];
+  const src = DRILLERS_ASSETS.mechs[mech.mechColor];
   return (
-    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true" className="dr-svg-art">
-      {/* Faceted crystal gem */}
-      <polygon points="14,2 24,10 20,25 8,25 4,10" fill={p.mid} stroke={p.dark} strokeWidth="1.5" />
-      <polygon points="14,2 24,10 14,13 4,10" fill={p.top} />
-      <polygon points="14,13 24,10 20,25 14,25" fill={p.dark} opacity="0.5" />
-      <polygon points="14,2 18,10 14,13 10,10" fill={p.rim} opacity="0.55" />
-    </svg>
+    <img
+      src={src}
+      alt={mech.name}
+      width={size}
+      height={size}
+      className="dr-asset-img dr-mech-sprite"
+      draggable={false}
+    />
   );
 };
 
-/** Physical Drone Token SVG */
-export const DroneTokenSvg: React.FC<{ ready: boolean; size?: number }> = ({ ready, size = 24 }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="dr-svg-art">
-    <line x1="6" y1="10" x2="26" y2="10" stroke={ready ? '#94a3b8' : '#475569'} strokeWidth="2" />
-    <ellipse cx="7" cy="9" rx="5" ry="2" fill={ready ? '#7dd3fc' : '#334155'} />
-    <ellipse cx="25" cy="9" rx="5" ry="2" fill={ready ? '#7dd3fc' : '#334155'} />
-    <rect
-      x="10"
-      y="12"
-      width="12"
-      height="10"
-      rx="4"
-      fill={ready ? '#1e293b' : '#0f172a'}
-      stroke={ready ? '#38bdf8' : '#475569'}
-      strokeWidth="1.8"
-    />
-    <circle cx="16" cy="17" r="3" fill={ready ? '#38bdf8' : '#475569'} />
-    <path d="M12,22 L10,27 M20,22 L22,27" stroke={ready ? '#94a3b8' : '#475569'} strokeWidth="1.8" strokeLinecap="round" />
-  </svg>
+/** Official Mineral token (.webp asset) */
+export const MineralGemSvg: React.FC<{ mineral: MineralType; size?: number }> = ({
+  mineral,
+  size = 20,
+}) => (
+  <img
+    src={DRILLERS_ASSETS.minerals[mineral]}
+    alt={MINERAL_INFO[mineral].name}
+    width={size}
+    height={size}
+    className="dr-asset-img dr-mineral-sprite"
+    draggable={false}
+  />
+);
+
+/** Official Logistics Drone token (.webp asset) */
+export const DroneTokenSvg: React.FC<{ ready: boolean; size?: number }> = ({
+  ready,
+  size = 24,
+}) => (
+  <img
+    src={ready ? DRILLERS_ASSETS.tokens.droneReady : DRILLERS_ASSETS.tokens.droneSpent}
+    alt={ready ? 'Ready Drone' : 'Spent Drone'}
+    width={size}
+    height={size}
+    className={`dr-asset-img dr-drone-sprite ${ready ? 'is-ready' : 'is-spent'}`}
+    draggable={false}
+  />
+);
+
+/** Official Credit token (.webp asset) */
+export const CreditTokenImg: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <img
+    src={DRILLERS_ASSETS.tokens.credit}
+    alt="Credits"
+    width={size}
+    height={size}
+    className="dr-asset-img dr-credit-sprite"
+    draggable={false}
+  />
+);
+
+/** Official Card Back thumbnail (.webp asset) */
+export const CardBackImg: React.FC<{
+  tier: 'basic' | 'advanced';
+  className?: string;
+}> = ({ tier, className = 'dr-card-back-img' }) => (
+  <img
+    src={DRILLERS_ASSETS.cardBacks[tier]}
+    alt={tier === 'advanced' ? 'Advanced Deck Card Back' : 'Basic Deck Card Back'}
+    className={className}
+    draggable={false}
+  />
 );
 
 /** Bespoke illustrated card artwork window for every card archetype */
@@ -361,12 +252,14 @@ export interface DrillerCardViewProps {
   canBurn?: boolean;
   canPlay?: boolean;
   canBuy?: boolean;
+  canSurfaceDiscard?: boolean;
   buyLabel?: string;
   isHeld?: boolean;
   isUpkeepHoldable?: boolean;
   onBurn?: () => void;
   onPlay?: () => void;
   onBuy?: () => void;
+  onSurfaceDiscard?: () => void;
   onToggleHold?: () => void;
   onPickRepair?: () => void;
   onInspect?: (def: DrillerCardDef) => void;
@@ -379,12 +272,14 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
   canBurn = false,
   canPlay = false,
   canBuy = false,
+  canSurfaceDiscard = false,
   buyLabel,
   isHeld = false,
   isUpkeepHoldable = false,
   onBurn,
   onPlay,
   onBuy,
+  onSurfaceDiscard,
   onToggleHold,
   onPickRepair,
   onInspect,
@@ -416,6 +311,11 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
         </span>
         <div className="dr-tcard-badges">
           {mode === 'shop' && <span className="dr-badge-cost">{def.cost} Cr</span>}
+          {mode === 'shop' && def.requiresBattery && (
+            <span className="dr-badge-battery" title="Requires flipping 1 charged Battery Progress Tile">
+              <BatteryCharging size={10} />
+            </span>
+          )}
           {def.vp !== 0 && (
             <span className={`dr-badge-vp ${def.vp < 0 ? 'is-neg' : ''}`}>
               {def.vp > 0 ? `+${def.vp}` : def.vp}
@@ -440,7 +340,7 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
           {def.kind === 'permanent'
             ? 'PERMANENT RIG'
             : def.kind === 'damage'
-            ? 'HULL DAMAGE'
+            ? 'DAMAGE'
             : def.tier === 'advanced'
             ? 'ADV ACTION'
             : def.tier === 'basic'
@@ -460,6 +360,11 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
         {def.fuelCost > 0 && (
           <span className="dr-icon-chip chip-cost" title={`Costs ${def.fuelCost} Fuel to activate`}>
             <Fuel size={10} /> -{def.fuelCost}F
+          </span>
+        )}
+        {def.effect.overflowMineralCost && (
+          <span className="dr-icon-chip chip-overflow" title="Costs 1 Storage mineral shunted to Overflow">
+            1 Ore→Ov
           </span>
         )}
         {def.effect.drills && (
@@ -497,32 +402,53 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
       {isHeld && <div className="dr-tcard-held-ribbon">★ HELD FOR NEXT TURN</div>}
 
       {/* Crisp Footer Actions */}
-      {mode === 'hand' && !isUpkeepHoldable && (onBurn || onPlay) && (
+      {mode === 'hand' && !isUpkeepHoldable && (canBurn || onPlay || canSurfaceDiscard) && (
         <div className="dr-tcard-actions">
-          {canBurn && onBurn && (
+          {canSurfaceDiscard && onSurfaceDiscard ? (
             <button
               type="button"
-              className="dr-card-btn btn-burn"
+              className="dr-card-btn btn-surface-discard"
+              title={`Discard from hand during Surfacing for +${CGE_RULES.surfaceDiscardCardCredits} Credits`}
               onClick={(e) => {
                 e.stopPropagation();
-                onBurn();
+                onSurfaceDiscard();
               }}
             >
-              <Flame size={11} /> Burn +{def.burnFuel}F
+              <Coins size={11} /> Discard +{CGE_RULES.surfaceDiscardCardCredits} Cr
             </button>
-          )}
-          {onPlay && (
-            <button
-              type="button"
-              className="dr-card-btn btn-play"
-              disabled={!canPlay}
-              onClick={(e) => {
-                e.stopPropagation();
-                onPlay();
-              }}
-            >
-              <Zap size={11} /> {def.fuelCost > 0 ? `Play (-${def.fuelCost}F)` : 'Play'}
-            </button>
+          ) : (
+            <>
+              {canBurn && onBurn && (
+                <button
+                  type="button"
+                  className="dr-card-btn btn-burn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onBurn();
+                  }}
+                >
+                  <Flame size={11} /> Burn +{def.burnFuel}F
+                </button>
+              )}
+              {onPlay && (
+                <button
+                  type="button"
+                  className="dr-card-btn btn-play"
+                  disabled={!canPlay}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPlay();
+                  }}
+                >
+                  <Zap size={11} />{' '}
+                  {def.effect.overflowMineralCost
+                    ? 'Play (1 Ore→Ov)'
+                    : def.fuelCost > 0
+                    ? `Play (-${def.fuelCost}F)`
+                    : 'Play'}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
@@ -549,14 +475,40 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
 export const MineralPricePlaque: React.FC<{
   mineral: MineralType;
   price: number;
-}> = ({ mineral, price }) => (
-  <div
-    className="dr-price-plaque"
-    style={{ '--gem-color': MINERAL_INFO[mineral].color } as React.CSSProperties}
-    title={`${MINERAL_INFO[mineral].name}: sells for ${price} Credits`}
-  >
-    <MineralGemSvg mineral={mineral} size={18} />
-    <span className="dr-plaque-name">{MINERAL_INFO[mineral].name}</span>
-    <strong className="dr-plaque-price">{price} Cr</strong>
-  </div>
-);
+  filledCount?: number;
+  bonusCredits?: number;
+}> = ({ mineral, price, filledCount = 0, bonusCredits = 0 }) => {
+  const info = MINERAL_INFO[mineral];
+  const isOverflowing = filledCount >= info.marketSlots.length;
+  return (
+    <div
+      className={`dr-price-plaque ${isOverflowing ? 'is-full' : ''}`}
+      style={{ '--gem-color': info.color } as React.CSSProperties}
+      title={`${info.name}: next sale pays ${price} Cr (${filledCount}/${info.marketSlots.length} Market slots filled; Overflow pays ${info.overflowCredits + bonusCredits} Cr)`}
+    >
+      <div className="dr-plaque-top">
+        <MineralGemSvg mineral={mineral} size={18} />
+        <span className="dr-plaque-name">{info.name}</span>
+        <strong className="dr-plaque-price">{price} Cr</strong>
+      </div>
+      <div className="dr-plaque-slots">
+        {info.marketSlots.map((slotVal, idx) => (
+          <span
+            key={idx}
+            className={`dr-market-pip ${
+              idx < filledCount ? 'is-filled' : idx === filledCount ? 'is-next' : ''
+            }`}
+          >
+            {slotVal + bonusCredits}
+          </span>
+        ))}
+        <span
+          className={`dr-market-pip is-ov-pip ${isOverflowing ? 'is-next' : ''}`}
+          title="Overflow rate when Market column is full"
+        >
+          Ov {info.overflowCredits + bonusCredits}
+        </span>
+      </div>
+    </div>
+  );
+};

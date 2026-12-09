@@ -1067,7 +1067,8 @@ function cubeRound(cube: Cube): Cube {
 
 function hexLine(
   a: { col: number; row: number },
-  b: { col: number; row: number }
+  b: { col: number; row: number },
+  eps: readonly [number, number, number] = [0, 0, 0]
 ): { col: number; row: number }[] {
   const n = hexDistance(a, b);
   const ac = toCube(a.col, a.row);
@@ -1076,9 +1077,9 @@ function hexLine(
   for (let i = 0; i <= n; i += 1) {
     const t = n === 0 ? 0 : i / n;
     const cube = cubeRound({
-      x: ac.x + (bc.x - ac.x) * t,
-      y: ac.y + (bc.y - ac.y) * t,
-      z: ac.z + (bc.z - ac.z) * t,
+      x: ac.x + (bc.x - ac.x) * t + eps[0],
+      y: ac.y + (bc.y - ac.y) * t + eps[1],
+      z: ac.z + (bc.z - ac.z) * t + eps[2],
     });
     line.push(cubeToHex(cube));
   }
@@ -1524,13 +1525,16 @@ export function hasLineOfSight(
   const ridgeLane =
     !ignoreTerrain && terrainAt(state, from.col, from.row) === 'ridge' && terrainAt(state, to.col, to.row) === 'ridge';
   const bounds = boundsOf(state);
-  const line = hexLine(from, to);
-  for (let i = 1; i < line.length - 1; i += 1) {
-    const hex = line[i];
-    if (!hex || !inBounds(hex.col, hex.row, bounds)) return false;
-    if (blocksSight(state, hex.col, hex.row, ignoreTerrain, ridgeLane)) return false;
-  }
-  return true;
+  const rayClear = (eps: readonly [number, number, number]): boolean => {
+    const line = hexLine(from, to, eps);
+    for (let i = 1; i < line.length - 1; i += 1) {
+      const hex = line[i];
+      if (!hex || !inBounds(hex.col, hex.row, bounds)) return false;
+      if (blocksSight(state, hex.col, hex.row, ignoreTerrain, ridgeLane)) return false;
+    }
+    return true;
+  };
+  return rayClear([1e-6, 2e-6, -3e-6]) || rayClear([-1e-6, -2e-6, 3e-6]);
 }
 
 function adjacentAllies(state: HothState, unit: FieldUnit): number {

@@ -43,6 +43,7 @@ import type {
   InvaderSubPhase,
   LandState,
 } from '../engine/types';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { workshopMediaUrl } from '../workshopArt';
 import { TERRAIN_META } from './ElementIcon';
 import { WorkshopButton } from './WorkshopButton';
@@ -517,7 +518,10 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
               : `${state.blightPool} Blight remaining on the Healthy Island card`
           }
         >
-          <strong>{state.blightPool}</strong>
+          <strong className="si-flow-tile-val">
+            <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.blight} alt="" className="si-flow-tok" />
+            {state.blightPool}
+          </strong>
           <small>{state.isBlightedIsland ? 'Blighted' : 'Healthy'}</small>
         </button>
 
@@ -527,7 +531,8 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
           onClick={onInspectLastFearCard}
           title={`Fear generated: ${fearEarnedThisCard}/${state.fearPoolMax} (${state.fearPool} more to earn a Fear card; ${state.fearDeck.length} left in Fear deck)`}
         >
-          <strong>
+          <strong className="si-flow-tile-val">
+            <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.fear} alt="" className="si-flow-tok" />
             {fearEarnedThisCard}/{state.fearPoolMax}
           </strong>
           <small>Fear</small>
@@ -653,9 +658,10 @@ export const FloatingLandDrawer: React.FC<{
   const defend = getEffectiveDefend(state, land);
   const attack = land.invaders.reduce((sum, u) => sum + invaderAttack(u.type), 0);
   const dmg = Math.max(0, attack - defend);
+  const totalDahanDmg = dmg + (land.dahanDamage ?? 0);
   const survivors = land.dahanInvulnerable
     ? land.dahan
-    : Math.max(0, land.dahan - Math.floor(dmg / 2));
+    : Math.max(0, land.dahan - Math.floor(totalDahanDmg / 2));
   const counter = 2 * (land.dahanStrikeSimultaneous ? land.dahan : survivors);
   const ravaging =
     land.invaders.length > 0 && !land.skipInvaderActions && landMatchesInvaderCard(land, state.ravageCard);
@@ -677,8 +683,14 @@ export const FloatingLandDrawer: React.FC<{
       <div className="si-land-content" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div className="si-land-facts" style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
           <span>{land.isCoastal ? 'Coastal' : 'Inland'}</span>
-          <span>{land.dahan} Dahan</span>
-          <span>{land.blight} Blight</span>
+          <span className="si-land-fact-tok">
+            <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.dahan} alt="" className="si-flow-tok" />
+            {land.dahan} Dahan
+          </span>
+          <span className="si-land-fact-tok">
+            <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.blight} alt="" className="si-flow-tok" />
+            {land.blight} Blight
+          </span>
           {defend > 0 && (
             <span>
               <Shield size={11} /> Defend {defend}
@@ -706,11 +718,18 @@ export const FloatingLandDrawer: React.FC<{
 
         <div>
           <strong>Invaders ({land.invaders.length}):</strong>{' '}
-          {land.invaders.length === 0
-            ? 'None'
-            : land.invaders
-                .map((u) => `${u.type} (${invaderMaxHp(u.type) - u.damage}/${invaderMaxHp(u.type)} HP)`)
-                .join(', ')}
+          {land.invaders.length === 0 ? (
+            'None'
+          ) : (
+            <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, verticalAlign: 'middle' }}>
+              {land.invaders.map((u) => (
+                <span key={u.id} className="si-land-fact-tok">
+                  <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens[u.type]} alt={u.type} className="si-flow-tok" />
+                  {u.type} ({invaderMaxHp(u.type) - u.damage}/{invaderMaxHp(u.type)} HP)
+                </span>
+              ))}
+            </span>
+          )}
         </div>
 
         <div>
@@ -719,6 +738,7 @@ export const FloatingLandDrawer: React.FC<{
             ? 'None'
             : presences.map((p) => (
                 <span key={p.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginRight: 8 }}>
+                  <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence} alt="" className="si-flow-tok" />
                   <CircleDot size={11} color={p.color} /> {p.name} ({land.presence[p.id]}
                   {isSacredSite(p, land) ? ' ★' : ''})
                 </span>

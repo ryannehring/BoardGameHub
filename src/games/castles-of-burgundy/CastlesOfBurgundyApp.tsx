@@ -59,10 +59,10 @@ import {
   useDieTakeTile,
   useDieTakeWorkers,
 } from './cobEngine';
+import { COB_CUTOUT_ASSETS } from './cobCutoutAssets';
 import {
   DieFaceSvg,
   GoodsCrateBadge,
-  hexPoints,
   HexTileSvg,
   IconHelpModal,
   InspectorTarget,
@@ -1331,7 +1331,13 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               {/* Depot Hex Tiles */}
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', minHeight: 58, marginBottom: 5 }}>
                 {depot.tiles.length === 0 ? (
-                  <span style={{ fontSize: 10.5, color: 'rgba(246,231,200,0.45)', alignSelf: 'center' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, color: 'rgba(246,231,200,0.55)', alignSelf: 'center' }}>
+                    <img
+                      src={COB_CUTOUT_ASSETS.tokens.hexBackStandard}
+                      alt=""
+                      aria-hidden="true"
+                      style={{ width: 32, height: 32, objectFit: 'contain', opacity: 0.45 }}
+                    />
                     Empty
                   </span>
                 ) : (
@@ -1693,6 +1699,12 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   gap: 5,
                 }}
               >
+                <img
+                  src={COB_CUTOUT_ASSETS.tokens.hexBackBlack}
+                  alt=""
+                  aria-hidden="true"
+                  style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }}
+                />
                 <SilverlingTokenIcon
                   size={17}
                   onClick={(e) => {
@@ -1713,7 +1725,15 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
               {gameState.blackDepot.length === 0 ? (
-                <span style={{ fontSize: 11.5, color: '#785a3a' }}>Sold out for Phase {phaseLetter}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#785a3a' }}>
+                  <img
+                    src={COB_CUTOUT_ASSETS.tokens.hexBackBlack}
+                    alt=""
+                    aria-hidden="true"
+                    style={{ width: 28, height: 28, objectFit: 'contain', opacity: 0.5 }}
+                  />
+                  Sold out for Phase {phaseLetter}
+                </span>
               ) : (
                 gameState.blackDepot.map((tile) => (
                   <div key={tile.id} style={{ position: 'relative' }}>
@@ -1990,18 +2010,39 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     }}
                   >
                     {!st ? (
-                      <svg width={68} height={68} viewBox="0 0 100 100">
-                        <polygon
-                          points={hexPoints(50, 50, 44)}
-                          fill="rgba(139, 98, 48, 0.18)"
-                          stroke="#9c7444"
-                          strokeWidth="3"
-                          strokeDasharray="6 4"
+                      <div
+                        style={{
+                          position: 'relative',
+                          width: 66,
+                          height: 66,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <img
+                          src={COB_CUTOUT_ASSETS.tokens.hexBackStandard}
+                          alt="Empty storage slot"
+                          style={{
+                            width: 60,
+                            height: 60,
+                            objectFit: 'contain',
+                            opacity: 0.36,
+                            filter: 'grayscale(0.35)',
+                          }}
                         />
-                        <text x="50" y="54" textAnchor="middle" fill="#8b6230" fontSize="13" fontWeight="800">
+                        <span
+                          style={{
+                            position: 'absolute',
+                            fontSize: 10,
+                            fontWeight: 800,
+                            color: '#5c3c1c',
+                            textShadow: '0 1px 2px rgba(255,248,230,0.85)',
+                          }}
+                        >
                           Empty
-                        </text>
-                      </svg>
+                        </span>
+                      </div>
                     ) : (
                       <>
                         <button

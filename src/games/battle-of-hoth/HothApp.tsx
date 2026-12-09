@@ -61,6 +61,7 @@ import {
   HOTH_REF_TERRAIN_IMG,
   HOTH_REF_UNITS_IMG,
 } from './hothAssets';
+import { HOTH_DELUXE_ASSETS } from './hothCutoutAssets';
 import { HothBoard, ScenarioMiniMap } from './HothBoard';
 import { HothHelpCard } from './HothHelpCard';
 import {
@@ -1024,7 +1025,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     const rebAtat = selectedScenario.units.filter((u) => u.kind === 'atat').length;
 
     return (
-      <div className="hoth-shell">
+      <div
+        className="hoth-shell"
+        style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <div className="hoth-setup-container">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
@@ -1322,7 +1326,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   if (!state && lanPhase === 'lobby' && lobbyState) {
     const isHost = lobbyState.hostClientId === clientId;
     return (
-      <div className="hoth-shell">
+      <div
+        className="hoth-shell"
+        style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <div className="hoth-setup-container" style={{ maxWidth: 820 }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={handleLeave} style={{ marginBottom: 12 }}>
             <ArrowLeft size={14} /> Leave Room
@@ -1786,7 +1793,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const showDicePopover = Boolean(state.lastRoll && diceDismissedKey !== currentRollSig);
 
   return (
-    <div className="hoth-shell hoth-shell-live">
+    <div
+      className="hoth-shell hoth-shell-live"
+      style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+    >
       <SetupStageToast setup={setupAnim} />
       {/* SLIM TOP BAR */}
       <header className="hoth-topbar">
@@ -2521,7 +2531,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                 className={`hoth-pile-surface ${dockDeckCount > 0 ? 'is-card-back' : 'is-empty'}`}
               >
                 {dockDeckCount > 0 ? (
-                  <img src={HOTH_EMBLEM_IMG[dockSide]} alt="Command deck" draggable={false} />
+                  <img
+                    src={HOTH_DELUXE_ASSETS.commandCardBack}
+                    alt="Command deck"
+                    className="hoth-pile-art hoth-card-back-img"
+                    draggable={false}
+                  />
                 ) : (
                   <span>Empty</span>
                 )}
@@ -2570,7 +2585,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                         renderItem={() => (
                           <div className="hoth-covered-back">
                             <div className="hoth-pile-surface is-card-back">
-                              <img src={HOTH_EMBLEM_IMG[acting.side]} alt="" draggable={false} />
+                              <img
+                                src={HOTH_DELUXE_ASSETS.commandCardBack}
+                                alt=""
+                                className="hoth-pile-art hoth-card-back-img"
+                                draggable={false}
+                              />
                             </div>
                           </div>
                         )}

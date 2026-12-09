@@ -100,6 +100,7 @@ import {
   submitCombatCard,
   useElvenRing,
 } from './wotrEngine';
+import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
 import './wotrTheme.css';
 
 type SetupMode = 'ai' | 'local' | 'lan';
@@ -1181,7 +1182,25 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                     >
                       {!isQuiet && (
                         <>
-                          {armyCount > 0 && <span>{armyCount}</span>}
+                          {armyCount > 0 && reg.army && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                              <img
+                                src={
+                                  reg.army.side === 'fp'
+                                    ? reg.army.units.some((u) => u.elite > 0)
+                                      ? WOTR_CUTOUT_ASSETS.units.fpElite
+                                      : WOTR_CUTOUT_ASSETS.units.fpRegular
+                                    : reg.army.units.some((u) => u.elite > 0)
+                                    ? WOTR_CUTOUT_ASSETS.units.shadowElite
+                                    : WOTR_CUTOUT_ASSETS.units.shadowRegular
+                                }
+                                alt={reg.army.side === 'fp' ? 'FP Army' : 'Shadow Army'}
+                                style={{ width: 13, height: 13, objectFit: 'contain' }}
+                                draggable={false}
+                              />
+                              {armyCount}
+                            </span>
+                          )}
                           {reg.army && armyHasAnyLeader(reg.army) && <span>★</span>}
                           {siegeCount > 0 && (
                             <span style={{ color: '#fde047' }}>🏰{siegeCount}</span>
@@ -1190,7 +1209,15 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                             <span>🧙{reg.freeCompanions.length}</span>
                           )}
                           {armyCount === 0 && (reg.loneNazgul > 0 || reg.loneMinions.length > 0) && (
-                            <span>🦇{reg.loneNazgul + reg.loneMinions.length}</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                              <img
+                                src={WOTR_CUTOUT_ASSETS.units.nazgul}
+                                alt="Nazgûl"
+                                style={{ width: 13, height: 13, objectFit: 'contain' }}
+                                draggable={false}
+                              />
+                              {reg.loneNazgul + reg.loneMinions.length}
+                            </span>
                           )}
                           {capturedFlag && (
                             <span>{reg.control === 'shadow' ? '🏴' : '🏳️'}</span>
@@ -1904,7 +1931,15 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           <div className={`wotr-panel ${setupAnim.waveClass('dice', 'slide')}`}>
             <div className="wotr-panel-title">
               <span>ACTION DICE &amp; HUNT BOX</span>
-              <span style={{ color: '#fca5a5' }}>👁️ {getShadowEyesInHuntBox(state)} Hunt Eyes</span>
+              <span style={{ color: '#fca5a5', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <img
+                  src={WOTR_CUTOUT_ASSETS.units.huntTileEye}
+                  alt="Hunt Eyes"
+                  className="wotr-hunt-tile-sprite"
+                  draggable={false}
+                />
+                {getShadowEyesInHuntBox(state)} Hunt Eyes
+              </span>
             </div>
 
             <div style={{ marginBottom: 8 }}>
@@ -2055,12 +2090,31 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                   {inspectedReg.control ? ` • Controlled by ${inspectedReg.control === 'fp' ? 'Free Peoples' : 'Shadow'}` : ''}
                 </div>
                 {inspectedReg.army && (
-                  <div style={{ color: inspectedReg.army.side === 'fp' ? '#93c5fd' : '#fca5a5' }}>
+                  <div style={{ color: inspectedReg.army.side === 'fp' ? '#93c5fd' : '#fca5a5', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                    <img
+                      src={
+                        inspectedReg.army.side === 'fp'
+                          ? WOTR_CUTOUT_ASSETS.units.fpElite
+                          : WOTR_CUTOUT_ASSETS.units.shadowElite
+                      }
+                      alt={inspectedReg.army.side === 'fp' ? 'FP Army' : 'Shadow Army'}
+                      className="wotr-unit-sprite"
+                    />
                     <strong>{inspectedReg.army.side === 'fp' ? 'FP' : 'Shadow'} Field Army:</strong>{' '}
                     {inspectedReg.army.units
                       .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
                       .join(', ')}
-                    {inspectedReg.army.nazgul > 0 ? ` • ${inspectedReg.army.nazgul} Nazgûl` : ''}
+                    {inspectedReg.army.nazgul > 0 && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                        •
+                        <img
+                          src={WOTR_CUTOUT_ASSETS.units.nazgul}
+                          alt="Nazgûl"
+                          className="wotr-unit-sprite"
+                        />
+                        {inspectedReg.army.nazgul} Nazgûl
+                      </span>
+                    )}
                     {Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0) > 0
                       ? ` • ${Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0)} Leader(s)`
                       : ''}
@@ -2118,8 +2172,22 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       <strong style={{ color: meta.color }}>{meta.name}</strong>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 10, color: '#94a3b8' }}>
-                        {res.regular}R/{res.elite}E{res.leader > 0 ? `/${res.leader}L` : ''}
+                      <span style={{ fontSize: 10, color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <img
+                          src={meta.side === 'fp' ? WOTR_CUTOUT_ASSETS.units.fpRegular : WOTR_CUTOUT_ASSETS.units.shadowRegular}
+                          alt="Regular"
+                          style={{ width: 12, height: 12, objectFit: 'contain' }}
+                          draggable={false}
+                        />
+                        {res.regular}
+                        <img
+                          src={meta.side === 'fp' ? WOTR_CUTOUT_ASSETS.units.fpElite : WOTR_CUTOUT_ASSETS.units.shadowElite}
+                          alt="Elite"
+                          style={{ width: 12, height: 12, objectFit: 'contain', marginLeft: 2 }}
+                          draggable={false}
+                        />
+                        {res.elite}
+                        {res.leader > 0 ? `/${res.leader}L` : ''}
                       </span>
                       <span
                         style={{
@@ -2231,8 +2299,14 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       {state.phase === 'hunt_damage' && state.pendingHunt && (
         <div className="modal-backdrop" style={{ zIndex: 180 }}>
           <div className="modal-card" style={{ maxWidth: 520, borderColor: '#ef4444' }}>
-            <h2 className="modal-title" style={{ color: '#fca5a5', marginTop: 0 }}>
-              👁️ The Eye Finds the Fellowship!
+            <h2 className="modal-title" style={{ color: '#fca5a5', marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <img
+                src={WOTR_CUTOUT_ASSETS.units.huntTileEye}
+                alt="Hunt Tile Eye"
+                style={{ width: 26, height: 26, objectFit: 'contain' }}
+                draggable={false}
+              />
+              The Eye Finds the Fellowship!
             </h2>
             <p style={{ fontSize: 13.5, color: '#e2e8f0' }}>
               Drawn Hunt Tile: <strong>{state.pendingHunt.tile.label}</strong> —{' '}
@@ -2327,7 +2401,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                   <div style={{ fontSize: 12.5, marginTop: 4 }}>
                     Units: <strong>{getArmyUnitCount(atkArmy)}</strong> • Combat Dice:{' '}
                     <strong>{getArmyCombatStrength(atkArmy)}</strong> • Leadership:{' '}
-                    <strong>{getArmyLeadership(atkArmy)}</strong>
+                    <strong>{getArmyLeadership(atkArmy, state.minions.saruman.status === 'on_map')}</strong>
                   </div>
                 </div>
                 <div className="wotr-panel">
@@ -2337,7 +2411,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                   <div style={{ fontSize: 12.5, marginTop: 4 }}>
                     Units: <strong>{getArmyUnitCount(defArmy)}</strong> • Combat Dice:{' '}
                     <strong>{getArmyCombatStrength(defArmy)}</strong> • Leadership:{' '}
-                    <strong>{getArmyLeadership(defArmy)}</strong>
+                    <strong>{getArmyLeadership(defArmy, state.minions.saruman.status === 'on_map')}</strong>
                   </div>
                 </div>
               </div>

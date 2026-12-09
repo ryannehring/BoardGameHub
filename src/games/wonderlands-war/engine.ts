@@ -1250,8 +1250,20 @@ function endWar(state: WonderState) {
   if (state.round >= 3) {
     state.phase = 'game-over';
     state.ranking = state.players
-      .map((player) => ({ seat: player.id, total: breakdown(state, player.id).total }))
-      .sort((a, b) => b.total - a.total || a.seat - b.seat);
+      .map((player) => ({
+        seat: player.id,
+        total: breakdown(state, player.id).total,
+        shards: player.shards,
+        castles: player.castles.length,
+      }))
+      .sort(
+        (a, b) =>
+          b.total - a.total ||
+          a.shards - b.shards ||
+          b.castles - a.castles ||
+          a.seat - b.seat
+      )
+      .map(({ seat, total }) => ({ seat, total }));
     log(state, 'The war is scored.');
     return;
   }

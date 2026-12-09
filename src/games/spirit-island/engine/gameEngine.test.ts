@@ -346,4 +346,44 @@ describe('Spirit Island Game Engine', () => {
     expect(state.lands['A-8'].blight).toBe(0);
     expect(state.blightPool).toBe(blightPoolBefore);
   });
+
+  it('combines pre-existing Dahan damage with Ravage damage (1 pre-existing + 1 Ravage kills 1 Dahan)', () => {
+    let state = createGame(
+      {
+        players: [{ name: 'Solo', spiritId: 'river', boardId: 'A' }],
+        useBlightedIslandCard: true,
+      },
+      makeRng(15)
+    );
+    // Target Jungle land A-3 with a Ravage card for Jungle
+    const land = state.lands['A-3'];
+    expect(land.terrain).toBe('jungle');
+    // Clear other jungle lands so only A-3 ravages
+    for (const l of Object.values(state.lands)) {
+      if (l.terrain === 'jungle' && l.id !== 'A-3') l.invaders = [];
+    }
+
+    // Case 1: 1 Dahan with 1 pre-existing damage + 1 Explorer (1 net Ravage damage) -> Dahan dies, no counterattack
+    land.invaders = [{ id: 'exp-1', type: 'explorer', damage: 0 }];
+    land.dahan = 1;
+    land.dahanDamage = 1;
+    land.defend = 0;
+    state.phase = 'invader_phase';
+    state.invaderSubPhase = 'ravage';
+    state.ravageCard = { id: 'rav-j1', stage: 1, terrain: 'jungle', label: 'Jungle', hasEscalation: false };
+
+    const after1 = stepInvaderPhase(state);
+    expect(after1.lands['A-3'].dahan).toBe(0);
+    expect(after1.lands['A-3'].dahanDamage).toBe(0);
+    expect(after1.lands['A-3'].invaders).toHaveLength(1); // Explorer survived because 0 Dahan survived
+
+    // Case 2: 2 Dahan with 1 pre-existing damage + 1 Explorer (1 net Ravage damage) -> 1 dies, 1 survives & kills Explorer
+    land.invaders = [{ id: 'exp-2', type: 'explorer', damage: 0 }];
+    land.dahan = 2;
+    land.dahanDamage = 1;
+    const after2 = stepInvaderPhase(state);
+    expect(after2.lands['A-3'].dahan).toBe(1);
+    expect(after2.lands['A-3'].dahanDamage).toBe(0);
+    expect(after2.lands['A-3'].invaders).toHaveLength(0); // Surviving Dahan counterattacked for 2 dmg
+  });
 });

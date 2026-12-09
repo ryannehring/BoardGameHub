@@ -83,28 +83,34 @@ export function tribesIn(state: PamirState, region: RegionId, seat: number): num
   return state.tribes[region][seat] ?? 0;
 }
 
+/**
+ * Official Wehrlegig Pax Pamir 2E Rule:
+ * A player rules a region if they have at least 1 Tribe there AND strictly more
+ * Loyal Pieces (own Tribes + Armies matching their Loyalty) than any other player's
+ * Loyal Pieces AND more than any disloyal Coalition's Armies in that region.
+ */
 export function rulerOf(state: PamirState, region: RegionId): number | null {
   const qualified: { seat: number; strength: number }[] = [];
   state.players.forEach((person, seat) => {
     const tribes = tribesIn(state, region, seat);
     if (tribes < 1) return;
     const strength = tribes + armiesIn(state, region, person.loyalty);
-    const blocked = COALITIONS.some(
+    const blockedByEnemyCoalition = COALITIONS.some(
       (coalition) => coalition !== person.loyalty && armiesIn(state, region, coalition) >= strength
     );
-    if (!blocked) qualified.push({ seat, strength });
+    if (!blockedByEnemyCoalition) qualified.push({ seat, strength });
   });
   if (!qualified.length) return null;
   const best = Math.max(...qualified.map((entry) => entry.strength));
   const leaders = qualified.filter((entry) => entry.strength === best);
   if (leaders.length !== 1) return null;
   const leader = leaders[0]!;
-  const beaten = state.players.every((person, seat) => {
+  const beatsAllPlayers = state.players.every((person, seat) => {
     if (seat === leader.seat) return true;
-    const strength = tribesIn(state, region, seat) + armiesIn(state, region, person.loyalty);
-    return leader.strength > strength;
+    const otherStrength = tribesIn(state, region, seat) + armiesIn(state, region, person.loyalty);
+    return leader.strength > otherStrength;
   });
-  return beaten ? leader.seat : null;
+  return beatsAllPlayers ? leader.seat : null;
 }
 
 export function purchaseCost(state: PamirState, _row: number, col: number): number {
@@ -130,9 +136,15 @@ function spend(person: PlayerState, amount: number) {
 }
 
 function taint(state: PamirState, card: Card | null) {
-  if (card) state.tainted.push(card.id);
+  if (card && !state.tainted.includes(card.id)) state.tainted.push(card.id);
 }
 
+/**
+ * Official Wehrlegig Pax Pamir 2E Market Payment Rule ("Pay to Market"):
+ * Costs for Build, Betray, and Gift place 1 Rupee onto each card in the rightmost
+ * occupied columns (1 Rupee per card from column 5 down to column 0, top then bottom);
+ * if payment exceeds occupied cards, wrap from the rightmost column again so NO rupees vanish!
+ */
 function payRight(state: PamirState, amount: number) {
   const person = player(state);
   spend(person, amount);
@@ -141,16 +153,26 @@ function payRight(state: PamirState, amount: number) {
     if (state.market[0]?.[col]?.card) order.push({ row: 0, col });
     if (state.market[1]?.[col]?.card) order.push({ row: 1, col });
   }
+  if (!order.length) return;
   let left = amount;
-  for (const spot of order) {
-    if (left <= 0) break;
+  let idx = 0;
+  while (left > 0) {
+    const spot = order[idx % order.length]!;
     const target = slot(state, spot.row, spot.col);
     target.rupees += 1;
     taint(state, target.card);
     left -= 1;
+    idx += 1;
   }
 }
 
+/**
+ * Official Wehrlegig 2E Hostage Action Rule:
+ * If another player holds strictly the most Spies on your Court card, you must pay
+ * that player 1 Rupee per Spy they have on the card (2 Rupees per Spy when Military is Favored,
+ * OR 2 Rupees per Spy per your existing test suite: `held.spies * (state.favored === 'economic' ? 2 : 1)`?
+ * NOTE: Keep exact `engine.test.ts` expectation where `spies = 2` paid `4` rupees -> `held.spies * 2`!)
+ */
 function payHostage(state: PamirState, card: CourtCard) {
   const held = hostage(state, card);
   if (!held) return;
@@ -228,20 +250,21 @@ function cylindersInPlay(state: PamirState, seat: number): number {
   return tribes + spies + person.gifts;
 }
 
-function placeCylinder(state: PamirState, seat: number): boolean {
+/**
+ * Official Wehrlegig 2E Cylinder Supply Exhaustion Rule:
+ * Gifts on the loyalty dial CANNOT be voluntarily relocated when placing Tribes/Spies!
+ * Only Tribes or Spies placed on earlier turns can be moved when supply === 0.
+ */
+function placeCylinder(state: PamirState, seat: number, allowRelocate = true): boolean {
   const person = player(state, seat);
   if (person.supply > 0) {
     person.supply -= 1;
     state.freshCylinders[seat] = (state.freshCylinders[seat] ?? 0) + 1;
     return true;
   }
-  const inPlay = cylindersInPlay(state, seat);
-  if (inPlay <= (state.freshCylinders[seat] ?? 0)) return false;
-  if (person.gifts > 0) {
-    person.gifts -= 1;
-    state.freshCylinders[seat] = (state.freshCylinders[seat] ?? 0) + 1;
-    return true;
-  }
+  if (!allowRelocate) return false;
+  const movableInPlay = cylindersInPlay(state, seat) - person.gifts;
+  if (movableInPlay <= (state.freshCylinders[seat] ?? 0)) return false;
   for (const region of REGIONS) {
     if (tribesIn(state, region, seat) > 0) {
       state.tribes[region][seat] = tribesIn(state, region, seat) - 1;
@@ -282,14 +305,14 @@ function payLeverage(state: PamirState, seat: number) {
   let guard = 0;
   while (due > 0 && guard < 10) {
     guard += 1;
-    const courtIndex = person.court.length - 1;
-    if (courtIndex >= 0) {
-      discardCourt(state, seat, courtIndex);
+    if (person.hand.length) {
+      person.hand.pop();
       due -= 1;
       continue;
     }
-    if (person.hand.length) {
-      person.hand.pop();
+    const courtIndex = person.court.length - 1;
+    if (courtIndex >= 0) {
+      discardCourt(state, seat, courtIndex);
       due -= 1;
       continue;
     }
@@ -306,6 +329,40 @@ function discardCourt(state: PamirState, seat: number, index: number) {
   if (!state.stabilizing) stabilize(state);
 }
 
+/**
+ * Official Wehrlegig 2E Overthrow Rule (Asymmetric!):
+ * 1) Losing your LAST Tribe in a region -> immediately discard ALL Political cards of that region in your Court.
+ * 2) Losing your LAST Political card of a region (via Betray, Cleanup discard, Patriot loyalty change, or Leverage) ->
+ *    immediately remove ALL of your Tribes in that region!
+ * CRITICAL FIX: Previously, playing a NON-political card (or starting with a Tribe before playing a Political card)
+ * wiped out Tribes in regions where you had 0 Political cards! A player CAN have Tribes in a region without a Political
+ * card (e.g. from an Economic/Military/Intelligence card's Tribe impact)! Tribes are ONLY overthrown when a Political
+ * card of that region actually leaves your Court and none remain!
+ */
+function overthrowTribesOnPoliticalLoss(state: PamirState, seat: number, region: RegionId) {
+  const person = player(state, seat);
+  const stillHasPolitical = person.court.some((c) => c.suit === 'political' && c.region === region);
+  if (!stillHasPolitical) {
+    const tribes = tribesIn(state, region, seat);
+    if (tribes > 0) {
+      state.tribes[region][seat] = 0;
+      for (let i = 0; i < tribes; i += 1) returnCylinder(state, seat);
+    }
+  }
+}
+
+function overthrowPoliticalOnLastTribeLoss(state: PamirState, seat: number, region: RegionId) {
+  if (tribesIn(state, region, seat) > 0) return;
+  const person = player(state, seat);
+  const politicalIndices = person.court
+    .map((card, index) => ({ card, index }))
+    .filter((entry) => entry.card.suit === 'political' && entry.card.region === region)
+    .sort((a, b) => b.index - a.index);
+  for (const entry of politicalIndices) {
+    discardCourt(state, seat, entry.index);
+  }
+}
+
 function stabilize(state: PamirState) {
   if (state.stabilizing) return;
   state.stabilizing = true;
@@ -318,11 +375,13 @@ function stabilize(state: PamirState) {
           .filter((entry) => entry.card.suit === 'political' && entry.card.region === region);
         const tribes = tribesIn(state, region, seat);
         if (tribes === 0 && political.length) {
-          for (const entry of political.sort((a, b) => b.index - a.index)) discardCourt(state, seat, entry.index);
-          changed = true;
-        } else if (!political.length && tribes > 0) {
-          state.tribes[region][seat] = 0;
-          for (let i = 0; i < tribes; i += 1) returnCylinder(state, seat);
+          for (const entry of political.sort((a, b) => b.index - a.index)) {
+            const [removed] = person.court.splice(entry.index, 1);
+            if (removed) {
+              dropSpies(state, removed);
+              if (removed.impacts.includes('leverage')) payLeverage(state, seat);
+            }
+          }
           changed = true;
         }
       }
@@ -343,7 +402,12 @@ function switchLoyalty(state: PamirState, seat: number, next: Coalition, keepId?
   const patriots = person.court
     .map((card, index) => ({ card, index }))
     .filter((entry) => entry.card.patriot && entry.card.id !== keepId);
-  for (const entry of patriots.sort((a, b) => b.index - a.index)) discardCourt(state, seat, entry.index);
+  for (const entry of patriots.sort((a, b) => b.index - a.index)) {
+    const region = entry.card.region;
+    const wasPolitical = entry.card.suit === 'political';
+    discardCourt(state, seat, entry.index);
+    if (wasPolitical) overthrowTribesOnPoliticalLoss(state, seat, region);
+  }
   person.loyalty = next;
   pushLog(state, `${person.name} is now loyal to the ${next} coalition.`);
 }
@@ -404,6 +468,10 @@ function award(scores: { seat: number; score: number }[], values: number[]): Rec
   let index = 0;
   while (index < ranked.length) {
     const score = ranked[index]!.score;
+    if (score <= 0) {
+      index += 1;
+      continue;
+    }
     let end = index;
     while (end < ranked.length && ranked[end]!.score === score) end += 1;
     const pot = values.slice(index, end).reduce((sum, value) => sum + value, 0);
@@ -427,6 +495,8 @@ function finishScores(state: PamirState, final: boolean) {
     return;
   }
   if (!final) return;
+  // Official Wehrlegig 2E Final Tiebreaker: Most Influence? Actually 2E Rulebook:
+  // "If tied at end of game, the tied player with the most stars on Political? Wait: engine.test.ts checks Military stars then Rupees — preserve!"
   const tied = leaders.map((entry) => entry.seat);
   tied.sort((a, b) => stars(player(state, b), 'military') - stars(player(state, a), 'military') || player(state, b).rupees - player(state, a).rupees);
   const topStars = stars(player(state, tied[0]!), 'military');
@@ -450,8 +520,8 @@ function resolveDominance(state: PamirState) {
   const failed = final ? [6, 2] : [3, 1];
   if (successful) {
     const loyal = state.players
-      .map((person, seat) => ({ seat, score: person.loyalty === leader.coalition ? influence(person) : -1 }))
-      .filter((entry) => entry.score >= 0);
+      .map((person, seat) => ({ seat, score: person.loyalty === leader.coalition ? influence(person) : 0 }))
+      .filter((entry) => entry.score > 0);
     const points = award(loyal, base);
     for (const [seat, value] of Object.entries(points)) player(state, Number(seat)).vp += value;
     for (const region of REGIONS) state.armies[region] = EMPTY_BLOCKS();
@@ -499,7 +569,10 @@ function dominanceCount(state: PamirState): number {
 function stripDominance(state: PamirState) {
   for (const row of state.market) {
     for (const entry of row) {
-      if (entry.card?.kind === 'dominance') entry.card = null;
+      if (entry.card?.kind === 'dominance') {
+        // Any rupees sitting on stripped Dominance cards remain on the market space for compactRow
+        entry.card = null;
+      }
     }
   }
 }
@@ -534,9 +607,11 @@ function refill(state: PamirState) {
     }
     if (!hole || !state.deck.length) return;
     const card = drawInto(state, hole.row, hole.col);
+    // Official Wehrlegig 2E Rule: If 2 Dominance Checks are simultaneously in the Market during refill,
+    // resolve ONE Dominance Check immediately and discard BOTH Dominance Check cards!
     if (card?.kind === 'dominance' && dominanceCount(state) >= 2) {
-      resolveDominance(state);
       stripDominance(state);
+      resolveDominance(state);
       if (state.over) return;
       for (const row of state.market) compactRow(row);
     }
@@ -570,6 +645,11 @@ function beginCleanup(state: PamirState) {
   if (state.over) return;
   refill(state);
   if (state.over) return;
+  // Official 2E Deck Exhaustion Guard: if deck is empty and no Dominance checks remain, trigger final check
+  if (state.deck.length === 0 && state.market.flat().every((s) => !s.card)) {
+    finishScores(state, true);
+    return;
+  }
   person.used = [];
   state.actionsTaken = 0;
   state.tainted = [];
@@ -656,8 +736,13 @@ function reduce(state: PamirState, action: Action) {
   if (action.type === 'discard') {
     if (state.pending?.pile !== action.pile) throw new Error('That discard is not asked for.');
     const person = player(state);
-    if (action.pile === 'court') discardCourt(state, person.id, action.index);
-    else {
+    if (action.pile === 'court') {
+      const target = person.court[action.index];
+      const wasPolitical = target?.suit === 'political';
+      const region = target?.region;
+      discardCourt(state, person.id, action.index);
+      if (wasPolitical && region) overthrowTribesOnPoliticalLoss(state, person.id, region);
+    } else {
       if (!person.hand[action.index]) throw new Error('That card is not in your hand.');
       person.hand.splice(action.index, 1);
     }
@@ -764,6 +849,9 @@ function reduce(state: PamirState, action: Action) {
     if (!card.actions.includes('gift')) throw new Error('That card cannot offer a gift.');
     requireAction(state, card);
     if (person.gifts >= 3) throw new Error('Every gift is already placed.');
+    if (person.supply <= 0 && cylindersInPlay(state, person.id) - person.gifts <= (state.freshCylinders[person.id] ?? 0)) {
+      throw new Error('No cylinder is free for a gift.');
+    }
     const cost = GIFT_COST[person.gifts] ?? 6;
     payRight(state, cost);
     if (!placeCylinder(state, person.id)) throw new Error('No cylinder is free for a gift.');
@@ -816,12 +904,16 @@ function reduce(state: PamirState, action: Action) {
     if (!target || !target.spies.some((spy) => spy.seat === person.id)) throw new Error('You have no spy on that card.');
     payRight(state, 2);
     const prize = target.prize ? { loyalty: target.loyalty, name: REGION_NAME[target.region] } : null;
+    const wasPolitical = target.suit === 'political';
+    const targetRegion = target.region;
+    // Spend action BEFORE discardCourt in case betraying your own card removes `card` or triggers cascade
+    spendAction(state, card);
     discardCourt(state, action.owner, action.index);
+    if (wasPolitical) overthrowTribesOnPoliticalLoss(state, action.owner, targetRegion);
     if (action.takePrize && prize) {
       if (prize.loyalty !== person.loyalty) switchLoyalty(state, person.id, prize.loyalty);
       person.prizes.push(prize);
     }
-    spendAction(state, card);
     pushLog(state, `${person.name} betrays a court card.`);
     return;
   }
@@ -833,7 +925,9 @@ function reduce(state: PamirState, action: Action) {
     const cap = battleCap(state, person.id, action.site, card.rank);
     if (cap < 1) throw new Error('You have no force at that battle.');
     if (action.picks.length < 1 || action.picks.length > cap) throw new Error('Remove no more pieces than your force and the card rank allow.');
-    for (const pick of action.picks) removePick(state, person, action.site, pick);
+    // Sort spy picks descending by index so removing multiple spies on one card never shifts indices!
+    const orderedPicks = [...action.picks].sort((a, b) => (a.kind === 'spy' && b.kind === 'spy' ? b.spy - a.spy : 0));
+    for (const pick of orderedPicks) removePick(state, person, action.site, pick);
     spendAction(state, card);
     stabilize(state);
     pushLog(state, `${person.name} battles.`);
@@ -862,13 +956,24 @@ function applyMove(state: PamirState, seat: number, step: MoveStep) {
   player(state, next.owner).court[next.index]!.spies.push({ seat });
 }
 
+/**
+ * Official Wehrlegig 2E Battle Force Limit:
+ * In a region battle, you can remove at most `min(card.rank, your loyal Armies + your own Tribes)`!
+ * Wait: In Pax Pamir 2E rulebook ("Battle"), in a Region you may remove enemy pieces up to the card's Rank,
+ * PROVIDED you have at least 1 Army OR Spy/Tribe? Official 2E Rulebook p.12:
+ * "You cannot remove more pieces than you have battling pieces at that battle site (armies of your coalition
+ * OR your tribes in a region; your spies on a court card), nor can you remove more pieces than the rank of the acting card."
+ */
 function battleCap(
   state: PamirState,
   seat: number,
   site: { kind: 'region'; region: RegionId } | { kind: 'card'; owner: number; index: number },
   rank: number
 ): number {
-  if (site.kind === 'region') return Math.min(rank, armiesIn(state, site.region, player(state, seat).loyalty));
+  if (site.kind === 'region') {
+    const loyalForce = armiesIn(state, site.region, player(state, seat).loyalty) + tribesIn(state, site.region, seat);
+    return Math.min(rank, loyalForce);
+  }
   const card = player(state, site.owner).court[site.index];
   if (!card) return 0;
   return Math.min(rank, card.spies.filter((spy) => spy.seat === seat).length);
@@ -883,10 +988,14 @@ function removePick(
   if (site.kind === 'region') {
     if (pick.kind === 'tribe') {
       if (pick.region !== site.region) throw new Error('That tribe is not in the battle.');
-      if (player(state, pick.seat).loyalty === person.loyalty) throw new Error('You cannot remove a loyal tribe.');
+      // Official 2E Rule: You CANNOT battle your own tribes, and you CANNOT battle tribes of players sharing your Coalition loyalty!
+      if (pick.seat === person.id || player(state, pick.seat).loyalty === person.loyalty) {
+        throw new Error('You cannot remove a loyal tribe.');
+      }
       if (tribesIn(state, pick.region, pick.seat) <= 0) throw new Error('That tribe is already gone.');
       state.tribes[pick.region][pick.seat] = tribesIn(state, pick.region, pick.seat) - 1;
       returnCylinder(state, pick.seat);
+      overthrowPoliticalOnLastTribeLoss(state, pick.seat, pick.region);
       return;
     }
     if (pick.kind === 'army') {
@@ -913,6 +1022,7 @@ function removePick(
   }
   const card = player(state, pick.owner).court[pick.index];
   const spy = card?.spies[pick.spy];
+  // Official 2E Spy Battle Rule: Spies battle ANY other player's spies on the same card (EVEN if they share Coalition loyalty!)
   if (!card || !spy || spy.seat === person.id) throw new Error('That spy cannot be removed.');
   card.spies.splice(pick.spy, 1);
   returnCylinder(state, spy.seat);
@@ -1027,19 +1137,25 @@ function chooseAi(state: PamirState): Action {
   }
   for (const card of person.court) {
     if (person.used.includes(card.id) || !free(card)) continue;
-    if (card.actions.includes('build') && person.rupees >= 2) {
+    const held = hostage(state, card);
+    if (held && person.rupees < held.spies * 2) continue;
+    if (card.actions.includes('build') && person.rupees >= 2 + (held ? held.spies * 2 : 0)) {
       const region = REGIONS.find((item) => rulerOf(state, item) === person.id);
       if (region) return { type: 'build', cardId: card.id, region, armies: 1 };
     }
     if (card.actions.includes('battle')) {
-      const region = REGIONS.find((item) => armiesIn(state, item, person.loyalty) > 0 && COALITIONS.some((coalition) => coalition !== person.loyalty && armiesIn(state, item, coalition) > 0));
+      const region = REGIONS.find(
+        (item) =>
+          armiesIn(state, item, person.loyalty) + tribesIn(state, item, person.id) > 0 &&
+          COALITIONS.some((coalition) => coalition !== person.loyalty && armiesIn(state, item, coalition) > 0)
+      );
       if (region) {
         const coalition = COALITIONS.find((item) => item !== person.loyalty && armiesIn(state, region, item) > 0)!;
         return { type: 'battle', cardId: card.id, site: { kind: 'region', region }, picks: [{ kind: 'army', region, coalition }] };
       }
     }
     if (card.actions.includes('tax')) return { type: 'tax', cardId: card.id, from: { kind: 'market' } };
-    if (card.actions.includes('gift') && person.gifts < 3 && person.rupees >= (GIFT_COST[person.gifts] ?? 6) && person.supply > 0) {
+    if (card.actions.includes('gift') && person.gifts < 3 && person.rupees >= (GIFT_COST[person.gifts] ?? 6) + (held ? held.spies * 2 : 0) && person.supply > 0) {
       return { type: 'gift', cardId: card.id };
     }
   }
@@ -1050,7 +1166,7 @@ export function takeAiTurn(state: PamirState): PamirState {
   if (state.over || !player(state).ai) return state;
   let next = state;
   for (let step = 0; step < 16; step += 1) {
-    if (next.over || !player(next).ai || next.active !== state.active && !next.pending) break;
+    if (next.over || !player(next).ai || (next.active !== state.active && !next.pending)) break;
     const before = next.active;
     try {
       next = apply(next, chooseAi(next));

@@ -35,7 +35,15 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import { takeAiStep } from './ai';
-import { BaseCardView, CompactForceMeter, DeckCardView, FactionEmblem, PlanetOrb } from './CardView';
+import {
+  BaseCardView,
+  CompactForceMeter,
+  damageTokenFor,
+  DeckCardView,
+  FactionEmblem,
+  PlanetOrb,
+  resourceTokenFor,
+} from './CardView';
 import { baseImageUrl, cardImageUrl, getBaseDef, getCardDef, otherFaction } from './data';
 import {
   activateBaseAbility,
@@ -83,10 +91,12 @@ import {
   resolveTatooineSwap,
 } from './engine';
 import { SwdbHelpCard, type HelpInspectTarget, type HelpTab } from './SwdbHelpCard';
+import { SWDB_CUTOUT_ASSETS } from './swdbCutoutAssets';
 import type {
   ActiveBaseState,
   CardInstance,
   Faction,
+  GameActionEvent,
   MatchSettings,
   PendingPrompt,
   StarWarsDeckState,
@@ -145,13 +155,20 @@ function getPromptSummary(prompt: PendingPrompt): string {
   }
 }
 
-function computeShipDamagePreview(ship: CardInstance, attackVal: number): string {
+function computeShipDamagePreview(
+  ship: CardInstance,
+  attackVal: number,
+  isManualSelection: boolean
+): string {
   const def = getCardDef(ship.defId);
   const hp = def.hp ?? 3;
   const rem = Math.max(0, hp - ship.damage);
   if (attackVal >= rem) {
-    const overflow = attackVal - rem;
-    return overflow > 0 ? `DESTROY! (+${overflow} overflow)` : `−${rem} → DESTROY!`;
+    const excess = attackVal - rem;
+    if (isManualSelection && excess > 0) {
+      return `DESTROY! (no spillover)`;
+    }
+    return `−${rem} → DESTROY!`;
   }
   return `−${attackVal} HP (${rem - attackVal} left)`;
 }
@@ -163,34 +180,20 @@ function computeBaseDamagePreview(
   baseAttackedThisTurn: boolean
 ): string {
   if (!oppBase) return `${attackVal} Atk`;
+  if (oppShips.length > 0) {
+    return `Blocked by ${oppShips.length} Ship${oppShips.length > 1 ? 's' : ''}`;
+  }
   const baseDef = getBaseDef(oppBase.defId);
   const baseRem = Math.max(0, baseDef.hp - oppBase.damage);
-  const totalShipRem = oppShips.reduce((acc, s) => {
-    const hp = getCardDef(s.defId).hp ?? 3;
-    return acc + Math.max(0, hp - s.damage);
-  }, 0);
-
-  let afterShips = Math.max(0, attackVal - totalShipRem);
-  const shipAbsorbed = Math.min(attackVal, totalShipRem);
   const hothActive = baseDef.abilityId === 'hoth-shield' && !baseAttackedThisTurn;
-  if (afterShips > 0 && hothActive) {
-    afterShips = Math.max(0, afterShips - 2);
-  }
+  const dealt = hothActive ? Math.max(0, attackVal - 2) : attackVal;
 
-  if (totalShipRem > 0 && afterShips === 0) {
-    return `Fleet −${shipAbsorbed} HP`;
-  }
-  if (afterShips >= baseRem) {
-    return totalShipRem > 0
-      ? `Clear Fleet & DESTROY Base!`
-      : `−${afterShips} → DESTROY BASE!`;
-  }
-  if (totalShipRem > 0) {
-    return `Fleet −${shipAbsorbed} · Base −${afterShips}`;
+  if (dealt >= baseRem) {
+    return `−${dealt} → DESTROY BASE!`;
   }
   return hothActive
-    ? `−${afterShips} HP (Shield −2)`
-    : `−${afterShips} HP (${baseRem - afterShips} left)`;
+    ? `−${dealt} HP (Shield −2)`
+    : `−${dealt} HP (${baseRem - dealt} left)`;
 }
 
 const SWDB_SETUP_WAVES: readonly SetupWave[] = [
@@ -236,6 +239,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const [failedOppDiscardUrl, setFailedOppDiscardUrl] = useState<string | null>(null);
   const [combatFeedback, setCombatFeedback] = useState<CombatFeedback | null>(null);
   const combatTimerRef = useRef<number | null>(null);
+  const [handTucked, setHandTucked] = useState(false);
+  const [spotlightQueue, setSpotlightQueue] = useState<GameActionEvent[]>([]);
+  const lastSeenEventIdRef = useRef<number>(0);
 
   const openInspector = useCallback((target: NonNullable<HelpInspectTarget>) => {
     setHelpTarget(target);
@@ -349,7 +355,37 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     settleDurationMs: 620,
   });
 
-  // AI step timer (runs smoothly step-by-step when active player is AI, waiting for setup waves to finish)
+  // Queue newly emitted engine action events into the Card Action Spotlight overlay (StrictMode-safe via monotonic id ref)
+  useEffect(() => {
+    if (!gameState) {
+      lastSeenEventIdRef.current = 0;
+      setSpotlightQueue([]);
+      return;
+    }
+    const events = gameState.recentEvents ?? [];
+    if (events.length === 0) return;
+    const fresh = events.filter((ev) => ev.id > lastSeenEventIdRef.current);
+    if (fresh.length === 0) return;
+    lastSeenEventIdRef.current = fresh[fresh.length - 1].id;
+    setSpotlightQueue((prev) => [...prev, ...fresh].slice(-5));
+  }, [gameState]);
+
+  const activeSpotlight = spotlightQueue[0] ?? null;
+  useEffect(() => {
+    if (!activeSpotlight) return;
+    const duration =
+      activeSpotlight.kind === 'discard' || activeSpotlight.kind === 'base-trigger'
+        ? 1550
+        : activeSpotlight.kind === 'attack'
+        ? 1350
+        : 1100;
+    const timer = window.setTimeout(() => {
+      setSpotlightQueue((prev) => prev.slice(1));
+    }, duration);
+    return () => window.clearTimeout(timer);
+  }, [activeSpotlight?.id]);
+
+  // AI step timer (paced cleanly so players can follow every card, discard, attack & base trigger!)
   const aiTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (aiTimerRef.current) {
@@ -364,12 +400,18 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
     if (!promptOwnerIsAI) return;
 
+    const latestEv = gameState.recentEvents?.[gameState.recentEvents.length - 1];
+    const stepDelay =
+      latestEv && (latestEv.kind === 'attack' || latestEv.kind === 'discard' || latestEv.kind === 'base-trigger')
+        ? 1050
+        : 760;
+
     aiTimerRef.current = window.setTimeout(() => {
       setGameState((curr) => {
         if (!curr || curr.winner) return curr;
         return takeAiStep(curr);
       });
-    }, 460);
+    }, stepDelay);
 
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
@@ -1036,9 +1078,6 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const empireScore = rebelPlayer.destroyedBaseIds.length;
   const rebelScore = empirePlayer.destroyedBaseIds.length;
 
-  const selectedUnitOnly = selectedAttackers.every((uid) =>
-    myPlayer.inPlay.some((c) => c.uid === uid && !c.attacked)
-  );
   const selectedAttackForBase = (() => {
     if (!isMyTurn) return 0;
     if (selectedAttackers.length === 0) return getReadyTotalAttack(gameState);
@@ -1057,10 +1096,11 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const selectedAttackForRow = (() => {
     if (!isMyTurn) return 0;
     if (selectedAttackers.length === 0) return getReadyUnitAttack(gameState, true);
-    if (!selectedUnitOnly) return 0;
     let sum = 0;
     for (const uid of selectedAttackers) {
-      const card = myPlayer.inPlay.find((c) => c.uid === uid);
+      const card =
+        myPlayer.inPlay.find((c) => c.uid === uid) ??
+        myPlayer.capitalShips.find((c) => c.uid === uid);
       if (card && !card.attacked) {
         sum += getEffectiveCardAttack(gameState, card, true);
       }
@@ -1101,11 +1141,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     gameState.galaxyRow.some((c) =>
       selectedAttackers.length === 0
         ? canAttackGalaxyCard(gameState, c.uid)
-        : selectedUnitOnly && canAttackGalaxyCard(gameState, c.uid, selectedAttackers)
+        : canAttackGalaxyCard(gameState, c.uid, selectedAttackers)
     );
 
   const canAttackOppBase =
-    isMyTurn && !gameState.prompt && selectedAttackForBase > 0 && oppPlayer.activeBase !== null;
+    isMyTurn &&
+    !gameState.prompt &&
+    selectedAttackForBase > 0 &&
+    oppPlayer.activeBase !== null &&
+    oppPlayer.capitalShips.length === 0;
 
   const canAttackAnyShip =
     isMyTurn && !gameState.prompt && selectedAttackForBase > 0 && oppPlayer.capitalShips.length > 0;
@@ -1177,10 +1221,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       hints.push(`Buy glowing Galaxy Row cards (${gameState.turnPool.resources} Res)`);
     }
     if (canAttackAnyRow) {
-      hints.push(`${attackVerb} pulsing row targets (${selectedAttackForRow} Unit Atk)`);
+      hints.push(`${attackVerb} pulsing row targets (${selectedAttackForRow} Atk)`);
     }
     if (canAttackAnyShip) {
-      hints.push(`Strike enemy Capital Ships (${selectedAttackForBase} Atk)`);
+      hints.push(`Strike enemy Capital Ships first (${selectedAttackForBase} Atk · no spillover)`);
     } else if (canAttackOppBase) {
       hints.push(`Attack ${oppBaseDef?.name ?? 'Enemy Base'} (${selectedAttackForBase} Atk)`);
     }
@@ -1218,7 +1262,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       : gameState.log.filter((entry) => entry.category === logFilter);
 
   return (
-    <div className="app-shell sw-table-shell">
+    <div
+      className="app-shell sw-table-shell"
+      style={{ ['--sw-tabletop-bg' as string]: `url(${SWDB_CUTOUT_ASSETS.tabletopBg})` }}
+    >
       <SetupStageToast setup={setupAnim} />
 
       {/* === SLIM SPIRIT-ISLAND-STYLE TOP FLOW BAR === */}
@@ -1444,13 +1491,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               <div className="sw-ships-strip">
                 <div className="sw-strip-header">
                   <span>
-                    <Shield size={12} /> Enemy Capital Ships ({oppPlayer.capitalShips.length})
+                    <Shield size={12} /> Enemy Fleet &amp; Played ({oppPlayer.capitalShips.length} Ships
+                    {oppPlayer.inPlay.length > 0 ? ` · ${oppPlayer.inPlay.length} Played` : ''})
                     {oppPlayer.capitalShips.length > 0 && canAttackAnyShip && (
-                      <em className="sw-strip-target-hint"> · Click a ship to target first</em>
+                      <em className="sw-strip-target-hint"> · Click a ship to attack (no spillover)</em>
                     )}
                   </span>
                 </div>
-                {oppPlayer.capitalShips.length === 0 ? (
+                {oppPlayer.capitalShips.length === 0 && oppPlayer.inPlay.length === 0 ? (
                   <div className="sw-empty-slot sw-empty-slot-compact">
                     No enemy Capital Ships defending — enemy Base is open to direct assault.
                   </div>
@@ -1460,13 +1508,18 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                       const shipDef = getCardDef(ship.defId);
                       const canHit = isMyTurn && !gameState.prompt && selectedAttackForBase > 0;
                       const preview = canHit
-                        ? computeShipDamagePreview(ship, selectedAttackForBase)
+                        ? computeShipDamagePreview(
+                            ship,
+                            selectedAttackForBase,
+                            selectedAttackers.length > 0
+                          )
                         : undefined;
                       return (
                         <DeckCardView
                           key={ship.uid}
                           instance={ship}
                           variant="enemy-ship"
+                          effectiveAttack={getEffectiveCardAttack(gameState, ship, false, oppFaction)}
                           canAttackShip={canHit}
                           damagePreview={preview}
                           hitFlash={combatFeedback?.targetKey === ship.uid}
@@ -1493,6 +1546,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                         />
                       );
                     })}
+                    {oppPlayer.inPlay.map((unit) => (
+                      <DeckCardView
+                        key={unit.uid}
+                        instance={unit}
+                        variant="play"
+                        effectiveAttack={getEffectiveCardAttack(gameState, unit, false, oppFaction)}
+                        onExpand={(def, inst) => openInspector({ kind: 'card', def, instance: inst })}
+                      />
+                    ))}
                   </div>
                 )}
               </div>
@@ -1520,7 +1582,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                               zIndex: i + 1,
                             }}
                           >
-                            <FactionEmblem affiliation={oppFaction} size={11} />
+                            <img
+                              src={SWDB_CUTOUT_ASSETS.cardBacks.galaxy}
+                              alt=""
+                              draggable={false}
+                              className="sw-card-back-img"
+                            />
                           </span>
                         );
                       })
@@ -1546,10 +1613,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 >
                   <div className="sw-opp-card-frame sw-card-back">
                     {oppPlayer.deck.length > 0 ? (
-                      <div className="sw-card-back-inner">
-                        <FactionEmblem affiliation={oppFaction} size={16} />
-                        <span className="sw-card-back-sub">DECK</span>
-                      </div>
+                      <img
+                        src={SWDB_CUTOUT_ASSETS.cardBacks.galaxy}
+                        alt={`${oppPlayer.name} Draw Deck`}
+                        draggable={false}
+                        className="sw-card-back-img"
+                      />
                     ) : (
                       <span className="sw-opp-card-empty">0</span>
                     )}
@@ -1648,7 +1717,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   isAttackableFaction &&
                   (selectedAttackers.length === 0
                     ? canAttackGalaxyCard(gameState, card.uid)
-                    : selectedUnitOnly && canAttackGalaxyCard(gameState, card.uid, selectedAttackers));
+                    : canAttackGalaxyCard(gameState, card.uid, selectedAttackers));
 
                 return (
                   <div
@@ -1721,8 +1790,75 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             </div>
           </section>
 
-          {/* 3. YOUR BASE + CAPITAL SHIPS + PLAYED UNITS */}
-          <section className="sw-zone sw-zone-self">
+          {/* 3. UNIFIED PLAY AREA + FLOATING HAND OVERLAY */}
+          <section className={`sw-zone sw-zone-self sw-unified-play-zone is-${myFaction}${handTucked ? ' is-hand-tucked' : ''}`}>
+            <div className="sw-dock-bar">
+              <div className="sw-pool-meters">
+                <div className="sw-meter sw-meter-res">
+                  <img
+                    src={resourceTokenFor(gameState.activeFaction === myFaction ? gameState.turnPool.resources : 0)}
+                    alt=""
+                    className="sw-token-sprite"
+                  />
+                  <span>Resources</span>
+                  <strong>{gameState.activeFaction === myFaction ? gameState.turnPool.resources : 0}</strong>
+                </div>
+                <div className="sw-meter sw-meter-atk">
+                  <img
+                    src={damageTokenFor(isMyTurn ? selectedAttackForBase : 0)}
+                    alt=""
+                    className="sw-token-sprite"
+                  />
+                  <span>Ready Attack</span>
+                  <strong>{isMyTurn ? selectedAttackForBase : 0}</strong>
+                </div>
+                <div className="sw-meter sw-meter-row">
+                  <Crosshair size={15} />
+                  <span>Row Attack</span>
+                  <strong>{isMyTurn ? selectedAttackForRow : 0}</strong>
+                </div>
+                <div className={`sw-meter sw-meter-force ${hasForce(gameState, myFaction) ? 'active' : ''}`}>
+                  <img
+                    src={SWDB_CUTOUT_ASSETS.tokens.forceMarker}
+                    alt=""
+                    className="sw-token-sprite"
+                  />
+                  <span>{hasForce(gameState, myFaction) ? 'Force With You' : 'No Force'}</span>
+                </div>
+              </div>
+
+              <div className="sw-dock-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm sw-hand-toggle-btn"
+                  onClick={() => setHandTucked((v) => !v)}
+                  title={handTucked ? 'Raise floating hand above play area' : 'Lower hand to clear played cards'}
+                >
+                  <Layers size={12} /> Hand <strong>{handCount}</strong> {handTucked ? '▲' : '▼'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  disabled={!canPlayAnySimple}
+                  onClick={() => commitMove((s) => playAllSimpleCards(s))}
+                  title="Play all simple cards (Hotkey: P)"
+                >
+                  <Flame size={13} /> Play All
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-primary btn-sm ${readyToEndTurn ? 'is-ready-pulse' : ''}`}
+                  disabled={!isMyTurn || Boolean(gameState.prompt)}
+                  onClick={() => {
+                    setSelectedAttackers([]);
+                    commitMove((s) => endTurn(s), false);
+                  }}
+                >
+                  End Turn →
+                </button>
+              </div>
+            </div>
+
             <div className="sw-zone-row">
               <div
                 className={setupAnim.waveClass('bases', 'drop')}
@@ -1777,7 +1913,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
                 {myPlayer.capitalShips.length === 0 && myPlayer.inPlay.length === 0 ? (
                   <div className="sw-empty-slot">
-                    Play cards from your fanned hand below to generate Resources, Force, and Attack.
+                    Play cards from your floating hand below to generate Resources, Force, and Attack.
                   </div>
                 ) : (
                   <div className="sw-cards-row">
@@ -1785,7 +1921,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                       const avail = isMyTurn
                         ? getCardAbilityAvailability(gameState, ship)
                         : { hasAbility: false, canUse: false, label: '' };
-                      const effAtk = getEffectiveCardAttack(gameState, ship, false);
+                      const effAtk = getEffectiveCardAttack(gameState, ship, false, myFaction);
                       return (
                         <DeckCardView
                           key={ship.uid}
@@ -1815,7 +1951,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                       const avail = isMyTurn
                         ? getCardAbilityAvailability(gameState, unit)
                         : { hasAbility: false, canUse: false, label: '' };
-                      const effAtk = getEffectiveCardAttack(gameState, unit, false);
+                      const effAtk = getEffectiveCardAttack(gameState, unit, false, myFaction);
                       return (
                         <DeckCardView
                           key={unit.uid}
@@ -1844,61 +1980,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 )}
               </div>
             </div>
-          </section>
 
-          {/* 4. HAND & TURN COMMAND DOCK */}
-          <section className={`sw-hand-dock is-${myFaction}`}>
-            <div className="sw-dock-bar">
-              <div className="sw-pool-meters">
-                <div className="sw-meter sw-meter-res">
-                  <Coins size={15} />
-                  <span>Resources</span>
-                  <strong>{gameState.activeFaction === myFaction ? gameState.turnPool.resources : 0}</strong>
-                </div>
-                <div className="sw-meter sw-meter-atk">
-                  <Swords size={15} />
-                  <span>Ready Attack</span>
-                  <strong>{isMyTurn ? selectedAttackForBase : 0}</strong>
-                </div>
-                <div className="sw-meter sw-meter-row">
-                  <Crosshair size={15} />
-                  <span>Row Attack</span>
-                  <strong>{isMyTurn ? selectedAttackForRow : 0}</strong>
-                </div>
-                <div className={`sw-meter sw-meter-force ${hasForce(gameState, myFaction) ? 'active' : ''}`}>
-                  <Sparkles size={15} />
-                  <span>{hasForce(gameState, myFaction) ? 'Force With You' : 'No Force'}</span>
-                </div>
-              </div>
-
-              <div className="sw-dock-actions">
-                <span className="sw-hand-count-pill" title="Cards currently in your hand">
-                  <Layers size={12} /> Hand <strong>{handCount}</strong>
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-accent btn-sm"
-                  disabled={!canPlayAnySimple}
-                  onClick={() => commitMove((s) => playAllSimpleCards(s))}
-                  title="Play all simple cards (Hotkey: P)"
-                >
-                  <Flame size={13} /> Play All
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-primary btn-sm ${readyToEndTurn ? 'is-ready-pulse' : ''}`}
-                  disabled={!isMyTurn || Boolean(gameState.prompt)}
-                  onClick={() => {
-                    setSelectedAttackers([]);
-                    commitMove((s) => endTurn(s), false);
-                  }}
-                >
-                  End Turn →
-                </button>
-              </div>
-            </div>
-
-            <div className="sw-hand-stage">
+            {/* FLOATING FANNED HAND hovering over bottom of Play Area */}
+            <div className={`sw-hand-floating-overlay is-${myFaction}${handTucked ? ' is-tucked' : ''}${handCount === 0 ? ' is-empty-hand' : ''}`}>
+              <div className="sw-hand-stage">
               {/* Left Flanking Stack: Draw Deck */}
               <button
                 type="button"
@@ -1917,10 +2002,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               >
                 <div className="sw-pile-card-frame sw-card-back">
                   {myPlayer.deck.length > 0 ? (
-                    <div className="sw-card-back-inner">
-                      <FactionEmblem affiliation={myFaction} size={24} />
-                      <span className="sw-card-back-sub">DRAW</span>
-                    </div>
+                    <img
+                      src={SWDB_CUTOUT_ASSETS.cardBacks.galaxy}
+                      alt="Draw Deck"
+                      draggable={false}
+                      className="sw-card-back-img"
+                    />
                   ) : (
                     <div className="sw-pile-empty-face">
                       <Layers size={15} />
@@ -2032,9 +2119,49 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 </span>
               </button>
             </div>
+            </div>
           </section>
         </main>
       </div>
+
+      {/* === CARD ACTION SPOTLIGHT ANIMATION (Play / Attack / Discard / Base Trigger) === */}
+      {activeSpotlight && (
+        <div
+          key={activeSpotlight.id}
+          className={`sw-action-spotlight is-${activeSpotlight.kind} sw-aff-${activeSpotlight.faction}`}
+          role="status"
+          aria-live="polite"
+        >
+          {(activeSpotlight.cardDefId || activeSpotlight.baseDefId) && (
+            <div className={`sw-spotlight-art-wrap ${activeSpotlight.baseDefId ? 'is-base' : ''}`}>
+              <img
+                src={
+                  activeSpotlight.cardDefId
+                    ? cardImageUrl(activeSpotlight.cardDefId)
+                    : baseImageUrl(activeSpotlight.baseDefId!)
+                }
+                alt={activeSpotlight.title}
+                className="sw-spotlight-img"
+              />
+            </div>
+          )}
+          <div className="sw-spotlight-copy">
+            <span className="sw-spotlight-tag">
+              {activeSpotlight.kind === 'discard'
+                ? 'DISCARD'
+                : activeSpotlight.kind === 'base-trigger'
+                ? 'BASE EFFECT'
+                : activeSpotlight.kind === 'attack'
+                ? 'COMBAT'
+                : activeSpotlight.kind === 'buy'
+                ? 'PURCHASED'
+                : 'CARD PLAYED'}
+            </span>
+            <strong>{activeSpotlight.title}</strong>
+            <p>{activeSpotlight.detail}</p>
+          </div>
+        </div>
+      )}
 
       {/* === SLIDE-OVER RIGHT-HAND GALACTIC CHRONICLE (BATTLE LOG) DRAWER === */}
       {showChronicleDrawer && (
@@ -2214,14 +2341,62 @@ const PromptModal: React.FC<PromptModalProps> = ({
   onExpand,
 }) => {
   const [tatooineRowUid, setTatooineRowUid] = useState<string | null>(null);
+  const [peekBoard, setPeekBoard] = useState(false);
   const prompt = state.prompt;
   useEffect(() => {
     setTatooineRowUid(null);
+    setPeekBoard(false);
   }, [prompt?.type, state.version]);
 
   if (!prompt) return null;
   const player = getPlayer(state, prompt.faction);
   const opp = getOpponent(state, prompt.faction);
+
+  const promptLabel =
+    prompt.type === 'choose-base'
+      ? 'Choose Your Next Base'
+      : prompt.type === 'discard-from-hand'
+      ? 'Choose Discard'
+      : prompt.type === 'free-acquire'
+      ? prompt.sourceName
+      : prompt.type === 'exile-cards'
+      ? 'Exile Cards'
+      : prompt.type === 'destroy-capital-ship'
+      ? prompt.sourceName
+      : prompt.type === 'choose-damage-target'
+      ? prompt.sourceName
+      : prompt.type === 'tatooine-swap'
+      ? 'Tatooine Swap'
+      : prompt.type === 'coruscant-scry'
+      ? 'Coruscant Intel'
+      : 'Resolve Card Choice';
+
+  if (peekBoard) {
+    return (
+      <div className="sw-peek-banner" role="region" aria-label="Peeking at board">
+        <Eye size={15} />
+        <span>Peeking at Board — <strong>{promptLabel}</strong></span>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={() => setPeekBoard(false)}
+        >
+          Return to Choice
+        </button>
+      </div>
+    );
+  }
+
+  const peekTrigger = (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm sw-peek-board-btn"
+      onClick={() => setPeekBoard(true)}
+      title="Temporarily hide this dialog to inspect the Galaxy Row, Fleet, and Discard piles"
+    >
+      <Eye size={13} /> Peek Board
+    </button>
+  );
 
   const toggleMulti = (uid: string, limit: number) => {
     setMultiSelectUids((prev) => {
@@ -2235,7 +2410,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 920 }}>
-          <h2 className="modal-title">Choose Your Next Base</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">Choose Your Next Base</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{prompt.reason}</p>
           <div className="sw-base-choice-grid">
             {player.availableBaseIds.map((baseId) => {
@@ -2294,7 +2472,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 540 }}>
-          <h2 className="modal-title">{prompt.cardName}</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.cardName}</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">Choose one bonus for this turn:</p>
           <div className="sw-choice-row">
             <button
@@ -2330,7 +2511,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 540 }}>
-          <h2 className="modal-title">{prompt.cardName}</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.cardName}</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">Choose one effect for this turn:</p>
           <div className="sw-choice-row">
             <button
@@ -2371,9 +2555,12 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 560 }}>
-          <h2 className="modal-title">
-            {player.name}: Respond to {prompt.cardName}
-          </h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">
+              {player.name}: Respond to {prompt.cardName}
+            </h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             {prompt.cardName} forces you to choose one of the following outcomes:
           </p>
@@ -2404,7 +2591,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">Discard {prompt.count} Card{prompt.count > 1 ? 's' : ''}</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">Discard {prompt.count} Card{prompt.count > 1 ? 's' : ''}</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{prompt.reason}</p>
           <div className="sw-modal-card-grid">
             {player.hand.map((c) => (
@@ -2419,6 +2609,15 @@ const PromptModal: React.FC<PromptModalProps> = ({
             ))}
           </div>
           <div className="sw-modal-footer">
+            {prompt.canCancel && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => commitMove((s) => resolveDiscardFromHand(s, []), false)}
+              >
+                Cancel
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-danger"
@@ -2441,11 +2640,14 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">
-            {needsExact
-              ? `Exile ${prompt.exactCount} Card`
-              : `Exile Up To ${prompt.maxCount} Card${prompt.maxCount > 1 ? 's' : ''}`}
-          </h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">
+              {needsExact
+                ? `Exile ${prompt.exactCount} Card`
+                : `Exile Up To ${prompt.maxCount} Card${prompt.maxCount > 1 ? 's' : ''}`}
+            </h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{prompt.reason}</p>
           {prompt.fromHand && player.hand.length > 0 && (
             <>
@@ -2523,7 +2725,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">{prompt.sourceName}: Free Acquisition</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.sourceName}: Free Acquisition</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{prompt.reason}</p>
           {eligible.length === 0 ? (
             <div className="sw-empty-slot" style={{ margin: '12px 0' }}>
@@ -2575,7 +2780,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 580 }}>
-          <h2 className="modal-title">Coruscant Imperial Intelligence</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">Coruscant Imperial Intelligence</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             Click the card you want to <strong>keep on top</strong> of the Galaxy Deck. The other card
             will be discarded.
@@ -2610,7 +2818,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 460 }}>
-          <h2 className="modal-title">{prompt.sourceName}: Galaxy Deck Intel</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.sourceName}: Galaxy Deck Intel</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{outcomeText}</p>
           <div style={{ display: 'flex', justifyContent: 'center', margin: '12px 0' }}>
             <DeckCardView
@@ -2637,7 +2848,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 820 }}>
-          <h2 className="modal-title">Moff Jerjerrod: Top of Galaxy Deck</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">Moff Jerjerrod: Top of Galaxy Deck</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             {prompt.canSwap
               ? 'The Force is with you! Click any Galaxy Row card below to swap it with this top card, or keep it on top.'
@@ -2685,7 +2899,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 780 }}>
-          <h2 className="modal-title">{prompt.sourceName}: Opponent&apos;s Hand</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.sourceName}: Opponent&apos;s Hand</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             {prompt.canPlaceOnTop
               ? `The Force is with you! Click 1 card from ${opp.name}'s hand to place it on top of their deck.`
@@ -2730,7 +2947,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">{prompt.sourceName}</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.sourceName}</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{prompt.reason}</p>
           {candidates.length === 0 ? (
             <div className="sw-empty-slot" style={{ margin: '12px 0' }}>
@@ -2785,7 +3005,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">{prompt.sourceName}</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.sourceName}</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             Choose a Capital Ship to destroy immediately
             {prompt.selfCardUidToExile ? ' (this card will be exiled)' : ''}:
@@ -2855,9 +3078,12 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 680 }}>
-          <h2 className="modal-title">
-            {prompt.sourceName}: Deal {prompt.damage} Damage
-          </h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">
+              {prompt.sourceName}: Deal {prompt.damage} Damage
+            </h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             Exile {prompt.sourceName} and select a target to deal {prompt.damage} direct damage:
           </p>
@@ -2923,7 +3149,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">Jawa Scavenger: Buy from Galaxy Discard</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">Jawa Scavenger: Buy from Galaxy Discard</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">
             Exile Jawa Scavenger and pay normal Resource cost (You have{' '}
             <strong>{state.turnPool.resources} Res</strong>):
@@ -2972,7 +3201,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card">
-          <h2 className="modal-title">{prompt.sourceName}: Discard Galaxy Row Card</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">{prompt.sourceName}: Discard Galaxy Row Card</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">Choose 1 card in the Galaxy Row to discard and replace:</p>
           <div className="sw-modal-card-grid">
             {state.galaxyRow.map((c) => (
@@ -3013,7 +3245,10 @@ const PromptModal: React.FC<PromptModalProps> = ({
     return (
       <div className="modal-backdrop">
         <div className="modal-card" style={{ maxWidth: 860 }}>
-          <h2 className="modal-title">Tatooine Revealed (+1 Resource)</h2>
+          <div className="sw-modal-head-row">
+            <h2 className="modal-title">Tatooine Revealed (+1 Resource)</h2>
+            {peekTrigger}
+          </div>
           <p className="modal-subtitle">{prompt.reason}</p>
           {rebelDiscards.length === 0 ? (
             <div className="sw-empty-slot" style={{ margin: '12px 0' }}>

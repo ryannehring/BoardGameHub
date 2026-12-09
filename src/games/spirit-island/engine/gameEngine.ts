@@ -1410,12 +1410,13 @@ export function stepInvaderPhase(state: GameState): GameState {
             }
             if (next.winner) break;
 
-            // Damage to Dahan
+            // Damage to Dahan (includes any pre-existing damage dealt earlier this turn)
             if (land.dahan > 0 && !land.dahanInvulnerable && netDamage > 0) {
-              const dahanKilled = Math.min(land.dahan, Math.floor(netDamage / 2));
-              const leftover = netDamage % 2;
+              const totalDahanDmg = netDamage + (land.dahanDamage ?? 0);
+              const dahanKilled = Math.min(land.dahan, Math.floor(totalDahanDmg / 2));
+              const leftover = totalDahanDmg % 2;
               land.dahan -= dahanKilled;
-              if (land.dahan > 0) land.dahanDamage = leftover;
+              land.dahanDamage = land.dahan > 0 ? leftover : 0;
               if (dahanKilled > 0) {
                 addLog(
                   next,

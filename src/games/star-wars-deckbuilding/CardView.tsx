@@ -11,6 +11,17 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { getBaseDef, getCardDef } from './data';
+import { SWDB_CUTOUT_ASSETS } from './swdbCutoutAssets';
+
+export function damageTokenFor(amount: number): string {
+  if (amount >= 5) return SWDB_CUTOUT_ASSETS.tokens.damage5;
+  if (amount >= 3) return SWDB_CUTOUT_ASSETS.tokens.damage3;
+  return SWDB_CUTOUT_ASSETS.tokens.damage1;
+}
+
+export function resourceTokenFor(amount: number): string {
+  return amount >= 5 ? SWDB_CUTOUT_ASSETS.tokens.resource5 : SWDB_CUTOUT_ASSETS.tokens.resource1;
+}
 import type {
   ActiveBaseState,
   BaseDef,
@@ -165,7 +176,19 @@ export const CompactForceMeter: React.FC<ForceTrackBarProps> = ({
               key={n}
               className={`sw-cf-node ${sideClass} ${isCurrent ? 'node-current' : ''}`}
             >
-              {isCurrent ? <Sparkles size={9} /> : n === -3 || n === 3 ? '+1' : n === 0 ? '0' : Math.abs(n)}
+              {isCurrent ? (
+                <img
+                  src={SWDB_CUTOUT_ASSETS.tokens.forceMarker}
+                  alt=""
+                  className="sw-force-marker-sprite"
+                />
+              ) : n === -3 || n === 3 ? (
+                '+1'
+              ) : n === 0 ? (
+                '0'
+              ) : (
+                Math.abs(n)
+              )}
             </span>
           );
         })}
@@ -237,7 +260,19 @@ export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({ forceTrack, active
                   : `Rebel Force ${n}`
               }
             >
-              {isCurrent ? <Sparkles size={13} /> : isEdge ? '+1' : n === 0 ? '0' : Math.abs(n)}
+              {isCurrent ? (
+                <img
+                  src={SWDB_CUTOUT_ASSETS.tokens.forceMarker}
+                  alt=""
+                  className="sw-force-marker-sprite is-lg"
+                />
+              ) : isEdge ? (
+                '+1'
+              ) : n === 0 ? (
+                '0'
+              ) : (
+                Math.abs(n)
+              )}
             </div>
           );
         })}
@@ -456,6 +491,12 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
               <div className="sw-ship-hp-row">
                 <span className="sw-ship-hp-label">
                   <Shield size={10} /> {shipRemHp}/{shipHp}
+                  {instance.damage > 0 && (
+                    <span className="sw-dmg-tok-chip" title={`${instance.damage} damage`}>
+                      <img src={damageTokenFor(instance.damage)} alt="" className="sw-mini-tok" />
+                      −{instance.damage}
+                    </span>
+                  )}
                 </span>
                 <span className="sw-shield-pips" aria-hidden="true">
                   {Array.from({ length: Math.min(shipHp, 8) }).map((_, i) => (
@@ -679,9 +720,21 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
         ) : baseDef ? (
           <PlanetOrb base={baseDef} size={52} />
         ) : (
-          <div className="sw-base-destroyed-orb">💥</div>
+          <div className="sw-base-img-frame" title="Base destroyed — awaiting next Base">
+            <img
+              src={SWDB_CUTOUT_ASSETS.cardBacks.base}
+              alt="Base card back"
+              className="sw-base-face-img"
+              style={{ opacity: 0.78 }}
+            />
+          </div>
         )}
         <div className="sw-base-trophies" title={`Bases lost: ${destroyedCount} / ${basesToWin}`}>
+          <img
+            src={SWDB_CUTOUT_ASSETS.cardBacks.base}
+            alt=""
+            className="sw-base-back-mini"
+          />
           {Array.from({ length: basesToWin }).map((_, i) => (
             <span key={i} className={`sw-trophy-pip ${i < destroyedCount ? 'lost' : ''}`} />
           ))}
@@ -702,6 +755,12 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
               {hothShieldActive && (
                 <span className="sw-hoth-shield-badge" title="Hoth Planetary Shield: First base attack reduced by 2">
                   <Shield size={10} /> −2
+                </span>
+              )}
+              {baseState && baseState.damage > 0 && (
+                <span className="sw-dmg-tok-chip" title={`${baseState.damage} damage on base`}>
+                  <img src={damageTokenFor(baseState.damage)} alt="" className="sw-mini-tok" />
+                  −{baseState.damage}
                 </span>
               )}
               <span className={`sw-base-hp-badge ${hpPct <= 35 ? 'is-critical' : ''}`}>
@@ -737,10 +796,10 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
               onClick={onAttackBase}
             >
               <Swords size={12} />{' '}
-              {canAttackBase && damagePreviewLabel
+              {shipsBlocking > 0
+                ? `Blocked by ${shipsBlocking} Ship${shipsBlocking > 1 ? 's' : ''}`
+                : canAttackBase && damagePreviewLabel
                 ? damagePreviewLabel
-                : shipsBlocking > 0
-                ? `Strike Fleet & Base (${attackPreview} Atk)`
                 : `Attack Base (${attackPreview} Atk)`}
             </button>
           )}

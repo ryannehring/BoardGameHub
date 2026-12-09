@@ -235,6 +235,19 @@ export function getLegalShipments(
   return options;
 }
 
+/**
+ * Official Puerto Rico rule: shipping on public Cargo Ships is strictly mandatory,
+ * whereas using your own Private Wharf is OPTIONAL. A player may pass ('pass_wharf')
+ * if and only if they have 0 legal public Cargo Ship options and >=1 Wharf options.
+ */
+export function canPassOptionalWharf(
+  state: PuertoRicoState,
+  playerIndex: number
+): boolean {
+  const opts = getLegalShipments(state, playerIndex);
+  return opts.length > 0 && opts.every((o) => o.target === 'wharf');
+}
+
 export function getWarehouseCapacity(player: PuertoRicoPlayer): number {
   return (
     (hasActiveBuilding(player, 'small_warehouse') ? 1 : 0) +
@@ -862,27 +875,28 @@ export function selectRole(
       finishRolePhase(next, rng);
       return next;
     }
-    if (chooserEligible.length === 1) {
+    const chooser = next.players[playerIndex];
+    if (chooserEligible.length === 1 && chooser.isAi) {
       const bonusGood = chooserEligible[0];
       next.goodsSupply[bonusGood] -= 1;
-      next.players[playerIndex].goods[bonusGood] += 1;
+      chooser.goods[bonusGood] += 1;
       addLog(
         next,
         'produce',
-        `${next.players[playerIndex].name} gained +1 bonus ${GOOD_INFO[bonusGood].name} (Craftsman privilege)!`
+        `${chooser.name} gained +1 bonus ${GOOD_INFO[bonusGood].name} (Craftsman privilege)!`
       );
       setEvent(
         next,
         'produce',
         playerIndex,
         `+1 ${GOOD_INFO[bonusGood].name.toUpperCase()}`,
-        `${next.players[playerIndex].name} produced +1 bonus ${GOOD_INFO[bonusGood].name}!`
+        `${chooser.name} produced +1 bonus ${GOOD_INFO[bonusGood].name}!`
       );
       finishRolePhase(next, rng);
       return next;
     }
 
-    // Multiple produced goods eligible -> let Chooser choose their bonus barrel!
+    // Human Chooser (1+ eligible goods) or AI Chooser (2+ eligible goods) -> prompt for Craftsman privilege barrel!
     next.craftsmanMeta = {
       producedByPlayer,
       awaitingChooserBonus: true,
@@ -1295,7 +1309,7 @@ function advanceCaptainPointer(
 export function shipGoodsInCaptain(
   state: PuertoRicoState,
   playerIndex: number,
-  good: GoodType,
+  good: GoodType | null,
   target: string,
   customRng?: () => number
 ): PuertoRicoState {
@@ -1307,6 +1321,21 @@ export function shipGoodsInCaptain(
   ) {
     return state;
   }
+
+  // Optional Private Wharf pass: ONLY legal when 0 public Cargo Ship options exist!
+  if (target === 'pass_wharf') {
+    if (!canPassOptionalWharf(state, playerIndex)) return state;
+    const next = cloneState(state);
+    const rng = customRng ?? (() => nextStateRandom(next));
+    const p = next.players[playerIndex];
+    const meta = next.captainMeta!;
+    addLog(next, 'ship', `${p.name} chose not to use their optional Private Wharf.`);
+    meta.consecutiveNoShip += 1;
+    advanceCaptainPointer(next, (playerIndex + 1) % next.players.length, rng);
+    return next;
+  }
+
+  if (!good) return state;
 
   const legal = getLegalShipments(state, playerIndex).find(
     (o) => o.good === good && o.target === target

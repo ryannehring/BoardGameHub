@@ -233,6 +233,7 @@
 .tb-hero-crest .tb-hero-medal {
   width: 42px;
   height: 42px;
+  object-fit: contain;
 }
 
 .tb-hero-title {
@@ -414,6 +415,7 @@
 .tb-terrain-medal-badge img {
   width: 13px;
   height: 13px;
+  object-fit: contain;
 }
 
 .tb-terrain-check {
@@ -858,6 +860,7 @@
 .tb-score-coin {
   width: 17px;
   height: 17px;
+  object-fit: contain;
   opacity: 0.22;
   filter: grayscale(1);
   transition: opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease;
@@ -2422,6 +2425,7 @@
 .tb-victory-medal {
   width: 66px;
   height: 66px;
+  object-fit: contain;
   filter: drop-shadow(0 0 18px rgba(250, 204, 21, 0.85));
 }
 

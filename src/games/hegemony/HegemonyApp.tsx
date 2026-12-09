@@ -6,7 +6,6 @@ import {
   Building2,
   Check,
   CheckCircle2,
-  Coins,
   Crown,
   Flame,
   GraduationCap,
@@ -46,6 +45,7 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import { runHegemonyAiStep } from './ai';
+import { HEGEMONY_CUTOUT_ASSETS } from './cutoutAssets';
 import {
   CAPITALIST_WEALTH_THRESHOLDS,
   computeTaxMultiplier,
@@ -90,8 +90,20 @@ import type {
   PolicySection,
   RoleId,
   WageLevel,
+  WorkerSkill,
 } from './types';
 import './hegemonyTheme.css';
+
+function getWorkerCutoutSprite(owner: 'working' | 'middle', skill: WorkerSkill): string {
+  if (owner === 'working') {
+    return skill === 'unskilled'
+      ? HEGEMONY_CUTOUT_ASSETS.workers.workingUnskilled
+      : HEGEMONY_CUTOUT_ASSETS.workers.workingSkilled;
+  }
+  return skill === 'unskilled'
+    ? HEGEMONY_CUTOUT_ASSETS.workers.middleUnskilled
+    : HEGEMONY_CUTOUT_ASSETS.workers.middleSkilled;
+}
 
 const GAME_ID = 'hegemony';
 
@@ -931,7 +943,12 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
         <div style={{ padding: '6px 7px', display: 'flex', flexDirection: 'column', gap: 5 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 10.5 }}>
-            <span style={{ color: goodMeta.color, fontWeight: 800 }}>
+            <span style={{ color: goodMeta.color, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <img
+                src={HEGEMONY_CUTOUT_ASSETS.resources[co.produces]}
+                alt={goodMeta.short}
+                className="heg-token-icon"
+              />
               +{co.baseOutput + (co.machinery ? co.machineryBonus : 0)} {goodMeta.short}
               {co.bonusWorker && co.middleBonusOutput ? ` (+${co.middleBonusOutput})` : ''}
             </span>
@@ -983,7 +1000,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         w.committed ? ' (Committed)' : ''
                       }`}
                     >
-                      <span className="heg-meeple-dot" />
+                      <img
+                        src={getWorkerCutoutSprite(w.owner, w.skill)}
+                        alt={`${w.owner} ${w.skill} worker`}
+                        className="heg-worker-sprite"
+                      />
                       {INDUSTRY_META[w.skill].short}
                     </span>
                   );
@@ -1015,7 +1036,12 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     }
                     title="Bonus Working Class Worker"
                   >
-                    <span className="heg-meeple-dot" />+WC
+                    <img
+                      src={getWorkerCutoutSprite('working', co.bonusWorker.skill)}
+                      alt="Bonus Working Class worker"
+                      className="heg-worker-sprite"
+                    />
+                    +WC
                   </span>
                 ) : (
                   <span style={{ fontSize: 9, color: '#fca5a5', border: '1px dashed #ef4444', borderRadius: 99, padding: '1px 4px' }}>
@@ -1420,8 +1446,12 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, ...setupAnim.itemStyle('economy', 0, 80) }}
           >
             <div className="heg-section-title">
-              <span>
-                <Vote size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <img
+                  src={HEGEMONY_CUTOUT_ASSETS.workers.votingCubes}
+                  alt="Voting Cubes"
+                  className="heg-token-icon"
+                />
                 VOTING BAG
               </span>
               <span style={{ fontSize: 10, color: '#94a3b8' }}>
@@ -1454,17 +1484,26 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, fontSize: 11.5 }}>
               <div style={{ padding: 6, borderRadius: 6, background: 'rgba(244,63,94,0.16)', border: '1px solid rgba(244,63,94,0.4)', textAlign: 'center' }}>
-                <div style={{ color: '#fda4af', fontWeight: 800 }}>Health</div>
+                <div style={{ color: '#fda4af', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <img src={HEGEMONY_CUTOUT_ASSETS.resources.health} alt="Health" className="heg-token-icon" />
+                  Health
+                </div>
                 <div style={{ fontSize: 15, fontWeight: 900 }}>{gameState.publicServices.health}</div>
                 <div style={{ fontSize: 10, color: '#cbd5e1' }}>{getPublicServicePrice(gameState.policies, 'health')}₻</div>
               </div>
               <div style={{ padding: 6, borderRadius: 6, background: 'rgba(245,158,11,0.16)', border: '1px solid rgba(245,158,11,0.4)', textAlign: 'center' }}>
-                <div style={{ color: '#fde68a', fontWeight: 800 }}>Edu</div>
+                <div style={{ color: '#fde68a', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <img src={HEGEMONY_CUTOUT_ASSETS.resources.education} alt="Education" className="heg-token-icon" />
+                  Edu
+                </div>
                 <div style={{ fontSize: 15, fontWeight: 900 }}>{gameState.publicServices.education}</div>
                 <div style={{ fontSize: 10, color: '#cbd5e1' }}>{getPublicServicePrice(gameState.policies, 'education')}₻</div>
               </div>
               <div style={{ padding: 6, borderRadius: 6, background: 'rgba(168,85,247,0.16)', border: '1px solid rgba(168,85,247,0.4)', textAlign: 'center' }}>
-                <div style={{ color: '#e9d5ff', fontWeight: 800 }}>Media</div>
+                <div style={{ color: '#e9d5ff', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <img src={HEGEMONY_CUTOUT_ASSETS.resources.influence} alt="Influence" className="heg-token-icon" />
+                  Media
+                </div>
                 <div style={{ fontSize: 15, fontWeight: 900 }}>{gameState.publicServices.influence}</div>
                 <div style={{ fontSize: 10, color: '#cbd5e1' }}>10₻</div>
               </div>
@@ -1573,7 +1612,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       type="button"
                       disabled={!canExp}
                       className={`heg-btn${canExp ? ' heg-btn-gold' : ''}`}
-                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      style={{ padding: '3px 8px', fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                       onClick={() => {
                         if (!canExp || !selectedCard) return;
                         mutateShared((s) =>
@@ -1581,6 +1620,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         );
                       }}
                     >
+                      <img src={HEGEMONY_CUTOUT_ASSETS.resources[g]} alt={GOOD_META[g].short} className="heg-token-icon" />
                       {off.qty} {GOOD_META[g].short} → {off.payout}₻
                     </button>
                   );
@@ -1659,8 +1699,12 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           {/* PUBLIC SECTOR */}
           <div className="heg-panel" style={{ padding: 10 }}>
             <div className="heg-section-title" style={{ marginBottom: 8 }}>
-              <span style={{ color: '#e2e8f0' }}>
-                <Landmark size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+              <span style={{ color: '#e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <img
+                  src={HEGEMONY_CUTOUT_ASSETS.workers.stateServant}
+                  alt="Public Sector"
+                  className="heg-token-icon"
+                />
                 PUBLIC SECTOR ({pubCompanies.filter((c) => c.active).length}/{pubLimit} Open under Fiscal 1{gameState.policies.fiscal})
               </span>
             </div>
@@ -1709,7 +1753,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         } as React.CSSProperties
                       }
                     >
-                      <span className="heg-meeple-dot" />
+                      <img
+                        src={getWorkerCutoutSprite(w.owner, w.skill)}
+                        alt={`${w.owner} ${w.skill} worker`}
+                        className="heg-worker-sprite"
+                      />
                       {ROLE_META[w.owner].shortName[0]} · {INDUSTRY_META[w.skill].name}
                     </button>
                   );
@@ -1757,12 +1805,15 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       </button>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11, color: '#e2e8f0', marginTop: 3 }}>
-                    <span>
-                      <Coins size={11} style={{ verticalAlign: '-1px', marginRight: 2 }} />
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 11, color: '#e2e8f0', marginTop: 3 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <img src={HEGEMONY_CUTOUT_ASSETS.resources.money} alt="Money" className="heg-token-icon" />
                       {r === 'capitalist' ? `Rev ${p.revenue}₻ / Cap ${p.money}₻` : `${p.money}₻`}
                     </span>
-                    <span>🟣 {p.goods.influence}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                      <img src={HEGEMONY_CUTOUT_ASSETS.resources.influence} alt="Influence" className="heg-token-icon" />
+                      {p.goods.influence}
+                    </span>
                     {(r === 'working' || r === 'middle') && (
                       <span>
                         Pop {getPopulation(gameState, r)} ({getTotalWorkersForClass(gameState, r)}w) · Prosp {p.prosperity}
@@ -1778,11 +1829,23 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     {p.loans > 0 && <span style={{ color: '#fca5a5', fontWeight: 800 }}>⚠ {p.loans} Loan</span>}
                   </div>
                   {r !== 'state' && (
-                    <div style={{ display: 'flex', gap: 7, fontSize: 10.5, color: '#cbd5e1', marginTop: 3 }}>
-                      <span>🌾{p.goods.food}{r !== 'working' ? ` (${p.prices.food}₻)` : ''}</span>
-                      <span>📱{p.goods.luxury}{r !== 'working' ? ` (${p.prices.luxury}₻)` : ''}</span>
-                      <span>❤️{p.goods.health}{r !== 'working' ? ` (${p.prices.health}₻)` : ''}</span>
-                      <span>🎓{p.goods.education}{r !== 'working' ? ` (${p.prices.education}₻)` : ''}</span>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 10.5, color: '#cbd5e1', marginTop: 4 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <img src={HEGEMONY_CUTOUT_ASSETS.resources.food} alt="Food" className="heg-token-icon" />
+                        {p.goods.food}{r !== 'working' ? ` (${p.prices.food}₻)` : ''}
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <img src={HEGEMONY_CUTOUT_ASSETS.resources.luxury} alt="Luxury" className="heg-token-icon" />
+                        {p.goods.luxury}{r !== 'working' ? ` (${p.prices.luxury}₻)` : ''}
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <img src={HEGEMONY_CUTOUT_ASSETS.resources.health} alt="Health" className="heg-token-icon" />
+                        {p.goods.health}{r !== 'working' ? ` (${p.prices.health}₻)` : ''}
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                        <img src={HEGEMONY_CUTOUT_ASSETS.resources.education} alt="Education" className="heg-token-icon" />
+                        {p.goods.education}{r !== 'working' ? ` (${p.prices.education}₻)` : ''}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -2448,6 +2511,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 900 }}>
                   <span style={{ color: '#4ade80' }}>IN FAVOR: {tally.favor}</span>
                   <span style={{ color: '#f87171' }}>AGAINST: {tally.against}</span>
+                </div>
+                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>
+                  Tiebreaker: On a tie, the proposer spends 1{' '}
+                  <img src={HEGEMONY_CUTOUT_ASSETS.resources.influence} alt="Influence" className="heg-token-icon" />{' '}
+                  Influence to pass; otherwise the Bill is rejected.
                 </div>
               </div>
 

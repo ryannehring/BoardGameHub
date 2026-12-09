@@ -68,6 +68,7 @@ import {
   autoStaffPlayerInMayor,
   buildCityBuilding,
   canBuildBuilding,
+  canPassOptionalWharf,
   confirmMayorPlacement,
   createPuertoRicoGame,
   getActiveQuarriesCount,
@@ -103,6 +104,7 @@ import {
   PRHelpTarget,
   PuertoRicoHelpCard,
 } from './PuertoRicoHelpCard';
+import { PR_CUTOUT_ASSETS } from './prCutoutAssets';
 import './puertoRico.css';
 
 const PR_SETUP_WAVES: readonly SetupWave[] = [
@@ -707,7 +709,16 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                                 );
                               }}
                             >
-                              ●
+                              {filled ? (
+                                <img
+                                  src={PR_CUTOUT_ASSETS.colonist}
+                                  alt="Colonist"
+                                  className="pr-colonist-sprite"
+                                  draggable={false}
+                                />
+                              ) : (
+                                '●'
+                              )}
                             </button>
                           );
                         })}
@@ -797,7 +808,16 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                           t.colonists > 0 ? 'is-filled' : 'is-empty'
                         }${editable ? ' is-interactive' : ''}`}
                       >
-                        ●
+                        {t.colonists > 0 ? (
+                          <img
+                            src={PR_CUTOUT_ASSETS.colonist}
+                            alt="Colonist"
+                            className="pr-colonist-sprite"
+                            draggable={false}
+                          />
+                        ) : (
+                          '●'
+                        )}
                       </span>
                     </div>
                     <button
@@ -1360,6 +1380,9 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             whCap > 0 ? ` + ${whCap} Warehouse type(s)` : ''
           }; remaining barrels spoil!`;
         }
+        if (canPassOptionalWharf(state, currentActorIndex)) {
+          return `${activePlayer.name}: No public Cargo Ships available — ship via your Private Wharf or skip optional Wharf!`;
+        }
         return `${activePlayer.name}: Load a glowing Cargo Ship in the Harbor${
           hasActiveBuilding(activePlayer, 'wharf') &&
           !state.captainMeta?.wharfUsedBy.includes(currentActorIndex)
@@ -1435,10 +1458,9 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             title="Colonists aboard the Colonist Ship / Remaining in Supply"
           >
             <img
-              src={PR_ASSETS.colonistShipCard}
-              alt="Colonist Ship"
+              src={PR_CUTOUT_ASSETS.colonist}
+              alt="Colonists"
               className="pr-mini-token"
-              style={{ borderRadius: 3 }}
             />
             <strong style={{ color: '#fdba74' }}>{state.colonistShip}</strong>
             <span>Ship • {state.colonistSupply} Sup</span>
@@ -2289,6 +2311,20 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                             {GOOD_INFO[opt.good].name} (+{opt.vpEarned} VP)
                           </button>
                         ))}
+                      {canPassOptionalWharf(state, currentActorIndex) && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '4px 9px', fontSize: 11, borderColor: 'rgba(240, 171, 252, 0.5)' }}
+                          onClick={() =>
+                            mutateShared((s) =>
+                              shipGoodsInCaptain(s, currentActorIndex, null, 'pass_wharf')
+                            )
+                          }
+                        >
+                          Skip Optional Wharf
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2393,7 +2429,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                   >
                     COLONIST SHIP BERTH
                   </div>
-                  <div style={{ fontSize: 12, color: '#f8fafc', marginTop: 2 }}>
+                  <div style={{ fontSize: 12, color: '#f8fafc', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <img
+                      src={PR_CUTOUT_ASSETS.colonist}
+                      alt="Colonist"
+                      className="pr-mini-token"
+                    />
                     <strong>{state.colonistShip}</strong> aboard ship •{' '}
                     <strong>{state.colonistSupply}</strong> in supply
                   </div>

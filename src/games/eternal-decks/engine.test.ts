@@ -169,4 +169,30 @@ describe('Eternal Decks stage A', () => {
     expect(canPlace(lab, { id: 'l5', kind: 'number', suit: 'blue', n: 5 }, 'bot')).toBe(true);
     expect(canPlace(lab, { id: 'l4', kind: 'number', suit: 'blue', n: 4 }, 'bot')).toBe(false);
   });
+
+  it('enforces contiguous wild bridging on Mountain and Cave rows ([3, Rare] rejects 2/4 and accepts 5)', () => {
+    const state = fresh();
+    // top row is 'mountain' (strictly ascending), mid row is 'cave' (strictly descending)
+    const three: Card = { id: 'm3', kind: 'number', suit: 'red', n: 3 };
+    const rare: Card = { id: 'r1', kind: 'rare', idNum: 1 };
+    state.rows.top.cards = [
+      { kind: 'card', card: three, left: 'red', right: 'red', wild: false },
+      { kind: 'card', card: rare, left: null, right: null, wild: true },
+    ];
+
+    // On Mountain [3, Rare], Rare must be at least 4, so next card must be >= 5!
+    expect(canPlace(state, { id: 'm2', kind: 'number', suit: 'blue', n: 2 }, 'top')).toBe(false);
+    expect(canPlace(state, { id: 'm4', kind: 'number', suit: 'blue', n: 4 }, 'top')).toBe(false);
+    expect(canPlace(state, { id: 'm5', kind: 'number', suit: 'blue', n: 5 }, 'top')).toBe(true);
+
+    // On Cave [7, Rare], Rare must be at most 6, so next card must be <= 5!
+    const seven: Card = { id: 'c7', kind: 'number', suit: 'green', n: 7 };
+    state.rows.mid.cards = [
+      { kind: 'card', card: seven, left: 'green', right: 'green', wild: false },
+      { kind: 'card', card: rare, left: null, right: null, wild: true },
+    ];
+    expect(canPlace(state, { id: 'c8', kind: 'number', suit: 'blue', n: 8 }, 'mid')).toBe(false);
+    expect(canPlace(state, { id: 'c6', kind: 'number', suit: 'blue', n: 6 }, 'mid')).toBe(false);
+    expect(canPlace(state, { id: 'c5', kind: 'number', suit: 'blue', n: 5 }, 'mid')).toBe(true);
+  });
 });

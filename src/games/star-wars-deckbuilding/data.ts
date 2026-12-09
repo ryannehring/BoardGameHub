@@ -1239,8 +1239,7 @@ const RAW_BASES: BaseDef[] = [
     isStarting: false,
     isStarterPool: true,
     abilityId: 'hoth-shield',
-    abilityText:
-      'Planetary Shield: The first attack against Hoth each turn deals 2 less damage (minimum 0).',
+    abilityText: 'Planetary Shield: Prevent the first 2 damage dealt to Hoth each turn.',
     planetColor: '#cbd5e1',
     planetSecondary: '#f8fafc',
   },

@@ -243,4 +243,44 @@ describe('The Castles of Burgundy Engine', () => {
       expect(sc.totalVp).toBeGreaterThan(0);
     }
   });
+
+  it('breaks final VP & empty-hex ties by later position in Turn Order (Official Tiebreaker #2)', () => {
+    let state = createCobGame(
+      {
+        players: [
+          { name: 'Alice', estateId: 'estate_1' },
+          { name: 'Bob', estateId: 'estate_1' },
+        ],
+        totalPhases: 3,
+      },
+      makeRng(42)
+    );
+
+    // Advance to final round (Round 5 of Phase 3) with both players tied on VP & empty estate hexes
+    state.phaseIndex = 2;
+    state.roundInPhase = 5;
+    state.turnOrder = ['cob_p_1', 'cob_p_2']; // Alice is 1st (idx 0), Bob is 2nd / later (idx 1)
+    state.currentTurnIndex = 1; // Bob is taking the final turn of the game
+
+    for (const p of state.players) {
+      p.vp = 50;
+      p.silverlings = 0;
+      p.workers = 0;
+      p.goodsStorage = [];
+      p.dice.forEach((d) => {
+        d.used = true;
+      });
+    }
+
+    // Bob ends the final turn -> triggers finishGame
+    state = endPlayerTurn(state, 'cob_p_2', makeRng(43));
+
+    expect(state.gameOver).toBe(true);
+    expect(state.finalScores).not.toBeNull();
+    expect(state.finalScores![0].totalVp).toBe(state.finalScores![1].totalVp);
+    expect(state.finalScores![0].emptyEstateHexes).toBe(state.finalScores![1].emptyEstateHexes);
+    // Official Tiebreaker #2: later in turn order (Bob, index 1) wins outright!
+    expect(state.winnerIds).toEqual(['cob_p_2']);
+    expect(state.finalScores![0].playerId).toBe('cob_p_2');
+  });
 });

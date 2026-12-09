@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { LobbyState } from '../../../hub/lanSync';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
 import { SpiritPortrait } from './SpiritPortrait';
 import { WorkshopButton } from './WorkshopButton';
@@ -69,7 +70,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   };
 
   return (
-    <div className="setup-screen si-preparation si-network-lobby">
+    <div
+      className="setup-screen si-preparation si-network-lobby"
+      style={{ '--si-tabletop-bg': `url(${SPIRIT_ISLAND_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+    >
       <div className="setup-container">
         <div className="setup-hero" style={{ marginBottom: 18 }}>
           <h1 style={{ fontSize: 32 }}>Choose your spirit</h1>

@@ -132,6 +132,8 @@ export interface CardInstance {
   deployInfluence: number; // Influence tokens placed via Deploy (1)
   tempCommands: CommandKind[]; // Temporary Commands gained for Clash / Round
   tempTraits: Trait[]; // Temporary Traits gained for Clash / Round
+  usedCommandsThisRound?: CommandKind[]; // Commands already resolved on this card during this Clash / Round
+  temporaryToken?: boolean; // Synthetic virtual token (e.g., The Sword That Slept) removed in Winter cleanup
   copiedDefId?: string; // Shapeshifter's Mirror copy target
 }
 

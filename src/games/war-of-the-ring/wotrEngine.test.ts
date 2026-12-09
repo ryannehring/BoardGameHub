@@ -12,12 +12,14 @@ import {
   actionMoveFellowship,
   actionMusterUnits,
   actionPlayEventCard,
+  applyHitsToArmy,
   confirmHuntAllocation,
   continueOrEndBattle,
   createWotrGame,
   declareFellowship,
   endFellowshipPhase,
   enterMordor,
+  getArmyLeadership,
   getArmyUnitCount,
   resolveHuntDamageChoice,
   submitCombatCard,
@@ -189,5 +191,76 @@ describe('War of the Ring 2E Engine & Map', () => {
       aiGame = takeWotrAiStep(aiGame);
     }
     expect(aiGame.round).toBeGreaterThanOrEqual(2);
+  });
+
+  it('gates Saruman Isengard Elite leadership bonus on saruman.status === on_map', () => {
+    const state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 101 });
+    // Starting Orthanc garrison has Isengard units; ensure an explicit Isengard Elite stack with 0 Nazgul/Minions
+    const isengardArmy = {
+      side: 'shadow' as const,
+      units: [{ nation: 'isengard' as const, regular: 2, elite: 2 }],
+      leaders: {},
+      nazgul: 0,
+      companions: [],
+      minions: [],
+    };
+
+    const isSarumanOnMap = () => state.minions.saruman.status === 'on_map';
+
+    // Turn 1: Saruman starts off-map ('available') -> Isengard Elites grant 0 leadership
+    expect(state.minions.saruman.status).toBe('available');
+    expect(getArmyLeadership(isengardArmy, isSarumanOnMap())).toBe(0);
+    expect(getArmyLeadership(isengardArmy)).toBe(0);
+
+    // Once Saruman enters play -> each Isengard Elite grants +1 leadership
+    state.minions.saruman.status = 'on_map';
+    expect(getArmyLeadership(isengardArmy, isSarumanOnMap())).toBe(2);
+
+    // If Saruman is later eliminated -> aura turns off again
+    state.minions.saruman.status = 'eliminated';
+    expect(getArmyLeadership(isengardArmy, isSarumanOnMap())).toBe(0);
+  });
+
+  it('permanently removes FP casualties and draws FP Regular from reserves on Elite downgrade', () => {
+    const state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 202 });
+    state.reserves.gondor.regular = 4;
+    state.reserves.gondor.elite = 2;
+
+    const fpArmy = {
+      side: 'fp' as const,
+      units: [{ nation: 'gondor' as const, regular: 1, elite: 2 }],
+      leaders: {},
+      nazgul: 0,
+      companions: [],
+      minions: [],
+    };
+
+    // 1 hit on <=5 unit stack downgrades 1 Gondor Elite -> Regular:
+    // Elite is permanently removed (reserves.elite stays 2), 1 Regular pulled from reserves (4 -> 3)
+    applyHitsToArmy(state, fpArmy, 1);
+    expect(fpArmy.units[0]).toEqual({ nation: 'gondor', regular: 2, elite: 1 });
+    expect(state.reserves.gondor.elite).toBe(2);
+    expect(state.reserves.gondor.regular).toBe(3);
+
+    // 2 more hits: downgrades second Elite (reserves.regular 3 -> 2, elite stays 2), then eliminates 1 Regular (NEVER returns to reserves!)
+    applyHitsToArmy(state, fpArmy, 2);
+    expect(fpArmy.units[0]).toEqual({ nation: 'gondor', regular: 2, elite: 0 });
+    expect(state.reserves.gondor.elite).toBe(2);
+    expect(state.reserves.gondor.regular).toBe(2);
+
+    // When 0 FP Regulars remain in reserve, Elite downgrade still works without negative reserves or returning Elite
+    state.reserves.gondor.regular = 0;
+    const fpArmyNoRegRes = {
+      side: 'fp' as const,
+      units: [{ nation: 'gondor' as const, regular: 0, elite: 1 }],
+      leaders: {},
+      nazgul: 0,
+      companions: [],
+      minions: [],
+    };
+    applyHitsToArmy(state, fpArmyNoRegRes, 1);
+    expect(fpArmyNoRegRes.units[0]).toEqual({ nation: 'gondor', regular: 1, elite: 0 });
+    expect(state.reserves.gondor.regular).toBe(0);
+    expect(state.reserves.gondor.elite).toBe(2);
   });
 });

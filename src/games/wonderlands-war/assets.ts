@@ -1,6 +1,12 @@
 import type { AllyType, Chip, FactionId, Player, RegionId, Reward } from './types';
+import { WW_CUTOUT_ASSETS } from './wwCutoutAssets';
 
 const BASE = '/assets/wonderlands-war';
+
+export const TABLETOP_BG_ART = WW_CUTOUT_ASSETS.tabletopBg;
+export const MADNESS_SHARD_ART = WW_CUTOUT_ASSETS.tokens.madnessShard;
+export const CASTLE_TOWER_ART = WW_CUTOUT_ASSETS.tokens.castleTower;
+export const POISON_CUP_ART = WW_CUTOUT_ASSETS.tokens.poisonCup;
 
 export const BOARD_ART = `${BASE}/board/main-board.webp`;
 export const TEA_TABLE_ART = `${BASE}/board/tea-table.webp`;
@@ -83,7 +89,7 @@ export const SHIELD_ART = {
   used: `${BASE}/chips/shield-broken.webp`,
 };
 
-export const STARTING_BATTLE_ART = `${BASE}/chips/starting-battle.webp`;
+export const STARTING_BATTLE_ART = WW_CUTOUT_ASSETS.tokens.battleMarker;
 export const POISON_CHIP_ART = `${BASE}/chips/poison.webp`;
 export const FORGE_CHIP_ART = `${BASE}/chips/forge.webp`;
 export const MADNESS_CHIP_ART = {

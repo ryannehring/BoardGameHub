@@ -336,4 +336,37 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     const koSteps = koState.lastClash?.steps ?? [];
     expect(koSteps[koSteps.length - 1]?.kind).toBe('ko');
   });
+
+  it('absorbs Maman Brijit You Are Mine deflected Attack with Partner’s Golem Presence Token and returns it to The Golem', () => {
+    let state = createTagTeamGame(
+      {
+        players: [
+          { name: 'BrijitPlayer', fighterIds: ['maman-brijit', 'mordred'] },
+          { name: 'GolemPlayer', fighterIds: ['the-golem', 'joan'] },
+        ],
+      },
+      makeRng(31)
+    );
+
+    // P2: The Golem (active attacker) has passed Golem Token to Partner Joan before the turn starts
+    state.players[1].fighters[0].power = 4;
+    state.players[1].fighters[0].hasGolemToken = false;
+    state.players[1].fighters[1].hasGolemToken = true;
+    const joanStartHp = state.players[1].fighters[1].hp;
+    const golemStartHp = state.players[1].fighters[0].hp;
+
+    // P1 plays Maman Brijit's You Are Mine (deflects Attack onto Opponent's Partner Joan)
+    // P2 plays The Golem's Fist of Clay (Attack for 4)
+    state.players[0].fightDeck[0] = { uid: 'mb_ym', cardId: 'brijit_you_are_mine', revealedEver: false };
+    state.players[1].fightDeck[0] = { uid: 'gl_fc', cardId: 'golem_fist_clay', revealedEver: false };
+
+    state = resolveNextClash(state);
+
+    // Deflected Attack damage is absorbed by Joan's Golem Token; token returns to The Golem!
+    expect(state.players[1].fighters[1].hp).toBe(joanStartHp);
+    expect(state.players[1].fighters[0].hp).toBe(golemStartHp);
+    expect(state.players[1].fighters[1].hasGolemToken).toBe(false);
+    expect(state.players[1].fighters[0].hasGolemToken).toBe(true);
+    expect(state.lastClash?.steps?.some((s) => s.badge === '🛡️ GOLEM SHIELD!')).toBe(true);
+  });
 });

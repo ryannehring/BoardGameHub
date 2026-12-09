@@ -14,7 +14,7 @@ export const puertoRicoModule: GameModule = {
   shortBadge: 'SPECIAL EDITION',
   category: 'CLASSIC ROLE-SELECTION EURO',
   genreGroup: 'euro',
-  coverImage: '/assets/puerto-rico/se_harbor_bg.webp',
+  coverImage: '/assets/hub/cover-puerto-rico.webp',
   architectureSummary: '2–5P Pure Engine + 53 SE WebP Assets + Hub BattleEffects + AI',
   playersLabel: '2–5 Players / vs AI',
   description:

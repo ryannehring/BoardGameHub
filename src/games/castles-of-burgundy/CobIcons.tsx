@@ -5,6 +5,7 @@ import {
   COIN_IMAGE_URL,
   getHexTileImageUrl,
   GOODS_IMAGE_URLS,
+  HEX_BACK_BLACK_URL,
   WORKER_IMAGE_URL,
 } from './assets';
 import { getEstateMap } from './cobEngine';
@@ -565,29 +566,24 @@ export const WorkerTokenIcon: React.FC<{
   size?: number;
   title?: string;
   onClick?: (e: React.MouseEvent) => void;
-}> = ({ size = 20, title = 'Worker Token (±1 die) — Click to enlarge', onClick }) => {
-  const w = Math.round(size * 0.78);
-  return (
-    <img
-      src={WORKER_IMAGE_URL}
-      alt="Worker"
-      title={title}
-      onClick={onClick}
-      style={{
-        width: w,
-        height: size,
-        objectFit: 'cover',
-        borderRadius: Math.max(3, Math.round(size * 0.16)),
-        border: '1.2px solid #d4a657',
-        boxShadow: '0 1px 3px rgba(24, 12, 4, 0.5)',
-        display: 'inline-block',
-        verticalAlign: 'middle',
-        flexShrink: 0,
-        cursor: onClick ? 'zoom-in' : undefined,
-      }}
-    />
-  );
-};
+}> = ({ size = 20, title = 'Worker Token (±1 die) — Click to enlarge', onClick }) => (
+  <img
+    src={WORKER_IMAGE_URL}
+    alt="Worker"
+    title={title}
+    onClick={onClick}
+    style={{
+      width: size,
+      height: size,
+      objectFit: 'contain',
+      filter: 'drop-shadow(0 1px 2px rgba(24, 12, 4, 0.55))',
+      display: 'inline-block',
+      verticalAlign: 'middle',
+      flexShrink: 0,
+      cursor: onClick ? 'zoom-in' : undefined,
+    }}
+  />
+);
 
 export const SilverlingTokenIcon: React.FC<{
   size?: number;
@@ -751,12 +747,10 @@ export const ResourceInspectorModal: React.FC<{
         src={WORKER_IMAGE_URL}
         alt="Worker Token"
         style={{
-          width: 154,
-          height: 204,
-          objectFit: 'cover',
-          borderRadius: 12,
-          border: '3px solid #d4a657',
-          boxShadow: '0 8px 22px rgba(32, 16, 6, 0.48)',
+          width: 176,
+          height: 176,
+          objectFit: 'contain',
+          filter: 'drop-shadow(0 8px 18px rgba(24, 12, 4, 0.5))',
           display: 'block',
         }}
       />
@@ -794,15 +788,22 @@ export const ResourceInspectorModal: React.FC<{
           <img
             src={COIN_IMAGE_URL}
             alt="Silverling"
-            style={{ width: 72, height: 72, filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
+            style={{ width: 72, height: 72, objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
           />
           <img
             src={COIN_IMAGE_URL}
             alt="Silverling"
-            style={{ width: 72, height: 72, filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
+            style={{ width: 72, height: 72, objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
           />
         </div>
-        <HexTileSvg tile={{ id: 'bm_preview', category: 'castle', isBlackDepot: true }} size={116} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <img
+            src={HEX_BACK_BLACK_URL}
+            alt="Black Market hex back"
+            style={{ width: 88, height: 88, objectFit: 'contain', filter: 'drop-shadow(0 4px 10px rgba(24,12,4,0.45))' }}
+          />
+          <HexTileSvg tile={{ id: 'bm_preview', category: 'castle', isBlackDepot: true }} size={108} />
+        </div>
       </div>
     );
   } else if (target.kind === 'goods') {
@@ -993,12 +994,10 @@ export const IconHelpModal: React.FC<{
                     src={WORKER_IMAGE_URL}
                     alt="Worker token"
                     style={{
-                      width: 34,
-                      height: 44,
-                      objectFit: 'cover',
-                      borderRadius: 6,
-                      border: '1.5px solid #d4a657',
-                      boxShadow: '0 2px 4px rgba(24,12,4,0.45)',
+                      width: 38,
+                      height: 38,
+                      objectFit: 'contain',
+                      filter: 'drop-shadow(0 2px 3px rgba(24,12,4,0.45))',
                       flexShrink: 0,
                     }}
                   />

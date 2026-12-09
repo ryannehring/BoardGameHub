@@ -1,4 +1,4 @@
-import { getDrillerCardDef, MINERAL_INFO, UPGRADE_COSTS } from './data';
+import { CGE_RULES, getDrillerCardDef, MINERAL_INFO, UPGRADE_COSTS } from './data';
 import {
   activateFreeMoveUp,
   activateMechTorso,
@@ -8,13 +8,18 @@ import {
   checkEndgameTrigger,
   checkMilestones,
   completeUpkeep,
+  convertFuelToDrill,
+  convertFuelToMove,
+  discardHandCardForCredits,
   drillCorridor,
   finishOperations,
   finishSurfacing,
   getActivePlayer,
+  getAvailableBatteryTiles,
   getCargoCap,
   getFreeHoldLimit,
   getFuelCap,
+  getMineralSellPrice,
   getTopDeckCard,
   hasPermanent,
   mineMineral,
@@ -160,7 +165,7 @@ export function executeCorpBotTurn(state: DrillersState): DrillersState {
     id: next.nextLogId++,
     turn: next.turn,
     playerName: bot.name,
-    category: 'bot',
+    category: 'system',
     text: `🤖 MAYDAY (★${diff}): ${actions.join('; ') || 'scans tunnels'}.`,
   });
 
@@ -193,41 +198,67 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
 
   // === SURFACING PHASE ===
   if (state.phase === 'surfacing') {
-    // 1. Sell all minerals first
-    if (player.cargo.length + player.overflow.length > 0) {
+    // 1. Sell all Storage minerals first
+    if (player.cargo.length > 0) {
       return sellAllMineralsOnSurface(state);
     }
 
-    // 2. Repair Hull Damage or Worn Actuator if free repair or affordable
+    // 2. Repair Damage or Worn Actuator if free repair or affordable paid Surface Repair (5 Cr)
     const canRepairNow =
-      state.pool.repairs > 0 || (!state.pool.surfaceRepairedPaid && player.credits >= 2);
+      state.pool.repairs > 0 ||
+      (!state.pool.surfaceRepairedPaid && player.credits >= CGE_RULES.surfacePaidRepairCost);
     if (canRepairNow) {
       const junkTarget = findJunkCardToRepair(player);
       if (junkTarget) {
-        return repairCard(state, junkTarget.zone, junkTarget.uid, true);
+        return repairCard(state, junkTarget.zone, junkTarget.uid, state.pool.repairs === 0);
       }
     }
 
-    // 3. Buy highest-value affordable Advanced or Basic card
+    // 2b. Discard a Damage card from hand for +2 Credits if we can't repair it now
+    const damageInHand = player.hand.find((c) => getDrillerCardDef(c.defId).kind === 'damage');
+    if (damageInHand) {
+      return discardHandCardForCredits(state, damageInHand.uid);
+    }
+
+    // 3. Buy highest-value affordable Advanced (battery-gated) or Basic card
+    const availableBatteries = getAvailableBatteryTiles(player).sort((a, b) => a.vp - b.vp);
+    const hasBattery = availableBatteries.length > 0;
     const allShop = [
       ...state.advancedShop.map((c) => ({ tier: 'advanced' as const, card: c })),
       ...state.basicShop.map((c) => ({ tier: 'basic' as const, card: c })),
     ]
-      .filter((item) => getDrillerCardDef(item.card.defId).cost <= player.credits)
-      .sort((a, b) => getDrillerCardDef(b.card.defId).cost - getDrillerCardDef(a.card.defId).cost);
+      .filter((item) => {
+        const def = getDrillerCardDef(item.card.defId);
+        if (def.cost > player.credits) return false;
+        if ((item.tier === 'advanced' || def.requiresBattery) && !hasBattery) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const da = getDrillerCardDef(a.card.defId);
+        const db = getDrillerCardDef(b.card.defId);
+        return db.vp * 3 + db.cost - (da.vp * 3 + da.cost);
+      });
 
     // Upgrade Fuel or Cargo if affordable & beneficial
     const fuelUpgradeCost = player.fuelCapLevel < 3 ? UPGRADE_COSTS[player.fuelCapLevel] : 999;
     const cargoUpgradeCost = player.cargoCapLevel < 3 ? UPGRADE_COSTS[player.cargoCapLevel] : 999;
 
-    if (player.credits >= fuelUpgradeCost && player.fuelCapLevel <= player.cargoCapLevel && player.fuelCapLevel < 2) {
+    if (
+      player.credits >= fuelUpgradeCost &&
+      player.fuelCapLevel <= player.cargoCapLevel &&
+      player.fuelCapLevel < 2
+    ) {
       return upgradeMechGauge(state, 'fuel');
     }
     if (player.credits >= cargoUpgradeCost && player.cargoCapLevel < 2) {
       return upgradeMechGauge(state, 'cargo');
     }
-    if (allShop.length > 0 && (player.credits >= 5 || allShop[0].tier === 'basic')) {
-      return buyShopCard(state, allShop[0].tier, allShop[0].card.uid, false);
+    if (allShop.length > 0 && (player.credits >= 4 || allShop[0].tier === 'basic' || getDrillerCardDef(allShop[0].card.defId).cost === 0)) {
+      const pick = allShop[0];
+      const def = getDrillerCardDef(pick.card.defId);
+      const batteryId =
+        pick.tier === 'advanced' || def.requiresBattery ? availableBatteries[0]?.id : undefined;
+      return buyShopCard(state, pick.tier, pick.card.uid, false, batteryId);
     }
     if (player.credits >= fuelUpgradeCost) {
       return upgradeMechGauge(state, 'fuel');
@@ -245,10 +276,15 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
     if (junk) return repairCard(state, junk.zone, junk.uid, false);
   }
 
-  // 2. Use Remote Sell charges immediately if carrying cargo
-  if (state.pool.remoteSells > 0 && (player.overflow.length > 0 || player.cargo.length > 0)) {
-    if (player.overflow.length > 0) return sellMineral(state, 0, true, true);
-    return sellMineral(state, 0, false, true);
+  // 2. Use Remote Sell charges immediately if carrying Storage cargo
+  if (state.pool.remoteSells > 0 && player.cargo.length > 0) {
+    let bestIdx = 0;
+    for (let i = 1; i < player.cargo.length; i++) {
+      if (getMineralSellPrice(player, player.cargo[i]) > getMineralSellPrice(player, player.cargo[bestIdx])) {
+        bestIdx = i;
+      }
+    }
+    return sellMineral(state, bestIdx, false, true);
   }
 
   // Decide whether we want to head back to Surface (full cargo, low fuel, or final round!)
@@ -257,7 +293,7 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
   const shouldAscend =
     player.floor > 0 &&
     (cargoFull ||
-      (player.fuel <= 1 && player.hand.length === 0) ||
+      (player.fuel <= 2 && player.hand.length === 0) ||
       (state.finalTurnsRemaining !== null && player.floor <= state.pool.moves + 2));
 
   // 3. Use free Mag-Lev Ascent Winch if ascending
@@ -267,15 +303,20 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
 
   // 4. Play cards from hand
   if (player.hand.length > 0) {
-    // First play 0-fuel-cost fuel gain cards (Diesel Cell, High-Octane, Fusion Core)
+    // First play 0-fuel-cost fuel gain cards (High-Octane, Fusion Core)
     const fuelCard = player.hand.find((c) => {
       const def = getDrillerCardDef(c.defId);
-      return def.fuelCost === 0 && (def.effect.fuelGain ?? 0) > 0 && player.fuel < getFuelCap(player);
+      return (
+        !def.effect.overflowMineralCost &&
+        def.fuelCost === 0 &&
+        (def.effect.fuelGain ?? 0) > 0 &&
+        player.fuel < getFuelCap(player)
+      );
     });
     if (fuelCard) return playCardForEffect(state, fuelCard.uid);
 
-    // If low on fuel (< 2), burn weakest burnable card for Fuel
-    if (player.fuel < 2) {
+    // If low on fuel (< 3), burn weakest burnable card for Fuel
+    if (player.fuel < 3) {
       const burnable = [...player.hand]
         .filter((c) => getDrillerCardDef(c.defId).burnFuel > 0)
         .sort((a, b) => getDrillerCardDef(a.defId).cost - getDrillerCardDef(b.defId).cost);
@@ -284,22 +325,41 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
       }
     }
 
-    // Play highest-impact affordable effect card (skip Hull Damage unless plenty of fuel)
+    // Play highest-impact affordable effect card (skip Damage unless plenty of fuel)
     const playable = [...player.hand]
       .filter((c) => {
         const def = getDrillerCardDef(c.defId);
-        if (def.kind === 'damage') return player.fuel >= 3;
+        if (def.effect.overflowMineralCost) {
+          return player.cargo.length > 0 && !shouldAscend;
+        }
+        if (def.kind === 'damage') return player.fuel >= 4;
         return player.fuel >= def.fuelCost;
       })
       .sort((a, b) => {
         const da = getDrillerCardDef(a.defId);
         const db = getDrillerCardDef(b.defId);
-        const scoreA = (shouldAscend ? (da.effect.moves ?? 0) * 4 : (da.effect.drills ?? 0) * 3 + (da.effect.moves ?? 0) * 2) + (da.effect.draw ?? 0) * 3;
-        const scoreB = (shouldAscend ? (db.effect.moves ?? 0) * 4 : (db.effect.drills ?? 0) * 3 + (db.effect.moves ?? 0) * 2) + (db.effect.draw ?? 0) * 3;
+        const scoreA =
+          (shouldAscend ? (da.effect.moves ?? 0) * 4 : (da.effect.drills ?? 0) * 3 + (da.effect.moves ?? 0) * 2) +
+          (da.effect.draw ?? 0) * 3;
+        const scoreB =
+          (shouldAscend ? (db.effect.moves ?? 0) * 4 : (db.effect.drills ?? 0) * 3 + (db.effect.moves ?? 0) * 2) +
+          (db.effect.draw ?? 0) * 3;
         return scoreB - scoreA;
       });
     if (playable.length > 0) {
-      return playCardForEffect(state, playable[0].uid);
+      const chosen = playable[0];
+      const def = getDrillerCardDef(chosen.defId);
+      if (def.effect.overflowMineralCost) {
+        // Shunt cheapest cargo mineral to Overflow
+        let cheapestIdx = 0;
+        for (let i = 1; i < player.cargo.length; i++) {
+          if (mineralValue(player.cargo[i]) < mineralValue(player.cargo[cheapestIdx])) {
+            cheapestIdx = i;
+          }
+        }
+        return playCardForEffect(state, chosen.uid, cheapestIdx);
+      }
+      return playCardForEffect(state, chosen.uid);
     }
 
     // Otherwise burn a card for fuel if fuel isn't maxed
@@ -309,13 +369,12 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
     }
   }
 
-  // 5. Activate Mech Torso ability if useful
+  // 5. Activate Mech Torso ability if useful & affordable
   if (!player.torsoUsedThisTurn) {
-    if (player.mechId === 'strider') return activateMechTorso(state);
+    if (player.mechId === 'strider' && player.fuel >= 1) return activateMechTorso(state);
     if (player.mechId === 'hauler' && player.floor >= 2) return activateMechTorso(state);
-    if ((player.mechId === 'titan' || player.mechId === 'vector') && player.fuel >= 2) {
-      return activateMechTorso(state);
-    }
+    if (player.mechId === 'titan' && player.fuel >= 1) return activateMechTorso(state);
+    if (player.mechId === 'vector' && player.fuel >= 2) return activateMechTorso(state);
   }
 
   // 6. Spend Drills on current floor: break barrier below, excavate corridor, or mine minerals!
@@ -323,7 +382,12 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
     // Can break barrier directly below?
     if (player.floor >= 2 && player.floor < state.floors.length) {
       const nextFloor = state.floors[player.floor];
-      if (!nextFloor.revealed && nextFloor.barrier && !nextFloor.barrier.broken && state.pool.drills >= nextFloor.barrier.drillCost) {
+      if (
+        !nextFloor.revealed &&
+        nextFloor.barrier &&
+        !nextFloor.barrier.broken &&
+        state.pool.drills >= nextFloor.barrier.drillCost
+      ) {
         return breakBarrier(state, nextFloor.level);
       }
     }
@@ -337,18 +401,15 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
       if (corridor) {
         return drillCorridor(state, currFloor.level, corridor.id);
       }
-      // Mine best mineral on floor if cargo has room (avoid unnecessary overflow unless it's Ruby!)
-      if (currFloor.minerals.length > 0) {
+      // Mine best mineral on floor if Storage has room
+      if (currFloor.minerals.length > 0 && player.cargo.length < cargoCap) {
         let bestIdx = 0;
         for (let i = 1; i < currFloor.minerals.length; i++) {
           if (mineralValue(currFloor.minerals[i]) > mineralValue(currFloor.minerals[bestIdx])) {
             bestIdx = i;
           }
         }
-        const bestMin = currFloor.minerals[bestIdx];
-        if (player.cargo.length < cargoCap || bestMin === 'ruby') {
-          return mineMineral(state, currFloor.level, bestIdx);
-        }
+        return mineMineral(state, currFloor.level, bestIdx);
       }
     }
   }
@@ -362,27 +423,66 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
     if (player.floor < state.floors.length && state.floors[player.floor].revealed) {
       const currFloor = player.floor > 0 ? state.floors[player.floor - 1] : null;
       const currHasUnexcavated = currFloor?.corridors.some((c) => !c.excavated) ?? false;
-      const currHasGoodMineral = currFloor?.minerals.some((m) => mineralValue(m) >= 5) ?? false;
-      if (player.floor === 0 || (!currHasUnexcavated && !currHasGoodMineral)) {
+      const currHasGoodMineral =
+        player.cargo.length < cargoCap &&
+        (currFloor?.minerals.some((m) => mineralValue(m) >= 5) ?? false);
+      if ((player.floor === 0 && !cargoFull) || (!currHasUnexcavated && !currHasGoodMineral)) {
         return moveMech(state, 'down');
       }
     }
     // If on a depleted floor and can't go deeper, head up!
     if (player.floor > 0) {
       const currFloor = state.floors[player.floor - 1];
-      const nextBlocked = player.floor >= state.floors.length || !state.floors[player.floor].revealed;
-      if (currFloor.minerals.length === 0 && currFloor.corridors.every((c) => c.excavated) && nextBlocked) {
+      const nextBlocked =
+        player.floor >= state.floors.length || !state.floors[player.floor].revealed;
+      if (
+        currFloor.minerals.length === 0 &&
+        currFloor.corridors.every((c) => c.excavated) &&
+        nextBlocked
+      ) {
         return moveMech(state, 'up');
       }
     }
   }
 
-  // 8. Use Drone to sell overflow mineral while underground
-  if (player.floor > 0 && player.dronesReady > 0 && player.overflow.length > 0) {
-    return sellMineral(state, 0, true, true);
+  // 8. Default Fuel Conversions (-3 Fuel -> +1 Move, -4 Fuel -> +1 Drill) when useful
+  if (state.pool.moves === 0 && player.fuel >= CGE_RULES.defaultMoveFuelCost) {
+    if (shouldAscend && player.floor > 0) {
+      return convertFuelToMove(state);
+    }
+    if (player.floor === 0 && !cargoFull && state.floors[0].revealed) {
+      return convertFuelToMove(state);
+    }
+  }
+  if (player.floor >= 1 && player.fuel >= CGE_RULES.defaultDrillFuelCost) {
+    const currFloor = state.floors[player.floor - 1];
+    const nextFloor = player.floor < state.floors.length ? state.floors[player.floor] : null;
+    const canFinishBarrier =
+      nextFloor &&
+      !nextFloor.revealed &&
+      nextFloor.barrier &&
+      !nextFloor.barrier.broken &&
+      nextFloor.barrier.drillCost === state.pool.drills + 1;
+    const canFinishCorridor = currFloor.corridors.some(
+      (c) => !c.excavated && c.drillCost === state.pool.drills + 1
+    );
+    if (canFinishBarrier || canFinishCorridor) {
+      return convertFuelToDrill(state);
+    }
   }
 
-  // 9. Finish Operations (enters Surfacing if on Floor 0, otherwise Upkeep)
+  // 9. Use Drone to sell a Storage mineral while underground if hold is full
+  if (player.floor > 0 && player.dronesReady > 0 && cargoFull && player.cargo.length > 0) {
+    let bestIdx = 0;
+    for (let i = 1; i < player.cargo.length; i++) {
+      if (getMineralSellPrice(player, player.cargo[i]) > getMineralSellPrice(player, player.cargo[bestIdx])) {
+        bestIdx = i;
+      }
+    }
+    return sellMineral(state, bestIdx, false, true);
+  }
+
+  // 10. Finish Operations (enters Surfacing if on Floor 0, otherwise Upkeep)
   return finishOperations(state);
 }
 

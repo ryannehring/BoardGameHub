@@ -13,9 +13,9 @@
   min-height: 100vh;
   color: var(--foam);
   background:
-    radial-gradient(ellipse at 50% -10%, rgba(83, 211, 232, 0.2), transparent 52%),
-    radial-gradient(ellipse at 15% 95%, rgba(28, 108, 148, 0.22), transparent 48%),
-    linear-gradient(175deg, #0b334a 0%, #071f30 45%, #04111b 100%);
+    radial-gradient(ellipse at 50% -10%, rgba(83, 211, 232, 0.14), transparent 52%),
+    linear-gradient(175deg, rgba(11, 51, 74, 0.80) 0%, rgba(7, 31, 48, 0.86) 48%, rgba(4, 17, 27, 0.92) 100%),
+    var(--eds-tabletop-bg, url('/assets/endeavor-deep-sea/bg-tabletop.webp')) center / cover fixed no-repeat;
   font-family: Figtree, 'Segoe UI', sans-serif;
   display: flex;
   flex-direction: column;
@@ -1308,6 +1308,18 @@
 .eds-impact-head h4 {
   margin: 0 0 2px;
   font-family: Fraunces, Georgia, serif;
+}
+
+.eds-impact-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eds-impact-badge-ico {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
 }
 
 .eds-impact-head small {

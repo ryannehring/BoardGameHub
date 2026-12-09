@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   getTroopImageUrl,
+  HQ_STAR_BLUE_URL,
+  HQ_STAR_RED_URL,
   MEDAL_IMAGE_URL,
   TERRAIN_BOARD_URLS,
 } from './assets';
@@ -125,6 +127,7 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
                     y={reg.centerY + dy - 17}
                     width={34}
                     height={34}
+                    preserveAspectRatio="xMidYMid meet"
                     style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.68))' }}
                   />
                 ))
@@ -401,6 +404,21 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
                     transform="translate(-2, 3)"
                   />
                 </g>
+              )}
+
+              {/* Uncaptured HQ Faction Star Marker */}
+              {!top && base.hqOwner !== undefined && (
+                <image
+                  href={base.hqOwner === 0 ? HQ_STAR_BLUE_URL : HQ_STAR_RED_URL}
+                  x="-24"
+                  y="-24"
+                  width="48"
+                  height="48"
+                  preserveAspectRatio="xMidYMid meet"
+                  pointerEvents="none"
+                  opacity={0.92}
+                  style={{ filter: 'drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65))' }}
+                />
               )}
 
               {/* Official Illustrated Troop Tile */}

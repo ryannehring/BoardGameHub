@@ -65,7 +65,29 @@
   --text-muted: #adc5b7;
   --border-subtle: #425e54;
   --gold-bright: #f4d598;
-  background: radial-gradient(ellipse at 50% 12%,#254d45,#112e2d 65%,#0b2426);
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(37, 77, 69, 0.78), rgba(17, 46, 45, 0.88) 65%, rgba(11, 36, 38, 0.94)),
+    var(--si-tabletop-bg, url('/assets/spirit-island/bg-tabletop.webp')) center / cover fixed no-repeat;
+}
+
+.si-flow-tile-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.si-flow-tok {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.si-land-fact-tok {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 .si-preparation .setup-player-card, .si-preparation .dash-card-panel {
   background: #1a352e; border-color: #4b6253;

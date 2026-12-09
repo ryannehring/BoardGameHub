@@ -12,7 +12,7 @@ export const rebirthModule: GameModule = {
   shortBadge: 'REBIRTH',
   category: 'TILE LAYING',
   genreGroup: 'euro',
-  coverImage: '/assets/rebirth/boards/scotland.webp',
+  coverImage: '/assets/hub/cover-rebirth.webp',
   architectureSummary: 'Reiner Knizia Dual-Map Hex Engine (Scotland & Ireland) + 2–4P LAN & Tactical AI',
   playersLabel: '2–4 Players · LAN / Local / AI',
   description:

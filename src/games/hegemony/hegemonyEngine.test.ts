@@ -122,4 +122,72 @@ describe('Hegemony: Lead Your Class to Victory Engine', () => {
       }
     }
   );
+
+  it('generates deterministic worker IDs across identical seeds without Math.random()', () => {
+    const setupOpts = {
+      playerCount: 2 as const,
+      seats: {
+        working: { name: 'Workers', isAi: false },
+        capitalist: { name: 'Capitalists', isAi: false },
+      },
+      seed: 7777,
+    };
+    let g1 = createHegemonyGame(setupOpts);
+    let g2 = createHegemonyGame(setupOpts);
+
+    // Immigration during setup already spawns workers deterministically
+    expect(g1.unemployedWorkers.map((w) => w.id)).toEqual(g2.unemployedWorkers.map((w) => w.id));
+
+    // Spawning via Use Healthcare also generates identical deterministic IDs
+    g1.players.working.goods.health = 3;
+    g2.players.working.goods.health = 3;
+    g1 = performFreeAction(g1, 'working', { kind: 'use_healthcare' });
+    g2 = performFreeAction(g2, 'working', { kind: 'use_healthcare' });
+    expect(g1.unemployedWorkers.map((w) => w.id)).toEqual(g2.unemployedWorkers.map((w) => w.id));
+    expect(g1.unemployedWorkers[g1.unemployedWorkers.length - 1].id).toMatch(/^ww_r1_\d+$/);
+  });
+
+  it('requires proposer to spend 1 Influence to break a tied Election, else rejects the Bill', () => {
+    const makeTiedElectionState = (proposerInfluence: number): HegemonyState => {
+      const g = createHegemonyGame({
+        playerCount: 2,
+        seats: {
+          working: { name: 'Workers', isAi: false },
+          capitalist: { name: 'Capitalists', isAi: false },
+        },
+        seed: 123,
+      });
+      g.players.working.goods.influence = proposerInfluence;
+      g.players.capitalist.goods.influence = 0;
+      g.activeElection = {
+        policyId: 'fiscal',
+        fromSection: 'C',
+        targetSection: 'B',
+        proposer: 'working',
+        stances: { working: 'favor', middle: 'against', capitalist: 'against', state: 'against' },
+        // 2 working vs 2 capitalist (+ 1 neutral middle in 2P) -> 2-2 tie
+        drawnCubes: ['working', 'working', 'capitalist', 'capitalist', 'middle'],
+        influenceBids: {},
+        confirmedRoles: [],
+        immediate: true,
+      };
+      return g;
+    };
+
+    // Case 1: Proposer has 1 Influence -> spends 1 Influence to break tie and PASS bill
+    let withInf = makeTiedElectionState(1);
+    withInf = submitElectionVote(withInf, 'working', 'favor', 0);
+    withInf = submitElectionVote(withInf, 'capitalist', 'against', 0);
+    expect(withInf.activeElection).toBeNull();
+    expect(withInf.policies.fiscal).toBe('B');
+    expect(withInf.players.working.goods.influence).toBe(0);
+
+    // Case 2: Proposer has 0 Influence -> tie CANNOT be broken, bill is REJECTED
+    let withoutInf = makeTiedElectionState(0);
+    withoutInf = submitElectionVote(withoutInf, 'working', 'favor', 0);
+    withoutInf = submitElectionVote(withoutInf, 'capitalist', 'against', 0);
+    expect(withoutInf.activeElection).toBeNull();
+    expect(withoutInf.policies.fiscal).toBe('C');
+    expect(withoutInf.players.working.goods.influence).toBe(0);
+  });
 });

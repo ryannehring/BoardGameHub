@@ -440,7 +440,10 @@ function chooseDayAction(
   );
 
   for (const rc of myActive) {
-    const cmds = getCardCommands(state, ai, rc.card, curRegion);
+    const used = rc.card.usedCommandsThisRound ?? [];
+    const cmds = getCardCommands(state, ai, rc.card, curRegion).filter(
+      (c) => !used.includes(c),
+    );
     const traits = getCardTraits(state, ai, rc.card, curRegion);
 
     // Retreat if facing Deadly without Invulnerable, or losing badly
@@ -509,7 +512,10 @@ function chooseAutumnAction(
   for (const rid of REGION_IDS) {
     for (const rc of state.regionCards[rid]) {
       if (rc.ownerId !== ai.id) continue;
-      const cmds = getCardCommands(state, ai, rc.card, rid);
+      const used = rc.card.usedCommandsThisRound ?? [];
+      const cmds = getCardCommands(state, ai, rc.card, rid).filter(
+        (c) => !used.includes(c),
+      );
       if (cmds.includes('deploy_1') && rc.card.deployInfluence === 0) {
         return {
           type: 'USE_COMMAND',

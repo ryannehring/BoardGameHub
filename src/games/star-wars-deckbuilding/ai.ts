@@ -411,7 +411,14 @@ export function takeAiStep(state: StarWarsDeckState): StarWarsDeckState {
       def.effect === 'tarkin-borrow-empire' ||
       def.effect === 'at-at-recover-trooper' ||
       def.effect === 'sail-barge-recover-bh' ||
-      def.effect === 'falcon-recover-unique'
+      def.effect === 'falcon-recover-unique' ||
+      def.effect === 'if-ship-draw-1' ||
+      def.effect === 'if-opp-ship-draw-1' ||
+      def.effect === 'if-trooper-or-vehicle-draw-1' ||
+      def.effect === 'if-force-draw-1' ||
+      def.effect === 'if-force-repair-3' ||
+      def.effect === 'chewie-unique-draw' ||
+      def.effect === 'lando-draw-force-discard'
     ) {
       return activateCardAbility(state, card.uid);
     }
@@ -448,7 +455,7 @@ export function takeAiStep(state: StarWarsDeckState): StarWarsDeckState {
     }
   }
 
-  // 5. Check if AI has lethal damage on opponent's base right now!
+  // 5. Check if AI has lethal damage on opponent's base right now (accounting for zero ship spillover)
   const readyTotalAtk = getReadyTotalAttack(state);
   const oppShipHp = opp.capitalShips.reduce(
     (s, ship) => s + Math.max(0, (getCardDef(ship.defId).hp ?? 3) - ship.damage),
@@ -459,12 +466,14 @@ export function takeAiStep(state: StarWarsDeckState): StarWarsDeckState {
     : 0;
   const hothBuffer =
     opp.activeBase &&
-    getBaseDef(opp.activeBase.defId).abilityId === 'hoth-shield' &&
-    !state.turnPool.baseAttackedThisTurn
-      ? 2
+    getBaseDef(opp.activeBase.defId).abilityId === 'hoth-shield'
+      ? Math.max(0, 2 - (state.turnPool.hothShieldUsedThisTurn ?? 0))
       : 0;
   const canDestroyBaseNow =
-    opp.activeBase !== null && readyTotalAtk >= oppShipHp + oppBaseRemaining + hothBuffer;
+    opp.activeBase !== null &&
+    (opp.capitalShips.length === 0
+      ? readyTotalAtk >= oppBaseRemaining + hothBuffer
+      : readyTotalAtk >= oppShipHp + oppBaseRemaining + hothBuffer);
 
   // 6. Bounty Hunt / Sabotage in Galaxy Row (unless destroying the final winning base right now!)
   const isWinningKill =

@@ -12,7 +12,7 @@ export const toyBattleModule: GameModule = {
   shortBadge: 'TOY BATTLE',
   category: 'AREA CONTROL DUEL',
   genreGroup: 'tactical',
-  coverImage: '/assets/toy-battle/board_castle.webp',
+  coverImage: '/assets/hub/cover-toy-battle.webp',
   architectureSummary: 'Graph Supply-Line Engine + 8 Terrain Boards (32 WebP) + Tactical AI',
   playersLabel: '2 Players / vs AI',
   description:

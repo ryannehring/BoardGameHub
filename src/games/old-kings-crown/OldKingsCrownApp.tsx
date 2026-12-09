@@ -62,6 +62,7 @@ import {
   getOccupyingStrength,
   playerHasKingdom,
 } from './engine';
+import { OKC_CUTOUT_ASSETS } from './okcCutoutAssets';
 import './oldKingsCrown.css';
 import type {
   CardInstance,
@@ -1131,11 +1132,13 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   {orderIdx + 1}
                 </span>
                 <strong style={{ color: fInfo.accent }}>{p.name}</strong>
-                <span title="Influence (Victory Points)">
-                  👑 <b>{p.influence}</b>
+                <span title="Influence (Victory Points)" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <img src={OKC_CUTOUT_ASSETS.tokens.influence} alt="Influence" className="okc-token-icon" />
+                  <b>{p.influence}</b>
                 </span>
-                <span title="Lore (Site of Power Currency)">
-                  🔑 <b>{p.lore}</b>
+                <span title="Lore (Site of Power Currency)" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                  <img src={OKC_CUTOUT_ASSETS.tokens.lore} alt="Lore" className="okc-token-icon" />
+                  <b>{p.lore}</b>
                 </span>
                 <span title="Hand / Max Hand Size" style={{ opacity: 0.8 }}>
                   🃏 {p.hand.length}/{p.handSize}
@@ -1143,9 +1146,10 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 {gameState.favourHolderId === p.id && (
                   <span
                     title={`Holds Kingdom’s Favour (${gameState.favourUses} uses left)`}
-                    style={{ color: '#fde047', fontWeight: 800 }}
+                    style={{ color: '#fde047', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 3 }}
                   >
-                    ⚜️{gameState.favourUses}
+                    <img src={OKC_CUTOUT_ASSETS.tokens.kingdomsFavour} alt="Kingdom's Favour" className="okc-token-icon" />
+                    {gameState.favourUses}
                   </span>
                 )}
               </div>
@@ -1948,8 +1952,12 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                           color: '#111',
                           fontWeight: 900,
                           fontSize: '0.78rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
                         }}
                       >
+                        <img src={OKC_CUTOUT_ASSETS.tokens.clashMarker} alt="Clash" className="okc-token-icon" />
                         CLASH {roman}
                       </span>
                     )}
@@ -1987,10 +1995,14 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                             background: FACTIONS[p.faction].color,
                             fontSize: '0.73rem',
                             fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
                           }}
                           title={`${p.name} Supporters in ${reg.name}`}
                         >
-                          🛡️ {sup}
+                          <img src={OKC_CUTOUT_ASSETS.tokens.supporter} alt="Supporter" className="okc-token-icon" />
+                          {sup}
                         </span>
                       );
                     })}
@@ -2085,8 +2097,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       )!;
                       const canPeek = rc.revealed || rc.ownerId === me.id;
                       const cDef = getEffectiveCardDef(rc.card);
+                      const usedCmds = rc.card.usedCommandsThisRound ?? [];
                       const cmds = rc.revealed
-                        ? getCardCommands(gameState, owner, rc.card, reg.id)
+                        ? getCardCommands(gameState, owner, rc.card, reg.id).filter(
+                            (c) => !usedCmds.includes(c),
+                          )
                         : [];
 
                       return (
@@ -2405,9 +2420,13 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                                   fontSize: '0.68rem',
                                   color: '#fde047',
                                   fontWeight: 800,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
                                 }}
                               >
-                                ⚜️ Favour Here
+                                <img src={OKC_CUTOUT_ASSETS.tokens.kingdomsFavour} alt="Favour" className="okc-token-icon" />
+                                Favour Here
                               </span>
                             )}
                         </div>
@@ -2439,9 +2458,13 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                                   background: FACTIONS[hp.faction].color,
                                   fontSize: '0.69rem',
                                   fontWeight: 800,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
                                 }}
                               >
-                                ♟ {hp.name} Herald
+                                <img src={OKC_CUTOUT_ASSETS.tokens.herald} alt="Herald" className="okc-token-icon" />
+                                {hp.name} Herald
                               </span>
                             ))}
                           </div>
@@ -2503,9 +2526,13 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   padding: '2px 8px',
                   borderRadius: 5,
                   fontSize: '0.74rem',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
                 }}
               >
-                🛡️ Ready: <b>{viewedPlayer.supportersReady}</b> • Lost:{' '}
+                <img src={OKC_CUTOUT_ASSETS.tokens.supporter} alt="Supporters" className="okc-token-icon" />
+                Ready: <b>{viewedPlayer.supportersReady}</b> • Lost:{' '}
                 <b>{viewedPlayer.supportersLost}</b>
               </span>
               <span
@@ -2920,6 +2947,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
               (rc) =>
                 rc.ownerId === me.id &&
                 rc.revealed &&
+                !(rc.card.usedCommandsThisRound ?? []).includes('ambush') &&
                 getCardCommands(gameState, me, rc.card).includes('ambush'),
             );
 

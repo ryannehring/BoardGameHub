@@ -12,6 +12,7 @@ export const wonderlandModule: GameModule = {
   shortBadge: 'WONDERLAND',
   category: 'TEA AND BATTLE',
   genreGroup: 'tactical',
+  coverImage: '/assets/hub/cover-wonderlands-war.webp',
   architectureSummary: 'Bag-Building Area Control Engine + 2–5P LAN & Hotseat + Tactical AI',
   playersLabel: '2–5 Players · LAN / Local / AI',
   description:

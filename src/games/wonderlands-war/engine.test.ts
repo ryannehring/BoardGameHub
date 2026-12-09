@@ -252,4 +252,44 @@ describe('wonderland table', () => {
     expect(state.phase).toBe('game-over');
     expect(state.ranking).toHaveLength(5);
   });
+
+  it('breaks final VP ties by fewest Madness Shards, then most Castles before seat index', () => {
+    const base = createGame({
+      seed: 44,
+      dieQueue: [1],
+      players: [seat('Seat0', 'alice'), seat('Seat1', 'hatter'), seat('Seat2', 'queen')],
+    });
+    base.round = 3;
+
+    // Clear all units/quests so debugBattle('pool') transitions directly into endWar()
+    for (const p of base.players) {
+      p.supporters = { 'red-keep': 0, tulgey: 0, meadow: 0, pool: 0, witzend: 0 };
+      p.leaderRegion = null;
+      p.wonders = [];
+      p.quests = [];
+      p.castleValue = 2;
+    }
+
+    // All three finish with 20 total VP:
+    // Seat 0: 24 VP + 1 castle (2) - 6 shards = 20 VP  (6 shards, 1 castle) -> 3rd
+    // Seat 1: 20 VP + 1 castle (2) - 2 shards = 20 VP  (2 shards, 1 castle) -> 2nd
+    // Seat 2: 16 VP + 3 castles (6) - 2 shards = 20 VP (2 shards, 3 castles) -> 1st!
+    base.players[0].vp = 24;
+    base.players[0].castles = ['pool'];
+    base.players[0].shards = 6;
+
+    base.players[1].vp = 20;
+    base.players[1].castles = ['pool'];
+    base.players[1].shards = 2;
+
+    base.players[2].vp = 16;
+    base.players[2].castles = ['pool', 'tulgey', 'witzend'];
+    base.players[2].shards = 2;
+
+    const finished = debugBattle(base, 'pool');
+    expect(finished.phase).toBe('game-over');
+    expect(finished.ranking.map((r) => r.total)).toEqual([20, 20, 20]);
+    // Seat 2 beats Seat 1 via most Castles (3 > 1); both beat Seat 0 via fewest Shards (2 < 6)
+    expect(finished.ranking.map((r) => r.seat)).toEqual([2, 1, 0]);
+  });
 });

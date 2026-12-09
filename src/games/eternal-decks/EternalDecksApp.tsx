@@ -40,6 +40,7 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { ED_CUTOUT_ASSETS } from './edCutoutAssets';
 import {
   COLOR_HEX,
   COLOR_NAME,
@@ -2087,7 +2088,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             H:{p.hand.length} · D:{p.deck.length}
                           </span>
                         </div>
-                        {showPrivate(p.id) && p.id !== viewer && (
+                        {showPrivate(p.id) && p.id !== viewer ? (
                           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                             {p.hand.map((c) => (
                               <button
@@ -2100,7 +2101,20 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               </button>
                             ))}
                           </div>
-                        )}
+                        ) : p.id !== viewer && p.hand.length > 0 ? (
+                          <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }} aria-label={`${p.name} has ${p.hand.length} face-down cards`}>
+                            {p.hand.map((c) => (
+                              <img
+                                key={c.id}
+                                src={ED_CUTOUT_ASSETS.cardBackEternal}
+                                alt=""
+                                aria-hidden="true"
+                                draggable={false}
+                                className="ed-mini-cardback"
+                              />
+                            ))}
+                          </div>
+                        ) : null}
                         <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
                           {([0, 1] as const).map((slot) => (
                             <button
@@ -2201,10 +2215,12 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       >
                         {viewerPlayer.deck.length > 0 ? (
                           <div className="ed-pile-cardback">
-                            <img src={ED_ASSETS.tokens.star} alt="" aria-hidden="true" draggable={false} />
-                            <span style={{ fontSize: 8.5, fontWeight: 900, letterSpacing: '0.1em', color: '#f2d48a' }}>
-                              ETERNAL
-                            </span>
+                            <img
+                              src={ED_CUTOUT_ASSETS.cardBackEternal}
+                              alt=""
+                              aria-hidden="true"
+                              draggable={false}
+                            />
                           </div>
                         ) : (
                           <span className="ed-pile-empty-text">Empty</span>

@@ -21,32 +21,32 @@ import {
   ROLES,
 } from './data';
 import { getBuildingCost } from './puertoRicoEngine';
+import { PR_CUTOUT_ASSETS } from './prCutoutAssets';
 import type { BuildingDef, GoodType, PuertoRicoState, RoleDef, RoleId } from './types';
 
-/** Tactile wooden/brass Caribbean trade-good barrel icon (Special Edition style) */
+/** Tactile wooden/brass Caribbean trade-good barrel cutout sprite (128x128 WebP) */
 export const GoodBarrelIcon: React.FC<{ good: GoodType; size?: number }> = ({
   good,
   size = 16,
 }) => {
   const info = GOOD_INFO[good];
+  const dim = Math.max(14, size + 3);
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
+    <img
+      src={PR_CUTOUT_ASSETS.barrels[good]}
+      alt={info.name}
       aria-hidden="true"
-      style={{ display: 'inline-block', verticalAlign: 'middle', flexShrink: 0 }}
-    >
-      <path
-        d="M6 3 C3.5 7, 3.5 17, 6 21 L18 21 C20.5 17, 20.5 7, 18 3 Z"
-        fill={info.color}
-        stroke={info.border}
-        strokeWidth="1.6"
-      />
-      <path d="M4.6 8.2 L19.4 8.2" stroke="#1e1208" strokeWidth="1.8" opacity="0.72" />
-      <path d="M4.6 15.8 L19.4 15.8" stroke="#1e1208" strokeWidth="1.8" opacity="0.72" />
-      <ellipse cx="12" cy="3.5" rx="6" ry="1.6" fill={info.border} opacity="0.82" />
-    </svg>
+      draggable={false}
+      style={{
+        width: dim,
+        height: dim,
+        objectFit: 'contain',
+        display: 'inline-block',
+        verticalAlign: 'middle',
+        flexShrink: 0,
+        filter: 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55))',
+      }}
+    />
   );
 };
 

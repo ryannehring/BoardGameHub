@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  Castle,
   Check,
   Copy,
   Eye,
@@ -45,6 +44,7 @@ import {
   scotlandMissionById,
   tileLabel,
 } from './missions';
+import { REBIRTH_DELUXE_ASSETS } from './rebirthCutoutAssets';
 import type { ClanId, MapId, RebirthAction, RebirthState, TileKind } from './types';
 import './rebirth.css';
 
@@ -384,7 +384,10 @@ export const RebirthApp: React.FC<{
     const allReady = members.every((m) => m.ready);
 
     return (
-      <div className="rb">
+      <div
+        className="rb"
+        style={{ '--rb-tabletop-bg': `url(${REBIRTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <header className="rb-top">
           <button
             type="button"
@@ -526,7 +529,10 @@ export const RebirthApp: React.FC<{
     const duplicate = taken.size !== activeSeats.length;
 
     return (
-      <div className="rb">
+      <div
+        className="rb"
+        style={{ '--rb-tabletop-bg': `url(${REBIRTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      >
         <header className="rb-top">
           <button type="button" className="rb-back" onClick={onBackHome}>
             <ArrowLeft size={16} /> Hub
@@ -720,7 +726,10 @@ export const RebirthApp: React.FC<{
     : [];
 
   return (
-    <div className="rb">
+    <div
+      className="rb"
+      style={{ '--rb-tabletop-bg': `url(${REBIRTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+    >
       <SetupStageToast setup={setupAnim} />
 
       <header className="rb-top">
@@ -923,22 +932,22 @@ export const RebirthApp: React.FC<{
                           }
                         >
                           {castleOwner != null ? (
-                            <span
-                              className="rb-castle-crest"
-                              style={{ background: CLAN_META[game.players[castleOwner]!.clan].color }}
+                            <img
+                              src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
+                              alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
+                              className="rb-castle-piece"
                               title={`${hex.name} controlled by ${game.players[castleOwner]!.name} (+5 VP)`}
-                            >
-                              <Castle size={13} />
-                            </span>
+                            />
                           ) : null}
 
                           {cathStack && cathStack.length > 0 ? (
                             <div className="rb-cath-dots">
                               {cathStack.map((s) => (
-                                <span
+                                <img
                                   key={s}
-                                  className="rb-cath-dot"
-                                  style={{ background: CLAN_META[game.players[s]!.clan].color }}
+                                  src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
+                                  alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
+                                  className="rb-cath-piece"
                                   title={`Visited by ${game.players[s]!.name}`}
                                 />
                               ))}

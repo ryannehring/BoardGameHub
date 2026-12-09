@@ -58,6 +58,7 @@ import {
   takeAiTurn,
   tribesIn,
 } from './engine';
+import { PAX_PAMIR_CUTOUT_ASSETS } from './paxPamirCutoutAssets';
 import type {
   Action,
   ActKind,
@@ -147,10 +148,17 @@ function randomRoomCode(): string {
   return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
 }
 
+const SEAT_CYLINDER_KEYS = ['blue', 'amber', 'red', 'ivory', 'black'] as const;
+
+function seatCylinderSrc(seat: number): string {
+  const key = SEAT_CYLINDER_KEYS[seat % SEAT_CYLINDER_KEYS.length]!;
+  return PAX_PAMIR_CUTOUT_ASSETS.cylinders[key];
+}
+
 function RupeePill({ count, compact = false }: { count: number; compact?: boolean }) {
   return (
     <span className={compact ? 'pp-rupee-pill is-compact' : 'pp-rupee-pill'}>
-      <img src={PAMIR_ASSETS.rupee} alt="" className="pp-rupee-img" />
+      <img src={PAX_PAMIR_CUTOUT_ASSETS.tokens.rupeeCoin} alt="" className="pp-rupee-img" />
       <span>{count}</span>
     </span>
   );
@@ -395,7 +403,7 @@ function AfghanistanClothMap({
               ALL_BORDERS.reduce((s, b) => s + (game.roads[b]?.[c] ?? 0), 0);
             return (
               <span key={c} className="pp-legend-chip">
-                <i className="pp-block-pip" style={{ background: COALITION_HEX[c] }} />
+                <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite" />
                 <span>{COALITION_NAME[c]}</span>
                 <strong>{totalBlocks}</strong>
               </span>
@@ -475,6 +483,7 @@ function AfghanistanClothMap({
               {activeRoads.length > 0 ? (
                 activeRoads.map((c) => (
                   <span key={c} className="pp-road-block" style={{ background: COALITION_HEX[c] }}>
+                    <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite is-road" />
                     {game.roads[border]![c]}
                   </span>
                 ))
@@ -530,7 +539,7 @@ function AfghanistanClothMap({
                       style={{ borderColor: COALITION_HEX[c], color: '#fff' }}
                       title={`${n} ${COALITION_NAME[c]} arm${n === 1 ? 'y' : 'ies'}`}
                     >
-                      <i className="pp-block-pip" style={{ background: COALITION_HEX[c] }} />
+                      <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite" />
                       {n}
                     </span>
                   );
@@ -545,7 +554,7 @@ function AfghanistanClothMap({
                       style={{ borderColor: COALITION_HEX[person.loyalty] }}
                       title={`${t} ${person.name} tribe(s)`}
                     >
-                      <i className="pp-cyl-pip" style={{ background: COALITION_HEX[person.loyalty] }} />
+                      <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite" />
                       {person.name.slice(0, 6)} ×{t}
                     </span>
                   );
@@ -990,7 +999,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             <div className="pp-coalition-cards">
               {COALITIONS.map((c) => (
                 <div key={c} className="pp-coalition-pill" style={{ borderColor: COALITION_HEX[c] }}>
-                  <i className="pp-dot" style={{ background: COALITION_HEX[c] }} />
+                  <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite is-lg" />
                   <div>
                     <strong>{COALITION_NAME[c]}</strong>
                     <span>{COALITION_CREST[c]}</span>
@@ -1267,7 +1276,12 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   const battleCap = (() => {
     if (!courtCard || !actorPlayer) return 0;
-    if (battleRegion) return Math.min(courtCard.rank, game.armies[battleRegion][actorPlayer.loyalty]);
+    if (battleRegion) {
+      return Math.min(
+        courtCard.rank,
+        game.armies[battleRegion][actorPlayer.loyalty] + tribesIn(game, battleRegion, actorPlayer.id)
+      );
+    }
     if (battleOwner != null && battleIndex != null) {
       const site = game.players[battleOwner]?.court[battleIndex];
       const spies = site?.spies.filter((spy) => spy.seat === actor).length ?? 0;
@@ -1300,7 +1314,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       if (buildRegion) bordersOf(buildRegion).forEach((b) => highlightBorders.add(b));
     }
     if (courtCard.actions.includes('battle') && actorPlayer) {
-      REGIONS.filter((r) => game.armies[r][actorPlayer.loyalty] > 0).forEach((r) => highlightRegions.add(r));
+      REGIONS.filter(
+        (r) => game.armies[r][actorPlayer.loyalty] + tribesIn(game, r, actorPlayer.id) > 0
+      ).forEach((r) => highlightRegions.add(r));
     }
     if (courtCard.actions.includes('move') && actorPlayer) {
       if (moveFrom) {
@@ -1318,7 +1334,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       setBuildBorder('');
       return;
     }
-    if (courtCard.actions.includes('battle') && game.armies[region][actorPlayer.loyalty] > 0) {
+    if (
+      courtCard.actions.includes('battle') &&
+      game.armies[region][actorPlayer.loyalty] + tribesIn(game, region, actorPlayer.id) > 0
+    ) {
       setBattleRegion(region);
       setBattleOwner(null);
       setBattleIndex(null);
@@ -1367,7 +1386,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const remainingCore = Math.max(0, 2 - game.actionsTaken);
 
   return (
-    <div className="pp" data-testid="pp-root">
+    <div
+      className="pp is-playing"
+      data-testid="pp-root"
+      style={{ ['--pp-tabletop-bg' as string]: `url(${PAX_PAMIR_CUTOUT_ASSETS.tabletopBg})` }}
+    >
       <SetupStageToast setup={setupAnim} />
 
       <header className="pp-top is-playing">
@@ -1379,6 +1402,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
               data-testid="pp-favored"
               style={{ borderColor: SUIT_HEX[game.favored], background: `${SUIT_HEX[game.favored]}24` }}
             >
+              <img
+                src={PAX_PAMIR_CUTOUT_ASSETS.tokens.favoredSuitMarker}
+                alt=""
+                className="pp-favored-marker-img"
+              />
               <span>{SUIT_SYMBOL[game.favored]}</span>
               <strong>{SUIT_NAME[game.favored]}</strong> favored
             </span>
@@ -1407,14 +1435,21 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             const claimed = inLanGame && myLanSeat === seat;
             return (
               <div key={person.id} className={isActive ? 'pp-score is-turn' : 'pp-score'}>
-                <i className="pp-dot" style={{ background: COALITION_HEX[person.loyalty] }} />
+                <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite is-md" />
                 <div className="pp-score-text">
                   <span className="pp-score-name">
                     {person.name}
                     {person.ai ? ' (AI)' : ''}
                     {claimed ? ' · You' : ''}
                   </span>
-                  <span className="pp-score-sub">{COALITION_NAME[person.loyalty]}</span>
+                  <span className="pp-score-sub">
+                    <img
+                      src={PAX_PAMIR_CUTOUT_ASSETS.blocks[person.loyalty]}
+                      alt=""
+                      className="pp-block-sprite is-xs"
+                    />
+                    {COALITION_NAME[person.loyalty]}
+                  </span>
                 </div>
                 <strong className="pp-vp-badge">{person.vp} VP</strong>
                 <RupeePill count={person.rupees} compact />
@@ -1535,7 +1570,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 return (
                   <div key={col} className="pp-column">
                     <span className="pp-price">
-                      <img src={PAMIR_ASSETS.rupee} alt="" className="pp-price-coin" />
+                      <img src={PAX_PAMIR_CUTOUT_ASSETS.tokens.rupeeCoin} alt="" className="pp-price-coin" />
                       {cost} {cost === 1 ? 'rupee' : 'rupees'}
                     </span>
                     {([0, 1] as const).map((row) => {
@@ -1746,7 +1781,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
                 {courtCard.actions.includes('battle') && actorPlayer ? (
                   <>
-                    {REGIONS.filter((region) => game.armies[region][actorPlayer.loyalty] > 0).map((region) => (
+                    {REGIONS.filter(
+                      (region) =>
+                        game.armies[region][actorPlayer.loyalty] + tribesIn(game, region, actorPlayer.id) > 0
+                    ).map((region) => (
                       <button
                         key={region}
                         type="button"
@@ -1979,7 +2017,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 >
                   <div className="pp-hand-head">
                     <div className="pp-hand-title-group">
-                      <i className="pp-dot" style={{ background: COALITION_HEX[viewPerson.loyalty] }} />
+                      <img src={seatCylinderSrc(viewPerson.id)} alt="" className="pp-cylinder-sprite is-md" />
                       <span className="pp-section-label">{viewPerson.name}’s Hand</span>
                       <span
                         className={`pp-hand-limit-pill${overLimit ? ' is-over' : ''}`}
@@ -2109,9 +2147,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 >
                   <div className="pp-court-header">
                     <div className="pp-court-identity">
-                      <i className="pp-dot" style={{ background: COALITION_HEX[person.loyalty] }} />
+                      <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite is-md" />
                       <strong>{person.name}</strong>
                       <span className="pp-loyalty-tag" style={{ borderColor: COALITION_HEX[person.loyalty] }}>
+                        <img
+                          src={PAX_PAMIR_CUTOUT_ASSETS.blocks[person.loyalty]}
+                          alt=""
+                          className="pp-block-sprite is-xs"
+                        />
                         {COALITION_NAME[person.loyalty]}
                       </span>
                       <RupeePill count={person.rupees} compact />
@@ -2119,7 +2162,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     <div className="pp-court-stats">
                       <span>Court <strong>{person.court.length}/{courtLimit(person)}</strong></span>
                       <span>Hand <strong>{person.hand.length}/{handLimit(person)}</strong></span>
-                      <span>Cylinders <strong>{person.supply}/10</strong></span>
+                      <span className="pp-stat-with-sprite">
+                        <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite" />
+                        Cylinders <strong>{person.supply}/10</strong>
+                      </span>
                       <span>Gifts <strong>{person.gifts}/3</strong></span>
                       <span className="pp-suit-stars" title="Political / Intelligence / Military stars">
                         <em style={{ color: SUIT_HEX.political }}>♛{stars(person, 'political')}</em>

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Crown, Flame, Shield, Sparkles, Swords, X, ZoomIn } from 'lucide-react';
+import { BookOpen, Shield, Sparkles, Swords, X, ZoomIn } from 'lucide-react';
 import {
   ALLY_CARD_ART,
+  CASTLE_TOWER_ART,
   FACTION_BOARD_ART,
   FACTION_CARD_ART,
-  POISON_CHIP_ART,
+  MADNESS_SHARD_ART,
+  POISON_CUP_ART,
   QUEST_BACK_ART,
   REFERENCE_SHEETS,
   TEA_BACK_ART,
@@ -188,9 +190,16 @@ function shortRewardPill(reward: Reward): { icon: React.ReactNode; text: string;
     case 'supporters':
       return { icon: <Swords size={11} />, text: `+${reward.n} Sup` };
     case 'shards':
-      return { icon: <Flame size={11} />, text: 'Shard', tone: 'warn' };
+      return {
+        icon: <img src={MADNESS_SHARD_ART} alt="" className="ww-mini-tok" />,
+        text: 'Shard',
+        tone: 'warn',
+      };
     case 'castle':
-      return { icon: <Crown size={11} />, text: 'Castle' };
+      return {
+        icon: <img src={CASTLE_TOWER_ART} alt="" className="ww-mini-tok" />,
+        text: 'Castle',
+      };
     case 'leader':
       return { icon: <Shield size={11} />, text: 'Ldr +1' };
     case 'unlock':
@@ -314,7 +323,7 @@ export const TeaPlateCard: React.FC<{
         ) : null}
       </div>
       {poison ? (
-        <img src={POISON_CHIP_ART} alt="Poisoned" className="ww-plate-poison-chip" title="Poisoned cup!" />
+        <img src={POISON_CUP_ART} alt="Poisoned" className="ww-plate-poison-chip" title="Poisoned cup!" />
       ) : null}
     </div>
   );

@@ -7,6 +7,7 @@ import {
   findPayment,
   runRivalTurn,
   scorePlayer,
+  scoreRival,
   travelCovers,
 } from './engine/arnakEngine';
 import { chooseAiAction } from './engine/ai';
@@ -165,6 +166,61 @@ describe('main actions', () => {
     expect(sc.idols).toBe(3 * 3 + 2 + 3 + 4);
     expect(sc.guardians).toBe(5);
     expect(sc.fear).toBe(-2);
+  });
+
+  it('breaks Solo Rival VP ties by Lost Temple arrival order (Rival wins if neither reached it)', () => {
+    const setupSoloTie = (humanOrder: number | null, rivalOrder: number | null) => {
+      const s = game(1, 31);
+      s.round = 5;
+      s.rivalTurn = false;
+      s.rival!.stack = [];
+      s.players[0].hand = [];
+      s.players[0].deck = [];
+      s.players[0].play = [];
+      s.players[0].idolSlots = [true, true, true, true]; // 0 empty-slot VP
+      s.players[0].idols = 0;
+      s.players[0].guardians = [];
+      s.players[0].templeTiles = [];
+      s.players[0].fearTiles = 0;
+      s.players[0].book = 'start';
+      s.players[0].glass = humanOrder !== null ? 'temple' : 'start';
+      s.players[0].templeOrder = humanOrder;
+
+      s.rival!.cards = [];
+      s.rival!.guardians = [];
+      s.rival!.idolsUnique = [];
+      s.rival!.idolsDupes = 0;
+      s.rival!.templeTiles = [];
+      s.rival!.glass = rivalOrder !== null ? 'temple' : 'start';
+      s.rival!.templeOrder = rivalOrder;
+
+      // Equalize total VP using templeTiles so total scores match cleanly
+      const hBase = scorePlayer(s.players[0]).total;
+      const rBase = scoreRival(s)!.total;
+      if (hBase < rBase) s.players[0].templeTiles.push(rBase - hBase);
+      else if (rBase < hBase) s.rival!.templeTiles.push(hBase - rBase);
+      expect(scorePlayer(s.players[0]).total).toBe(scoreRival(s)!.total);
+
+      return act(s, { t: 'pass' });
+    };
+
+    // Case 1: Neither reached Lost Temple -> Rival wins tie
+    const neither = setupSoloTie(null, null);
+    expect(neither.gameOver).toBe(true);
+    expect(neither.finalScores![0].total).toBe(neither.rivalScore!.total);
+    expect(neither.winners).toEqual([]);
+
+    // Case 2: Human reached Lost Temple earlier (order 0 vs 1) -> Human wins tie
+    const humanFirst = setupSoloTie(0, 1);
+    expect(humanFirst.gameOver).toBe(true);
+    expect(humanFirst.finalScores![0].total).toBe(humanFirst.rivalScore!.total);
+    expect(humanFirst.winners).toEqual([0]);
+
+    // Case 3: Rival reached Lost Temple earlier (order 0 vs 1) -> Rival wins tie
+    const rivalFirst = setupSoloTie(1, 0);
+    expect(rivalFirst.gameOver).toBe(true);
+    expect(rivalFirst.finalScores![0].total).toBe(rivalFirst.rivalScore!.total);
+    expect(rivalFirst.winners).toEqual([]);
   });
 });
 

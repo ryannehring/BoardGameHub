@@ -14,7 +14,7 @@ export const lostRuinsOfArnakModule: GameModule = {
   shortBadge: 'ARNAK',
   category: 'DECK-BUILDING EXPEDITION',
   genreGroup: 'euro',
-  coverImage: '/assets/arnak/board.webp',
+  coverImage: '/assets/hub/cover-lost-ruins-of-arnak.webp',
   architectureSummary: 'Modular Board + 212 Local WebP Cards/Tiles + Solo Rival & AI',
   playersLabel: '1–4 Players / Solo Rival / AI',
   description:

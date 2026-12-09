@@ -1,16 +1,18 @@
+import { useId } from 'react';
 import type React from 'react';
 import { isSacredSite } from '../engine/coreOps';
 import type { GameState, LandState } from '../engine/types';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import type { MapTone } from './mapChanges';
 import type { PaintedLand } from './islandCartography';
 
-// Orthographic renders of the Workshop's local 3D pieces, including its wooden Dahan texture.
+// Sculpted 3D cutouts for Invaders, Dahan, Blight, and Presence.
 const molds = {
-  explorer: { image: new URL('./mapPieces/explorer.webp', import.meta.url).href, width: 16, height: 25 },
-  town: { image: new URL('./mapPieces/town.webp', import.meta.url).href, width: 24, height: 20 },
-  city: { image: new URL('./mapPieces/city.webp', import.meta.url).href, width: 23, height: 29 },
-  dahan: { image: new URL('./mapPieces/dahan.webp', import.meta.url).href, width: 17, height: 15 },
-  blight: { image: new URL('./mapPieces/blight.webp', import.meta.url).href, width: 19, height: 13 },
+  explorer: { image: SPIRIT_ISLAND_DELUXE_ASSETS.tokens.explorer, width: 23, height: 23 },
+  town: { image: SPIRIT_ISLAND_DELUXE_ASSETS.tokens.town, width: 25, height: 25 },
+  city: { image: SPIRIT_ISLAND_DELUXE_ASSETS.tokens.city, width: 29, height: 29 },
+  dahan: { image: SPIRIT_ISLAND_DELUXE_ASSETS.tokens.dahan, width: 20, height: 20 },
+  blight: { image: SPIRIT_ISLAND_DELUXE_ASSETS.tokens.blight, width: 21, height: 21 },
 };
 export type PieceKind = keyof typeof molds | 'presence';
 export interface MapPiece {
@@ -35,33 +37,58 @@ export interface PieceLayout {
 
 export function PieceFigure({ piece }: { piece: MapPiece }) {
   const { kind, count, sacred } = piece;
+  const rawFilterId = useId();
   if (kind === 'presence') {
+    const tint = piece.color ?? '#54b7c2';
+    const filterId = 'si-pres-' + rawFilterId.replace(/[^a-zA-Z0-9_-]/g, '');
     return <g>
-      <ellipse cx="1.2" cy=".9" rx="9.2" ry="3.1" fill="#142321" opacity=".36" />
-      {sacred && <ellipse cx="0" cy="-2.8" rx="10.4" ry="4.6" fill="none" stroke="#ffe298" strokeWidth="1.4" />}
-      <g fill={piece.color ?? '#54b7c2'} stroke="#283132" strokeWidth=".9">
-        <path d="M-8.5,-4.8 a8.5,4.1 0 0 1 17,0 v2.6 a8.5,4.1 0 0 1 -17,0 Z" />
-        <ellipse cx="0" cy="-4.8" rx="8.5" ry="4.1" />
-      </g>
-      {sacred && <g fill={piece.color ?? '#54b7c2'} stroke="#283132" strokeWidth=".85">
-        <path d="M-8.1,-8.2 a8.1,3.75 0 0 1 16.2,0 v2.5 a8.1,3.75 0 0 1 -16.2,0 Z" />
-        <ellipse cx="0" cy="-8.2" rx="8.1" ry="3.75" />
-      </g>}
-      <g transform={'translate(0,' + (sacred ? -8.3 : -4.9) + ')'} fill="none" stroke="#fff9df" opacity=".88">
-        <path d="M-6,-.6 Q-3.9,-3.1 .3,-2.6" strokeWidth=".8" strokeLinecap="round" />
-        <path d={sacred ? 'M-3.6,0 Q0,-3.3 3.6,0 Q0,3.3 -3.6,0 Z M0,-1.4 V1.4' : 'M-2.8,.35 Q-.5,-1.9 1.9,-.7 Q2.6,.6 .9,1.1 Q-.4,1.2 -.5,.4'} strokeWidth=".75" />
-      </g>
-      {(count > 1 || sacred) && <text className="si-piece-count" x="7.4" y=".8">{count}</text>}
+      <defs>
+        <filter id={filterId} colorInterpolationFilters="sRGB">
+          <feColorMatrix
+            type="matrix"
+            values="0.45 0.45 0.45 0 0.14  0.45 0.45 0.45 0 0.14  0.45 0.45 0.45 0 0.14  0 0 0 1 0"
+            result="mono"
+          />
+          <feFlood floodColor={tint} floodOpacity="0.92" result="tintFill" />
+          <feComposite in="tintFill" in2="SourceAlpha" operator="in" result="coloredMask" />
+          <feBlend in="coloredMask" in2="mono" mode="multiply" result="tintedDisc" />
+          <feComposite in="tintedDisc" in2="SourceAlpha" operator="in" />
+        </filter>
+      </defs>
+      <ellipse cx="1.2" cy=".9" rx="9.4" ry="3.3" fill="#142321" opacity=".4" />
+      {sacred && <ellipse cx="0" cy="-2.8" rx="11.2" ry="5.1" fill="none" stroke="#ffe298" strokeWidth="1.5" />}
+      <ellipse cx="0" cy="-4.2" rx="9.3" ry="4.7" fill={tint} opacity=".45" />
+      <image
+        href={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence}
+        x="-10.5"
+        y="-14.5"
+        width="21"
+        height="16.5"
+        preserveAspectRatio="xMidYMid meet"
+        style={{ filter: `url(#${filterId}) drop-shadow(.45px .75px .55px #18231e99)` }}
+      />
+      {sacred && (
+        <image
+          href={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence}
+          x="-10"
+          y="-18.8"
+          width="20"
+          height="15.8"
+          preserveAspectRatio="xMidYMid meet"
+          style={{ filter: `url(#${filterId}) drop-shadow(.45px .75px .55px #18231e99)` }}
+        />
+      )}
+      {(count > 1 || sacred) && <text className="si-piece-count" x="7.8" y=".8">{count}</text>}
     </g>;
   }
   const { image, width, height } = molds[kind];
   const doubled = count > 1;
   return <g>
-    <ellipse className="si-mini-shadow" cx={doubled ? 1.8 : .8} cy="-.2" rx={width * (doubled ? .54 : .41)} ry={width * .12}
-      fill="#1e2c29" opacity=".32" />
-    {piece.protected && <ellipse cy="-.6" rx={width * .62} ry={width * .2} fill="none" stroke="#eed7ff" strokeWidth="1.5" />}
-    {doubled && <image className="si-miniature" href={image} x={-width / 2 + 5} y={-height - 2.5} width={width} height={height} />}
-    <image className="si-miniature" href={image} x={-width / 2 - (doubled ? 3.2 : 0)} y={-height} width={width} height={height} />
+    <ellipse className="si-mini-shadow" cx={doubled ? 1.8 : .8} cy="-.4" rx={width * (doubled ? .5 : .38)} ry={width * .12}
+      fill="#1e2c29" opacity=".34" />
+    {piece.protected && <ellipse cy="-.6" rx={width * .56} ry={width * .19} fill="none" stroke="#eed7ff" strokeWidth="1.5" />}
+    {doubled && <image className="si-miniature" href={image} x={-width / 2 + 5} y={-height - 2.5} width={width} height={height} preserveAspectRatio="xMidYMid meet" />}
+    <image className="si-miniature" href={image} x={-width / 2 - (doubled ? 3.2 : 0)} y={-height} width={width} height={height} preserveAspectRatio="xMidYMid meet" />
     {piece.wounded && <path d={'M' + (-width * .38) + ',-2 l3.4,-5 m-.4,6 l3.2,-4.4'}
       fill="none" stroke="#8c3032" strokeWidth="1.7" strokeLinecap="round" />}
     {doubled && <text className="si-piece-count" x={width / 2 + 1} y=".9">{count}</text>}

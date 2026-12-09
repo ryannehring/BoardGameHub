@@ -58,8 +58,11 @@ import {
 import {
   getTroopBackUrl,
   getTroopImageUrl,
+  HQ_STAR_BLUE_URL,
+  HQ_STAR_RED_URL,
   MEDAL_IMAGE_URL,
   TABLE_BG_URL,
+  TILE_RACK_WOOD_URL,
   TERRAIN_BOARD_URLS,
 } from './assets';
 import { TERRAIN_LIST, TERRAINS, TROOP_DEFS } from './data';
@@ -1465,6 +1468,17 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                     threatened ? ' — HQ THREATENED!' : ''
                   }`}
                 >
+                  <img
+                    src={isBlue ? HQ_STAR_BLUE_URL : HQ_STAR_RED_URL}
+                    alt=""
+                    aria-hidden="true"
+                    style={{
+                      width: 18,
+                      height: 18,
+                      objectFit: 'contain',
+                      flexShrink: 0,
+                    }}
+                  />
                   <span className="tb-score-name">{p.name}</span>
                   <div className="tb-score-coins">
                     {Array.from({ length: state.medalGoal }, (_, ci) => (
@@ -1814,6 +1828,17 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
             {/* CENTER: SHARED FANNED TROOP RACK (CardHandFan) */}
             <div className="tb-rack-center">
               <div className="tb-rack-label-row">
+                <img
+                  src={TILE_RACK_WOOD_URL}
+                  alt=""
+                  aria-hidden="true"
+                  style={{
+                    width: 24,
+                    height: 16,
+                    objectFit: 'contain',
+                    flexShrink: 0,
+                  }}
+                />
                 <span className="tb-rack-owner">
                   {dockPlayer.name} · RACK {dockPlayer.rack.length}/{MAX_RACK_SIZE}
                 </span>

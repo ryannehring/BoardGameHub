@@ -238,6 +238,7 @@ export interface RoundSummaryLine {
 export interface HegemonyState {
   seed: number;
   rngState: number;
+  nextWorkerSeq?: number;
   playerCount: 2 | 3 | 4;
   round: number; // 1..5
   phase: RoundPhase;

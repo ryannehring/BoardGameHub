@@ -4,11 +4,13 @@
   isolation: isolate;
   container-type: size;
   overflow: hidden;
-  background-color: #18667a;
-  background-image: url('./mapTerrain/sea-surface.webp'),
-    radial-gradient(ellipse at 41% 45%, #45abb1 0%, #258790 35%, #1a6779 63%, #104153 100%);
-  background-blend-mode: soft-light, normal;
-  background-size: 460px 316px, cover;
+  background-color: #0e242b;
+  background-image:
+    radial-gradient(ellipse at 50% 48%, rgba(44, 148, 160, 0.34) 0%, rgba(19, 76, 89, 0.16) 52%, rgba(7, 20, 24, 0.28) 100%),
+    url('/assets/spirit-island/bg-tabletop.webp');
+  background-size: cover, cover;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
   font-family: 'Barlow', 'Segoe UI', sans-serif;
 }
 .si-island-table.si-plain-terrain {

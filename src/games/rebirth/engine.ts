@@ -1,4 +1,4 @@
-import { createSeededRng, shuffleArray } from '../../hub/random';
+import { createSeededRng, generateCryptoSeed, resolveGameSeed, shuffleArray } from '../../hub/random';
 import { CLANS } from './assets';
 import { mapById } from './maps';
 import {
@@ -67,7 +67,7 @@ export const TOWER_BONUS_META: Record<TowerBonusId, { name: string; detail: stri
 export function createGame(options: CreateRebirthOptions): RebirthState {
   const mapId = options.mapId ?? 'scotland';
   const map = mapById(mapId);
-  const seed = options.seed ?? Math.floor(Math.random() * 999999) + 1;
+  const seed = options.seed != null ? resolveGameSeed(options.seed) : generateCryptoSeed();
   const n = options.players.length;
 
   const state: RebirthState = {
@@ -681,15 +681,17 @@ export function computeFinalScores(state: RebirthState): {
     if (tb1Owner != null && tied.includes(tb1Owner)) {
       winners = [tb1Owner];
     } else {
-      // Official Tiebreaker #2: Stirling Castle (Scotland) / most adjacent to Hill of Tara (Ireland) — even if not tied!
+      // Official Tiebreaker #2: Stirling Castle (Scotland) / most adjacent to Hill of Tara (Ireland) — strictly among tied leaders!
       const tb2Hex = map.hexes.find((h) => h.tiebreaker === 2);
       if (tb2Hex) {
         if (state.mapId === 'scotland') {
           const tb2Owner = state.castleOwners[tb2Hex.id];
-          if (tb2Owner != null) winners = [tb2Owner];
+          if (tb2Owner != null && tied.includes(tb2Owner)) winners = [tb2Owner];
         } else {
           const adjCounts = state.players.map((_, s) =>
-            (map.neighbors[tb2Hex.id] ?? []).filter((n) => state.board[n]?.owner === s).length
+            tied.includes(s)
+              ? (map.neighbors[tb2Hex.id] ?? []).filter((n) => state.board[n]?.owner === s).length
+              : -1
           );
           const maxAdj = Math.max(...adjCounts);
           if (maxAdj > 0) {

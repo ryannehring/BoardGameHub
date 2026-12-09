@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCityBuilding,
   canBuildBuilding,
+  canPassOptionalWharf,
   computeScores,
   confirmMayorPlacement,
   createPuertoRicoGame,
@@ -298,5 +299,72 @@ describe('Puerto Rico Official Engine (Workshop 421072314 Rules)', () => {
     expect(sim.phase).toBe('game_over');
     expect(sim.finalScores).not.toBeNull();
     expect(sim.winnerIndices.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('allows passing optional Private Wharf ONLY when 0 public Cargo Ship options exist', () => {
+    const rng = makeRng(303);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+
+    // Give P1 an active Wharf and 3 Coffee; give P2 & P3 0 goods
+    st.players[0].buildings = [{ uid: 'b_wharf', buildingId: 'wharf', colonists: 1 }];
+    st.players[0].goods = { corn: 0, indigo: 0, sugar: 0, tobacco: 0, coffee: 3 };
+
+    // Case 1: An empty public Cargo Ship is available -> shipping on public Cargo Ship is MANDATORY!
+    st = selectRole(st, 0, 'captain', rng);
+    expect(st.phase).toBe('captain');
+    expect(canPassOptionalWharf(st, 0)).toBe(false);
+    const rejectedPass = shipGoodsInCaptain(st, 0, null, 'pass_wharf', rng);
+    expect(rejectedPass).toBe(st); // Rejected because public Cargo Ship is available!
+
+    // Case 2: All 3 public Cargo Ships carry Corn/Indigo/Sugar -> ONLY Wharf options exist -> 'pass_wharf' is LEGAL!
+    st.cargoShips[0].good = 'corn';
+    st.cargoShips[0].count = 1;
+    st.cargoShips[1].good = 'indigo';
+    st.cargoShips[1].count = 1;
+    st.cargoShips[2].good = 'sugar';
+    st.cargoShips[2].count = 1;
+
+    expect(canPassOptionalWharf(st, 0)).toBe(true);
+    const passed = shipGoodsInCaptain(st, 0, null, 'pass_wharf', rng);
+    expect(passed).not.toBe(st);
+    // P1 kept their 3 Coffee (did NOT ship via Wharf) and enters Storage subphase cleanly
+    expect(passed.players[0].goods.coffee).toBe(3);
+    expect(passed.captainMeta?.inStorageSubphase).toBe(true);
+    expect(passed.captainMeta?.wharfUsedBy).not.toContain(0);
+  });
+
+  it('prompts human Choosers for 1-option Craftsman privilege instead of silently auto-resolving', () => {
+    const rng = makeRng(404);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'Human P1', isAi: false }, { name: 'P2', isAi: false }, { name: 'P3', isAi: false }] },
+      rng
+    );
+
+    // P1 produces ONLY 1 good type (Corn)
+    st.players[0].island = [{ uid: 'c1', kind: 'corn', colonists: 1 }];
+    st.players[0].buildings = [];
+
+    st = selectRole(st, 0, 'craftsman', rng);
+    expect(st.phase).toBe('craftsman');
+    expect(st.craftsmanMeta?.awaitingChooserBonus).toBe(true);
+    expect(st.players[0].goods.corn).toBe(1); // Bonus NOT silently granted yet
+
+    st = pickCraftsmanBonusGood(st, 0, 'corn', rng);
+    expect(st.players[0].goods.corn).toBe(2);
+    expect(st.phase).toBe('select_role');
+
+    // Verify AI Chooser with 1 eligible good still auto-resolves cleanly
+    let aiSt = createPuertoRicoGame(
+      { players: [{ name: 'AI P1', isAi: true }, { name: 'AI P2', isAi: true }, { name: 'AI P3', isAi: true }] },
+      rng
+    );
+    aiSt.players[0].island = [{ uid: 'c1', kind: 'corn', colonists: 1 }];
+    aiSt.players[0].buildings = [];
+    aiSt = selectRole(aiSt, 0, 'craftsman', rng);
+    expect(aiSt.phase).toBe('select_role');
+    expect(aiSt.players[0].goods.corn).toBe(2);
   });
 });

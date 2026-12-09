@@ -1496,9 +1496,13 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
         // Maman Brijit's You Are Mine deflects blocked attacks onto Opponent's Partner!
         if (cards[defSide].id === 'brijit_you_are_mine') {
           const oppSide = atk.attackerSide;
-          dmgTarget[oppSide][partIdx[oppSide]] += atk.power;
-          const msg = `You Are Mine deflected ${atk.power} Attack damage onto ${FIGHTERS[partnerF[oppSide].fighterId].name}!`;
-          notes.push(msg);
+          const deflectTargetIdx = partIdx[oppSide];
+          const partnerFighter = next.players[oppSide].fighters[deflectTargetIdx];
+          const deflectedShieldedByGolem =
+            hadGolemAtStart[oppSide][deflectTargetIdx] &&
+            partnerFighter.hasGolemToken &&
+            partnerFighter.fighterId !== 'the-golem';
+
           pushStep({
             kind: 'block',
             actorSide: defSide,
@@ -1509,17 +1513,39 @@ export function resolveNextClash(state: TagTeamState): TagTeamState {
             value: atk.power,
             label: `${FIGHTERS[activeF[defSide].fighterId].name} blocked ${FIGHTERS[atk.attackerFighter.fighterId].name}’s Attack with You Are Mine!`,
           });
-          pushStep({
-            kind: 'attack',
-            actorSide: defSide,
-            targetSide: oppSide,
-            actorFighterId: activeF[defSide].fighterId,
-            targetFighterId: partnerF[oppSide].fighterId,
-            badge: `-${atk.power} DEFLECT`,
-            value: atk.power,
-            hpChange: { side: oppSide, fighterIdx: partIdx[oppSide], delta: -atk.power },
-            label: msg,
-          });
+
+          if (deflectedShieldedByGolem) {
+            const golemIdx = getFighterIdx(next.players[oppSide], 'the-golem');
+            partnerFighter.hasGolemToken = false;
+            next.players[oppSide].fighters[golemIdx].hasGolemToken = true;
+            const msg = `You Are Mine deflected ${atk.power} Attack damage onto ${FIGHTERS[partnerFighter.fighterId].name}, but The Golem Token absorbed it and returned to The Golem!`;
+            notes.push(msg);
+            pushStep({
+              kind: 'block',
+              actorSide: defSide,
+              targetSide: oppSide,
+              actorFighterId: activeF[defSide].fighterId,
+              targetFighterId: partnerFighter.fighterId,
+              badge: '🛡️ GOLEM SHIELD!',
+              value: atk.power,
+              label: msg,
+            });
+          } else {
+            dmgTarget[oppSide][deflectTargetIdx] += atk.power;
+            const msg = `You Are Mine deflected ${atk.power} Attack damage onto ${FIGHTERS[partnerFighter.fighterId].name}!`;
+            notes.push(msg);
+            pushStep({
+              kind: 'attack',
+              actorSide: defSide,
+              targetSide: oppSide,
+              actorFighterId: activeF[defSide].fighterId,
+              targetFighterId: partnerFighter.fighterId,
+              badge: `-${atk.power} DEFLECT`,
+              value: atk.power,
+              hpChange: { side: oppSide, fighterIdx: deflectTargetIdx, delta: -atk.power },
+              label: msg,
+            });
+          }
         } else {
           const msg = `${FIGHTERS[activeF[defSide].fighterId].name} BLOCKED ${FIGHTERS[atk.attackerFighter.fighterId].name}’s ${atk.power}-dmg Attack!`;
           notes.push(msg);

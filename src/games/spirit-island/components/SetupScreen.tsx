@@ -17,6 +17,7 @@ import {
 import { resolveGameSeed } from '../../../hub/random';
 import { SeedInputRow } from '../../../hub/SeedControls';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
+import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
 import { WorkshopButton } from './WorkshopButton';
 import { SpiritPortrait } from './SpiritPortrait';
@@ -129,7 +130,10 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   };
 
   return (
-    <div className="setup-screen si-preparation">
+    <div
+      className="setup-screen si-preparation"
+      style={{ '--si-tabletop-bg': `url(${SPIRIT_ISLAND_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+    >
       <div className="setup-container">
         <div style={{ marginBottom: 10 }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>

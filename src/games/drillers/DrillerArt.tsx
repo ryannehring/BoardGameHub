@@ -11,7 +11,7 @@ import {
   Zap,
   ZoomIn,
 } from 'lucide-react';
-import { DRILLERS_ASSETS } from './assets';
+import { DRILLERS_ASSETS, getDrillerCardArtUrl } from './assets';
 import { CGE_RULES, getDrillerCardDef, MECH_BY_ID, MINERAL_INFO } from './data';
 import type {
   DrillerCardDef,
@@ -125,8 +125,21 @@ export const CardBackImg: React.FC<{
   />
 );
 
-/** Bespoke illustrated card artwork window for every card archetype */
+/** Painted CGE-style illustrated card artwork window for every card */
 export const CardArtworkSvg: React.FC<{ def: DrillerCardDef }> = ({ def }) => {
+  const artUrl = getDrillerCardArtUrl(def.id);
+  if (artUrl) {
+    return (
+      <img
+        src={artUrl}
+        alt={def.name}
+        className="dr-card-art-svg dr-card-art-img"
+        draggable={false}
+        loading="lazy"
+      />
+    );
+  }
+
   const id = def.id;
 
   // Determine thematic palette & illustration

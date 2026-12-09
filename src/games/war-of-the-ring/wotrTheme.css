@@ -76,14 +76,21 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 375px;
+  grid-template-columns: minmax(0, 1fr) clamp(285px, 26vw, 375px);
   gap: 0;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 920px) {
   .wotr-main {
     grid-template-columns: 1fr;
     overflow-y: auto;
+  }
+  .wotr-left-col {
+    flex: 0 0 auto;
+    border-right: none;
+  }
+  .wotr-map-viewport {
+    min-height: 440px;
   }
 }
 

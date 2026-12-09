@@ -609,7 +609,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(310px, 26vw, 375px);
+  grid-template-columns: minmax(0, 1fr) clamp(265px, 24vw, 375px);
   flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
@@ -1553,9 +1553,9 @@
   overflow: visible;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: clamp(320px, 30vw, 420px) minmax(0, 1fr);
-  gap: 14px;
-  padding: 9px 14px;
+  grid-template-columns: clamp(285px, 28vw, 420px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 12px;
   border-top: 2px solid #b58d4d;
   background:
     repeating-linear-gradient(179deg, transparent 0 18px, rgba(73, 55, 38, 0.22) 19px, transparent 21px 38px),
@@ -2788,7 +2788,7 @@
 }
 
 /* === RESPONSIVE === */
-@media (max-width: 1120px) {
+@media (max-width: 920px) {
   .app-shell.dr-table-shell {
     height: auto;
     min-height: 100dvh;
@@ -2796,7 +2796,12 @@
   }
   .dr-main-stage {
     grid-template-columns: 1fr;
+    flex: 0 0 auto;
+    min-height: 480px;
     overflow: visible;
+  }
+  .dr-mine-viewport {
+    min-height: 360px;
   }
   .dr-right-rail {
     max-height: 280px;

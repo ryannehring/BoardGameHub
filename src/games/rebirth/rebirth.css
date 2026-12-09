@@ -514,8 +514,8 @@
 /* ===== Active Tabletop Layout ===== */
 .rb-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 365px;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 28vw, 365px);
+  gap: 16px;
   align-items: start;
 }
 
@@ -1177,7 +1177,7 @@
 }
 
 /* ===== Responsive ===== */
-@media (max-width: 1060px) {
+@media (max-width: 860px) {
   .rb-layout,
   .rb-setup-grid,
   .rb-lobby-grid {

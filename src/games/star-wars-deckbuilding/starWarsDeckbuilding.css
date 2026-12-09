@@ -5,6 +5,8 @@
     radial-gradient(circle at 18% 12%, rgba(220, 38, 38, 0.14) 0%, transparent 42%),
     radial-gradient(circle at 82% 16%, rgba(56, 189, 248, 0.14) 0%, transparent 44%),
     radial-gradient(circle at 50% 80%, rgba(232, 193, 112, 0.08) 0%, transparent 50%),
+    linear-gradient(180deg, rgba(7, 13, 23, 0.68) 0%, rgba(5, 10, 18, 0.88) 100%),
+    url('/assets/star-wars-deckbuilding/bg-tabletop.webp') center / cover fixed no-repeat,
     #070d17;
 }
 
@@ -669,8 +671,8 @@
 /* === GALAXY ROW GRID === */
 .sw-galaxy-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(145px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(7, minmax(108px, 1fr));
+  gap: 6px;
   overflow-x: auto;
   padding-bottom: 3px;
 }
@@ -3846,8 +3848,8 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   filter: grayscale(0.45);
 }
 
-/* --- Single-Screen Desktop Tabletop (Zero Scroll on 1280x800 & 1440x900+) --- */
-@media (min-width: 1024px) and (min-height: 700px) {
+/* --- Single-Screen Desktop Tabletop (Zero Scroll on 1024x768, 1280x800 & 1440x900+) --- */
+@media (min-width: 960px) and (min-height: 700px) {
   .sw-table-shell {
     height: 100dvh;
     max-height: 100dvh;
@@ -3885,13 +3887,13 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   }
 
   .sw-zone-opponent .sw-zone-row {
-    grid-template-columns: 270px 1fr auto;
+    grid-template-columns: clamp(220px, 22vw, 270px) 1fr auto;
     gap: 8px;
     align-items: center;
   }
 
   .sw-zone-self .sw-zone-row {
-    grid-template-columns: 270px 1fr;
+    grid-template-columns: clamp(220px, 22vw, 270px) 1fr;
     gap: 8px;
     align-items: center;
   }
@@ -4053,7 +4055,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 }
 
 /* Shorter desktop laptop screens (e.g. 1280x800, 1366x768) */
-@media (min-width: 1024px) and (min-height: 700px) and (max-height: 850px) {
+@media (min-width: 960px) and (min-height: 700px) and (max-height: 850px) {
   .sw-galaxy-slot > .sw-card.sw-card-has-img {
     max-width: clamp(104px, 10vw, 118px);
   }
@@ -4083,7 +4085,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 }
 
 /* Narrow desktop / tablet fallback for opponent piles */
-@media (max-width: 1023px) {
+@media (max-width: 959px) {
   .sw-zone-opponent .sw-zone-row {
     grid-template-columns: 1fr;
   }
@@ -4174,7 +4176,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
 
-@media (min-width: 1024px) and (min-height: 700px) {
+@media (min-width: 960px) and (min-height: 700px) {
   .sw-unified-play-zone {
     flex: 1 1 auto;
     min-height: 0;

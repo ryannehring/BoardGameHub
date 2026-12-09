@@ -65,3 +65,4 @@ Systematically check these recurring failure modes while reasoning through the e
      * Opponent hand/deck/discard stacks and counts clearly visible.
      * Choice/action modals show all options clearly (even when only one is legal).
      * Zero console errors or broken card artwork.
+   * For full-round live browser playtests vs AI, follow `.agents/skills/boardgame-hub-qa/SKILL.md`; for AI tactical/deadlock tuning, follow `.agents/skills/boardgame-hub-ai/SKILL.md`; for visual cutout/card-art audits, follow `.agents/skills/boardgame-hub-assets/SKILL.md`.

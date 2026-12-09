@@ -37,3 +37,7 @@ Follow the canonical architecture and design philosophies in [tool.md](../../../
      ```bash
      npx tsc --noEmit && npx vitest run && npx vite build
      ```
+6. **Companion Skills**:
+   * Visual asset generation, slicing & contact-sheet audits: `.agents/skills/boardgame-hub-assets/SKILL.md`
+   * AI heuristics, visibility toasts & self-play suites: `.agents/skills/boardgame-hub-ai/SKILL.md`
+   * Live browser QA & full-round vs-AI playtesting: `.agents/skills/boardgame-hub-qa/SKILL.md`

@@ -425,12 +425,12 @@
 }
 
 .wotr-hand-fan {
-  --hf-lift-y: -30px;
-  --hf-hover-scale: 1.15;
-  --hf-selected-y: -32px;
-  --hf-selected-scale: 1.16;
-  --hf-selected-hover-y: -34px;
-  --hf-selected-hover-scale: 1.17;
+  --hf-lift-y: -18px;
+  --hf-hover-scale: 1.1;
+  --hf-selected-y: -20px;
+  --hf-selected-scale: 1.12;
+  --hf-selected-hover-y: -22px;
+  --hf-selected-hover-scale: 1.13;
   --hf-dim-filter: brightness(0.68) saturate(0.75);
   --hf-hover-filter: brightness(1.06) saturate(1.06);
   min-height: 142px;
@@ -759,7 +759,7 @@
 /* Floating Middle-earth Parchment Preview / Quick-Action Ribbon */
 .wotr-card-preview-bar {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 26px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 75;

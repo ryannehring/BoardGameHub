@@ -157,30 +157,61 @@ export function chooseAiAction(state: EndeavorState): GameAction {
     if (state.turnActivated) {
       return { type: 'end-turn' };
     }
-    if (player.storedDiveToken && player.research < 4) {
-      return { type: 'use-stored-dive', mode: 'research' };
+    if (player.storedDiveToken) {
+      const tok = diveTokenById(player.storedDiveToken);
+      const wantsEffect =
+        tok.id === 'dive-impact' ||
+        tok.id === 'dive-any-attr' ||
+        tok.id === 'dive-lowest-attr' ||
+        (tok.id === 'dive-promote' && player.specialists.some((s) => !s.senior));
+      if (wantsEffect) {
+        return { type: 'use-stored-dive', mode: 'effect' };
+      }
+      if (player.research < 4) {
+        return { type: 'use-stored-dive', mode: 'research' };
+      }
     }
     if (player.stagingDiscs >= 1) {
-      // Find a ready specialist whose actions can actually do something useful!
-      const ready = player.specialists.filter((s) => !s.occupied);
-      const ranked = ready
-        .map((sp) => {
-          const def = specialistById(sp.defId);
-          const acts = sp.senior ? def.seniorActions : def.juniorActions;
-          if (acts.length === 0) return { sp, score: -1 };
-          const hasMove =
-            acts.some((a) => a.copySpecialist || a.promoteOnly) ||
-            pickBestActionStep(state, seat, acts) !== null;
-          if (!hasMove) return { sp, score: -1 };
-          // Save Team Leader until later if a specialized card works
-          const score = (sp.defId === 'team-leader' ? 1 : 5 + def.tier) + acts.length * 2;
-          return { sp, score };
-        })
-        .filter((x) => x.score >= 0)
-        .sort((a, b) => b.score - a.score);
+      // Evaluate both ready Specialists and unused Published Journal action slots
+      const activationCandidates: { action: GameAction; score: number }[] = [];
 
-      if (ranked.length > 0) {
-        return { type: 'activate-specialist', uid: ranked[0]!.sp.uid };
+      const ready = player.specialists.filter((s) => !s.occupied);
+      for (const sp of ready) {
+        const def = specialistById(sp.defId);
+        const acts = sp.senior ? def.seniorActions : def.juniorActions;
+        if (acts.length === 0) continue;
+        const hasMove =
+          acts.some((a) => a.copySpecialist || a.promoteOnly) ||
+          pickBestActionStep(state, seat, acts) !== null;
+        if (!hasMove) continue;
+        // Save flexible Team Leader until later when a specialized card can act
+        const score = (sp.defId === 'team-leader' ? 2 : 6 + def.tier) + acts.length * 2;
+        activationCandidates.push({
+          action: { type: 'activate-specialist', uid: sp.uid },
+          score,
+        });
+      }
+
+      for (const owned of player.journals) {
+        const jDef = journalById(owned.defId);
+        const slots = jDef.actionSlots ?? [];
+        slots.forEach((slot, slotIndex) => {
+          if (owned.usedSlots[slotIndex]) return;
+          const canUse =
+            (slot.promoteOnly && player.specialists.some((s) => !s.senior)) ||
+            Boolean(slot.sonarDiscover) ||
+            pickBestActionStep(state, seat, [slot]) !== null;
+          if (!canUse) return;
+          activationCandidates.push({
+            action: { type: 'activate-journal', journalId: owned.defId, slotIndex },
+            score: 8 + (slot.promoteOnly || slot.sonarDiscover ? 4 : 0),
+          });
+        });
+      }
+
+      activationCandidates.sort((a, b) => b.score - a.score);
+      if (activationCandidates.length > 0) {
+        return activationCandidates[0]!.action;
       }
     }
     return { type: 'pass' };
@@ -195,6 +226,7 @@ function pickBestActionStep(
   remaining: ActionChoice[]
 ): GameAction | null {
   const player = state.players[seat]!;
+  const readyAfterThis = player.specialists.filter((s) => !s.occupied).length;
   const candidates: { action: GameAction; score: number }[] = [];
 
   remaining.forEach((choice, stepIndex) => {
@@ -217,7 +249,7 @@ function pickBestActionStep(
           const impactBonus = site.rewards.filter((r) => r.kind === 'impact').length * 6;
           candidates.push({
             action: { type: 'do-conserve', zoneId: z.zoneId, siteId: site.id, stepIndex },
-            score: 14 + impactBonus + site.rewards.length * 3 + z.depth,
+            score: 17 + impactBonus + site.rewards.length * 3 + z.depth,
           });
         }
       }
@@ -235,7 +267,7 @@ function pickBestActionStep(
             if (!jDef.fields.includes(site.field) || player.research < jDef.cost) continue;
             candidates.push({
               action: { type: 'do-journal', zoneId: z.zoneId, siteId: site.id, journalId: jId, stepIndex },
-              score: 15 + jDef.vp * 3 + jDef.youRewards.length * 3,
+              score: 18 + jDef.vp * 3 + jDef.youRewards.length * 3,
             });
           }
         }
@@ -252,7 +284,7 @@ function pickBestActionStep(
           if (!sp) continue;
           candidates.push({
             action: { type: 'do-sonar', zoneId: z.zoneId, trackId: tr.id, stepIndex },
-            score: 12 + (sp.discover ? 4 : 2) + z.depth,
+            score: 15 + (sp.discover ? 5 : 2) + z.depth,
           });
         }
       }
@@ -266,26 +298,45 @@ function pickBestActionStep(
         const def = zoneById(z.zoneId);
         candidates.push({
           action: { type: 'do-dive', zoneId: z.zoneId, stepIndex },
-          score: 11 + (player.research < 4 ? 6 : 0) + (def.diveBonus?.length ?? 0) * 4,
+          score: 14 + (player.research < 4 ? 6 : 0) + (def.diveBonus?.length ?? 0) * 4,
         });
       }
     }
 
-    // 5. Travel
+    // 5. Travel — value arrival impact/attr & deeper unexplored sites, but avoid bouncing
+    // back to shallow zones when no remaining follow-up activations exist this round
     if (choice.options.includes('travel')) {
       for (const v of player.vessels) {
+        const curZone = state.zones.find((x) => x.zoneId === v.zoneId);
+        const curDepth = curZone?.depth ?? 1;
         const targets = reachableZonesForVessel(state, player, v.id, choice.techBonus ?? 0);
         for (const tid of targets) {
           const z = state.zones.find((x) => x.zoneId === tid)!;
           const def = zoneById(tid);
+          const alreadyFriendly = player.vessels.some((ov) => ov.id !== v.id && ov.zoneId === tid);
           const openSites =
             def.sonarTracks.filter((t) => t.spaces.some((s) => z.discs[s.id] === undefined)).length +
             def.conserveSites.filter((c) => z.discs[c.id] === undefined).length +
             def.journalSites.filter((j) => z.discs[j.id] === undefined).length +
             (z.diveTokens.length > 0 ? 1 : 0);
+          const arrivalValue = def.arrivalBonus.reduce((acc, r) => {
+            if (r.kind === 'impact') return acc + 7;
+            if (r.kind === 'attr' || r.kind === 'anyAttr') return acc + 4;
+            if (r.kind === 'promote') return acc + 6;
+            if (r.kind === 'disc') return acc + (player.stagingDiscs <= 1 ? 3 : 1);
+            return acc + 2;
+          }, 0);
+          const followUpWeight = readyAfterThis > 0 || remaining.length > 1 ? 1.5 : 0.4;
+          const depthBonus = z.depth > curDepth ? (z.depth - curDepth) * 3 : z.depth === 1 && curDepth === 1 ? -1 : 0;
+          const score =
+            4 +
+            openSites * followUpWeight +
+            arrivalValue +
+            depthBonus -
+            (alreadyFriendly ? 5 : 0);
           candidates.push({
             action: { type: 'do-travel', vesselId: v.id, targetZoneId: tid, stepIndex },
-            score: 7 + openSites * 2 + def.arrivalBonus.length * 3 + z.depth,
+            score,
           });
         }
       }

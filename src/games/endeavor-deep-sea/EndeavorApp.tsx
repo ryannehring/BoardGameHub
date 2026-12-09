@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -173,6 +173,16 @@ export const EndeavorDeepSeaApp: React.FC<{
   const [zoomSpec, setZoomSpec] = useState<ZoomSpec | null>(null);
   const [helpTarget, setHelpTarget] = useState<HelpTarget | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [aiToast, setAiToast] = useState<string | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const prevLogHeadRef = useRef<string | null>(null);
+
+  const jumpToTab = useCallback((tab: 'institute' | 'tray' | 'journals' | 'impact') => {
+    setActiveTab(tab);
+    window.requestAnimationFrame(() => {
+      workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, []);
 
   // LAN Setup state
   const [lanName, setLanName] = useState('Oceanographer');
@@ -271,13 +281,26 @@ export const EndeavorDeepSeaApp: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [zoomSpec, helpTarget, logOpen, discoverPickDepths.length, selectedDiscoverZone, setupAnim.isAnimating, setupAnim.skip]);
 
-  // Auto-switch helpful tab when a specific prompt arrives
+  // Auto-switch helpful tab ONLY when the active/pending prompt belongs to the local human viewer
   useEffect(() => {
-    if (!game) return;
+    if (!game || !canActLocally) return;
     if (topPending?.kind === 'impact') setActiveTab('impact');
     else if (topPending?.kind === 'promote' || topPending?.kind === 'reassign') setActiveTab('institute');
     else if (game.phase === 'recruit' && !topPending) setActiveTab('tray');
-  }, [game?.phase, topPending?.kind]);
+  }, [game?.phase, topPending?.kind, canActLocally]);
+
+  // Show non-intrusive AI Action Spotlight toast whenever an AI logs a new action
+  useEffect(() => {
+    if (!game || game.log.length === 0) return;
+    const head = game.log[0] ?? null;
+    if (!head || head === prevLogHeadRef.current) return;
+    prevLogHeadRef.current = head;
+    const aiActor = game.players.find((p) => p.ai && head.startsWith(p.name));
+    if (!aiActor) return;
+    setAiToast(head);
+    const timer = window.setTimeout(() => setAiToast((cur) => (cur === head ? null : cur)), 3200);
+    return () => window.clearTimeout(timer);
+  }, [game]);
 
   // Reset / auto-prime discovery selection when prompt changes
   useEffect(() => {
@@ -829,34 +852,34 @@ export const EndeavorDeepSeaApp: React.FC<{
                   <div
                     key={sc.id}
                     className={`eds-sc-visual-card ${isSelected ? 'is-on' : ''}`}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setScenarioId(sc.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setScenarioId(sc.id);
-                      }
-                    }}
                   >
                     <div className="eds-sc-thumb">
-                      <img src={SCENARIO_ART[sc.id]} alt={sc.name} />
-                      <span className="eds-sc-num">Mission {sc.number}</span>
+                      <button
+                        type="button"
+                        className="eds-sc-thumb-btn"
+                        aria-label={`Select ${sc.name}`}
+                        aria-pressed={isSelected}
+                        onClick={() => setScenarioId(sc.id)}
+                      >
+                        <img src={SCENARIO_ART[sc.id]} alt={sc.name} />
+                        <span className="eds-sc-num">Mission {sc.number}</span>
+                      </button>
                       <button
                         type="button"
                         className="eds-zoom-fab"
                         aria-label={`Inspect ${sc.name}`}
                         title={`Inspect ${sc.name} goals & Impact board`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setHelpTarget({ kind: 'scenario', scenarioId: sc.id });
-                        }}
+                        onClick={() => setHelpTarget({ kind: 'scenario', scenarioId: sc.id })}
                       >
                         <Info size={12} />
                       </button>
                     </div>
 
-                    <div className="eds-sc-content">
+                    <button
+                      type="button"
+                      className="eds-sc-content eds-sc-content-btn"
+                      onClick={() => setScenarioId(sc.id)}
+                    >
                       <div className="eds-sc-title-row">
                         <strong>{sc.name.replace(/^Mission \d+:\s*/, '')}</strong>
                         <span className="eds-sc-launch">⚓ {launchLabel}</span>
@@ -869,7 +892,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                           </span>
                         ))}
                         <span className="eds-sc-depth-badge is-hex">
-                          ★ {sc.impactHexes.length} Impact Hexes
+                          ★ {sc.impactHexes.length} Impact Nodes
                         </span>
                       </div>
 
@@ -881,7 +904,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                           </span>
                         ))}
                       </div>
-                    </div>
+                    </button>
                   </div>
                 );
               })}
@@ -1152,6 +1175,12 @@ export const EndeavorDeepSeaApp: React.FC<{
       style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
     >
       <SetupStageToast setup={setupAnim} />
+      {aiToast ? (
+        <div className="eds-ai-toast" role="status" aria-live="polite">
+          <Bot size={14} />
+          <span>{aiToast}</span>
+        </div>
+      ) : null}
       {/* ===== SLIM TOP FLOW BAR WITH SHARED <GameMenu theme="maritime" /> ===== */}
       <header className="eds-flowbar">
         <div className="eds-flow-left">
@@ -1469,21 +1498,19 @@ export const EndeavorDeepSeaApp: React.FC<{
                 </div>
               )}
 
-              {/* Pending: Impact Board Hex */}
+              {/* Pending: Impact Board Space */}
               {topPending?.kind === 'impact' && (
                 <div className="eds-chip-row">
                   <span className="eds-hint">
-                    Click any glowing hex on the <b>Impact Board</b> below to place your Impact marker.
+                    Click any glowing space on the <b>Impact Board</b> below to place your Impact marker.
                   </span>
-                  {activeTab !== 'impact' ? (
-                    <button
-                      type="button"
-                      className="eds-go eds-btn-xs"
-                      onClick={() => setActiveTab('impact')}
-                    >
-                      Jump to Impact Board
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className="eds-go eds-btn-xs"
+                    onClick={() => jumpToTab('impact')}
+                  >
+                    Jump to Impact Board
+                  </button>
                 </div>
               )}
 
@@ -1798,6 +1825,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                                   type="button"
                                   className="eds-btn eds-btn-xs is-accent"
                                   disabled={!canPay}
+                                  title={`Publish "${jDef.title}" (${jDef.cost} Research · ${jDef.vp} VP)`}
                                   onClick={() =>
                                     dispatch({
                                       type: 'do-journal',
@@ -1808,7 +1836,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                                     })
                                   }
                                 >
-                                  📓 Publish &ldquo;{jDef.title.slice(0, 22)}&rdquo; ({jDef.cost}🧬)
+                                  📓 Publish &ldquo;{jDef.title}&rdquo; ({jDef.cost}🧬)
                                 </button>
                               );
                             });
@@ -1828,15 +1856,13 @@ export const EndeavorDeepSeaApp: React.FC<{
                     Recruit any glowing Specialist in the <b>Specialist Tray</b> (up to Tier{' '}
                     {attributeLevel(actorPlayer?.attributes.reputation ?? 0)}).
                   </span>
-                  {activeTab !== 'tray' ? (
-                    <button
-                      type="button"
-                      className="eds-go eds-btn-xs"
-                      onClick={() => setActiveTab('tray')}
-                    >
-                      Open Specialist Tray
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className="eds-go eds-btn-xs"
+                    onClick={() => jumpToTab('tray')}
+                  >
+                    Open Specialist Tray
+                  </button>
                 </div>
               )}
 
@@ -1846,15 +1872,13 @@ export const EndeavorDeepSeaApp: React.FC<{
                   <span className="eds-hint">
                     Spend 1 Staging Disc on a ready Specialist in <b>My Institute</b> or a Journal slot, spend a Dive Token, or Pass.
                   </span>
-                  {activeTab !== 'institute' ? (
-                    <button
-                      type="button"
-                      className="eds-btn eds-btn-xs is-accent"
-                      onClick={() => setActiveTab('institute')}
-                    >
-                      View My Crew
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    className="eds-btn eds-btn-xs is-accent"
+                    onClick={() => jumpToTab('institute')}
+                  >
+                    View My Crew
+                  </button>
                 </div>
               )}
             </div>
@@ -1898,7 +1922,14 @@ export const EndeavorDeepSeaApp: React.FC<{
                         </strong>
                         <small>{FACTION_META[p.faction].name}</small>
                       </div>
-                      <div className="eds-pcard-vp">
+                      <div
+                        className="eds-pcard-vp"
+                        title={
+                          sc
+                            ? `VP Breakdown — Attributes: ${sc.attributes} · Impact: ${sc.impact} · Journals: ${sc.journals} · Tier 5: ${sc.tier5} · Goals: ${sc.goals.reduce((a, b) => a + b, 0)} · Leftovers (Res+Discs)/3: ${sc.leftovers}`
+                            : undefined
+                        }
+                      >
                         <b>{sc?.total ?? 0}</b>
                         <span>VP</span>
                       </div>
@@ -2029,13 +2060,13 @@ export const EndeavorDeepSeaApp: React.FC<{
                           );
                         }
 
-                        const canPlaceSelectedDiscover = Boolean(
-                          canActLocally &&
-                            topPending?.kind === 'discover-place' &&
-                            selectedDiscoverZone &&
-                            zoneById(selectedDiscoverZone).depth === depth &&
-                            legalColsForDepth(game, depth).includes(col)
-                        );
+                        const discoverCandidateId =
+                          canActLocally && topPending?.kind === 'discover-place' && legalColsForDepth(game, depth).includes(col)
+                            ? (selectedDiscoverZone && zoneById(selectedDiscoverZone).depth === depth
+                                ? selectedDiscoverZone
+                                : topPending.drawnIds.find((zid) => zoneById(zid).depth === depth) ?? null)
+                            : null;
+                        const canPlaceSelectedDiscover = Boolean(discoverCandidateId);
                         const canDiscoverHere = legalColsForDepth(game, depth).includes(col);
 
                         return (
@@ -2045,17 +2076,19 @@ export const EndeavorDeepSeaApp: React.FC<{
                             className={`eds-zone-empty ${canPlaceSelectedDiscover ? 'is-placeable' : ''} ${canDiscoverHere ? 'is-open' : ''}`}
                             disabled={!canPlaceSelectedDiscover}
                             onClick={() => {
-                              if (canPlaceSelectedDiscover && selectedDiscoverZone) {
+                              if (discoverCandidateId) {
                                 dispatch({
                                   type: 'discover-place',
-                                  zoneId: selectedDiscoverZone,
+                                  zoneId: discoverCandidateId,
                                   col,
                                 });
                               }
                             }}
                           >
-                            {canPlaceSelectedDiscover ? (
-                              <span>+ Place ({'ABCDE'[col]}{depth})</span>
+                            {discoverCandidateId ? (
+                              <span>
+                                + {zoneById(discoverCandidateId).name} ({'ABCDE'[col]}{depth})
+                              </span>
                             ) : (
                               <small>{'ABCDE'[col]}{depth}</small>
                             )}
@@ -2116,7 +2149,7 @@ export const EndeavorDeepSeaApp: React.FC<{
             </section>
 
             {/* LOWER WORKSPACE: MY INSTITUTE (CardHandFan) / SPECIALIST TRAY / JOURNALS / IMPACT BOARD */}
-            <section className="eds-subpanel">
+            <section ref={workspaceRef} className="eds-subpanel">
               <div className={`eds-subtabs ${setupAnim.waveClass('tray', 'slide')}`}>
                 <button
                   type="button"
@@ -2261,48 +2294,9 @@ export const EndeavorDeepSeaApp: React.FC<{
                       </span>
                       <small className="eds-muted">Click ⓘ on any card to inspect Junior &amp; Senior abilities</small>
                     </div>
-                    <div className="eds-hand-wrap">
-                      <CardHandFan
-                        items={viewerPlayer.specialists}
-                        getKey={(sp) => sp.uid}
-                        ariaLabel="Your Specialists"
-                        className="eds-spec-fan"
-                        getSlotClassName={() => setupAnim.waveClass('crew', 'deal')}
-                        getSlotStyle={(_, idx) => setupAnim.itemStyle('crew', idx, 75)}
-                        maxStepDeg={2.8}
-                        maxHalfSpreadDeg={9}
-                        arcDepth={1.6}
-                        maxDropPx={14}
-                        overlapPx={viewerPlayer.specialists.length <= 5 ? 6 : -6}
-                        isPlayable={(sp) => {
-                          const canActivate = Boolean(
-                            canActLocally &&
-                              actor === viewerPlayer.id &&
-                              game.phase === 'activation' &&
-                              !topPending &&
-                              !game.turnActivated &&
-                              !sp.occupied &&
-                              viewerPlayer.stagingDiscs >= 1
-                          );
-                          const canPromote = Boolean(
-                            canActLocally &&
-                              actor === viewerPlayer.id &&
-                              topPending?.kind === 'promote' &&
-                              !sp.senior
-                          );
-                          const canReassign = Boolean(
-                            canActLocally &&
-                              actor === viewerPlayer.id &&
-                              topPending?.kind === 'reassign' &&
-                              sp.occupied
-                          );
-                          return canActivate || canPromote || canReassign;
-                        }}
-                        isDim={(sp) =>
-                          sp.occupied &&
-                          !(canActLocally && actor === viewerPlayer.id && topPending?.kind === 'reassign')
-                        }
-                        renderItem={(sp) => {
+                    <div className="eds-hand-wrap eds-hand-flat">
+                      <div className="eds-card-grid" role="list" aria-label="Your Specialists">
+                        {viewerPlayer.specialists.map((sp, idx) => {
                           const canActivate = Boolean(
                             canActLocally &&
                               actor === viewerPlayer.id &&
@@ -2325,39 +2319,46 @@ export const EndeavorDeepSeaApp: React.FC<{
                               sp.occupied
                           );
                           return (
-                            <SpecialistCardTile
-                              defId={sp.defId}
-                              senior={sp.senior}
-                              occupied={sp.occupied}
-                              faction={viewerPlayer.faction}
-                              selectable={canActivate || canPromote || canReassign}
-                              highlightLabel={
-                                canPromote
-                                  ? 'Promote'
-                                  : canReassign
-                                    ? 'Reclaim'
-                                    : canActivate
-                                      ? 'Activate'
-                                      : undefined
-                              }
-                              onClick={() => {
-                                if (canPromote) dispatch({ type: 'choose-promote', uid: sp.uid });
-                                else if (canReassign) dispatch({ type: 'reassign-pick', uid: sp.uid });
-                                else if (canActivate) dispatch({ type: 'activate-specialist', uid: sp.uid });
-                              }}
-                              onZoom={setZoomSpec}
-                              onInspect={() =>
-                                setHelpTarget({
-                                  kind: 'specialist',
-                                  defId: sp.defId,
-                                  senior: sp.senior,
-                                  faction: viewerPlayer.faction,
-                                })
-                              }
-                            />
+                            <div
+                              key={sp.uid}
+                              role="listitem"
+                              className={setupAnim.waveClass('crew', 'deal')}
+                              style={setupAnim.itemStyle('crew', idx, 75)}
+                            >
+                              <SpecialistCardTile
+                                defId={sp.defId}
+                                senior={sp.senior}
+                                occupied={sp.occupied}
+                                faction={viewerPlayer.faction}
+                                selectable={canActivate || canPromote || canReassign}
+                                highlightLabel={
+                                  canPromote
+                                    ? 'Promote'
+                                    : canReassign
+                                      ? 'Reclaim'
+                                      : canActivate
+                                        ? 'Activate'
+                                        : undefined
+                                }
+                                onClick={() => {
+                                  if (canPromote) dispatch({ type: 'choose-promote', uid: sp.uid });
+                                  else if (canReassign) dispatch({ type: 'reassign-pick', uid: sp.uid });
+                                  else if (canActivate) dispatch({ type: 'activate-specialist', uid: sp.uid });
+                                }}
+                                onZoom={setZoomSpec}
+                                onInspect={() =>
+                                  setHelpTarget({
+                                    kind: 'specialist',
+                                    defId: sp.defId,
+                                    senior: sp.senior,
+                                    faction: viewerPlayer.faction,
+                                  })
+                                }
+                              />
+                            </div>
                           );
-                        }}
-                      />
+                        })}
+                      </div>
                     </div>
                   </div>
 
@@ -2432,43 +2433,38 @@ export const EndeavorDeepSeaApp: React.FC<{
                             <span className="eds-kicker">Tier {tier}</span>
                             <small>{unlocked ? 'Available' : `Need REP Lvl ${tier}`}</small>
                           </div>
-                          <CardHandFan
-                            items={tierSpecs}
-                            getKey={(sp) => sp.id}
-                            ariaLabel={`Tier ${tier} Specialists`}
-                            className="eds-tray-fan"
-                            getSlotClassName={() => setupAnim.waveClass('tray', 'deal')}
-                            getSlotStyle={(_, idx) => setupAnim.itemStyle('tray', idx, 65)}
-                            maxStepDeg={2.2}
-                            maxHalfSpreadDeg={6}
-                            arcDepth={1.1}
-                            maxDropPx={8}
-                            overlapPx={8}
-                            isPlayable={(sp) => legalIds.has(sp.id)}
-                            isDim={(sp) => (game.specialistSupply[sp.id] ?? 0) === 0 || (!unlocked && game.phase === 'recruit')}
-                            renderItem={(sp) => {
+                          <div className="eds-tray-card-row" role="list" aria-label={`Tier ${tier} Specialists`}>
+                            {tierSpecs.map((sp, idx) => {
                               const left = game.specialistSupply[sp.id] ?? 0;
                               const pickable = legalIds.has(sp.id);
+                              const isDim = left === 0 || (!unlocked && game.phase === 'recruit');
                               return (
-                                <SpecialistCardTile
-                                  defId={sp.id}
-                                  supplyCount={left}
-                                  selectable={pickable}
-                                  highlightLabel={pickable ? 'Recruit' : undefined}
-                                  onClick={() => pickable && dispatch({ type: 'recruit', defId: sp.id })}
-                                  onZoom={setZoomSpec}
-                                  onInspect={() =>
-                                    setHelpTarget({
-                                      kind: 'specialist',
-                                      defId: sp.id,
-                                      senior: false,
-                                      faction: viewerPlayer.faction,
-                                    })
-                                  }
-                                />
+                                <div
+                                  key={sp.id}
+                                  role="listitem"
+                                  className={`${setupAnim.waveClass('tray', 'deal')} ${isDim ? 'eds-card-dim' : ''}`}
+                                  style={setupAnim.itemStyle('tray', idx, 65)}
+                                >
+                                  <SpecialistCardTile
+                                    defId={sp.id}
+                                    supplyCount={left}
+                                    selectable={pickable}
+                                    highlightLabel={pickable ? 'Recruit' : undefined}
+                                    onClick={() => pickable && dispatch({ type: 'recruit', defId: sp.id })}
+                                    onZoom={setZoomSpec}
+                                    onInspect={() =>
+                                      setHelpTarget({
+                                        kind: 'specialist',
+                                        defId: sp.id,
+                                        senior: false,
+                                        faction: viewerPlayer.faction,
+                                      })
+                                    }
+                                  />
+                                </div>
                               );
-                            }}
-                          />
+                            })}
+                          </div>
                         </div>
                       );
                     })}
@@ -2478,45 +2474,44 @@ export const EndeavorDeepSeaApp: React.FC<{
                         <span className="eds-kicker">Tier 5</span>
                         <small>{repLvl >= 5 ? 'Unique' : 'Need REP Lvl 5'}</small>
                       </div>
-                      <CardHandFan
-                        items={game.tier5Pockets.map((pocket, pi) => ({ pocket, pi }))}
-                        getKey={(x) => `${x.pi}-${x.pocket[0] ?? 'empty'}`}
-                        ariaLabel="Tier 5 Specialists"
-                        className="eds-tray-fan"
-                        getSlotClassName={() => setupAnim.waveClass('tray', 'deal')}
-                        getSlotStyle={(_, idx) => setupAnim.itemStyle('tray', idx, 65)}
-                        maxStepDeg={2.2}
-                        maxHalfSpreadDeg={6}
-                        arcDepth={1.1}
-                        maxDropPx={8}
-                        overlapPx={8}
-                        isPlayable={(x) => Boolean(x.pocket[0] && legalIds.has(x.pocket[0]))}
-                        renderItem={({ pocket }) => {
+                      <div className="eds-tray-card-row" role="list" aria-label="Tier 5 Specialists">
+                        {game.tier5Pockets.map((pocket, pi) => {
                           const topId = pocket[0];
                           if (!topId) {
-                            return <div className="eds-empty-slot">Empty</div>;
+                            return (
+                              <div key={`t5-${pi}`} role="listitem" className="eds-empty-slot">
+                                Empty
+                              </div>
+                            );
                           }
                           const pickable = legalIds.has(topId);
                           return (
-                            <SpecialistCardTile
-                              defId={topId}
-                              supplyCount={pocket.length}
-                              selectable={pickable}
-                              highlightLabel={pickable ? 'Recruit' : undefined}
-                              onClick={() => pickable && dispatch({ type: 'recruit', defId: topId })}
-                              onZoom={setZoomSpec}
-                              onInspect={() =>
-                                setHelpTarget({
-                                  kind: 'specialist',
-                                  defId: topId,
-                                  senior: false,
-                                  faction: viewerPlayer.faction,
-                                })
-                              }
-                            />
+                            <div
+                              key={`${pi}-${topId}`}
+                              role="listitem"
+                              className={setupAnim.waveClass('tray', 'deal')}
+                              style={setupAnim.itemStyle('tray', pi, 65)}
+                            >
+                              <SpecialistCardTile
+                                defId={topId}
+                                supplyCount={pocket.length}
+                                selectable={pickable}
+                                highlightLabel={pickable ? 'Recruit' : undefined}
+                                onClick={() => pickable && dispatch({ type: 'recruit', defId: topId })}
+                                onZoom={setZoomSpec}
+                                onInspect={() =>
+                                  setHelpTarget({
+                                    kind: 'specialist',
+                                    defId: topId,
+                                    senior: false,
+                                    faction: viewerPlayer.faction,
+                                  })
+                                }
+                              />
+                            </div>
                           );
-                        }}
-                      />
+                        })}
+                      </div>
                     </div>
                   </div>
                 );
@@ -2533,27 +2528,40 @@ export const EndeavorDeepSeaApp: React.FC<{
                       Match a Field symbol on an unoccupied Journal site in a zone with your Vessel.
                     </small>
                   </div>
-                  <div className="eds-hand-wrap">
-                    <CardHandFan
-                      items={game.journalDisplay}
-                      getKey={(jId) => jId}
-                      ariaLabel="Available Journals"
-                      className="eds-journal-fan"
-                      getSlotClassName={() => setupAnim.waveClass('tray', 'deal')}
-                      getSlotStyle={(_, idx) => setupAnim.itemStyle('tray', idx, 65)}
-                      maxStepDeg={2.4}
-                      maxHalfSpreadDeg={7}
-                      arcDepth={1.3}
-                      maxDropPx={10}
-                      overlapPx={10}
-                      renderItem={(jId) => (
-                        <JournalCardTile
-                          journalId={jId}
-                          onZoom={setZoomSpec}
-                          onInspect={() => setHelpTarget({ kind: 'journal', journalId: jId })}
-                        />
-                      )}
-                    />
+                  <div className="eds-hand-wrap eds-hand-flat">
+                    <div className="eds-journal-grid" role="list" aria-label="Available Journals">
+                      {game.journalDisplay.map((jId, idx) => {
+                        const jDef = journalById(jId);
+                        const hasMatchingSite = game.zones.some((z) => {
+                          if (!viewerPlayer.vessels.some((v) => v.zoneId === z.zoneId)) return false;
+                          const zd = zoneById(z.zoneId);
+                          return zd.journalSites.some(
+                            (site) => z.discs[site.id] === undefined && jDef.fields.includes(site.field)
+                          );
+                        });
+                        const hasResearch = viewerPlayer.research >= jDef.cost;
+                        const statusTag = hasMatchingSite && hasResearch
+                          ? { label: 'Ready to Publish', ready: true }
+                          : !hasResearch
+                            ? { label: `Need ${jDef.cost}🧬 (have ${viewerPlayer.research})`, ready: false }
+                            : { label: 'Move vessel to matching Field site', ready: false };
+                        return (
+                          <div
+                            key={jId}
+                            role="listitem"
+                            className={setupAnim.waveClass('tray', 'deal')}
+                            style={setupAnim.itemStyle('tray', idx, 65)}
+                          >
+                            <JournalCardTile
+                              journalId={jId}
+                              statusTag={statusTag}
+                              onZoom={setZoomSpec}
+                              onInspect={() => setHelpTarget({ kind: 'journal', journalId: jId })}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}

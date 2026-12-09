@@ -95,7 +95,7 @@ export const SeedInputRow: React.FC<{
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="Blank = fresh crypto-random seed, or enter a seed #"
+          placeholder="Auto-random, or enter seed #"
           style={{
             flex: '1 1 220px',
             maxWidth: 320,

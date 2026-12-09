@@ -719,7 +719,21 @@ export function applyAction(prev: EndeavorState, action: GameAction): EndeavorSt
       const hex = scenario.impactHexes.find((h) => h.id === action.hexId)!;
       if (!state.impactOccupancy[hex.id]) state.impactOccupancy[hex.id] = [];
       state.impactOccupancy[hex.id]!.push(seat);
-      pushLog(state, `${player.name} placed an Impact marker on the Impact Board${hex.vp ? ` (${hex.vp} VP hex)` : ''}.`);
+      const rewardTags: string[] = [];
+      if (hex.vp) rewardTags.push(`${hex.vp} VP`);
+      for (const r of hex.rewards) {
+        if (r.kind === 'attr') rewardTags.push(`+${r.n ?? 1} ${r.attr.slice(0, 4).toUpperCase()}`);
+        else if (r.kind === 'anyAttr') rewardTags.push('+1 Any Attr');
+        else if (r.kind === 'lowestAttr') rewardTags.push('+1 Lowest Attr');
+        else if (r.kind === 'research') rewardTags.push(`+${r.n} Res`);
+        else if (r.kind === 'disc') rewardTags.push(`+${r.n ?? 1} Disc`);
+        else if (r.kind === 'promote') rewardTags.push('Promote');
+        else if (r.kind === 'impact') rewardTags.push('+1 Impact');
+      }
+      pushLog(
+        state,
+        `${player.name} placed an Impact marker${rewardTags.length ? ` (${rewardTags.join(', ')})` : ''} on the Impact Board.`
+      );
       grantRewards(state, seat, hex.rewards);
       postPromptCleanup(state);
       return state;
@@ -784,10 +798,14 @@ export function applyAction(prev: EndeavorState, action: GameAction): EndeavorSt
         sp.occupied = false;
         player.stagingDiscs += 1;
         topPending.remaining -= 1;
+        const spDef = specialistById(sp.defId);
+        pushLog(
+          state,
+          `${player.name} reassigned ${sp.senior ? spDef.seniorName : spDef.juniorName} (+1 Staging disc).`
+        );
         const moreOccupied = player.specialists.some((s) => s.occupied);
         if (topPending.remaining <= 0 || !moreOccupied) {
           state.pending.shift();
-          pushLog(state, `${player.name} finished reassigning Specialists.`);
           advancePrepOrActivation(state);
         }
         return state;

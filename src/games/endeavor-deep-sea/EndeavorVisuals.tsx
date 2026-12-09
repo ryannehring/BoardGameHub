@@ -264,40 +264,51 @@ export const SpecialistCardTile: React.FC<{
   return (
     <div
       className={`eds-spec ${selectable ? 'is-pickable' : ''} ${occupied ? 'is-used' : ''} ${senior ? 'is-senior' : ''}`}
-      onClick={selectable && onClick ? onClick : undefined}
-      role={selectable ? 'button' : undefined}
-      tabIndex={selectable ? 0 : undefined}
-      onKeyDown={
-        selectable && onClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
       title={name}
     >
-      <img src={src} alt={name} className="eds-spec-img" loading="lazy" />
-      {supplyCount != null ? <span className="eds-spec-count">×{supplyCount}</span> : null}
-      {occupied && faction ? (
-        <img src={DISC_ART[faction]} alt="Activated" className="eds-spec-disc" title="Activated (disc placed)" />
-      ) : null}
-      {highlightLabel ? <span className="eds-spec-action-tag">{highlightLabel}</span> : null}
-      <button
-        type="button"
-        className="eds-zoom-fab"
-        aria-label={`Inspect ${name}`}
-        title={`Inspect ${name}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (onInspect) onInspect();
-          else onZoom(specialistZoom(def, senior, faction));
-        }}
-      >
-        {onInspect ? <Info size={12} /> : <ZoomIn size={12} />}
-      </button>
+      <div className="eds-spec-art-wrap">
+        <button
+          type="button"
+          className="eds-spec-hit"
+          disabled={!selectable || !onClick}
+          aria-label={highlightLabel ? `${highlightLabel} ${name}` : name}
+          onClick={() => {
+            if (selectable && onClick) onClick();
+          }}
+        >
+          <img src={src} alt={name} className="eds-spec-img" loading="lazy" />
+          {occupied && faction ? (
+            <img src={DISC_ART[faction]} alt="Activated" className="eds-spec-disc" title="Activated (disc placed)" />
+          ) : null}
+        </button>
+        <button
+          type="button"
+          className="eds-zoom-fab"
+          aria-label={`Inspect ${name}`}
+          title={`Inspect ${name}`}
+          onClick={() => {
+            if (onInspect) onInspect();
+            else onZoom(specialistZoom(def, senior, faction));
+          }}
+        >
+          {onInspect ? <Info size={12} /> : <ZoomIn size={12} />}
+        </button>
+      </div>
+      <div className="eds-spec-footer">
+        <div className="eds-spec-foot-top">
+          <span className="eds-spec-name" title={name}>
+            {name}
+          </span>
+          {supplyCount != null ? <span className="eds-spec-count">×{supplyCount}</span> : null}
+        </div>
+        {highlightLabel && selectable && onClick ? (
+          <button type="button" className="eds-spec-action-btn" onClick={onClick}>
+            {highlightLabel}
+          </button>
+        ) : occupied ? (
+          <span className="eds-spec-state-tag">Activated</span>
+        ) : null}
+      </div>
     </div>
   );
 };
@@ -307,38 +318,34 @@ export const JournalCardTile: React.FC<{
   usedSlots?: boolean[];
   faction?: FactionId;
   selectable?: boolean;
+  statusTag?: { label: string; ready: boolean };
   onClick?: () => void;
   onSlotClick?: (slotIndex: number) => void;
   onZoom: (spec: ZoomSpec) => void;
   onInspect?: () => void;
-}> = ({ journalId, usedSlots, faction, selectable, onClick, onSlotClick, onZoom, onInspect }) => {
+}> = ({ journalId, usedSlots, faction, selectable, statusTag, onClick, onSlotClick, onZoom, onInspect }) => {
   const def = journalById(journalId);
   return (
-    <div
-      className={`eds-jcard ${selectable ? 'is-pickable' : ''}`}
-      onClick={selectable && onClick ? onClick : undefined}
-      role={selectable ? 'button' : undefined}
-      tabIndex={selectable ? 0 : undefined}
-      onKeyDown={
-        selectable && onClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
-    >
+    <div className={`eds-jcard ${selectable ? 'is-pickable' : ''}`}>
       <div className="eds-jcard-img-wrap">
-        <img src={journalArt(journalId)} alt={def.title} loading="lazy" />
+        {selectable && onClick ? (
+          <button
+            type="button"
+            className="eds-jcard-hit"
+            aria-label={`Select ${def.title}`}
+            onClick={onClick}
+          >
+            <img src={journalArt(journalId)} alt={def.title} loading="lazy" />
+          </button>
+        ) : (
+          <img src={journalArt(journalId)} alt={def.title} loading="lazy" />
+        )}
         <button
           type="button"
           className="eds-zoom-fab"
           aria-label={`Inspect ${def.title}`}
           title={`Inspect ${def.title}`}
-          onClick={(e) => {
-            e.stopPropagation();
+          onClick={() => {
             if (onInspect) onInspect();
             else onZoom(journalZoom(def));
           }}
@@ -347,8 +354,27 @@ export const JournalCardTile: React.FC<{
         </button>
       </div>
       <div className="eds-jcard-foot">
-        <strong>{def.title}</strong>
+        <strong title={def.title}>{def.title}</strong>
+        <div className="eds-jcard-fields">
+          {def.fields.map((f) => (
+            <span
+              key={f}
+              className="eds-jfield-pill"
+              style={{ borderColor: FIELD_META[f].color, color: FIELD_META[f].color }}
+            >
+              {FIELD_META[f].glyph} {FIELD_META[f].name}
+            </span>
+          ))}
+          <span className="eds-jmeta-pill">
+            {def.cost}🧬 · {def.vp}★
+          </span>
+        </div>
         <small>{def.summary}</small>
+        {statusTag ? (
+          <span className={`eds-jcard-status ${statusTag.ready ? 'is-ready' : 'is-locked'}`}>
+            {statusTag.label}
+          </span>
+        ) : null}
         {usedSlots && def.actionSlots && def.actionSlots.length > 0 ? (
           <div className="eds-jcard-slots">
             {def.actionSlots.map((_, idx) => {
@@ -359,8 +385,7 @@ export const JournalCardTile: React.FC<{
                   type="button"
                   className={`eds-btn eds-btn-xs ${used ? 'is-used' : ''}`}
                   disabled={used || !onSlotClick}
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  onClick={() => {
                     onSlotClick?.(idx);
                   }}
                 >
@@ -612,12 +637,12 @@ export const ImpactBoardView: React.FC<{
   return (
     <div className="eds-impact-wrap">
       <div className="eds-impact-head">
-        <div>
+        <div className="eds-impact-head-copy">
           <h4 className="eds-impact-title">
             <img src={ENDEAVOR_DELUXE_ASSETS.tokens.impactBadge} alt="" className="eds-impact-badge-ico" />
             {scenario.name} — Impact Board
           </h4>
-          <small>Place Impact markers on entry hexes or adjacent to any occupied hex.</small>
+          <small>Place Impact markers on entry spaces or adjacent to any occupied space.</small>
         </div>
         <div className="eds-chip-row">
           {onInspectImpact ? (

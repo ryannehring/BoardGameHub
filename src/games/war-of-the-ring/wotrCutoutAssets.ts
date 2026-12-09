@@ -1,6 +1,17 @@
 import type { ActionDieFace } from './types';
 
 export const WOTR_CUTOUT_ASSETS = {
+  tabletopBg: '/assets/wotr/bg-tabletop.webp',
+  crests: {
+    fp: '/assets/wotr/tokens/crest-fp.webp',
+    shadow: '/assets/wotr/tokens/crest-shadow.webp',
+  },
+  tokens: {
+    fellowship: '/assets/wotr/tokens/fellowship_counter.webp',
+    corruption: '/assets/wotr/tokens/corruption_marker.webp',
+    vpFp: '/assets/wotr/tokens/vp_fp.webp',
+    vpShadow: '/assets/wotr/tokens/vp_shadow.webp',
+  },
   fpDice: {
     character: '/assets/wotr/dice/die-fp-character.webp',
     army: '/assets/wotr/dice/die-fp-army.webp',

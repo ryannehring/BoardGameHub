@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { WarOfTheRingApp } from './WarOfTheRingApp';
-import { EVENT_CARDS } from './cardsData';
+import { EVENT_CARD_BY_ID, EVENT_CARDS } from './cardsData';
 import { REGIONS, REGION_BY_ID } from './mapData';
 import { takeWotrAiStep } from './wotrAi';
 import {
@@ -13,6 +13,7 @@ import {
   actionMusterUnits,
   actionPlayEventCard,
   applyHitsToArmy,
+  canPlayEventCardWithDie,
   confirmHuntAllocation,
   continueOrEndBattle,
   createWotrGame,
@@ -21,6 +22,7 @@ import {
   enterMordor,
   getArmyLeadership,
   getArmyUnitCount,
+  getEventCardPlayability,
   resolveHuntDamageChoice,
   submitCombatCard,
   useElvenRing,
@@ -262,5 +264,81 @@ describe('War of the Ring 2E Engine & Map', () => {
     expect(fpArmyNoRegRes.units[0]).toEqual({ nation: 'gondor', regular: 1, elite: 0 });
     expect(state.reserves.gondor.regular).toBe(0);
     expect(state.reserves.gondor.elite).toBe(2);
+  });
+
+  it('enforces event card playability preconditions and fixes The Red Arrow combat card metadata', () => {
+    let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 303 });
+    state = endFellowshipPhase(state);
+    state = confirmHuntAllocation(state, 1);
+
+    const fpEventDie = state.dice.find((d) => d.side === 'fp' && !d.used)!;
+    fpEventDie.face = 'event';
+    const shEventDie = state.dice.find((d) => d.side === 'shadow' && !d.used && !d.inHuntBox)!;
+    shEventDie.face = 'event';
+
+    // 1. The Ents Awake: Huorns cannot be played Round 1 without Gandalf the White or Companion in Fangorn/Rohan
+    expect(getEventCardPlayability(state, 'fp_character_20').playable).toBe(false);
+    expect(canPlayEventCardWithDie(state, fpEventDie, 'fp_character_20')).toBe(false);
+    state.companions.gandalf_white.status = 'on_map';
+    state.companions.gandalf_white.regionId = 'fangorn';
+    expect(getEventCardPlayability(state, 'fp_character_20').playable).toBe(true);
+    expect(canPlayEventCardWithDie(state, fpEventDie, 'fp_character_20')).toBe(true);
+
+    // 2. The Red Arrow requires Gondor to be Active, and its printed combat card is Scouts
+    expect(EVENT_CARD_BY_ID['fp_strategy_09'].combatName).toBe('Scouts');
+    expect(state.politics.gondor.active).toBe(false);
+    expect(getEventCardPlayability(state, 'fp_strategy_09').playable).toBe(false);
+    state.politics.gondor.active = true;
+    expect(getEventCardPlayability(state, 'fp_strategy_09').playable).toBe(true);
+
+    // 3. Foul Thing from the Deep requires Fellowship near Moria (progress >= 3) or Revealed
+    state.activeSide = 'shadow';
+    expect(state.fellowship.revealed).toBe(false);
+    expect(state.fellowship.progress).toBe(0);
+    expect(getEventCardPlayability(state, 'sh_character_07').playable).toBe(false);
+    expect(canPlayEventCardWithDie(state, shEventDie, 'sh_character_07')).toBe(false);
+    state.fellowship.progress = 3;
+    expect(getEventCardPlayability(state, 'sh_character_07').playable).toBe(true);
+    expect(canPlayEventCardWithDie(state, shEventDie, 'sh_character_07')).toBe(true);
+  });
+
+  it('recruits 3 Sauron Regulars for Orcs Multiplying Again without pulling Elites or Nazgul', () => {
+    let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 404 });
+    state = endFellowshipPhase(state);
+    state = confirmHuntAllocation(state, 1);
+
+    state.activeSide = 'shadow';
+    state.players.shadow.hand = ['sh_strategy_20'];
+    const shDie = state.dice.find((d) => d.side === 'shadow' && !d.used && !d.inHuntBox)!;
+    shDie.face = 'muster';
+
+    const beforeReg = state.reserves.sauron.regular;
+    const beforeElite = state.reserves.sauron.elite;
+    const beforeNazgul = state.reserves.sauron.leader;
+
+    state = actionPlayEventCard(state, shDie.id, 'sh_strategy_20');
+
+    expect(state.reserves.sauron.regular).toBe(beforeReg - 3);
+    expect(state.reserves.sauron.elite).toBe(beforeElite);
+    expect(state.reserves.sauron.leader).toBe(beforeNazgul);
+  });
+
+  it('leaves 1 garrison unit behind when marching with keepGarrison = true', () => {
+    let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 505 });
+    state = endFellowshipPhase(state);
+    state = confirmHuntAllocation(state, 1);
+
+    state.activeSide = 'fp';
+    const fpDie = state.dice.find((d) => d.side === 'fp' && !d.used)!;
+    fpDie.face = 'army';
+
+    const beforeMt = getArmyUnitCount(state.regions.minas_tirith.army);
+    const beforeOsg = getArmyUnitCount(state.regions.osgiliath.army);
+    expect(beforeMt).toBeGreaterThanOrEqual(2);
+
+    state = actionMoveArmy(state, fpDie.id, 'minas_tirith', 'osgiliath', true);
+
+    expect(getArmyUnitCount(state.regions.minas_tirith.army)).toBe(1);
+    expect(getArmyUnitCount(state.regions.osgiliath.army)).toBe(beforeOsg + (beforeMt - 1));
   });
 });

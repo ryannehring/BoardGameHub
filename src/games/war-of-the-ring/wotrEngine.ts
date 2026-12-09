@@ -778,11 +778,21 @@ export function confirmHuntAllocation(state: WotrState, allocateCount: number): 
     'hunt',
     `Shadow allocated ${count} die/dice to the Hunt Box (+${naturalEyes} natural Eye(s) rolled).`
   );
+  const formatFace = (f: string): string =>
+    ({
+      character: 'Character',
+      army: 'Army',
+      muster: 'Muster',
+      muster_army: 'Muster / Army',
+      event: 'Event',
+      will_of_the_west: 'Will of the West',
+      eye: 'Eye of Sauron',
+    } as Record<string, string>)[f] ?? f;
   addLog(
     next,
     'system',
     'system',
-    `Action Roll — Free Peoples: [${fpRolled.join(', ')}] | Shadow: [${shRolled.join(', ')}]`
+    `Action Roll — Free Peoples: [${fpRolled.map(formatFace).join(', ')}] | Shadow: [${shRolled.map(formatFace).join(', ')}]`
   );
 
   // Free Peoples acts first unless FP has 0 unused dice (extremely rare)
@@ -1724,7 +1734,8 @@ export function actionMoveArmy(
   state: WotrState,
   dieId: string,
   fromRegionId: string,
-  toRegionId: string
+  toRegionId: string,
+  keepGarrison = false
 ): WotrState {
   if (state.phase !== 'action_resolution') return state;
   const side = state.activeSide;
@@ -1747,7 +1758,34 @@ export function actionMoveArmy(
   const dst = next.regions[toRegionId];
   const dstDef = REGION_BY_ID[toRegionId];
   const moving = src.army!;
-  src.army = null;
+  const totalSrcUnits = getArmyUnitCount(moving);
+
+  let leftGarrisonNote = '';
+  if (keepGarrison && totalSrcUnits >= 2) {
+    const garrisonNation =
+      moving.units.find((u) => u.regular > 0)?.nation ??
+      moving.units.find((u) => u.elite > 0)?.nation;
+    if (garrisonNation) {
+      const grp = moving.units.find((u) => u.nation === garrisonNation)!;
+      const keptElite = grp.regular === 0;
+      if (keptElite) grp.elite -= 1;
+      else grp.regular -= 1;
+      moving.units = moving.units.filter((u) => u.regular > 0 || u.elite > 0);
+      src.army = {
+        side,
+        units: [{ nation: garrisonNation, regular: keptElite ? 0 : 1, elite: keptElite ? 1 : 0 }],
+        leaders: {},
+        nazgul: 0,
+        companions: [],
+        minions: [],
+      };
+      leftGarrisonNote = ` (1 ${keptElite ? 'Elite' : 'Regular'} garrisoned in ${REGION_BY_ID[fromRegionId].name})`;
+    } else {
+      src.army = null;
+    }
+  } else {
+    src.army = null;
+  }
 
   const dstStack = ensureArmyStack(dst, side);
   for (const ug of moving.units) {
@@ -1787,16 +1825,16 @@ export function actionMoveArmy(
       'military',
       `🏴 ${next.players[side].name} marches into ${dstDef.name} and captures the ${dstDef.settlement}${
         prevCtrl ? ` (${dstDef.vp} VP)` : ''
-      }!`
+      }${leftGarrisonNote}!`
     );
   } else {
     addLog(
       next,
       side,
       'military',
-      `${next.players[side].name} army (${getArmyUnitCount(dstStack)} units) marches from ${
+      `${next.players[side].name} army (${getArmyUnitCount(moving)} units) marches from ${
         REGION_BY_ID[fromRegionId].name
-      } to ${dstDef.name}.`
+      } to ${dstDef.name}${leftGarrisonNote}.`
     );
   }
 
@@ -2283,6 +2321,48 @@ export function actionDrawEventCard(
   return next;
 }
 
+export function getEventCardPlayability(
+  state: WotrState,
+  cardId: string
+): { playable: boolean; reason?: string } {
+  const def = EVENT_CARD_BY_ID[cardId];
+  if (!def) return { playable: false, reason: 'Unknown card' };
+
+  if (def.effectType === 'summon_ent_attack') {
+    const gwInPlay = state.companions.gandalf_white?.status === 'on_map';
+    const fangornOrRohan = new Set(['fangorn', 'edoras', 'helms_deep', 'fords_of_isen', 'westemnet', 'eastemnet']);
+    const compNearFangorn = Object.values(state.companions).some(
+      (c) => c.status === 'on_map' && c.regionId && fangornOrRohan.has(c.regionId)
+    );
+    if (!gwInPlay && !compNearFangorn) {
+      return { playable: false, reason: 'Requires Gandalf the White in play or a Companion in Fangorn/Rohan' };
+    }
+  }
+
+  if (def.name === 'The Red Arrow' && !state.politics.gondor.active && state.politics.gondor.step > 0) {
+    return { playable: false, reason: 'Requires Gondor to be Active' };
+  }
+
+  if (def.name === 'Foul Thing from the Deep') {
+    const moriaArea = new Set(['moria', 'hollin', 'dimrill_dale', 'caradhras', 'lorien']);
+    if (!state.fellowship.revealed && !moriaArea.has(state.fellowship.regionId) && state.fellowship.progress < 3) {
+      return { playable: false, reason: 'Requires Fellowship near Moria (Progress 3+) or Revealed' };
+    }
+  }
+
+  if (def.effectType === 'hide_fellowship' && !state.fellowship.revealed) {
+    return { playable: false, reason: 'Fellowship is already hidden' };
+  }
+
+  if (def.effectType === 'heal_corruption' && state.fellowship.corruption === 0) {
+    if (def.name !== 'There is Another Way' || !state.fellowship.revealed) {
+      return { playable: false, reason: 'Fellowship has 0 Corruption' };
+    }
+  }
+
+  return { playable: true };
+}
+
 export function canPlayEventCardWithDie(
   state: WotrState,
   die: ActionDie,
@@ -2290,6 +2370,9 @@ export function canPlayEventCardWithDie(
 ): boolean {
   const def = EVENT_CARD_BY_ID[cardId];
   if (!def || def.side !== state.activeSide || die.side !== state.activeSide || die.used || die.inHuntBox) {
+    return false;
+  }
+  if (!getEventCardPlayability(state, cardId).playable) {
     return false;
   }
   if (die.face === 'event' || die.face === 'will_of_the_west') return true;
@@ -2388,26 +2471,42 @@ export function actionPlayEventCard(
         (rid) => next.regions[rid] && next.regions[rid].control === side && !next.regions[rid].besiegedArmy
       );
       if (candidates.length > 0) {
-        const rid = candidates[0];
-        const stack = ensureArmyStack(next.regions[rid], side);
         const res = next.reserves[nat];
-        let added = 0;
-        if (res.elite > 0 && getArmyUnitCount(stack) < 10) {
-          res.elite -= 1;
-          addUnitsToStack(stack, nat, 0, 1);
-          added += 1;
-        }
-        while (added < 2 && res.regular > 0 && getArmyUnitCount(stack) < 10) {
-          res.regular -= 1;
-          addUnitsToStack(stack, nat, 1, 0);
-          added += 1;
-        }
-        if (res.leader > 0 && side === 'fp') {
-          res.leader -= 1;
-          stack.leaders[nat as FpNationId] = (stack.leaders[nat as FpNationId] ?? 0) + 1;
-        } else if (res.leader > 0 && nat === 'sauron') {
-          res.leader -= 1;
-          stack.nazgul += 1;
+        if (card.name === 'Orcs Multiplying Again') {
+          let placed = 0;
+          for (let i = 0; i < 3 && res.regular > 0; i++) {
+            const rid = candidates[i % candidates.length]!;
+            const stack = ensureArmyStack(next.regions[rid], side);
+            if (getArmyUnitCount(stack) < 10) {
+              res.regular -= 1;
+              addUnitsToStack(stack, nat, 1, 0);
+              placed += 1;
+            }
+          }
+          if (placed > 0) {
+            addLog(next, side, 'military', `Recruited ${placed} Sauron Regular(s) across Sauron Strongholds.`);
+          }
+        } else {
+          const rid = candidates[0]!;
+          const stack = ensureArmyStack(next.regions[rid], side);
+          let added = 0;
+          if (res.elite > 0 && getArmyUnitCount(stack) < 10) {
+            res.elite -= 1;
+            addUnitsToStack(stack, nat, 0, 1);
+            added += 1;
+          }
+          while (added < 2 && res.regular > 0 && getArmyUnitCount(stack) < 10) {
+            res.regular -= 1;
+            addUnitsToStack(stack, nat, 1, 0);
+            added += 1;
+          }
+          if (res.leader > 0 && side === 'fp') {
+            res.leader -= 1;
+            stack.leaders[nat as FpNationId] = (stack.leaders[nat as FpNationId] ?? 0) + 1;
+          } else if (res.leader > 0 && nat === 'sauron') {
+            res.leader -= 1;
+            stack.nazgul += 1;
+          }
         }
       }
       if (card.name === "Celeborn's Galadhrim" || card.name === "Thranduil's Archers") {

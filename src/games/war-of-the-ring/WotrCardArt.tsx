@@ -114,7 +114,7 @@ export const CharacterCardSprite: React.FC<{
   );
 };
 
-const DIE_FACE_META: Record<
+export const DIE_FACE_META: Record<
   ActionDieFace,
   { short: string; glyph: string; label: string }
 > = {

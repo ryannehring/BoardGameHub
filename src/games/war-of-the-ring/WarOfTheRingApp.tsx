@@ -33,6 +33,7 @@ import {
 import {
   ActionDieView,
   CharacterCardSprite,
+  DIE_FACE_META,
   EVENT_DIE_META,
   EventCardArtLayer,
   EventCardSprite,
@@ -88,6 +89,7 @@ import {
   getArmyLeadership,
   getArmyUnitCount,
   getEligibleGuides,
+  getEventCardPlayability,
   getHuntAllocationBounds,
   getMusterTargetsForNation,
   getReachableRegionsForFellowship,
@@ -175,6 +177,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [selectedHandCardId, setSelectedHandCardId] = useState<string | null>(null);
   const [hoveredHandCardId, setHoveredHandCardId] = useState<string | null>(null);
   const [hoveredModalCardId, setHoveredModalCardId] = useState<string | null>(null);
+  const [keepGarrison, setKeepGarrison] = useState<boolean>(true);
+  const [aiToast, setAiToast] = useState<{ side: Side; text: string } | null>(null);
+  const prevLogIdRef = useRef<number>(0);
 
   const lan = useLanRoom<WotrState>({
     gameType: 'war-of-the-ring',
@@ -276,6 +281,23 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
   }, [state, isLan, setupAnim.isAnimating]);
+
+  // Surface AI moves via non-blocking bottom-right spotlight toast
+  useEffect(() => {
+    if (!state) {
+      prevLogIdRef.current = 0;
+      setAiToast(null);
+      return;
+    }
+    const latest = state.log[0];
+    if (!latest || latest.id === prevLogIdRef.current) return;
+    prevLogIdRef.current = latest.id;
+    if ((latest.side === 'fp' || latest.side === 'shadow') && state.players[latest.side].isAi) {
+      setAiToast({ side: latest.side, text: latest.text });
+      const t = window.setTimeout(() => setAiToast(null), 3200);
+      return () => window.clearTimeout(t);
+    }
+  }, [state?.log[0]?.id]);
 
   const commitMove = useCallback(
     (updater: (prev: WotrState) => WotrState) => {
@@ -643,8 +665,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       color: '#f8fafc',
                     }}
                   >
-                    <div style={{ fontWeight: 900, fontSize: 16, color: '#93c5fd', marginBottom: 4 }}>
-                      🛡️ The Free Peoples
+                    <div className="wotr-allegiance-head" style={{ color: '#93c5fd' }}>
+                      <img src={WOTR_CUTOUT_ASSETS.crests.fp} alt="" className="wotr-crest-lg" />
+                      <span>The Free Peoples</span>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.4 }}>
                       Start with 4 Action Dice &amp; 3 Elven Rings. Guide the Fellowship secretly to Mount Doom
@@ -665,8 +688,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       color: '#f8fafc',
                     }}
                   >
-                    <div style={{ fontWeight: 900, fontSize: 16, color: '#fca5a5', marginBottom: 4 }}>
-                      👁️ The Shadow Armies
+                    <div className="wotr-allegiance-head" style={{ color: '#fca5a5' }}>
+                      <img src={WOTR_CUTOUT_ASSETS.crests.shadow} alt="" className="wotr-crest-lg" />
+                      <span>The Shadow Armies</span>
                     </div>
                     <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.4 }}>
                       Start with 7 Action Dice (+3 for Saruman, Witch-king &amp; Mouth of Sauron). Hunt the Ring
@@ -841,7 +865,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         return;
       }
       if (mapHighlights.moveTargets.has(rid)) {
-        commitMove((s) => actionMoveArmy(s, dieId, fromRegionId, rid));
+        const srcUnits = getArmyUnitCount(state.regions[fromRegionId]?.army);
+        const shouldKeep = keepGarrison && srcUnits >= 2;
+        commitMove((s) => actionMoveArmy(s, dieId, fromRegionId, rid, shouldKeep));
         return;
       }
       // Allow switching source army if clicking another friendly army
@@ -896,6 +922,23 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   return (
     <div className="wotr-shell">
       <SetupStageToast setup={setupAnim} />
+      {aiToast && (
+        <div
+          className="wotr-ai-toast"
+          role="status"
+          aria-live="polite"
+          style={{
+            borderColor: aiToast.side === 'shadow' ? 'rgba(248, 113, 113, 0.7)' : 'rgba(96, 165, 250, 0.7)',
+          }}
+        >
+          <img
+            src={aiToast.side === 'fp' ? WOTR_CUTOUT_ASSETS.crests.fp : WOTR_CUTOUT_ASSETS.crests.shadow}
+            alt=""
+            className="wotr-hud-crest"
+          />
+          <span>{aiToast.text}</span>
+        </div>
+      )}
 
       {/* === TOP COMMAND BAR === */}
       <header className="wotr-topbar">
@@ -904,7 +947,12 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           <span className="wotr-pill">Round {state.round}</span>
           <span className="wotr-pill">{phaseLabel[state.phase]}</span>
           <span className={`wotr-pill side-${state.activeSide}`}>
-            {state.activeSide === 'fp' ? '🛡️ Free Peoples' : '👁️ Shadow'}
+            <img
+              src={state.activeSide === 'fp' ? WOTR_CUTOUT_ASSETS.crests.fp : WOTR_CUTOUT_ASSETS.crests.shadow}
+              alt=""
+              className="wotr-hud-crest"
+            />
+            {state.activeSide === 'fp' ? 'Free Peoples' : 'Shadow'}
             {getAiActingSide(state) ? ' (AI thinking…)' : ''}
           </span>
         </div>
@@ -914,21 +962,24 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
             className="wotr-pill"
             title="Fellowship Progress / Mordor Track & Ring Corruption (12 = Shadow Ring Victory)"
           >
-            💍{' '}
+            <img src={WOTR_CUTOUT_ASSETS.tokens.fellowship} alt="" className="wotr-hud-tok" />
             {state.fellowship.mordorStep !== null
               ? `Mordor ${state.fellowship.mordorStep}/5`
               : `${REGION_BY_ID[state.fellowship.regionId].name} (+${state.fellowship.progress})`}
             {' • '}
+            <img src={WOTR_CUTOUT_ASSETS.tokens.corruption} alt="" className="wotr-hud-tok" />
             <span style={{ color: state.fellowship.corruption >= 8 ? '#f87171' : '#fde68a' }}>
               Corruption {state.fellowship.corruption}/12
             </span>
           </span>
 
           <span className="wotr-pill side-fp" title="Free Peoples Military Victory Points (Goal: 4 VP)">
-            🛡️ FP {state.fpMilitaryVp}/4 VP
+            <img src={WOTR_CUTOUT_ASSETS.crests.fp} alt="" className="wotr-hud-crest" />
+            FP {state.fpMilitaryVp}/4 VP
           </span>
           <span className="wotr-pill side-shadow" title="Shadow Military Victory Points (Goal: 10 VP)">
-            🏴 Shadow {state.shadowMilitaryVp}/10 VP
+            <img src={WOTR_CUTOUT_ASSETS.crests.shadow} alt="" className="wotr-hud-crest" />
+            Shadow {state.shadowMilitaryVp}/10 VP
           </span>
 
           <SeedBadge seed={state.seed} />
@@ -1080,6 +1131,33 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       ? `1st unit in ${REGION_BY_ID[mapActionMode.firstRegionId].name} — click 2nd settlement (or Finish 1 below)!`
                       : `Click a highlighted ${NATION_META[mapActionMode.nation].name} settlement to Muster!`)}
                 </span>
+                {mapActionMode.type === 'move_army' &&
+                  mapActionMode.fromRegionId &&
+                  getArmyUnitCount(state.regions[mapActionMode.fromRegionId]?.army) >= 2 && (
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: '#fde68a',
+                        background: 'rgba(15, 23, 42, 0.85)',
+                        border: '1px solid rgba(250, 204, 21, 0.45)',
+                        borderRadius: 6,
+                        padding: '3px 8px',
+                        cursor: 'pointer',
+                      }}
+                      title="Keep 1 unit behind to hold the settlement/stronghold while marching the rest"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={keepGarrison}
+                        onChange={(e) => setKeepGarrison(e.target.checked)}
+                      />
+                      Leave 1 Garrison
+                    </label>
+                  )}
                 {mapActionMode.type === 'muster' && mapActionMode.firstRegionId && (
                   <button
                     type="button"
@@ -1288,8 +1366,8 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                         </span>
                       </div>
                       {previewIsSelected && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          {previewPlayable && activeDie && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {previewPlayable && activeDie ? (
                             <button
                               type="button"
                               className="btn btn-success btn-sm"
@@ -1302,7 +1380,24 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                             >
                               Play Event Card
                             </button>
-                          )}
+                          ) : (() => {
+                            const playCheck = getEventCardPlayability(state, previewCardId);
+                            return !playCheck.playable && playCheck.reason ? (
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  color: '#fca5a5',
+                                  background: 'rgba(127, 29, 29, 0.4)',
+                                  border: '1px solid rgba(248, 113, 113, 0.45)',
+                                  borderRadius: 6,
+                                  padding: '2px 7px',
+                                }}
+                              >
+                                Locked: {playCheck.reason}
+                              </span>
+                            ) : null;
+                          })()}
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
@@ -1354,7 +1449,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       ? ` • On Table: ${viewerPlayer.tableCards.length}`
                       : ''}
                     {isActionTurnForViewer && activeDie
-                      ? ` • Click card to inspect or Play with [${activeDie.face.toUpperCase()}]`
+                      ? ` • Click card to inspect or Play with [${DIE_FACE_META[activeDie.face].label}]`
                       : ' • Hover to read Event & Combat text, click to lock'}
                   </span>
                 </div>
@@ -1427,6 +1522,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       const def = EVENT_CARD_BY_ID[cid];
                       const isChar = isCharacterDeck(def.deck);
                       const dieMeta = EVENT_DIE_META[def.eventIcon];
+                      const playCheck = getEventCardPlayability(state, cid);
                       const playableNow =
                         isActionTurnForViewer &&
                         activeDie !== null &&
@@ -1434,28 +1530,11 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
                       return (
                         <div
-                          role="button"
-                          tabIndex={0}
                           className="wotr-fan-card-surface"
                           onMouseEnter={() => setHoveredHandCardId(cid)}
                           onMouseLeave={() =>
                             setHoveredHandCardId((curr) => (curr === cid ? null : curr))
                           }
-                          onFocus={() => setHoveredHandCardId(cid)}
-                          onBlur={() =>
-                            setHoveredHandCardId((curr) => (curr === cid ? null : curr))
-                          }
-                          onClick={() =>
-                            setSelectedHandCardId((curr) => (curr === cid ? null : cid))
-                          }
-                          onDoubleClick={() => setZoomModal({ kind: 'event', cardId: cid })}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSelectedHandCardId((curr) => (curr === cid ? null : cid));
-                            }
-                          }}
-                          title={`${def.name} (${isChar ? 'Character' : 'Strategy'} • ${dieMeta.label}) — Event: ${def.eventSummary} | Combat [${def.initiative}] ${def.combatName}: ${def.combatSummary}`}
                         >
                           <EventCardArtLayer cardId={cid} />
                           <div className="wotr-fan-badge-row">
@@ -1470,6 +1549,22 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                               {dieMeta.glyph}
                             </span>
                           </div>
+                          <button
+                            type="button"
+                            className="wotr-fan-card-hit"
+                            aria-label={`Inspect ${def.name}`}
+                            onFocus={() => setHoveredHandCardId(cid)}
+                            onBlur={() =>
+                              setHoveredHandCardId((curr) => (curr === cid ? null : curr))
+                            }
+                            onClick={() =>
+                              setSelectedHandCardId((curr) => (curr === cid ? null : cid))
+                            }
+                            onDoubleClick={() => setZoomModal({ kind: 'event', cardId: cid })}
+                            title={`${def.name} (${isChar ? 'Character' : 'Strategy'} • ${dieMeta.label})${
+                              !playCheck.playable && playCheck.reason ? ` — LOCKED: ${playCheck.reason}` : ''
+                            } — Event: ${def.eventSummary} | Combat [${def.initiative}] ${def.combatName}: ${def.combatSummary}`}
+                          />
                           {playableNow && activeDie && (
                             <div className="wotr-fan-card-footer">
                               <button
@@ -1656,7 +1751,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 ) : (
                   <>
                     <div style={{ fontSize: 12, color: '#fde68a', fontWeight: 700 }}>
-                      Selected Die: [{activeDie.face.toUpperCase()}]
+                      Selected Die: [{DIE_FACE_META[activeDie.face].label}]
                     </div>
 
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -2000,11 +2095,11 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 gap: 6,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <div className="wotr-rings-header">
                 <span style={{ fontSize: 10.5, fontWeight: 800, color: '#fde68a' }}>
                   ELVEN RINGS OF POWER
                 </span>
-                <div style={{ display: 'flex', gap: 5 }}>
+                <div className="wotr-rings-row">
                   {state.rings.map((r, ringIdx) => {
                     const usable =
                       state.phase === 'action_resolution' &&
@@ -2066,7 +2161,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       style={{ padding: '2px 6px', fontSize: 10.5 }}
                       onClick={() => commitMove((s) => useElvenRing(s, ringPickerId, activeDie.id, f))}
                     >
-                      {f}
+                      {DIE_FACE_META[f].label}
                     </button>
                   ))}
                 </div>
@@ -2658,16 +2753,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                         </span>
                       </div>
                       <div className="wotr-fan-card-footer">
-                        <button
-                          type="button"
-                          className="wotr-fan-play-btn is-discard"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            commitMove((s) => discardExcessCard(s, discardSide, cid));
-                          }}
-                        >
+                        <span className="wotr-fan-play-btn is-discard">
                           Discard
-                        </button>
+                        </span>
                       </div>
                     </div>
                   );
@@ -2797,7 +2885,7 @@ const WotrZoomModal: React.FC<{
               <>
                 <EventCardSprite cardId={c.id} width={260} />
                 <div style={{ flex: 1, minWidth: 230 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                     <div>
                       <div style={{ fontSize: 11, color: '#fde68a', fontWeight: 800 }}>
                         {c.deck.toUpperCase()} #{c.number} • {c.eventIcon.toUpperCase()} DIE
@@ -2806,7 +2894,13 @@ const WotrZoomModal: React.FC<{
                         {c.name}
                       </h2>
                     </div>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ flexShrink: 0 }}
+                      aria-label="Close"
+                      onClick={onClose}
+                    >
                       <X size={15} />
                     </button>
                   </div>
@@ -2841,11 +2935,17 @@ const WotrZoomModal: React.FC<{
               <>
                 <CharacterCardSprite kind="companion" id={c.id} width={250} />
                 <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                     <h2 className="modal-title" style={{ margin: 0 }}>
                       {c.name}
                     </h2>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ flexShrink: 0 }}
+                      aria-label="Close"
+                      onClick={onClose}
+                    >
                       <X size={15} />
                     </button>
                   </div>
@@ -2864,11 +2964,17 @@ const WotrZoomModal: React.FC<{
               <>
                 <CharacterCardSprite kind="minion" id={m.id} width={250} />
                 <div style={{ flex: 1, minWidth: 220 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                     <h2 className="modal-title" style={{ margin: 0, color: '#fca5a5' }}>
                       {m.name}
                     </h2>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ flexShrink: 0 }}
+                      aria-label="Close"
+                      onClick={onClose}
+                    >
                       <X size={15} />
                     </button>
                   </div>
@@ -2884,11 +2990,17 @@ const WotrZoomModal: React.FC<{
           <>
             <CharacterCardSprite kind="ring_bearers" width={250} />
             <div style={{ flex: 1, minWidth: 220 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <h2 className="modal-title" style={{ margin: 0, color: '#fde68a' }}>
                   The Ring-bearers (Frodo &amp; Samwise)
                 </h2>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ flexShrink: 0 }}
+                  aria-label="Close"
+                  onClick={onClose}
+                >
                   <X size={15} />
                 </button>
               </div>
@@ -2943,7 +3055,13 @@ const WotrReferenceModal: React.FC<{
               All 96 Event Cards
             </button>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ flexShrink: 0 }}
+            aria-label="Close"
+            onClick={onClose}
+          >
             <X size={15} />
           </button>
         </div>

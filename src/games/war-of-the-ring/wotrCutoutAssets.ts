@@ -2,7 +2,7 @@ import type { ActionDieFace } from './types';
 
 export const WOTR_CUTOUT_ASSETS = {
   tabletopBg: '/assets/wotr/bg-tabletop.webp',
-  paintedBoard: '/assets/wotr/board-painted.webp',
+  paintedBoard: '/assets/wotr/board-hd.webp',
   crests: {
     fp: '/assets/wotr/tokens/crest-fp.webp',
     shadow: '/assets/wotr/tokens/crest-shadow.webp',

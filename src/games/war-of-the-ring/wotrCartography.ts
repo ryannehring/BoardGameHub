@@ -1,24 +1,25 @@
 import { MORDOR_TRACK_COORDS, REGIONS } from './mapData';
 import type { NationId, RegionDef } from './types';
-import { WOTR_REGION_INTERIOR_CENTERS, WOTR_REGION_PATHS } from './wotrRegionPaths';
+import {
+  WOTR_HD_AFFINE,
+  WOTR_REGION_INTERIOR_CENTERS,
+  WOTR_REGION_PATHS,
+} from './wotrRegionPaths';
 
 export const WOTR_MAP_WIDTH = 1600;
 export const WOTR_MAP_HEIGHT = 1120;
 
 /**
- * Exact placement of `public/assets/wotr/board-painted.webp` (2600x2167, cropped
- * from x=425..3025, y=0..2167 of the original 3072x2167 painted board) inside
- * our 1600x1120 SVG coordinate space. Guarantees 0.0px sub-pixel alignment!
+ * Exact placement of our brand-new 4K text-free `public/assets/wotr/board-hd.webp`
+ * (2304x1728, exact 4:3) inside our 1600x1120 SVG coordinate space.
+ * Paired with `WOTR_HD_AFFINE`, all 105 region anchors, outlines, and Mordor Track
+ * steps lock pixel-accurately onto the newly painted Middle-earth geography!
  */
 export const WOTR_PAINTED_BOARD_RECT = {
-  x: 160,
-  y: 18,
-  width: 1300.6,
-  height: 1084,
-  origWidth: 3072,
-  origHeight: 2167,
-  cropLeft: 425,
-  cropWidth: 2600,
+  x: 78,
+  y: 12,
+  width: 1461.3,
+  height: 1096,
 } as const;
 
 export interface MapPoint {
@@ -73,11 +74,9 @@ export interface WotrCartography {
  *   and breathing room on the east for the right-edge Command Dock.
  */
 export function projectWotrPoint(origX: number, origY: number): MapPoint {
-  const { x: imgX, y: imgY, width: imgW, height: imgH, origWidth, cropLeft, cropWidth } =
-    WOTR_PAINTED_BOARD_RECT;
-  const px = (origX / 100) * origWidth;
-  const u = (px - cropLeft) / cropWidth;
-  const v = origY / 100;
+  const { x: imgX, y: imgY, width: imgW, height: imgH } = WOTR_PAINTED_BOARD_RECT;
+  const u = WOTR_HD_AFFINE.ax * origX + WOTR_HD_AFFINE.bx;
+  const v = WOTR_HD_AFFINE.ay * origY + WOTR_HD_AFFINE.by;
   return {
     x: Math.round((imgX + u * imgW) * 10) / 10,
     y: Math.round((imgY + v * imgH) * 10) / 10,

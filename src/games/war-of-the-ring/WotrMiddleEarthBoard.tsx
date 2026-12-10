@@ -225,72 +225,68 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
         </g>
       )}
 
-      {/* 4B. CRISP VECTOR SECTION LABELS (Clean dark-vellum pills, razor-sharp at 100%-300% zoom) */}
+      {/* 4B. PURE RAZOR-SHARP TOLKIEN VECTOR TYPOGRAPHY (Direct on 100% text-free 4K painted art!) */}
       {showCrispLabels && (
         <g className="wotr-crisp-labels-layer" pointerEvents="none">
           {carto.regions.map((r) => {
-            // Skip hovered/selected region since Layer 7 renders its prominent active nameplate!
             if (activeTagRegion && activeTagRegion.id === r.id) return null;
-            const isMajor = r.def.settlement === 'stronghold' || r.def.settlement === 'city';
-            const isTarget = moveTargets.has(r.id) || attackTargets.has(r.id);
+            const isStronghold = r.def.settlement === 'stronghold';
+            const isCity = r.def.settlement === 'city';
+            const isMajor = isStronghold || isCity;
             const isFortOrTown = r.def.settlement === 'fortification' || r.def.settlement === 'town';
-            const fontSize = isMajor ? 8.6 : isFortOrTown ? 7.6 : 7.1;
-            const pillH = isMajor ? 13 : 11.2;
-            const charW = isMajor ? 5.15 : 4.35;
-            const text = r.def.name;
-            const pillW = Math.max(32, text.length * charW + 9);
+            const isDarkBiome = r.biome === 'mordor';
+            const isTarget = moveTargets.has(r.id) || attackTargets.has(r.id);
 
-            // Position directly over the painted settlement caption so the crisp vector pill cleanly covers it and reveals the portrait art above!
-            const yOff =
-              r.def.settlement === 'stronghold'
-                ? 28
-                : r.def.settlement === 'city'
-                ? 23
-                : r.def.settlement === 'fortification' || r.def.settlement === 'town'
-                ? 17
-                : 0;
+            const fontSize = isStronghold ? 10.6 : isCity ? 9.8 : isFortOrTown ? 8.6 : 8.1;
+            const yOff = isStronghold ? 24 : isCity ? 20 : isFortOrTown ? 15 : 2;
             const lx = r.labelPos.x;
             const ly = r.labelPos.y + yOff;
+
+            // Multi-line wrap for long 2-3 word rural names so they sit neatly inside their borders
+            const words = r.def.name.split(' ');
+            let lines: string[] = [r.def.name];
+            if (!isMajor && r.def.name.length > 13 && words.length >= 2) {
+              const mid = Math.ceil(words.length / 2);
+              lines = [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+            }
+
+            const fill = isTarget
+              ? attackTargets.has(r.id)
+                ? '#ffe4e6'
+                : '#dcfce7'
+              : isMajor || isDarkBiome
+              ? '#fef3c7'
+              : '#1c140a';
+            const stroke = isTarget
+              ? 'rgba(10, 14, 18, 0.96)'
+              : isMajor || isDarkBiome
+              ? 'rgba(18, 12, 8, 0.94)'
+              : 'rgba(248, 238, 210, 0.92)';
+            const strokeW = isMajor ? 3.2 : 2.6;
 
             return (
               <g
                 key={`clbl_${r.id}`}
                 transform={`translate(${lx}, ${ly}) scale(${tokenScale})`}
               >
-                <rect
-                  x={-pillW / 2}
-                  y={-pillH / 2}
-                  width={pillW}
-                  height={pillH}
-                  rx={pillH / 2}
-                  fill={
-                    isTarget
-                      ? 'rgba(10, 22, 18, 0.92)'
-                      : isMajor
-                      ? 'rgba(14, 12, 10, 0.86)'
-                      : 'rgba(16, 13, 10, 0.72)'
-                  }
-                  stroke={
-                    isTarget
-                      ? attackTargets.has(r.id)
-                        ? '#fb7185'
-                        : '#4ade80'
-                      : isMajor
-                      ? 'rgba(245, 214, 138, 0.65)'
-                      : 'rgba(212, 185, 132, 0.24)'
-                  }
-                  strokeWidth={isMajor || isTarget ? 0.9 : 0.6}
-                />
                 <text
-                  y={fontSize * 0.34}
                   textAnchor="middle"
-                  fill={isMajor ? '#fef3c7' : '#f4ecd8'}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={strokeW}
+                  strokeLinejoin="round"
+                  paintOrder="stroke fill"
                   fontSize={fontSize}
                   fontWeight={isMajor ? 800 : 700}
+                  fontStyle={isMajor ? 'normal' : 'italic'}
                   fontFamily="Georgia, 'Palatino Linotype', 'Book Antiqua', serif"
-                  letterSpacing={isMajor ? '0.02em' : '0.01em'}
+                  letterSpacing={isMajor ? '0.03em' : '0.01em'}
                 >
-                  {text}
+                  {lines.map((line, idx) => (
+                    <tspan key={idx} x="0" dy={idx === 0 ? 0 : fontSize * 1.12}>
+                      {line}
+                    </tspan>
+                  ))}
                 </text>
               </g>
             );

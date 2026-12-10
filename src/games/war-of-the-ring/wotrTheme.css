@@ -143,12 +143,12 @@
 
 .wotr-territory:hover .wotr-territory-overlay {
   fill: #fff8d6;
-  opacity: 0.24;
+  opacity: 0.15;
 }
 
 .wotr-territory.is-target-move .wotr-territory-overlay {
   fill: #22c55e;
-  opacity: 0.36;
+  opacity: 0.28;
   stroke: #4ade80;
   stroke-width: 2.6px;
   animation: wotr-target-pulse 1.5s ease-in-out infinite;
@@ -156,7 +156,7 @@
 
 .wotr-territory.is-target-attack .wotr-territory-overlay {
   fill: #f43f5e;
-  opacity: 0.38;
+  opacity: 0.3;
   stroke: #fb7185;
   stroke-width: 2.8px;
   animation: wotr-target-pulse 1.2s ease-in-out infinite;
@@ -1371,8 +1371,14 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px;
+  padding: 6px 8px;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+}
+
+.wotr-command-dock-body select {
+  max-width: 100%;
 }
 
 .wotr-panel {
@@ -1380,6 +1386,8 @@
   border: 1px solid rgba(212, 175, 95, 0.24);
   border-radius: 9px;
   padding: 7px 9px;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .wotr-panel-title {

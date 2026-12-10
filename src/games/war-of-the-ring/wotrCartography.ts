@@ -4,6 +4,22 @@ import type { NationId, RegionDef } from './types';
 export const WOTR_MAP_WIDTH = 1600;
 export const WOTR_MAP_HEIGHT = 1120;
 
+/**
+ * Exact placement of `public/assets/wotr/board-painted.webp` (2600x2167, cropped
+ * from x=425..3025, y=0..2167 of the original 3072x2167 painted board) inside
+ * our 1600x1120 SVG coordinate space. Guarantees 0.0px sub-pixel alignment!
+ */
+export const WOTR_PAINTED_BOARD_RECT = {
+  x: 160,
+  y: 18,
+  width: 1300.6,
+  height: 1084,
+  origWidth: 3072,
+  origHeight: 2167,
+  cropLeft: 425,
+  cropWidth: 2600,
+} as const;
+
 export interface MapPoint {
   x: number;
   y: number;
@@ -56,14 +72,14 @@ export interface WotrCartography {
  *   and breathing room on the east for the right-edge Command Dock.
  */
 export function projectWotrPoint(origX: number, origY: number): MapPoint {
-  const scaleY = 10.6;
-  const scaleX = scaleY * (3072 / 2167); // ~15.027 — exact isotropic ratio
-  // Center Middle-earth (origX ~55.5, origY ~49) slightly right-of-left-tabs at (795, 565)
-  const x = 795 + (origX - 55.5) * scaleX;
-  const y = 565 + (origY - 49.0) * scaleY;
+  const { x: imgX, y: imgY, width: imgW, height: imgH, origWidth, cropLeft, cropWidth } =
+    WOTR_PAINTED_BOARD_RECT;
+  const px = (origX / 100) * origWidth;
+  const u = (px - cropLeft) / cropWidth;
+  const v = origY / 100;
   return {
-    x: Math.round(x * 10) / 10,
-    y: Math.round(y * 10) / 10,
+    x: Math.round((imgX + u * imgW) * 10) / 10,
+    y: Math.round((imgY + v * imgH) * 10) / 10,
   };
 }
 

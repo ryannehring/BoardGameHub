@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -11,6 +11,7 @@ import {
   GraduationCap,
   HeartPulse,
   HelpCircle,
+  Keyboard,
   Landmark,
   Layers,
   Link2,
@@ -20,6 +21,7 @@ import {
   Scale,
   ShoppingBag,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Vote,
@@ -28,7 +30,13 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import {
   ActiveRoomSummary,
   fetchActiveRooms,
@@ -179,6 +187,25 @@ function getCardEffectBadges(card: HegemonyCard): string[] {
   return badges;
 }
 
+const HEGEMONY_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '7'], label: 'Select Action Card in your Hand' },
+  { keys: ['P'], label: 'Peek Board during Election / Strike cutscene' },
+  { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
+  { keys: ['G'], label: 'Open Rules & Official Player Aids' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals or zoomed reference sheets' },
+];
+
+interface HegClashEvent {
+  id: number;
+  title: string;
+  subtitle: string;
+  role: RoleId;
+  badge: string;
+  round: number;
+}
+
 export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [gameState, setGameState] = useState<HegemonyState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
@@ -218,6 +245,14 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [zoomAsset, setZoomAsset] = useState<{ title: string; url: string } | null>(null);
   const [showLog, setShowLog] = useState(false);
   const [pileModal, setPileModal] = useState<'deck' | 'discard' | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('hegemony');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<HegClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const prevHegLogRef = useRef<string | null>(null);
+  const clashSeqRef = useRef(0);
+  const hegHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   const lan = useLanRoom<HegemonyState>({
     gameType: GAME_ID,
@@ -304,9 +339,53 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setupAnim.isAnimating, setupAnim.skip]);
 
-  // Smooth AI stepping in local/solo mode (paused while setup waves animate)
+  // Detect Elections / Strikes / Policy Bills enacted (unshift order: gameState.log[0] is newest)
   useEffect(() => {
-    if (!gameState || gameState.phase === 'game_over' || lan.roomId || setupAnim.isAnimating) return;
+    if (!gameState) {
+      prevHegLogRef.current = null;
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    const latest = gameState.log[0] ?? null;
+    if (!latest || latest === prevHegLogRef.current) return;
+    const isInitial = prevHegLogRef.current === null;
+    prevHegLogRef.current = latest;
+    if (isInitial || !cutscenesEnabled) return;
+
+    const isElection = /election|passed|rejected|bill/i.test(latest);
+    const isStrike = /strike|demonstrat|union/i.test(latest);
+    if (!isElection && !isStrike) return;
+
+    const activeRole = getActiveRole(gameState);
+    clashSeqRef.current += 1;
+    setClashEvent({
+      id: clashSeqRef.current,
+      title: isElection ? 'Parliamentary Vote Resolved!' : 'Civic Action & Labor Clash!',
+      subtitle: latest,
+      role: activeRole,
+      badge: isElection ? 'ELECTION RESULT' : 'CIVIC ACTION',
+      round: gameState.round,
+    });
+    setClashPeek(false);
+  }, [gameState, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => hegHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Smooth AI stepping in local/solo mode (paused while setup waves or civic cutscene animate)
+  useEffect(() => {
+    if (!gameState || gameState.phase === 'game_over' || lan.roomId || setupAnim.isAnimating || clashEvent) return;
     if (gameState.activeElection) return;
     if (gameState.phase !== 'action') return;
     const role = getActiveRole(gameState);
@@ -316,7 +395,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       setGameState((prev) => (prev ? runHegemonyAiStep(prev) : prev));
     }, 520);
     return () => clearTimeout(timer);
-  }, [gameState, lan.roomId, setupAnim.isAnimating]);
+  }, [gameState, lan.roomId, setupAnim.isAnimating, clashEvent]);
 
   const { mutateShared } = lan;
 
@@ -1241,6 +1320,21 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             },
           ]}
           actions={[
+            {
+              id: 'cutscenes',
+              label: 'Action Cutscenes',
+              icon: <Swords size={15} />,
+              badge: cutscenesEnabled ? 'ON' : 'OFF',
+              keepOpen: true,
+              onClick: toggleCutscenes,
+            },
+            {
+              id: 'hotkeys',
+              label: 'Keyboard Hotkeys',
+              icon: <Keyboard size={15} />,
+              badge: '?',
+              onClick: () => setShowHotkeys(true),
+            },
             {
               id: 'aids',
               label: 'Rules & Official Player Aids',
@@ -2640,6 +2734,100 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           </div>
         </div>
+      )}
+
+      {(() => {
+        hegHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          if (e.key === 'Escape') {
+            if (zoomAsset) setZoomAsset(null);
+            else if (showGuide) setShowGuide(false);
+            else if (pileModal) setPileModal(null);
+            else if (showLog) setShowLog(false);
+            return;
+          }
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setShowLog((v) => !v);
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setShowGuide((v) => !v);
+            return;
+          }
+          if (showGuide || zoomAsset || pileModal) return;
+          if (/^[1-7]$/.test(k) && gameState.phase === 'action') {
+            const r = getActiveRole(gameState);
+            const card = gameState.players[r].hand[Number(k) - 1];
+            if (card) {
+              e.preventDefault();
+              setSelectedCardId(card.id);
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && gameState.phase !== 'game_over' && (
+        <CombatCutsceneModal
+          kicker={`HEGEMONY · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor={ROLE_META[clashEvent.role].color}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'ACTIVE CLASS',
+            name: gameState.players[clashEvent.role].name,
+            sublabel: ROLE_META[clashEvent.role].name,
+            accentColor: ROLE_META[clashEvent.role].color,
+            imageUrl: HEGEMONY_CUTOUT_ASSETS.workers.votingCubes,
+            imageFit: 'contain',
+            badgeText: `${gameState.players[clashEvent.role].vp} VP`,
+          }}
+          rightSide={{
+            roleLabel: 'STATE PARLIAMENT',
+            name: clashEvent.badge,
+            accentColor: '#f59e0b',
+            imageUrl: HEGEMONY_CUTOUT_ASSETS.resources.influence,
+            imageFit: 'contain',
+            stamp: { text: `ROUND ${clashEvent.round}/5`, tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: clashEvent.badge,
+            secondary: `Round ${clashEvent.round}`,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Hegemony — Keyboard Hotkeys"
+          subtitle="Select Action Cards, open Player Aids & Chronicle, and toggle Civic Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={HEGEMONY_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {showGuide && renderGuideModal()}

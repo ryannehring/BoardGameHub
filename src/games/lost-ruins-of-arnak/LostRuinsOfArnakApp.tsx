@@ -7,12 +7,14 @@ import {
   Compass,
   Crown,
   HelpCircle,
+  Keyboard,
   Layers,
   Link2,
   LogOut,
   MessageSquareText,
   Play,
   RotateCcw,
+  Swords,
   Users,
   Wifi,
 } from 'lucide-react';
@@ -23,8 +25,14 @@ import {
   setUrlParams,
 } from '../../hub/lanSync';
 import { SeedInputRow } from '../../hub/SeedControls';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
 import { CardHandFan } from '../../hub/CardHandFan';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
@@ -110,6 +118,28 @@ export const ARNAK_GAME_ID = 'lost-ruins-of-arnak';
 const ALL_COLORS: PlayerColor[] = ['red', 'blue', 'yellow', 'green'];
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
+const ARNAK_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '9'], label: 'Inspect / play card from your Hand' },
+  { keys: ['E'], label: 'End Turn (when Main Action is done)' },
+  { keys: ['P'], label: 'Peek Board during Guardian / Discovery cutscene' },
+  { keys: ['L'], label: 'Toggle Expedition Journal drawer' },
+  { keys: ['G'], label: 'Open Quick Guide & Rules' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals, drawers, or clear focus' },
+];
+
+interface ArnakClashEvent {
+  id: number;
+  kind: 'guardian' | 'discover' | 'temple';
+  title: string;
+  subtitle: string;
+  playerName: string;
+  playerColor: string;
+  badge: string;
+  imgUrl: string;
+}
+
 const ARNAK_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Charting Bird Temple & Island Vista…', delayMs: 0 },
   { id: 'tracks', label: 'Preparing Research Track, Temple & Supply…', delayMs: 360 },
@@ -180,6 +210,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('lost-ruins-of-arnak');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<ArnakClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const lastLogNRef = useRef<number>(0);
+  const arnakHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [openDrawer, setOpenDrawer] = useState<'journal' | 'piles' | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -286,9 +323,67 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     }
   }, [gameState?.turn.player, gameState?.round, lan.roomId]);
 
-  // Auto-step AI or Solo Rival (paused while setup choreography is animating)
+  // Detect Guardian Overcome / Site Discovery / Temple Tile cutscenes from log (push order: log[length - 1] is newest)
   useEffect(() => {
-    if (!gameState || gameState.gameOver || lan.roomId || setupAnim.isAnimating) return;
+    if (!gameState) {
+      lastLogNRef.current = 0;
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    const latest = gameState.log[gameState.log.length - 1];
+    if (!latest || latest.n <= lastLogNRef.current) return;
+    const prevN = lastLogNRef.current;
+    lastLogNRef.current = latest.n;
+    if (prevN === 0 || !cutscenesEnabled) return;
+
+    const text = latest.text;
+    const isGuardian = /overcame|defeated guardian|guardian/i.test(text);
+    const isDiscover = /discovered/i.test(text);
+    const isTemple = /temple tile|research temple/i.test(text);
+    if (!isGuardian && !isDiscover && !isTemple) return;
+
+    const p =
+      (latest.player != null && latest.player >= 0 ? gameState.players[latest.player] : null) ??
+      gameState.players[gameState.turn.player] ??
+      gameState.players[0];
+    setClashEvent({
+      id: latest.n,
+      kind: isGuardian ? 'guardian' : isTemple ? 'temple' : 'discover',
+      title: isGuardian
+        ? `${p?.name ?? 'Explorer'} Overcomes Guardian!`
+        : isTemple
+        ? `${p?.name ?? 'Explorer'} Claims Temple Tile!`
+        : `${p?.name ?? 'Explorer'} Discovers New Site!`,
+      subtitle: text,
+      playerName: p?.name ?? 'Explorer',
+      playerColor: (p ? PLAYER_COLOR_HEX[p.color] : null) ?? '#f59e0b',
+      badge: isGuardian ? 'GUARDIAN DEFEATED' : isTemple ? 'TEMPLE REWARD' : 'NEW SITE',
+      imgUrl: isGuardian
+        ? ARNAK_DELUXE_ASSETS.resources3d.arrowhead
+        : isTemple
+        ? ARNAK_DELUXE_ASSETS.resources3d.jewel
+        : ARNAK_DELUXE_ASSETS.resources3d.compass,
+    });
+    setClashPeek(false);
+  }, [gameState, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => arnakHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Auto-step AI or Solo Rival (paused while setup choreography or cutscene is active)
+  useEffect(() => {
+    if (!gameState || gameState.gameOver || lan.roomId || setupAnim.isAnimating || clashEvent) return;
     if (gameState.rivalTurn) {
       const timer = setTimeout(() => {
         setGameState((prev) => (prev ? runRivalTurn(prev) : prev));
@@ -320,7 +415,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       });
     }, 520);
     return () => clearTimeout(timer);
-  }, [gameState, lan.roomId, setupAnim.isAnimating]);
+  }, [gameState, lan.roomId, setupAnim.isAnimating, clashEvent]);
 
   // Dispatch player move (works seamlessly for both local & LAN)
   const dispatchAction = useCallback(
@@ -1528,6 +1623,21 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             seed={gameState.seed}
             actions={[
               {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+              {
                 id: 'guide',
                 label: 'Quick Guide & Rules',
                 icon: <HelpCircle size={15} />,
@@ -1897,6 +2007,96 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           state={gameState}
           onNewGame={handleExitToSetup}
           onBackHome={onBackHome}
+        />
+      )}
+
+      {(() => {
+        arnakHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setOpenDrawer((cur) => (cur === 'journal' ? null : 'journal'));
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setShowRules((v) => !v);
+            return;
+          }
+          if (showRules || payModal || focusTarget) return;
+          if (k === 'e' && canAct && gameState.turn.mainDone && !gameState.pending) {
+            e.preventDefault();
+            dispatchAction({ t: 'endTurn' });
+            return;
+          }
+          if (/^[1-9]$/.test(k) && viewedPlayer) {
+            const card = viewedPlayer.hand[Number(k) - 1];
+            if (card) {
+              e.preventDefault();
+              setFocusTarget({ kind: 'handCard', uid: card.uid });
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && !gameState.gameOver && (
+        <CombatCutsceneModal
+          kicker={`LOST RUINS OF ARNAK · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor={clashEvent.playerColor}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'EXPEDITION LEADER',
+            name: clashEvent.playerName,
+            accentColor: clashEvent.playerColor,
+            imageUrl: ARNAK_DELUXE_ASSETS.resources3d.compass,
+            imageFit: 'contain',
+            badgeText: `Round ${gameState.round}/5`,
+          }}
+          rightSide={{
+            roleLabel: clashEvent.kind === 'guardian' ? 'GUARDIAN ENCOUNTER' : 'ARNAK DISCOVERY',
+            name: clashEvent.badge,
+            accentColor: '#f59e0b',
+            imageUrl: clashEvent.imgUrl,
+            imageFit: 'contain',
+            stamp: { text: clashEvent.kind === 'guardian' ? 'OVERCOME!' : 'CLAIMED', tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: clashEvent.kind === 'guardian' ? 'DEFEATED' : 'DISCOVERED',
+            secondary: `Round ${gameState.round}`,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Lost Ruins of Arnak — Keyboard Hotkeys"
+          subtitle="Play cards, end turns, inspect the Journal, and toggle Discovery Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={ARNAK_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
         />
       )}
 

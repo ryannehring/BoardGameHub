@@ -7,12 +7,14 @@ import {
   Crown,
   HelpCircle,
   Info,
+  Keyboard,
   Link2,
   LogOut,
   Play,
   Radio,
   RotateCcw,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Wifi,
@@ -25,7 +27,13 @@ import {
   setUrlParams,
 } from '../../hub/lanSync';
 import { SeedInputRow } from '../../hub/SeedControls';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
@@ -109,6 +117,27 @@ interface PendingStorageWarn {
 
 const GAME_ID = 'castles-of-burgundy';
 
+const COB_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '2'], label: 'Select your first or second Action Die' },
+  { keys: ['E'], label: 'End Turn (when both dice are spent)' },
+  { keys: ['P'], label: 'Peek Board during Region / Sale cutscene' },
+  { keys: ['G'], label: 'Open Icon & Rules Guide' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals or inspectors' },
+];
+
+interface CobClashEvent {
+  id: number;
+  title: string;
+  subtitle: string;
+  playerName: string;
+  vpDelta: number;
+  vpAfter: number;
+  imgUrl: string;
+  badge: string;
+}
+
 const COB_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Unfolding Central Board & Estate Hex Grid…', delayMs: 0 },
   { id: 'depots', label: 'Stocking Numbered Depots & Black Market…', delayMs: 360 },
@@ -159,6 +188,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const [buyWithSilverMode, setBuyWithSilverMode] = useState<boolean>(false);
   const [viewedPlayerId, setViewedPlayerId] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState<boolean>(false);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('castles-of-burgundy');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<CobClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const prevCobRef = useRef<CobGameState | null>(null);
+  const clashSeqRef = useRef(0);
+  const cobHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [inspectorTarget, setInspectorTarget] = useState<InspectorTarget | null>(null);
   const [storageFullWarn, setStorageFullWarn] = useState<PendingStorageWarn | null>(null);
   const setInspectedTile = useCallback((tile: HexTile | null) => {
@@ -271,6 +308,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     if (setupAnim.isAnimating) return;
     if (lastAnimatedRoundKeyRef.current === currentRoundKey) return;
     lastAnimatedRoundKeyRef.current = currentRoundKey;
+    if (!cutscenesEnabled) {
+      setRoundAnim(null);
+      return;
+    }
 
     const targetDepot = gameState.whiteDie;
     const deliveredGood =
@@ -355,11 +396,67 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       if (rafId1 !== null) cancelAnimationFrame(rafId1);
       if (rafId2 !== null) cancelAnimationFrame(rafId2);
     };
-  }, [currentRoundKey, gameState?.gameOver, setupAnim.isAnimating]);
+  }, [currentRoundKey, gameState?.gameOver, setupAnim.isAnimating, cutscenesEnabled]);
 
-  // Auto-run AI steps smoothly (wait while setup waves or round-start die roll & goods flight plays)
+  // Detect major Estate Region Completion / Goods Sale bursts (unshift order: log[0] is newest)
   useEffect(() => {
-    if (!gameState || gameState.gameOver || lan.roomId || setupAnim.isAnimating) return;
+    const prev = prevCobRef.current;
+    prevCobRef.current = gameState;
+    if (!gameState) {
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    if (!cutscenesEnabled || !prev) return;
+    const latest = gameState.log[0];
+    if (!latest || latest.id === prev.log[0]?.id) return;
+
+    const scorer = gameState.players.find((p) => {
+      const oldP = prev.players.find((op) => op.id === p.id);
+      return oldP && p.vp - oldP.vp >= 4;
+    });
+    const isSaleOrRegion = /completed|sold|bonus|shipped/i.test(latest.message);
+    if (!scorer && !isSaleOrRegion) return;
+
+    const targetPlayer = scorer ?? getActivePlayer(gameState);
+    const oldVp = prev.players.find((op) => op.id === targetPlayer.id)?.vp ?? targetPlayer.vp;
+    const delta = Math.max(0, targetPlayer.vp - oldVp);
+    if (delta === 0 && !/completed/i.test(latest.message)) return;
+
+    clashSeqRef.current += 1;
+    setClashEvent({
+      id: clashSeqRef.current,
+      title: /sold/i.test(latest.message)
+        ? `${targetPlayer.name} Sells Goods (+${delta} VP)!`
+        : `${targetPlayer.name} Scores Estate Bonus (+${delta} VP)!`,
+      subtitle: latest.message,
+      playerName: targetPlayer.name,
+      vpDelta: delta,
+      vpAfter: targetPlayer.vp,
+      imgUrl: /sold/i.test(latest.message)
+        ? COB_CUTOUT_ASSETS.tokens.silverling
+        : COB_CUTOUT_ASSETS.tokens.worker,
+      badge: /sold/i.test(latest.message) ? 'GOODS SOLD' : 'ESTATE BONUS',
+    });
+    setClashPeek(false);
+  }, [gameState, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => cobHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Auto-run AI steps smoothly (wait while setup waves, clash cutscene, or round-start die roll & goods flight plays)
+  useEffect(() => {
+    if (!gameState || gameState.gameOver || lan.roomId || setupAnim.isAnimating || clashEvent) return;
     if (roundAnim && roundAnim.stage !== 'landed') return;
     const pendingAi =
       gameState.pending && getPlayer(gameState, gameState.pending.playerId).isAi;
@@ -370,7 +467,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       setGameState((prev) => (prev ? runCobAiStep(prev) : prev));
     }, 520);
     return () => clearTimeout(timer);
-  }, [gameState, lan.roomId, roundAnim, setupAnim.isAnimating]);
+  }, [gameState, lan.roomId, roundAnim, setupAnim.isAnimating, clashEvent]);
 
   // Auto-select first unused die and sync viewed estate on turn change (local/AI mode)
   useEffect(() => {
@@ -1220,6 +1317,21 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             }
             seed={gameState.seed}
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
               {
                 id: 'guide',
                 label: 'Icon & Rules Guide',
@@ -2640,6 +2752,91 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             </div>
           )}
         </>
+      )}
+
+      {(() => {
+        cobHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setShowHelp((v) => !v);
+            return;
+          }
+          if (showHelp || inspectorTarget || !canControlNow) return;
+          if (k === '1' || k === '2') {
+            const die = activePlayer.dice[Number(k) - 1];
+            if (die && !die.used) {
+              e.preventDefault();
+              setSelectedDieId(die.id);
+            }
+            return;
+          }
+          if (k === 'e' && canEndPlayerTurn(gameState, activePlayer.id) && !gameState.pending) {
+            e.preventDefault();
+            mutateShared((s) => endPlayerTurn(s, activePlayer.id));
+          }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && !gameState.gameOver && (
+        <CombatCutsceneModal
+          kicker={`CASTLES OF BURGUNDY · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor="#d97706"
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'DUCHY OF BURGUNDY',
+            name: clashEvent.playerName,
+            accentColor: '#f59e0b',
+            imageUrl: COB_CUTOUT_ASSETS.tokens.silverling,
+            imageFit: 'contain',
+            badgeText: `${clashEvent.vpAfter} VP Total`,
+          }}
+          rightSide={{
+            roleLabel: clashEvent.badge,
+            name: `+${clashEvent.vpDelta} Victory Points`,
+            accentColor: '#22c55e',
+            imageUrl: clashEvent.imgUrl,
+            imageFit: 'contain',
+            stamp: { text: `+${clashEvent.vpDelta} VP`, tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: `+${clashEvent.vpDelta} VP`,
+            secondary: `Phase ${getPhaseLetter(gameState)}`,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Castles of Burgundy — Keyboard Hotkeys"
+          subtitle="Select action dice, finish turns, open the Icon Guide, and toggle Cutscenes."
+          accentColor="#d97706"
+          shortcuts={COB_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {/* ICON GUIDE & ENLARGED RESOURCE/TILE INSPECTOR MODALS */}

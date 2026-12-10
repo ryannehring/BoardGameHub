@@ -8,6 +8,7 @@ import {
   Gem,
   Heart,
   HelpCircle,
+  Keyboard,
   Link2,
   Lock,
   Map as MapIcon,
@@ -16,6 +17,7 @@ import {
   ScrollText,
   ShieldCheck,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Waves,
@@ -24,7 +26,13 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import {
   ActiveRoomSummary,
   fetchActiveRooms,
@@ -83,6 +91,25 @@ import type {
 import './eternal.css';
 
 const GAME_ID = 'eternal-decks';
+
+const ETERNAL_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '9'], label: 'Select / deselect card in your Hand' },
+  { keys: ['P'], label: 'Peek Board during Eternal Awakening / Gem cutscene' },
+  { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
+  { keys: ['G'], label: 'Open Field & Eternal Guide' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals, log, or clear selected card' },
+];
+
+interface EternalClashEvent {
+  id: number;
+  title: string;
+  subtitle: string;
+  seekerName: string;
+  seekerColor: Color;
+  badge: string;
+}
 
 const ETERNAL_DECKS_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Unfolding Ouroboros Table & Revival Altar…', delayMs: 0 },
@@ -288,6 +315,14 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [showLog, setShowLog] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
   const [zoomBoard, setZoomBoard] = useState(false);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('eternal-decks');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<EternalClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const prevEdLogRef = useRef<string | null>(null);
+  const clashSeqRef = useRef(0);
+  const edHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   const lan = useLanRoom<EternalState>({
     gameType: GAME_ID,
@@ -420,9 +455,62 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setJewelRecipe(null);
   }, [game?.active, game?.pending?.kind, game?.outcome]);
 
-  // Smooth AI partner turns (local/solo mode; paused while setup animates)
+  // Detect Eternal Awakening / Gem Crafted / Field Closed cutscenes (unshift order: game.log[0] is newest)
   useEffect(() => {
-    if (!game || game.outcome || lan.roomId || setupAnim.isAnimating) return;
+    if (!game) {
+      prevEdLogRef.current = null;
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    const latest = game.log[0] ?? null;
+    if (!latest || latest === prevEdLogRef.current) return;
+    const isInitial = prevEdLogRef.current === null;
+    prevEdLogRef.current = latest;
+    if (isInitial || !cutscenesEnabled) return;
+
+    const isAwake = /awoke|awakened|eternal/i.test(latest);
+    const isGem = /jewel|gem|crafted/i.test(latest);
+    const isField = /closed|completed|reviv/i.test(latest);
+    if (!isAwake && !isGem && !isField) return;
+
+    const p =
+      game.players.find((pl) => latest.startsWith(pl.name)) ??
+      game.players[game.active] ??
+      game.players[0];
+    if (!p) return;
+    clashSeqRef.current += 1;
+    setClashEvent({
+      id: clashSeqRef.current,
+      title: isAwake
+        ? `${p.name} Awakens an Eternal!`
+        : isGem
+        ? `${p.name} Crafts a Sacred Jewel!`
+        : `${p.name} Completes a Field Lane!`,
+      subtitle: latest,
+      seekerName: p.name,
+      seekerColor: p.color,
+      badge: isAwake ? 'ETERNAL AWAKENED' : isGem ? 'JEWEL CRAFTED' : 'FIELD SEALED',
+    });
+    setClashPeek(false);
+  }, [game, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => edHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Smooth AI partner turns (local/solo mode; paused while setup or awakening cutscene animates)
+  useEffect(() => {
+    if (!game || game.outcome || lan.roomId || setupAnim.isAnimating || clashEvent) return;
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -449,7 +537,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [game, lan.roomId, setupAnim.isAnimating]);
+  }, [game, lan.roomId, setupAnim.isAnimating, clashEvent]);
 
   function showPrivate(seat: number): boolean {
     if (!game) return false;
@@ -1286,6 +1374,21 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               },
             ]}
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
               {
                 id: 'guide',
                 label: 'Field & Eternal Guide',
@@ -2336,6 +2439,99 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             })()}
           </main>
         </>
+      )}
+
+      {(() => {
+        edHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          if (e.key === 'Escape') {
+            if (helpTarget) setHelpTarget(null);
+            else if (zoomBoard) setZoomBoard(false);
+            else if (showDiscard) setShowDiscard(false);
+            else if (showLog) setShowLog(false);
+            else if (selectedId) setSelectedId(null);
+            return;
+          }
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setShowLog((v) => !v);
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setHelpTarget((cur) => (cur ? null : { kind: 'guide', tab: 'rules' }));
+            return;
+          }
+          if (helpTarget || zoomBoard || showDiscard || !actorPlayer) return;
+          if (/^[1-9]$/.test(k)) {
+            const card = actorPlayer.hand[Number(k) - 1];
+            if (card) {
+              e.preventDefault();
+              setSelectedId((cur) => (cur === card.id ? null : card.id));
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && !game.outcome && (
+        <CombatCutsceneModal
+          kicker={`ETERNAL DECKS · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor={COLOR_HEX[clashEvent.seekerColor]}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'SEEKER',
+            name: clashEvent.seekerName,
+            sublabel: COLOR_NAME[clashEvent.seekerColor],
+            accentColor: COLOR_HEX[clashEvent.seekerColor],
+            imageUrl: ED_ASSETS.tokens.disc[clashEvent.seekerColor],
+            imageFit: 'contain',
+          }}
+          rightSide={{
+            roleLabel: 'OUROBOROS ALTAR',
+            name: clashEvent.badge,
+            accentColor: '#f59e0b',
+            imageUrl: ED_ASSETS.rare,
+            imageFit: 'contain',
+            stamp: { text: clashEvent.badge, tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: clashEvent.badge,
+            secondary: activePreset.name,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Eternal Decks — Keyboard Hotkeys"
+          subtitle="Select hand cards, inspect the Chronicle & Guide, and toggle Awakening Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={ETERNAL_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {renderModals()}

@@ -8,11 +8,13 @@ import {
   Copy,
   HelpCircle,
   Info,
+  Keyboard,
   Layers,
   Map as MapIcon,
   ScrollText,
   Shield,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Wifi,
@@ -20,7 +22,13 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
@@ -139,6 +147,26 @@ const PHASE_STEPS: { id: 'recruit' | 'reassign' | 'activation'; label: string }[
   { id: 'activation', label: 'Action' },
 ];
 
+const ENDEAVOR_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '4'], label: 'Switch Dock tab (Institute · Crew · Journals · Impact)' },
+  { keys: ['P'], label: 'Peek Board during Deep Dive / Discovery cutscene' },
+  { keys: ['L'], label: 'Toggle Expedition Log drawer' },
+  { keys: ['G'], label: 'Open Scenario & Specialist Guide' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals, log, or clear discovery selection' },
+];
+
+interface EndeavorClashEvent {
+  id: number;
+  kind: 'dive' | 'discover' | 'journal';
+  title: string;
+  subtitle: string;
+  playerName: string;
+  faction: FactionId;
+  zoneId: string;
+}
+
 const ENDEAVOR_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Charting Modular Ocean Grid…', delayMs: 0 },
   { id: 'zones', label: 'Placing Depth Zones, Submersibles & Impact Board…', delayMs: 380 },
@@ -172,6 +200,14 @@ export const EndeavorDeepSeaApp: React.FC<{
   const [note, setNote] = useState('');
   const [zoomSpec, setZoomSpec] = useState<ZoomSpec | null>(null);
   const [helpTarget, setHelpTarget] = useState<HelpTarget | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('endeavor-deep-sea');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<EndeavorClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const clashSeqRef = useRef(0);
+  const prevCutsceneLogRef = useRef<string | null>(null);
+  const edsHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [logOpen, setLogOpen] = useState(false);
   const [aiToast, setAiToast] = useState<string | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
@@ -289,18 +325,63 @@ export const EndeavorDeepSeaApp: React.FC<{
     else if (game.phase === 'recruit' && !topPending) setActiveTab('tray');
   }, [game?.phase, topPending?.kind, canActLocally]);
 
-  // Show non-intrusive AI Action Spotlight toast whenever an AI logs a new action
+  // Show non-intrusive AI Action Spotlight toast & Deep Dive / Discovery Cutscene (unshift order: game.log[0] is newest)
   useEffect(() => {
     if (!game || game.log.length === 0) return;
     const head = game.log[0] ?? null;
     if (!head || head === prevLogHeadRef.current) return;
+    const isInitial = prevLogHeadRef.current === null;
     prevLogHeadRef.current = head;
+
+    if (!isInitial && cutscenesEnabled && head !== prevCutsceneLogRef.current) {
+      const isDive = /\bdived\b|\bdive\b/i.test(head);
+      const isDiscover = /\bdiscovered\b|\bsonar\b/i.test(head);
+      const isJournal = /\bpublished\b|\bjournal\b/i.test(head);
+      if (isDive || isDiscover || isJournal) {
+        prevCutsceneLogRef.current = head;
+        const p =
+          game.players.find((pl) => head.startsWith(pl.name)) ??
+          (actor != null ? game.players[actor] : null) ??
+          game.players[0];
+        if (p) {
+          clashSeqRef.current += 1;
+          setClashEvent({
+            id: clashSeqRef.current,
+            kind: isDive ? 'dive' : isJournal ? 'journal' : 'discover',
+            title: isDive
+              ? `${p.name} Completes Deep Dive!`
+              : isJournal
+              ? `${p.name} Publishes Ocean Journal!`
+              : `${p.name} Discovers New Ocean Zone!`,
+            subtitle: head,
+            playerName: p.name,
+            faction: p.faction,
+            zoneId: p.vessels[0]?.zoneId ?? game.zones[0]?.zoneId ?? 'surface',
+          });
+          setClashPeek(false);
+        }
+      }
+    }
+
     const aiActor = game.players.find((p) => p.ai && head.startsWith(p.name));
     if (!aiActor) return;
     setAiToast(head);
     const timer = window.setTimeout(() => setAiToast((cur) => (cur === head ? null : cur)), 3200);
     return () => window.clearTimeout(timer);
-  }, [game]);
+  }, [game, cutscenesEnabled, actor]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => edsHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Reset / auto-prime discovery selection when prompt changes
   useEffect(() => {
@@ -325,9 +406,9 @@ export const EndeavorDeepSeaApp: React.FC<{
     }
   }, [game, actor, selectedVesselId, selectedZoneId]);
 
-  // AI step timer (host-driven in LAN rooms; paused while setup animates)
+  // AI step timer (host-driven in LAN rooms; paused while setup or dive cutscene animates)
   useEffect(() => {
-    if (!game || game.phase === 'game-over' || setupAnim.isAnimating) return;
+    if (!game || game.phase === 'game-over' || setupAnim.isAnimating || clashEvent) return;
     if (isLan && !isLanHost) return;
     const seat = activeActor(game);
     if (seat == null || !game.players[seat]?.ai) return;
@@ -352,7 +433,7 @@ export const EndeavorDeepSeaApp: React.FC<{
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating]);
+  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating, clashEvent]);
 
   const dispatch = useCallback(
     (action: GameAction) => {
@@ -1292,6 +1373,21 @@ export const EndeavorDeepSeaApp: React.FC<{
               },
             ]}
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
               {
                 id: 'guide',
                 label: 'Scenario & Specialist Guide',
@@ -2720,6 +2816,92 @@ export const EndeavorDeepSeaApp: React.FC<{
           ))}
         </div>
       </aside>
+
+      {(() => {
+        edsHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setLogOpen((v) => !v);
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setHelpTarget((cur) => (cur ? null : { kind: 'guide', tab: 'actions' }));
+            return;
+          }
+          if (helpTarget || zoomSpec) return;
+          if (k === '1') { e.preventDefault(); setActiveTab('institute'); }
+          else if (k === '2') { e.preventDefault(); setActiveTab('tray'); }
+          else if (k === '3') { e.preventDefault(); setActiveTab('journals'); }
+          else if (k === '4') { e.preventDefault(); setActiveTab('impact'); }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && game.phase !== 'game-over' && (
+        <CombatCutsceneModal
+          kicker={`ENDEAVOR: DEEP SEA · ${clashEvent.kind.toUpperCase()}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor={FACTION_META[clashEvent.faction].color}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'RESEARCH SUBMERSIBLE',
+            name: clashEvent.playerName,
+            sublabel: FACTION_META[clashEvent.faction].name,
+            accentColor: FACTION_META[clashEvent.faction].color,
+            imageUrl: SUB_ART[clashEvent.faction],
+            imageFit: 'contain',
+            badgeText: `Round ${game.round}/6`,
+          }}
+          rightSide={{
+            roleLabel: 'OCEAN EXPEDITION',
+            name: zoneById(clashEvent.zoneId)?.name ?? 'Deep Sea Sector',
+            accentColor: '#38bdf8',
+            imageUrl: zoneArt(clashEvent.zoneId),
+            imageFit: 'cover',
+            stamp: {
+              text: clashEvent.kind === 'dive' ? 'DIVE COMPLETE' : clashEvent.kind === 'journal' ? 'PUBLISHED' : 'DISCOVERED',
+              tone: 'gold',
+            },
+          }}
+          centerBadge={{
+            primary: clashEvent.kind === 'dive' ? 'DEEP DIVE' : clashEvent.kind === 'journal' ? 'JOURNAL' : 'SONAR',
+            secondary: `Round ${game.round}`,
+            tone: 'info',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Endeavor: Deep Sea — Keyboard Hotkeys"
+          subtitle="Switch console views, inspect the Expedition Log, and toggle Dive Cutscenes."
+          accentColor="#38bdf8"
+          shortcuts={ENDEAVOR_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
+      )}
 
       <ZoomReaderModal item={zoomSpec} onClose={() => setZoomSpec(null)} />
       <EndeavorHelpCard

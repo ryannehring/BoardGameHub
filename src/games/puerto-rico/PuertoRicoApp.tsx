@@ -11,6 +11,7 @@ import {
   Compass,
   Crown,
   Eye,
+  Keyboard,
   Link2,
   Package,
   Play,
@@ -20,6 +21,7 @@ import {
   Ship,
   Sparkles,
   Store,
+  Swords,
   User,
   Users,
   Wand2,
@@ -45,7 +47,13 @@ import {
   updateLobbyMember,
 } from '../../hub/lanSync';
 import { SeedInputRow } from '../../hub/SeedControls';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import {
@@ -107,6 +115,27 @@ import {
 import { PR_CUTOUT_ASSETS } from './prCutoutAssets';
 import './puertoRico.css';
 
+const PR_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '8'], label: 'Choose available Role card (during Role Selection)' },
+  { keys: ['P'], label: 'Peek Board during Shipping / Building cutscene' },
+  { keys: ['L'], label: 'Toggle Action Chronicle drawer' },
+  { keys: ['G'], label: 'Open Building & Role Guide' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals or Chronicle drawer' },
+];
+
+interface PrClashEvent {
+  id: number;
+  title: string;
+  subtitle: string;
+  playerName: string;
+  vp: number;
+  doubloons: number;
+  badge: string;
+  imgUrl: string;
+}
+
 const PR_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Charting Caribbean Harbor & Supplies…', delayMs: 0 },
   { id: 'roles', label: 'Dealing Governor Role Cards…', delayMs: 360 },
@@ -163,6 +192,14 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const [viewedPlayerIdx, setViewedPlayerIdx] = useState<number>(0);
   const [storageWarehousePicks, setStorageWarehousePicks] = useState<GoodType[]>([]);
   const [storageWindrosePick, setStorageWindrosePick] = useState<GoodType | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('puerto-rico');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<PrClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const prevPrLogIdRef = useRef<string | null>(null);
+  const clashSeqRef = useRef(0);
+  const prHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   // Staged tabletop setup waves: Caribbean Harbor & Supplies -> Role Cards -> Cargo Ships/Trading House/Plantations -> Building Market & Estates
   const setupAnim = useSetupChoreography({
@@ -336,9 +373,68 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     setStorageWindrosePick(null);
   }, [state?.captainMeta?.inStorageSubphase, state?.activePlayerIndex]);
 
-  // Automated AI Governor turns (paused while setup choreography is animating)
+  // Detect Shipping / Trading / Construction cutscenes (unshift order: state.log[0] is newest)
   useEffect(() => {
-    if (!state || state.phase === 'game_over' || setupAnim.isAnimating) return;
+    if (!state) {
+      prevPrLogIdRef.current = null;
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    const latest = state.log[0];
+    if (!latest || latest.id === prevPrLogIdRef.current) return;
+    const isInitial = prevPrLogIdRef.current === null;
+    prevPrLogIdRef.current = latest.id;
+    if (isInitial || !cutscenesEnabled) return;
+
+    const msg = latest.message;
+    const isShip = /shipped|cargo|captain/i.test(msg);
+    const isTrade = /sold\b|trading house/i.test(msg);
+    const isBuild = /built\b|constructed/i.test(msg);
+    if (!isShip && !isTrade && !isBuild) return;
+
+    const p =
+      state.players.find((pl) => msg.startsWith(pl.name)) ??
+      state.players[state.activePlayerIndex] ??
+      state.players[0];
+    clashSeqRef.current += 1;
+    setClashEvent({
+      id: clashSeqRef.current,
+      title: isShip
+        ? `${p.name} Ships Cargo for VP!`
+        : isTrade
+        ? `${p.name} Trades at the Market!`
+        : `${p.name} Constructs City Building!`,
+      subtitle: msg,
+      playerName: p.name,
+      vp: p.vpChips,
+      doubloons: p.doubloons,
+      badge: isShip ? 'CARGO SHIPPED' : isTrade ? 'TRADED GOODS' : 'BUILT IN SAN JUAN',
+      imgUrl: isShip
+        ? PR_CUTOUT_ASSETS.barrels.coffee
+        : isTrade
+        ? PR_CUTOUT_ASSETS.barrels.tobacco
+        : PR_CUTOUT_ASSETS.colonist,
+    });
+    setClashPeek(false);
+  }, [state, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => prHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Automated AI Governor turns (paused while setup choreography or cutscene is animating)
+  useEffect(() => {
+    if (!state || state.phase === 'game_over' || setupAnim.isAnimating || clashEvent) return;
     const actor = state.players[currentActorIndex];
     if (!actor?.isAi) return;
     // In LAN mode, only seat 0 (host) drives AI turns
@@ -348,7 +444,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
       mutateShared((s) => runAiStep(s));
     }, 640);
     return () => clearTimeout(t);
-  }, [state, currentActorIndex, lanRoomId, controlledPlayerIndex, mutateShared, setupAnim.isAnimating]);
+  }, [state, currentActorIndex, lanRoomId, controlledPlayerIndex, mutateShared, setupAnim.isAnimating, clashEvent]);
 
   // === LOBBY & SETUP HANDLERS ===
   const handleSelectSetupMode = (mode: 'ai' | 'local' | 'lan') => {
@@ -1492,6 +1588,21 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             }
             seed={state.seed}
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
               {
                 id: 'guide',
                 label: 'Building & Role Guide',
@@ -2826,6 +2937,91 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {(() => {
+        prHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setShowChronicle((v) => !v);
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setHelpTarget((cur) => (cur ? null : { kind: 'guide', initialTab: 'rules' }));
+            return;
+          }
+          if (helpTarget || showChronicle) return;
+          if (/^[1-8]$/.test(k) && state.phase === 'select_role' && canControlCurrent) {
+            const role = state.availableRoles[Number(k) - 1];
+            if (role) {
+              e.preventDefault();
+              mutateShared((s) => selectRole(s, currentActorIndex, role));
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && state.phase !== 'game_over' && (
+        <CombatCutsceneModal
+          kicker={`PUERTO RICO · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor="#f59e0b"
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'COLONIAL GOVERNOR',
+            name: clashEvent.playerName,
+            accentColor: '#38bdf8',
+            imageUrl: PR_CUTOUT_ASSETS.colonist,
+            imageFit: 'contain',
+            badgeText: `${clashEvent.vp} VP · ${clashEvent.doubloons} Db`,
+          }}
+          rightSide={{
+            roleLabel: 'SAN JUAN HARBOR',
+            name: clashEvent.badge,
+            accentColor: '#f59e0b',
+            imageUrl: clashEvent.imgUrl,
+            imageFit: 'contain',
+            stamp: { text: clashEvent.badge, tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: `ROUND ${state.round}`,
+            secondary: clashEvent.badge,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Puerto Rico — Keyboard Hotkeys"
+          subtitle="Pick roles, inspect the Chronicle & Building Guide, and toggle Harbor Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={PR_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {/* === CLICK-ANYWHERE BUILDING, ROLE, GOOD & GUIDE INSPECTOR === */}

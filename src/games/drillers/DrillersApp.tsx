@@ -14,6 +14,7 @@ import {
   Eye,
   Flame,
   Fuel,
+  Keyboard,
   Layers,
   Package,
   Pickaxe,
@@ -25,6 +26,7 @@ import {
   ShieldAlert,
   ShoppingBag,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Wifi,
@@ -34,8 +36,14 @@ import {
 } from 'lucide-react';
 import type { GameAppProps } from '../../hub/types';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
@@ -120,6 +128,25 @@ const DEFAULT_SEATS: LocalSeatDraft[] = [
   { name: 'Driller 4', mechId: 'vector', isAI: true },
 ];
 
+const DRILLERS_HOTKEYS: HotkeySpec[] = [
+  { keys: ['E'], label: 'Finish Operations · Finish Surfacing · Complete Upkeep' },
+  { keys: ['P'], label: 'Peek Board during Drill Strike / Milestone cutscene' },
+  { keys: ['G'], label: 'Open Operations Guide & Rules' },
+  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals or card zoom' },
+];
+
+interface DrillClashEvent {
+  id: number;
+  title: string;
+  subtitle: string;
+  playerName: string;
+  mechId: MechId;
+  floor: number;
+  badge: string;
+}
+
 const DRILLERS_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Excavating 6-Floor Subterranean Mine…', delayMs: 0 },
   { id: 'mine', label: 'Sealing Barriers, Seeding Crystals & Deploying Drillers…', delayMs: 420 },
@@ -159,6 +186,14 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   } | null>(null);
   const [showPilesModal, setShowPilesModal] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('drillers');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<DrillClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const prevLogIdRef = useRef<number | null>(null);
+  const clashSeqRef = useRef(0);
+  const drHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [zoomedCard, setZoomedCard] = useState<DrillerCardDef | null>(null);
   const [seedInput, setSeedInput] = useState<string>('');
 
@@ -236,14 +271,65 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     [isLan, lan]
   );
 
-  // AI / MAYDAY step timer (paused while setup choreography is running)
+  // Detect Barrier Smash / Corridor Excavation / Milestone / Collapse cutscenes (unshift order: log[0] is newest)
+  useEffect(() => {
+    if (!gameState) {
+      prevLogIdRef.current = null;
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    const latest = gameState.log[0];
+    if (!latest || latest.id === prevLogIdRef.current) return;
+    const isInitial = prevLogIdRef.current === null;
+    prevLogIdRef.current = latest.id;
+    if (isInitial || !cutscenesEnabled) return;
+
+    const text = latest.text;
+    const isBarrier = /barrier|breach/i.test(text);
+    const isMilestone = /milestone|collapse/i.test(text);
+    const isCorridor = /excavated|drilled corridor/i.test(text);
+    if (!isBarrier && !isMilestone && !isCorridor) return;
+
+    const actorP = getActivePlayer(gameState);
+    clashSeqRef.current += 1;
+    setClashEvent({
+      id: clashSeqRef.current,
+      title: isBarrier
+        ? `${actorP.name} Smashes Deep Barrier!`
+        : isMilestone
+        ? `${actorP.name} Claims Expedition Milestone!`
+        : `${actorP.name} Excavates New Corridor!`,
+      subtitle: text,
+      playerName: actorP.name,
+      mechId: actorP.mechId,
+      floor: actorP.floor,
+      badge: isBarrier ? 'BARRIER BREACHED' : isMilestone ? 'MILESTONE' : 'EXCAVATED',
+    });
+    setClashPeek(false);
+  }, [gameState, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => drHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // AI / MAYDAY step timer (paused while setup choreography or drill cutscene is running)
   const aiTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (aiTimerRef.current) {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (!gameState || gameState.finished || isLan || setupAnim.isAnimating) return;
+    if (!gameState || gameState.finished || isLan || setupAnim.isAnimating || clashEvent) return;
     const active = getActivePlayer(gameState);
     if (!active.isAI) return;
 
@@ -257,7 +343,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
-  }, [gameState, isLan, setupAnim.isAnimating]);
+  }, [gameState, isLan, setupAnim.isAnimating, clashEvent]);
 
   const startOfflineGame = () => {
     setSetupRunSeq((n) => n + 1);
@@ -849,6 +935,21 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             }
             seed={gameState.seed}
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
               {
                 id: 'guide',
                 label: 'Operations Guide & Rules',
@@ -1931,6 +2032,92 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           </div>
         </div>
+      )}
+
+      {(() => {
+        drHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setShowRulesModal((v) => !v);
+            return;
+          }
+          if (showRulesModal || zoomedCard || showRepairModal || !isMyTurn) return;
+          if (k === 'e') {
+            if (isOps) {
+              e.preventDefault();
+              commitMove((s) => finishOperations(s));
+            } else if (isSurfacing) {
+              e.preventDefault();
+              commitMove((s) => finishSurfacing(s));
+            } else if (isUpkeep) {
+              e.preventDefault();
+              commitMove((s) => completeUpkeep(s));
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {clashEvent && cutscenesEnabled && !gameState.finished && (
+        <CombatCutsceneModal
+          kicker={`DRILLERS · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor="#f59e0b"
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'MINING MECH',
+            name: clashEvent.playerName,
+            sublabel: MECH_BY_ID[clashEvent.mechId]?.name ?? clashEvent.mechId,
+            accentColor: '#f59e0b',
+            imageUrl: DRILLERS_ASSETS.tokens.credit,
+            imageFit: 'contain',
+            badgeText: `Floor ${clashEvent.floor}`,
+          }}
+          rightSide={{
+            roleLabel: 'SUBTERRANEAN SHAFT',
+            name: clashEvent.badge,
+            accentColor: '#38bdf8',
+            imageUrl: DRILLERS_ASSETS.minerals.ruby,
+            imageFit: 'contain',
+            stamp: { text: clashEvent.badge, tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: `FLOOR ${clashEvent.floor}`,
+            secondary: clashEvent.badge,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Drillers — Keyboard Hotkeys"
+          subtitle="Advance mining phases, open the Operations Guide, and toggle Drill Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={DRILLERS_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {/* === RULES MODAL === */}

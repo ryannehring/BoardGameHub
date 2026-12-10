@@ -178,6 +178,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [isPanning, setIsPanning] = useState<boolean>(false);
   const [handCollapsed, setHandCollapsed] = useState<boolean>(false);
   const [commandCollapsed, setCommandCollapsed] = useState<boolean>(false);
+  const [showCrispLabels, setShowCrispLabels] = useState<boolean>(true);
   const [activeEdgeDrawer, setActiveEdgeDrawer] = useState<
     'region' | 'politics' | 'heroes' | 'log' | null
   >(null);
@@ -1193,6 +1194,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               attackTargets={mapHighlights.attackTargets}
               fellowshipPos={fellowshipPos}
               mapZoom={mapZoom}
+              showCrispLabels={showCrispLabels}
               tracksWaveClass={setupAnim.waveClass('tracks', 'drop')}
               onRegionClick={handleRegionClick}
             />
@@ -2199,6 +2201,14 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               aria-label="Zoom in"
             >
               <ZoomIn size={13} />
+            </button>
+            <button
+              type="button"
+              className={`wotr-cam-toggle ${showCrispLabels ? 'is-on' : ''}`}
+              onClick={() => setShowCrispLabels((v) => !v)}
+              title="Toggle crisp vector region labels"
+            >
+              Labels
             </button>
 
             <div className="wotr-search-wrap">

@@ -18,6 +18,7 @@ export interface WotrMiddleEarthBoardProps {
   attackTargets: Set<string>;
   fellowshipPos: { x: number; y: number; label: string };
   mapZoom: number;
+  showCrispLabels?: boolean;
   boardWaveClass?: string;
   tracksWaveClass?: string;
   onRegionClick: (regionId: string) => void;
@@ -30,6 +31,7 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
   attackTargets,
   fellowshipPos,
   mapZoom,
+  showCrispLabels = true,
   tracksWaveClass = '',
   onRegionClick,
 }) => {
@@ -212,15 +214,87 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
               />
             );
           })}
-          <circle
-            cx={selectedRegion.center.x}
-            cy={selectedRegion.center.y}
-            r="16"
+          <path
+            d={selectedRegion.pathD}
             fill="none"
             stroke="#fde047"
-            strokeWidth="2.4"
-            opacity="0.9"
+            strokeWidth="2.8"
+            strokeLinejoin="round"
+            opacity="0.95"
           />
+        </g>
+      )}
+
+      {/* 4B. CRISP VECTOR SECTION LABELS (Clean dark-vellum pills, razor-sharp at 100%-300% zoom) */}
+      {showCrispLabels && (
+        <g className="wotr-crisp-labels-layer" pointerEvents="none">
+          {carto.regions.map((r) => {
+            // Skip hovered/selected region since Layer 7 renders its prominent active nameplate!
+            if (activeTagRegion && activeTagRegion.id === r.id) return null;
+            const isMajor = r.def.settlement === 'stronghold' || r.def.settlement === 'city';
+            const isTarget = moveTargets.has(r.id) || attackTargets.has(r.id);
+            const isFortOrTown = r.def.settlement === 'fortification' || r.def.settlement === 'town';
+            const fontSize = isMajor ? 8.6 : isFortOrTown ? 7.6 : 7.1;
+            const pillH = isMajor ? 13 : 11.2;
+            const charW = isMajor ? 5.15 : 4.35;
+            const text = r.def.name;
+            const pillW = Math.max(32, text.length * charW + 9);
+
+            // Position directly over the painted settlement caption so the crisp vector pill cleanly covers it and reveals the portrait art above!
+            const yOff =
+              r.def.settlement === 'stronghold'
+                ? 28
+                : r.def.settlement === 'city'
+                ? 23
+                : r.def.settlement === 'fortification' || r.def.settlement === 'town'
+                ? 17
+                : 0;
+            const lx = r.labelPos.x;
+            const ly = r.labelPos.y + yOff;
+
+            return (
+              <g
+                key={`clbl_${r.id}`}
+                transform={`translate(${lx}, ${ly}) scale(${tokenScale})`}
+              >
+                <rect
+                  x={-pillW / 2}
+                  y={-pillH / 2}
+                  width={pillW}
+                  height={pillH}
+                  rx={pillH / 2}
+                  fill={
+                    isTarget
+                      ? 'rgba(10, 22, 18, 0.92)'
+                      : isMajor
+                      ? 'rgba(14, 12, 10, 0.86)'
+                      : 'rgba(16, 13, 10, 0.72)'
+                  }
+                  stroke={
+                    isTarget
+                      ? attackTargets.has(r.id)
+                        ? '#fb7185'
+                        : '#4ade80'
+                      : isMajor
+                      ? 'rgba(245, 214, 138, 0.65)'
+                      : 'rgba(212, 185, 132, 0.24)'
+                  }
+                  strokeWidth={isMajor || isTarget ? 0.9 : 0.6}
+                />
+                <text
+                  y={fontSize * 0.34}
+                  textAnchor="middle"
+                  fill={isMajor ? '#fef3c7' : '#f4ecd8'}
+                  fontSize={fontSize}
+                  fontWeight={isMajor ? 800 : 700}
+                  fontFamily="Georgia, 'Palatino Linotype', 'Book Antiqua', serif"
+                  letterSpacing={isMajor ? '0.02em' : '0.01em'}
+                >
+                  {text}
+                </text>
+              </g>
+            );
+          })}
         </g>
       )}
 
@@ -409,7 +483,12 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
           return (
             <g
               transform={`translate(${activeTagRegion.center.x}, ${
-                activeTagRegion.center.y + 20
+                activeTagRegion.center.y +
+                (activeTagRegion.def.settlement === 'stronghold'
+                  ? 28
+                  : activeTagRegion.def.settlement === 'city'
+                  ? 23
+                  : 18)
               }) scale(${tokenScale})`}
               filter="url(#wotr-token-shadow)"
               pointerEvents="none"

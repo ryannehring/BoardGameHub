@@ -143,22 +143,27 @@
 
 .wotr-territory:hover .wotr-territory-overlay {
   fill: #fff8d6;
-  opacity: 0.15;
+  opacity: 0.14;
+  stroke: rgba(253, 224, 71, 0.65);
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
 }
 
 .wotr-territory.is-target-move .wotr-territory-overlay {
   fill: #22c55e;
-  opacity: 0.28;
+  opacity: 0.25;
   stroke: #4ade80;
-  stroke-width: 2.6px;
+  stroke-width: 2.2px;
+  stroke-linejoin: round;
   animation: wotr-target-pulse 1.5s ease-in-out infinite;
 }
 
 .wotr-territory.is-target-attack .wotr-territory-overlay {
   fill: #f43f5e;
-  opacity: 0.3;
+  opacity: 0.28;
   stroke: #fb7185;
-  stroke-width: 2.8px;
+  stroke-width: 2.4px;
+  stroke-linejoin: round;
   animation: wotr-target-pulse 1.2s ease-in-out infinite;
 }
 
@@ -1144,6 +1149,24 @@
 
 .wotr-cam-pct:hover {
   text-decoration: underline;
+}
+
+.wotr-cam-toggle {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.wotr-cam-toggle.is-on {
+  border-color: rgba(245, 214, 138, 0.72);
+  background: rgba(54, 42, 20, 0.9);
+  color: #fde68a;
 }
 
 .wotr-search-wrap {

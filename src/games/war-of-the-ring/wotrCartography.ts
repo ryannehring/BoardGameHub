@@ -1,5 +1,6 @@
 import { MORDOR_TRACK_COORDS, REGIONS } from './mapData';
 import type { NationId, RegionDef } from './types';
+import { WOTR_REGION_INTERIOR_CENTERS, WOTR_REGION_PATHS } from './wotrRegionPaths';
 
 export const WOTR_MAP_WIDTH = 1600;
 export const WOTR_MAP_HEIGHT = 1120;
@@ -529,12 +530,15 @@ export function getWotrCartography(): WotrCartography {
       if (poly.length < 3) break;
     }
 
-    const centroid = polygonCentroid(poly);
-    // Blend site anchor (65%) + geometric centroid (35%) so markers & labels stay centered in irregular coastal cells
-    const labelAnchor: MapPoint = {
-      x: Math.round((rc.pt.x * 0.72 + centroid.x * 0.28) * 10) / 10,
-      y: Math.round((rc.pt.y * 0.72 + centroid.y * 0.28) * 10) / 10,
-    };
+    const interior = WOTR_REGION_INTERIOR_CENTERS[rc.id];
+    const centroid = interior ? { x: interior[0], y: interior[1] } : polygonCentroid(poly);
+    // Keep settlement labels right under their painted fortress/town; place wildland labels at their interior pole!
+    const labelAnchor: MapPoint = rc.def.settlement
+      ? { x: rc.pt.x, y: rc.pt.y }
+      : {
+          x: Math.round((rc.pt.x * 0.45 + centroid.x * 0.55) * 10) / 10,
+          y: Math.round((rc.pt.y * 0.45 + centroid.y * 0.55) * 10) / 10,
+        };
 
     const data: RegionPolygonData = {
       id: rc.id,
@@ -542,7 +546,7 @@ export function getWotrCartography(): WotrCartography {
       center: rc.pt,
       labelPos: labelAnchor,
       polygon: poly,
-      pathD: polygonToOrganicPath(poly, 2.5),
+      pathD: WOTR_REGION_PATHS[rc.id] || polygonToOrganicPath(poly, 2.5),
       biome: classifyBiome(rc.def),
     };
     regions.push(data);

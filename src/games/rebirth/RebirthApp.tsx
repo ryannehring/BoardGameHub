@@ -3,11 +3,15 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Crown,
   Eye,
   EyeOff,
   Film,
   Keyboard,
+  ScrollText,
   Sparkles,
   Users,
   Wifi,
@@ -141,10 +145,18 @@ export const RebirthApp: React.FC<{
   const [focusedHexId, setFocusedHexId] = useState<string | null>(null);
   const [showHotkeysModal, setShowHotkeysModal] = useState<boolean>(false);
   const [menuToast, setMenuToast] = useState<string | null>(null);
+  const [handTucked, setHandTucked] = useState<boolean>(false);
+  const [scoresCollapsed, setScoresCollapsed] = useState<boolean>(false);
+  const [activeEdgeDrawer, setActiveEdgeDrawer] = useState<'missions' | 'log' | 'clan' | null>(null);
+  const [placementSeq, setPlacementSeq] = useState<number>(0);
+  const [floatingPops, setFloatingPops] = useState<
+    { id: number; hexId: string; text: string; color: string }[]
+  >([]);
   const [boardZoom, setBoardZoom] = useState<number>(1);
   const [boardPan, setBoardPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState<boolean>(false);
   const boardFrameRef = useRef<HTMLDivElement | null>(null);
+  const boardCanvasRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
   cameraRef.current = { zoom: boardZoom, panX: boardPan.x, panY: boardPan.y };
   const panDragRef = useRef<{
@@ -158,10 +170,11 @@ export const RebirthApp: React.FC<{
   const eventSeqRef = useRef<number>(1);
 
   const clampPan = useCallback((panX: number, panY: number, z: number) => {
-    const el = boardFrameRef.current;
-    if (!el || z <= 1.001) return { x: 0, y: 0 };
-    const maxX = (el.clientWidth * (z - 1)) / 2 + 40;
-    const maxY = (el.clientHeight * (z - 1)) / 2 + 40;
+    const vp = boardFrameRef.current;
+    const canvas = boardCanvasRef.current;
+    if (!vp || !canvas || z <= 1.001) return { x: 0, y: 0 };
+    const maxX = Math.max(120, (canvas.offsetWidth * z - vp.clientWidth) / 2 + 160);
+    const maxY = Math.max(120, (canvas.offsetHeight * z - vp.clientHeight) / 2 + 140);
     return {
       x: Math.max(-maxX, Math.min(maxX, panX)),
       y: Math.max(-maxY, Math.min(maxY, panY)),
@@ -170,7 +183,7 @@ export const RebirthApp: React.FC<{
 
   const applyBoardZoom = useCallback(
     (rawZoom: number, clientX?: number, clientY?: number) => {
-      const nextZ = Math.max(1, Math.min(2.6, Number(rawZoom.toFixed(2))));
+      const nextZ = Math.max(1, Math.min(2.8, Number(rawZoom.toFixed(2))));
       const { zoom: oldZ, panX, panY } = cameraRef.current;
       if (nextZ <= 1.001) {
         setBoardZoom(1);
@@ -359,6 +372,30 @@ export const RebirthApp: React.FC<{
       return;
     }
 
+    if (prev.lastPlacedHex !== game.lastPlacedHex && game.lastPlacedHex) {
+      setPlacementSeq((n) => n + 1);
+      // Spawn floating on-board +VP callout right out of the placed hex!
+      const actorIdx = prev.activePlayer;
+      const actor = game.players[actorIdx];
+      const delta = Math.max(0, (actor?.score ?? 0) - (prev.players[actorIdx]?.score ?? 0));
+      if (delta > 0 && actor) {
+        const popId = eventSeqRef.current++;
+        const popHex = game.lastPlacedHex;
+        setFloatingPops((cur) => [
+          ...cur.slice(-4),
+          {
+            id: popId,
+            hexId: popHex,
+            text: `+${delta} VP`,
+            color: CLAN_META[actor.clan].color,
+          },
+        ]);
+        window.setTimeout(() => {
+          setFloatingPops((cur) => cur.filter((p) => p.id !== popId));
+        }, 1450);
+      }
+    }
+
     const spotlight = detectRebirthSpotlight(prev, game, eventSeqRef.current++);
     if (spotlight) {
       if (cutscenesEnabled) {
@@ -517,6 +554,11 @@ export const RebirthApp: React.FC<{
           }
           return;
         }
+        if (activeEdgeDrawer) {
+          e.preventDefault();
+          setActiveEdgeDrawer(null);
+          return;
+        }
         return;
       }
 
@@ -562,10 +604,25 @@ export const RebirthApp: React.FC<{
         return;
       }
 
-      // Toggle Cutscenes (C) and Reserve Peek (R)
+      // Toggle Cutscenes (C), Hand Tuck (H), Missions (M), Chronicle (L), Reserve Peek (R)
       if (key === 'c' || key === 'C') {
         e.preventDefault();
         handleToggleCutscenes();
+        return;
+      }
+      if (key === 'h' || key === 'H') {
+        e.preventDefault();
+        setHandTucked((v) => !v);
+        return;
+      }
+      if (key === 'm' || key === 'M') {
+        e.preventDefault();
+        setActiveEdgeDrawer((d) => (d === 'missions' ? null : 'missions'));
+        return;
+      }
+      if (key === 'l' || key === 'L') {
+        e.preventDefault();
+        setActiveEdgeDrawer((d) => (d === 'log' ? null : 'log'));
         return;
       }
       if (key === 'r' || key === 'R') {
@@ -707,6 +764,7 @@ export const RebirthApp: React.FC<{
     cutsceneEvent,
     cutscenePeekBoard,
     inspectedHexId,
+    activeEdgeDrawer,
     showCurtain,
     activeSeat,
     canActLocally,
@@ -739,6 +797,9 @@ export const RebirthApp: React.FC<{
     setCutsceneEvent(null);
     setCutscenePeekBoard(false);
     setInspectedHexId(null);
+    setActiveEdgeDrawer(null);
+    setHandTucked(false);
+    setFloatingPops([]);
     setBoardZoom(1);
     setBoardPan({ x: 0, y: 0 });
     prevGameRef.current = null;
@@ -1169,9 +1230,12 @@ export const RebirthApp: React.FC<{
     cutsceneEvent && cutscenePeekBoard ? cutsceneEvent.highlightHexIds : []
   );
 
+  const isLiveTable = game.phase !== 'game-over' && !showCurtain;
+  const hexById = new Map(map.hexes.map((h) => [h.id, h]));
+
   return (
     <div
-      className="rb"
+      className={`rb ${isLiveTable ? 'is-live-table' : ''}`}
       style={{ '--rb-tabletop-bg': `url(${REBIRTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
     >
       <SetupStageToast setup={setupAnim} />
@@ -1290,440 +1354,594 @@ export const RebirthApp: React.FC<{
             </button>
           </div>
         ) : (
-          <div className="rb-layout">
-            {/* ===== LEFT: REAL SCOTLAND / IRELAND HEX BOARD ===== */}
-            <div className="rb-board-col">
-              {/* Ireland Public Mission Strip above the board */}
-              {game.mapId === 'ireland' ? (
-                <section className={`rb-public-missions ${setupAnim.waveClass('landmarks', 'slide')}`}>
-                  <div className="rb-pm-head">
-                    <span className="rb-kicker">
-                      Ireland Public Missions ({game.publicMissions.length})
-                      {game.phase === 'pick-double-mission' && canActLocally
-                        ? ' — Click a Mission to place your ×2 Doubling Marker!'
-                        : ''}
-                    </span>
-                  </div>
-                  <div className="rb-pm-row">
-                    {game.publicMissions.map((pm, pmIdx) => {
-                      const def = irelandMissionById(pm.missionId);
-                      const canDouble =
-                        game.phase === 'pick-double-mission' &&
-                        canActLocally &&
-                        pm.firstWinner !== activeSeat &&
-                        !pm.laterWinners.includes(activeSeat);
-                      return (
-                        <div
-                          key={pm.missionId}
-                          className={`rb-pm-card ${canDouble ? 'is-pickable' : ''} ${setupAnim.waveClass('landmarks', 'deal')}`}
-                          style={setupAnim.itemStyle('landmarks', pmIdx, 60)}
-                        >
-                          <div className="rb-pm-img-wrap">
-                            {canDouble ? (
-                              <button
-                                type="button"
-                                className="rb-pm-pick-btn"
-                                onClick={() =>
-                                  dispatch({ type: 'pick-double-mission', missionId: pm.missionId })
-                                }
-                                title={`Double ${def.title} (Key ${pmIdx + 1})`}
-                              >
-                                <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
-                                <span className="rb-pm-keycap">{pmIdx + 1}</span>
-                              </button>
-                            ) : (
-                              <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
-                            )}
-                            <button
-                              type="button"
-                              className="rb-zoom-fab"
-                              aria-label={`Inspect ${def.title}`}
-                              onClick={() =>
-                                setZoom({
-                                  title: def.title,
-                                  subtitle: `First: ${def.firstPoints} VP · Later: ${def.laterPoints} VP — ${def.description}`,
-                                  image: missionArt(pm.missionId),
-                                })
-                              }
-                            >
-                              <ZoomIn size={11} />
-                            </button>
-                          </div>
-                          <div className="rb-pm-markers">
-                            {pm.firstWinner != null ? (
-                              <span
-                                className="rb-pm-dot is-first"
-                                style={{ background: CLAN_META[game.players[pm.firstWinner]!.clan].color }}
-                                title={`1st (${def.firstPoints} VP): ${game.players[pm.firstWinner]!.name}`}
-                              >
-                                {def.firstPoints}
-                              </span>
-                            ) : (
-                              <span className="rb-pm-dot is-open">{def.firstPoints}</span>
-                            )}
-                            {pm.laterWinners.map((s) => (
-                              <span
-                                key={s}
-                                className="rb-pm-dot"
-                                style={{ background: CLAN_META[game.players[s]!.clan].color }}
-                                title={`Completed (${def.laterPoints} VP): ${game.players[s]!.name}`}
-                              >
-                                {def.laterPoints}
-                              </span>
-                            ))}
-                            {pm.doubledBy.map((s) => (
-                              <img
-                                key={`x2-${s}`}
-                                src={tileArt(game.players[s]!.clan, 'x2')}
-                                alt="x2"
-                                className="rb-pm-x2"
-                                title={`×2 Doubled by ${game.players[s]!.name}`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              ) : null}
-
+          <div className="rb-stage">
+            {/* ===== FULL-BLEED INTERACTIVE TABLETOP VIEWPORT (100% SCREEN) ===== */}
+            <div
+              ref={boardFrameRef}
+              className={`rb-map-viewport ${isPanning ? 'is-panning' : ''}`}
+              onContextMenu={(e) => e.preventDefault()}
+              onMouseDown={(e) => {
+                const isBackdropLeftDrag =
+                  e.button === 0 &&
+                  boardZoom > 1.01 &&
+                  !(e.target instanceof Element && e.target.closest('button'));
+                if (e.button === 2 || e.button === 1 || isBackdropLeftDrag) {
+                  e.preventDefault();
+                  panDragRef.current = {
+                    active: true,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origPanX: boardPan.x,
+                    origPanY: boardPan.y,
+                  };
+                  setIsPanning(true);
+                }
+              }}
+            >
               <div
-                ref={boardFrameRef}
-                className={`rb-board-frame ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
-                onContextMenu={(e) => e.preventDefault()}
-                onMouseDown={(e) => {
-                  if (e.button === 2 || e.button === 1) {
-                    e.preventDefault();
-                    panDragRef.current = {
-                      active: true,
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origPanX: boardPan.x,
-                      origPanY: boardPan.y,
-                    };
-                    setIsPanning(true);
-                  }
+                ref={boardCanvasRef}
+                className={`rb-board-canvas ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
+                style={{
+                  transform: `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
                 }}
               >
-                {/* Floating Camera Zoom & Pan Bar */}
-                <div className="rb-camera-pill">
-                  <button
-                    type="button"
-                    className="rb-cam-btn"
-                    onClick={() => applyBoardZoom(boardZoom / 1.25)}
-                    title="Zoom out (- or Ctrl+Scroll)"
-                    aria-label="Zoom out"
-                  >
-                    <ZoomOut size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    className="rb-cam-pct"
-                    onClick={() => applyBoardZoom(1)}
-                    title="Reset zoom & pan (0)"
-                  >
-                    {Math.round(boardZoom * 100)}%
-                  </button>
-                  <button
-                    type="button"
-                    className="rb-cam-btn"
-                    onClick={() => applyBoardZoom(boardZoom * 1.25)}
-                    title="Zoom in (+ or Ctrl+Scroll)"
-                    aria-label="Zoom in"
-                  >
-                    <ZoomIn size={13} />
-                  </button>
-                </div>
+                <img
+                  src={BOARD_ART[game.mapId]}
+                  alt={map.name}
+                  className="rb-board-img"
+                  draggable={false}
+                />
 
-                <button
-                  type="button"
-                  className="rb-zoom-fab rb-board-zoom"
-                  title="Inspect full clean board"
-                  aria-label="Inspect full clean board"
-                  onClick={() => setZoom({ title: `${map.name} Board`, image: BOARD_ART[game.mapId] })}
-                >
-                  <ZoomIn size={14} />
-                </button>
+                {/* Hex Interactive & Living Piece Layer */}
+                <div className="rb-hex-layer">
+                  {map.hexes.map((hex, hexIdx) => {
+                    const placed = game.board[hex.id];
+                    const isLegal = legalHexSet.has(hex.id);
+                    const isLast = game.lastPlacedHex === hex.id;
+                    const isKbdFocus = focusedHexId === hex.id && isLegal;
+                    const isEventSpot = eventHighlightSet.has(hex.id);
+                    const isInspected = inspectedHexId === hex.id;
+                    const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
+                    const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] : undefined;
+                    const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
 
-                <div
-                  className={`rb-board-transform ${isPanning ? 'is-panning' : ''}`}
-                  style={{
-                    transform: `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
-                  }}
-                >
-                  <img src={BOARD_ART[game.mapId]} alt={map.name} className="rb-board-img" draggable={false} />
-
-                  {/* Hex Interactive Layer */}
-                  <div className="rb-hex-layer">
-                    {map.hexes.map((hex, hexIdx) => {
-                      const placed = game.board[hex.id];
-                      const isLegal = legalHexSet.has(hex.id);
-                      const isLast = game.lastPlacedHex === hex.id;
-                      const isKbdFocus = focusedHexId === hex.id && isLegal;
-                      const isEventSpot = eventHighlightSet.has(hex.id);
-                      const isInspected = inspectedHexId === hex.id;
-                      const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
-                      const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] : undefined;
-                      const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
-
-                      // Landmark Hexes (Castles, Cathedrals, Round Towers) — now clickable to inspect pieces & standings!
-                      if (hex.terrain === 'castle' || hex.terrain === 'cathedral' || hex.terrain === 'tower') {
-                        return (
-                          <button
-                            key={hex.id}
-                            type="button"
-                            className={[
-                              'rb-landmark',
-                              `is-${hex.terrain}`,
-                              isInspected ? 'is-inspected' : '',
-                              isEventSpot ? 'is-event-spot' : '',
-                              setupAnim.waveClass('landmarks', 'drop'),
-                            ].join(' ')}
-                            style={{
-                              left: `${hex.xPct}%`,
-                              top: `${hex.yPct}%`,
-                              width: `${map.hexRadiusPct}%`,
-                              ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
-                            }}
-                            onClick={() =>
-                              setInspectedHexId((curr) => (curr === hex.id ? null : hex.id))
-                            }
-                            aria-label={`Inspect ${hex.name ?? hex.terrain}`}
-                            title={
-                              hex.terrain === 'tower' && towerBonus
-                                ? `${hex.name} — ${TOWER_BONUS_META[towerBonus].name}: ${TOWER_BONUS_META[towerBonus].detail} (Click to inspect)`
-                                : `${hex.name ?? hex.terrain} (Click to inspect pieces & majority)`
-                            }
-                          >
-                            {castleOwner != null ? (
-                              <img
-                                src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
-                                alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
-                                className="rb-castle-piece"
-                              />
-                            ) : null}
-
-                            {cathStack && cathStack.length > 0 ? (
-                              <div className="rb-cath-dots">
-                                {cathStack.map((s) => (
-                                  <img
-                                    key={s}
-                                    src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
-                                    alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
-                                    className="rb-cath-piece"
-                                  />
-                                ))}
-                              </div>
-                            ) : null}
-
-                            {towerBonus ? (
-                              <div className="rb-tower-wrap">
-                                <img
-                                  src={towerBonusArt(towerBonus)}
-                                  alt={TOWER_BONUS_META[towerBonus].name}
-                                  className="rb-tower-tile"
-                                />
-                                <div className="rb-cath-dots">
-                                  {game.players
-                                    .filter((p) => p.visitedTowers.includes(hex.id))
-                                    .map((p) => (
-                                      <span
-                                        key={p.id}
-                                        className="rb-cath-dot"
-                                        style={{ background: CLAN_META[p.clan].color }}
-                                      />
-                                    ))}
-                                </div>
-                              </div>
-                            ) : null}
-                          </button>
-                        );
-                      }
-
-                      // Playable & Occupied Terrain Hexes
+                    // Landmark Hexes (Castles, Cathedrals, Round Towers)
+                    if (hex.terrain === 'castle' || hex.terrain === 'cathedral' || hex.terrain === 'tower') {
+                      const castleColor =
+                        castleOwner != null ? CLAN_META[game.players[castleOwner]!.clan].color : undefined;
                       return (
                         <button
                           key={hex.id}
                           type="button"
                           className={[
-                            'rb-hex-btn',
-                            isLegal ? 'is-legal' : '',
-                            placed ? 'is-occupied' : '',
-                            isLast ? 'is-last' : '',
-                            isKbdFocus ? 'is-kbd-focus' : '',
-                            isEventSpot ? 'is-event-spot' : '',
+                            'rb-landmark',
+                            `is-${hex.terrain}`,
+                            castleOwner != null ? 'is-owned-castle' : '',
                             isInspected ? 'is-inspected' : '',
+                            isEventSpot ? 'is-event-spot' : '',
+                            setupAnim.waveClass('landmarks', 'drop'),
                           ].join(' ')}
                           style={{
                             left: `${hex.xPct}%`,
                             top: `${hex.yPct}%`,
-                            width: `${map.hexRadiusPct * 0.94}%`,
+                            width: `${map.hexRadiusPct}%`,
+                            ...(castleColor ? ({ '--castle-cc': castleColor } as React.CSSProperties) : {}),
+                            ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
                           }}
-                          disabled={!isLegal && !placed}
-                          onMouseEnter={() => {
-                            if (isLegal) setFocusedHexId(hex.id);
-                          }}
-                          onClick={() => {
-                            if (isLegal) {
-                              setInspectedHexId(null);
-                              dispatch({
-                                type: 'place-tile',
-                                hexId: hex.id,
-                                handIndex: selectedHandIdx,
-                              });
-                            } else if (placed) {
-                              setInspectedHexId((curr) => (curr === hex.id ? null : hex.id));
-                            }
-                          }}
+                          onClick={() =>
+                            setInspectedHexId((curr) => (curr === hex.id ? null : hex.id))
+                          }
+                          aria-label={`Inspect ${hex.name ?? hex.terrain}`}
                           title={
-                            placed
-                              ? placed.kind === 'blocked'
-                                ? 'Blocked space (2P) — Click to inspect'
-                                : `${game.players[placed.owner]?.name}: ${tileLabel(placed.kind)} — Click to inspect`
-                              : `${hex.terrain.toUpperCase()}${hex.port ? ' (+1 Port/Offshore)' : ''}${hex.englishBorder ? ' (English Border)' : ''}`
+                            hex.terrain === 'tower' && towerBonus
+                              ? `${hex.name} — ${TOWER_BONUS_META[towerBonus].name}: ${TOWER_BONUS_META[towerBonus].detail} (Click to inspect)`
+                              : `${hex.name ?? hex.terrain} (Click to inspect pieces & majority)`
                           }
                         >
-                          {placed ? (
+                          {castleOwner != null ? (
                             <img
-                              src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
-                              alt={placed.kind}
-                              className="rb-placed-tile"
+                              key={`castle-${hex.id}-${castleOwner}`}
+                              src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
+                              alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
+                              className="rb-castle-piece is-alive"
                             />
-                          ) : isLegal && activePlayer && activeTileKind ? (
-                            <span className="rb-legal-ring">
+                          ) : null}
+
+                          {cathStack && cathStack.length > 0 ? (
+                            <div className="rb-cath-dots">
+                              {cathStack.map((s) => (
+                                <img
+                                  key={s}
+                                  src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
+                                  alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
+                                  className="rb-cath-piece"
+                                />
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {towerBonus ? (
+                            <div className="rb-tower-wrap">
                               <img
-                                src={tileArt(activePlayer.clan, activeTileKind)}
-                                alt=""
-                                className="rb-hover-ghost"
+                                src={towerBonusArt(towerBonus)}
+                                alt={TOWER_BONUS_META[towerBonus].name}
+                                className="rb-tower-tile"
                               />
-                            </span>
+                              <div className="rb-cath-dots">
+                                {game.players
+                                  .filter((p) => p.visitedTowers.includes(hex.id))
+                                  .map((p) => (
+                                    <span
+                                      key={p.id}
+                                      className="rb-cath-dot"
+                                      style={{ background: CLAN_META[p.clan].color }}
+                                    />
+                                  ))}
+                              </div>
+                            </div>
                           ) : null}
                         </button>
                       );
-                    })}
-                  </div>
+                    }
+
+                    // Playable & Occupied Terrain Hexes
+                    return (
+                      <button
+                        key={hex.id}
+                        type="button"
+                        className={[
+                          'rb-hex-btn',
+                          isLegal ? 'is-legal' : '',
+                          placed ? 'is-occupied' : '',
+                          isLast ? 'is-last' : '',
+                          isKbdFocus ? 'is-kbd-focus' : '',
+                          isEventSpot ? 'is-event-spot' : '',
+                          isInspected ? 'is-inspected' : '',
+                        ].join(' ')}
+                        style={{
+                          left: `${hex.xPct}%`,
+                          top: `${hex.yPct}%`,
+                          width: `${map.hexRadiusPct * 0.94}%`,
+                        }}
+                        disabled={!isLegal && !placed}
+                        onMouseEnter={() => {
+                          if (isLegal) setFocusedHexId(hex.id);
+                        }}
+                        onClick={() => {
+                          if (isLegal) {
+                            setInspectedHexId(null);
+                            dispatch({
+                              type: 'place-tile',
+                              hexId: hex.id,
+                              handIndex: selectedHandIdx,
+                            });
+                          } else if (placed) {
+                            setInspectedHexId((curr) => (curr === hex.id ? null : hex.id));
+                          }
+                        }}
+                        title={
+                          placed
+                            ? placed.kind === 'blocked'
+                              ? 'Blocked space (2P) — Click to inspect'
+                              : `${game.players[placed.owner]?.name}: ${tileLabel(placed.kind)} — Click to inspect`
+                            : `${hex.terrain.toUpperCase()}${hex.port ? ' (+1 Port/Offshore)' : ''}${hex.englishBorder ? ' (English Border)' : ''}`
+                        }
+                      >
+                        {placed ? (
+                          <>
+                            {isLast ? (
+                              <span
+                                key={`rip-${hex.id}-${placementSeq}`}
+                                className="rb-hex-ripple"
+                                style={{ borderColor: CLAN_META[placed.clan].color }}
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            <img
+                              key={isLast ? `drop-${hex.id}-${placementSeq}` : `tile-${hex.id}`}
+                              src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
+                              alt={placed.kind}
+                              className={`rb-placed-tile ${isLast ? 'is-dropping' : ''}`}
+                            />
+                          </>
+                        ) : isLegal && activePlayer && activeTileKind ? (
+                          <span className="rb-legal-ring">
+                            <img
+                              src={tileArt(activePlayer.clan, activeTileKind)}
+                              alt=""
+                              className="rb-hover-ghost"
+                            />
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+
+                  {/* Floating On-Board +VP Score Callouts */}
+                  {floatingPops.map((pop) => {
+                    const h = hexById.get(pop.hexId);
+                    if (!h) return null;
+                    return (
+                      <div
+                        key={pop.id}
+                        className="rb-float-vp"
+                        style={{
+                          left: `${h.xPct}%`,
+                          top: `${h.yPct}%`,
+                          borderColor: pop.color,
+                          color: '#fefce8',
+                        }}
+                      >
+                        {pop.text}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
 
-            {/* ===== RIGHT SIDEBAR: HAND, CLANS, PRIVATE MISSIONS & LOG ===== */}
-            <aside className="rb-side">
-              {/* Active Hand & Turn Panel */}
-              <section className="rb-card rb-hand-card">
-                <div className="rb-hand-head">
-                  <div>
-                    <span className="rb-kicker">
-                      {canActLocally
-                        ? 'Your Turn'
-                        : activePlayer?.ai
-                        ? `${activePlayer.name} Thinking…`
-                        : `Waiting for ${activePlayer?.name}`}
-                    </span>
-                    <h3 style={{ color: CLAN_META[viewerPlayer.clan].color }}>
-                      {viewerPlayer.name}
-                      {!canActLocally && activePlayer && activePlayer.id !== viewerPlayer.id ? (
-                        <span className="rb-tag" style={{ marginLeft: 6 }}>
-                          Your Hand
-                        </span>
-                      ) : null}
-                    </h3>
-                  </div>
-                  <img
-                    src={clanBoardArt(viewerPlayer.clan)}
-                    alt=""
-                    className="rb-mini-castle"
-                    title="Inspect Clan Board"
-                    onClick={() =>
-                      setZoom({
-                        title: CLAN_META[viewerPlayer.clan].name,
-                        image: clanBoardArt(viewerPlayer.clan),
-                      })
-                    }
-                  />
-                </div>
-
-                {note ? <p className="rb-err">{note}</p> : null}
-
-                {game.phase === 'place-bonus-tile' && game.bonusTileInHand && activeSeat === viewerSeat ? (
-                  <div className="rb-active-hand">
-                    <span className="rb-kicker">Bonus Tile from Clan Board!</span>
-                    <div className="rb-hand-tiles">
-                      <div className="rb-hand-tile is-selected">
-                        <img src={tileArt(viewerPlayer.clan, game.bonusTileInHand)} alt="" />
-                        <span>{tileLabel(game.bonusTileInHand)}</span>
-                      </div>
-                    </div>
-                  </div>
-                ) : game.phase === 'pick-double-mission' && activeSeat === viewerSeat ? (
-                  <div className="rb-active-hand">
-                    <p className="rb-hint">
-                      Click any incomplete Public Mission above the map to place your ×2 Doubling Marker!
-                    </p>
-                    <button
-                      type="button"
-                      className="rb-btn rb-btn-sm"
-                      onClick={() => dispatch({ type: 'pick-double-mission', missionId: null })}
-                    >
-                      Skip Doubling
-                    </button>
-                  </div>
-                ) : (
-                  <div className={`rb-active-hand ${setupAnim.waveClass('tile', 'slide')}`}>
-                    <span className="rb-kicker">
-                      {viewerPlayer.hand.length > 1
-                        ? 'Draw-3 Tower Active — Choose 1 Tile to Place'
-                        : 'Tile in Hand'}
-                    </span>
-                    <div className="rb-hand-tiles">
-                      {viewerPlayer.hand.map((kind, idx) => (
-                        <button
-                          key={`${kind}-${idx}`}
-                          type="button"
-                          className={`rb-hand-tile ${selectedHandIdx === idx ? 'is-selected' : ''} ${setupAnim.waveClass('tile', 'deal')}`}
-                          style={setupAnim.itemStyle('tile', idx, 80)}
-                          onClick={() => setSelectedHandIdx(idx)}
-                        >
-                          <img src={tileArt(viewerPlayer.clan, kind)} alt={tileLabel(kind)} />
-                          <span>{tileLabel(kind)}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <small className="rb-muted">
-                      {viewerPlayer.supply.length} tiles left in supply · Click any glowing hex on the map to place.
-                    </small>
-                  </div>
-                )}
-
-                {/* Peek at private set-aside Clan Board tiles */}
-                <div className={`rb-reserve-wrap ${setupAnim.waveClass('clans', 'slide')}`}>
+            {/* ===== TOP-CENTER FLOATING IRELAND DOUBLING BAR (ONLY WHEN PICKING x2 MISSION) ===== */}
+            {game.mapId === 'ireland' && game.phase === 'pick-double-mission' && canActLocally ? (
+              <section className="rb-floating-pm-picker">
+                <div className="rb-floating-pm-head">
+                  <span className="rb-kicker">
+                    <Sparkles size={12} /> Choose a Public Mission for your ×2 Doubling Marker (Keys 1–8)
+                  </span>
                   <button
                     type="button"
                     className="rb-btn rb-btn-xs"
-                    onClick={() => setShowReserve((v) => !v)}
+                    onClick={() => dispatch({ type: 'pick-double-mission', missionId: null })}
                   >
-                    {showReserve ? <EyeOff size={12} /> : <Eye size={12} />}
-                    {showReserve ? 'Hide' : 'Peek'} Clan Board ({viewerPlayer.clanBoardTiles.length} set aside)
+                    Skip Doubling
                   </button>
-                  {showReserve ? (
-                    <div className="rb-reserve-row">
-                      {viewerPlayer.clanBoardTiles.map((k, i) => (
-                        <img
-                          key={i}
-                          src={tileArt(viewerPlayer.clan, k)}
-                          alt={tileLabel(k)}
-                          title={tileLabel(k)}
-                          className="rb-reserve-tok"
-                        />
-                      ))}
-                    </div>
-                  ) : null}
+                </div>
+                <div className="rb-pm-row">
+                  {game.publicMissions.map((pm, pmIdx) => {
+                    const def = irelandMissionById(pm.missionId);
+                    const canDouble =
+                      pm.firstWinner !== activeSeat && !pm.laterWinners.includes(activeSeat);
+                    return (
+                      <div key={pm.missionId} className={`rb-pm-card ${canDouble ? 'is-pickable' : ''}`}>
+                        <div className="rb-pm-img-wrap">
+                          {canDouble ? (
+                            <button
+                              type="button"
+                              className="rb-pm-pick-btn"
+                              onClick={() =>
+                                dispatch({ type: 'pick-double-mission', missionId: pm.missionId })
+                              }
+                              title={`Double ${def.title} (Key ${pmIdx + 1})`}
+                            >
+                              <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                              <span className="rb-pm-keycap">{pmIdx + 1}</span>
+                            </button>
+                          ) : (
+                            <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                          )}
+                          <button
+                            type="button"
+                            className="rb-zoom-fab"
+                            aria-label={`Inspect ${def.title}`}
+                            onClick={() =>
+                              setZoom({
+                                title: def.title,
+                                subtitle: `First: ${def.firstPoints} VP · Later: ${def.laterPoints} VP — ${def.description}`,
+                                image: missionArt(pm.missionId),
+                              })
+                            }
+                          >
+                            <ZoomIn size={11} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
+            ) : null}
 
-              {/* Clan Scoreboard */}
-              <section className={`rb-card rb-scores-card ${setupAnim.waveClass('clans', 'slide')}`}>
-                <span className="rb-kicker">Clans &amp; Live Scores</span>
+            {/* ===== TOP-LEFT FLOATING CAMERA CONTROLS & SPIRIT-ISLAND EDGE DRAWERS ===== */}
+            <div className="rb-left-edge">
+              <div className="rb-camera-pill">
+                <button
+                  type="button"
+                  className="rb-cam-btn"
+                  onClick={() => applyBoardZoom(boardZoom / 1.25)}
+                  title="Zoom out (- or Ctrl+Scroll)"
+                  aria-label="Zoom out"
+                >
+                  <ZoomOut size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="rb-cam-pct"
+                  onClick={() => applyBoardZoom(1)}
+                  title="Reset zoom & pan to fit full board (0)"
+                >
+                  {Math.round(boardZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  className="rb-cam-btn"
+                  onClick={() => applyBoardZoom(boardZoom * 1.25)}
+                  title="Zoom in (+ or Ctrl+Scroll)"
+                  aria-label="Zoom in"
+                >
+                  <ZoomIn size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="rb-cam-btn"
+                  onClick={() => setZoom({ title: `${map.name} Board`, image: BOARD_ART[game.mapId] })}
+                  title="Inspect clean board art"
+                  aria-label="Inspect clean board art"
+                >
+                  <Eye size={13} />
+                </button>
+              </div>
+              <div className="rb-camera-hint">Ctrl+Scroll zoom • Right-drag pan</div>
+
+              <div className="rb-edge-rail-row">
+                <div className="rb-edge-tabs">
+                  <button
+                    type="button"
+                    className={`rb-edge-tab ${activeEdgeDrawer === 'missions' ? 'is-active' : ''}`}
+                    onClick={() =>
+                      setActiveEdgeDrawer((d) => (d === 'missions' ? null : 'missions'))
+                    }
+                    title="Missions Drawer (M)"
+                  >
+                    <Sparkles size={13} />
+                    <span>
+                      Missions (
+                      {game.mapId === 'ireland'
+                        ? `${game.publicMissions.length}+${viewerPlayer.privateMissions.length}`
+                        : viewerPlayer.privateMissions.length}
+                      )
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`rb-edge-tab ${activeEdgeDrawer === 'clan' ? 'is-active' : ''}`}
+                    onClick={() => setActiveEdgeDrawer((d) => (d === 'clan' ? null : 'clan'))}
+                    title="Clan Board & Set-Aside Tiles"
+                  >
+                    <Crown size={13} />
+                    <span>Clan Board ({viewerPlayer.clanBoardTiles.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`rb-edge-tab ${activeEdgeDrawer === 'log' ? 'is-active' : ''}`}
+                    onClick={() => setActiveEdgeDrawer((d) => (d === 'log' ? null : 'log'))}
+                    title="Chronicle Log (L)"
+                  >
+                    <ScrollText size={13} />
+                    <span>Chronicle ({game.log.length})</span>
+                  </button>
+                </div>
+
+                {activeEdgeDrawer ? (
+                  <div className="rb-edge-drawer">
+                    <div className="rb-edge-drawer-head">
+                      <span>
+                        {activeEdgeDrawer === 'missions' &&
+                          (game.mapId === 'ireland'
+                            ? 'IRELAND PUBLIC & PRIVATE MISSIONS'
+                            : 'YOUR PRIVATE MISSIONS')}
+                        {activeEdgeDrawer === 'clan' && `${CLAN_META[viewerPlayer.clan].name.toUpperCase()} BOARD`}
+                        {activeEdgeDrawer === 'log' && 'CHRONICLE OF REBIRTH'}
+                      </span>
+                      <button
+                        type="button"
+                        className="rb-cam-btn"
+                        onClick={() => setActiveEdgeDrawer(null)}
+                        aria-label="Close drawer"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+
+                    {activeEdgeDrawer === 'missions' && (
+                      <div className="rb-drawer-missions">
+                        {game.mapId === 'ireland' && (
+                          <div className="rb-drawer-section">
+                            <span className="rb-kicker">
+                              Public Missions ({game.publicMissions.length})
+                            </span>
+                            <div className="rb-drawer-pm-grid">
+                              {game.publicMissions.map((pm, pmIdx) => {
+                                const def = irelandMissionById(pm.missionId);
+                                const canDouble =
+                                  game.phase === 'pick-double-mission' &&
+                                  canActLocally &&
+                                  pm.firstWinner !== activeSeat &&
+                                  !pm.laterWinners.includes(activeSeat);
+                                return (
+                                  <div
+                                    key={pm.missionId}
+                                    className={`rb-pm-card ${canDouble ? 'is-pickable' : ''}`}
+                                  >
+                                    <div className="rb-pm-img-wrap">
+                                      {canDouble ? (
+                                        <button
+                                          type="button"
+                                          className="rb-pm-pick-btn"
+                                          onClick={() =>
+                                            dispatch({ type: 'pick-double-mission', missionId: pm.missionId })
+                                          }
+                                        >
+                                          <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                                          <span className="rb-pm-keycap">{pmIdx + 1}</span>
+                                        </button>
+                                      ) : (
+                                        <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="rb-zoom-fab"
+                                        aria-label={`Inspect ${def.title}`}
+                                        onClick={() =>
+                                          setZoom({
+                                            title: def.title,
+                                            subtitle: `First: ${def.firstPoints} VP · Later: ${def.laterPoints} VP — ${def.description}`,
+                                            image: missionArt(pm.missionId),
+                                          })
+                                        }
+                                      >
+                                        <ZoomIn size={11} />
+                                      </button>
+                                    </div>
+                                    <div className="rb-pm-markers">
+                                      {pm.firstWinner != null ? (
+                                        <span
+                                          className="rb-pm-dot is-first"
+                                          style={{ background: CLAN_META[game.players[pm.firstWinner]!.clan].color }}
+                                        >
+                                          {def.firstPoints}
+                                        </span>
+                                      ) : (
+                                        <span className="rb-pm-dot is-open">{def.firstPoints}</span>
+                                      )}
+                                      {pm.laterWinners.map((s) => (
+                                        <span
+                                          key={s}
+                                          className="rb-pm-dot"
+                                          style={{ background: CLAN_META[game.players[s]!.clan].color }}
+                                        >
+                                          {def.laterPoints}
+                                        </span>
+                                      ))}
+                                      {pm.doubledBy.map((s) => (
+                                        <img
+                                          key={`x2-${s}`}
+                                          src={tileArt(game.players[s]!.clan, 'x2')}
+                                          alt="x2"
+                                          className="rb-pm-x2"
+                                        />
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="rb-drawer-section">
+                          <span className="rb-kicker">
+                            Your Private Missions ({viewerPlayer.privateMissions.length})
+                          </span>
+                          {viewerPlayer.privateMissions.length === 0 ? (
+                            <p className="rb-muted">
+                              {game.mapId === 'scotland'
+                                ? 'Place a tile adjacent to any Cathedral to draw a secret Mission Card.'
+                                : 'Visit the Private Mission Round Tower to draw a secret bonus Mission.'}
+                            </p>
+                          ) : (
+                            <div className="rb-priv-grid">
+                              {viewerPlayer.privateMissions.map((mid, i) => {
+                                const isScot = game.mapId === 'scotland';
+                                const def = isScot ? scotlandMissionById(mid) : irelandMissionById(mid);
+                                const met = isScot
+                                  ? evaluateScotlandMission(game, viewerPlayer.id, mid)
+                                  : evaluateIrelandMission(game, viewerPlayer.id, mid);
+                                const pts = isScot
+                                  ? scotlandMissionById(mid).points
+                                  : irelandMissionById(mid).firstPoints;
+                                return (
+                                  <div key={`${mid}-${i}`} className={`rb-priv-card ${met ? 'is-met' : ''}`}>
+                                    <div className="rb-priv-img-wrap">
+                                      <img src={missionArt(mid)} alt={def.title} loading="lazy" />
+                                      <button
+                                        type="button"
+                                        className="rb-zoom-fab"
+                                        aria-label={`Inspect ${def.title}`}
+                                        onClick={() =>
+                                          setZoom({
+                                            title: def.title,
+                                            subtitle: `${pts} VP — ${def.description}`,
+                                            image: missionArt(mid),
+                                          })
+                                        }
+                                      >
+                                        <ZoomIn size={11} />
+                                      </button>
+                                    </div>
+                                    <span className="rb-priv-status">
+                                      {met ? `✓ Met (+${pts})` : `Pending (${pts})`}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeEdgeDrawer === 'clan' && (
+                      <div className="rb-drawer-clan">
+                        <img
+                          src={clanBoardArt(viewerPlayer.clan)}
+                          alt={CLAN_META[viewerPlayer.clan].name}
+                          className="rb-drawer-clan-img"
+                          onClick={() =>
+                            setZoom({
+                              title: CLAN_META[viewerPlayer.clan].name,
+                              image: clanBoardArt(viewerPlayer.clan),
+                            })
+                          }
+                        />
+                        <div className="rb-kicker">
+                          Set-Aside Reserve Tiles ({viewerPlayer.clanBoardTiles.length})
+                        </div>
+                        {viewerPlayer.clanBoardTiles.length === 0 ? (
+                          <p className="rb-muted">All Clan Board bonus tiles have been used.</p>
+                        ) : (
+                          <div className="rb-reserve-row">
+                            {viewerPlayer.clanBoardTiles.map((k, i) => (
+                              <img
+                                key={i}
+                                src={tileArt(viewerPlayer.clan, k)}
+                                alt={tileLabel(k)}
+                                title={tileLabel(k)}
+                                className="rb-reserve-tok"
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeEdgeDrawer === 'log' && (
+                      <div className="rb-log-lines">
+                        {game.log.slice(0, 32).map((line, i) => (
+                          <span key={`${i}-${line}`}>{line}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            {/* ===== TOP-RIGHT FLOATING COMPACT CLAN SCOREBOARD DOCK ===== */}
+            <aside className={`rb-score-dock ${scoresCollapsed ? 'is-collapsed' : ''}`}>
+              <div className="rb-score-dock-head">
+                <span className="rb-kicker">
+                  <Crown size={12} /> Clans &amp; Scores
+                </span>
+                <button
+                  type="button"
+                  className="rb-cam-btn"
+                  onClick={() => setScoresCollapsed((v) => !v)}
+                  title={scoresCollapsed ? 'Expand Clan Scores' : 'Collapse Clan Scores'}
+                  aria-label={scoresCollapsed ? 'Expand Clan Scores' : 'Collapse Clan Scores'}
+                >
+                  {scoresCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                </button>
+              </div>
+              {!scoresCollapsed && (
                 <div className="rb-clan-scores">
                   {game.players.map((p, pIdx) => {
                     const castles = Object.values(game.castleOwners).filter((o) => o === p.id).length;
@@ -1744,10 +1962,10 @@ export const RebirthApp: React.FC<{
                             {p.ai ? <span className="rb-tag">AI</span> : null}
                           </strong>
                           <small>
-                            Castles: <b>{castles}</b> (+{castles * 5}) · Supply: <b>{p.supply.length + p.hand.length}</b>
+                            🏰<b>{castles}</b> (+{castles * 5}) · <b>{p.supply.length + p.hand.length}</b> left
                             {game.mapId === 'scotland'
-                              ? ` · Missions: ${p.privateMissions.length}`
-                              : ` · Towers: ${p.visitedTowers.length}`}
+                              ? ` · ✦${p.privateMissions.length}`
+                              : ` · 🗼${p.visitedTowers.length}`}
                           </small>
                         </div>
                         {milestone ? (
@@ -1765,69 +1983,102 @@ export const RebirthApp: React.FC<{
                     );
                   })}
                 </div>
-              </section>
-
-              {/* Private Missions (Scotland Cathedrals or Ireland Private Tower) */}
-              <section className={`rb-card rb-missions-card ${setupAnim.waveClass('landmarks', 'slide')}`}>
-                <div className="rb-missions-head">
-                  <span className="rb-kicker">
-                    <Sparkles size={12} /> Your Private Missions ({viewerPlayer.privateMissions.length})
-                  </span>
-                </div>
-                {viewerPlayer.privateMissions.length === 0 ? (
-                  <p className="rb-muted">
-                    {game.mapId === 'scotland'
-                      ? 'Place a tile adjacent to any Cathedral to draw a secret Mission Card.'
-                      : 'Visit the Private Mission Round Tower to draw a secret bonus Mission.'}
-                  </p>
-                ) : (
-                  <div className="rb-priv-grid">
-                    {viewerPlayer.privateMissions.map((mid, i) => {
-                      const isScot = game.mapId === 'scotland';
-                      const def = isScot ? scotlandMissionById(mid) : irelandMissionById(mid);
-                      const met = isScot
-                        ? evaluateScotlandMission(game, viewerPlayer.id, mid)
-                        : evaluateIrelandMission(game, viewerPlayer.id, mid);
-                      const pts = isScot ? scotlandMissionById(mid).points : irelandMissionById(mid).firstPoints;
-                      return (
-                        <div key={`${mid}-${i}`} className={`rb-priv-card ${met ? 'is-met' : ''}`}>
-                          <div className="rb-priv-img-wrap">
-                            <img src={missionArt(mid)} alt={def.title} loading="lazy" />
-                            <button
-                              type="button"
-                              className="rb-zoom-fab"
-                              aria-label={`Inspect ${def.title}`}
-                              onClick={() =>
-                                setZoom({
-                                  title: def.title,
-                                  subtitle: `${pts} VP — ${def.description}`,
-                                  image: missionArt(mid),
-                                })
-                              }
-                            >
-                              <ZoomIn size={11} />
-                            </button>
-                          </div>
-                          <span className="rb-priv-status">
-                            {met ? `✓ Met (+${pts})` : `Pending (${pts})`}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-
-              {/* Move Log */}
-              <section className="rb-card rb-log-card">
-                <span className="rb-kicker">Chronicle</span>
-                <div className="rb-log-lines">
-                  {game.log.slice(0, 14).map((line, i) => (
-                    <span key={`${i}-${line}`}>{line}</span>
-                  ))}
-                </div>
-              </section>
+              )}
             </aside>
+
+            {/* ===== BOTTOM-CENTER FLOATING ACTIVE TILE HAND TRAY (BATTLE-OF-HOTH / WOTR STYLE) ===== */}
+            <div className={`rb-hand-dock ${handTucked ? 'is-tucked' : ''}`}>
+              <div className="rb-hand-dock-bar">
+                <button
+                  type="button"
+                  className="rb-tuck-btn"
+                  onClick={() => setHandTucked((v) => !v)}
+                  title="Tuck / Expand Tile Tray (H)"
+                >
+                  {handTucked ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  {handTucked ? 'Hand' : 'Tuck'}
+                </button>
+                <span className="rb-hand-dock-title" style={{ color: CLAN_META[viewerPlayer.clan].color }}>
+                  {canActLocally
+                    ? `${viewerPlayer.name}'s Turn`
+                    : activePlayer?.ai
+                    ? `${activePlayer.name} Thinking…`
+                    : `Waiting for ${activePlayer?.name}`}
+                </span>
+                <span className="rb-hand-dock-meta">
+                  {viewerPlayer.supply.length} in supply
+                </span>
+                <button
+                  type="button"
+                  className="rb-btn rb-btn-xs"
+                  onClick={() => setShowReserve((v) => !v)}
+                  title="Peek private Clan Board reserve tiles (R)"
+                >
+                  {showReserve ? <EyeOff size={11} /> : <Eye size={11} />}
+                  Reserve ({viewerPlayer.clanBoardTiles.length})
+                </button>
+              </div>
+
+              {!handTucked && (
+                <div className="rb-hand-dock-body">
+                  {note ? <p className="rb-err" style={{ marginBottom: 4 }}>{note}</p> : null}
+
+                  {game.phase === 'place-bonus-tile' && game.bonusTileInHand && activeSeat === viewerSeat ? (
+                    <div className="rb-dock-tiles-row">
+                      <div className="rb-hand-tile is-selected">
+                        <img src={tileArt(viewerPlayer.clan, game.bonusTileInHand)} alt="" />
+                        <span>Bonus: {tileLabel(game.bonusTileInHand)}</span>
+                      </div>
+                    </div>
+                  ) : game.phase === 'pick-double-mission' && activeSeat === viewerSeat ? (
+                    <div className="rb-dock-tiles-row">
+                      <span className="rb-hint">Pick a Public Mission above (Keys 1–8) to place your ×2 marker!</span>
+                      <button
+                        type="button"
+                        className="rb-btn rb-btn-sm"
+                        onClick={() => dispatch({ type: 'pick-double-mission', missionId: null })}
+                      >
+                        Skip Doubling
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={`rb-dock-tiles-row ${setupAnim.waveClass('tile', 'slide')}`}>
+                      {viewerPlayer.hand.map((kind, idx) => (
+                        <button
+                          key={`${kind}-${idx}`}
+                          type="button"
+                          className={`rb-hand-tile ${selectedHandIdx === idx ? 'is-selected' : ''} ${setupAnim.waveClass('tile', 'deal')}`}
+                          style={setupAnim.itemStyle('tile', idx, 80)}
+                          onClick={() => setSelectedHandIdx(idx)}
+                        >
+                          {viewerPlayer.hand.length > 1 ? (
+                            <span className="rb-tile-keycap">{idx + 1}</span>
+                          ) : null}
+                          <img src={tileArt(viewerPlayer.clan, kind)} alt={tileLabel(kind)} />
+                          <span>{tileLabel(kind)}</span>
+                        </button>
+                      ))}
+                      {showReserve && viewerPlayer.clanBoardTiles.length > 0 ? (
+                        <div className="rb-dock-reserve-tray">
+                          <span className="rb-kicker">Set Aside</span>
+                          <div className="rb-reserve-row">
+                            {viewerPlayer.clanBoardTiles.map((k, i) => (
+                              <img
+                                key={i}
+                                src={tileArt(viewerPlayer.clan, k)}
+                                alt={tileLabel(k)}
+                                title={tileLabel(k)}
+                                className="rb-reserve-tok"
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

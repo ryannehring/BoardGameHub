@@ -664,13 +664,16 @@ export const RebirthHotkeysModal: React.FC<{
       ],
     },
     {
-      title: 'Inspect, Cutscenes & Helpers',
+      title: 'Inspect, Panels, Cutscenes & Helpers',
       items: [
         ['I', 'Inspect focused hex / landmark details'],
+        ['H', 'Tuck / expand floating bottom Tile Hand tray'],
+        ['M', 'Toggle Missions drawer (Private & Ireland Public Missions)'],
+        ['L', 'Toggle Chronicle log drawer'],
+        ['R', 'Peek / hide your private Clan Board reserve tiles'],
         ['P', 'Toggle Peek Board during scoring / castle cutscenes'],
         ['C', 'Toggle Event Cutscenes ON / OFF'],
-        ['R', 'Peek / hide your private Clan Board reserve tiles'],
-        ['Esc', 'Close inspector, cutscene, or return from Peek Board'],
+        ['Esc', 'Close inspector, drawer, cutscene, or return from Peek Board'],
       ],
     },
     {

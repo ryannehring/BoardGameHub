@@ -1786,3 +1786,513 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
+
+
+/* ============================================================================
+   FULL-BLEED LIVING TABLETOP STAGE (100% SCREEN, SPIRIT-ISLAND / WOTR STYLE)
+   ============================================================================ */
+.rb.is-live-table {
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+.rb.is-live-table .rb-top {
+  padding: 7px 16px;
+  flex-shrink: 0;
+}
+
+.rb.is-live-table .rb-play {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  max-width: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rb-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(45, 118, 72, 0.16) 0%, rgba(7, 18, 13, 0.78) 72%, rgba(4, 11, 8, 0.92) 100%),
+    var(--rb-tabletop-bg, url('/assets/rebirth/bg-tabletop.webp')) center / cover no-repeat;
+}
+
+.rb-map-viewport {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: default;
+}
+
+.rb-map-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.rb-board-canvas {
+  position: relative;
+  height: min(calc(100vh - 64px), calc(92vw * 1.493));
+  aspect-ratio: 1500 / 2240;
+  max-width: 96vw;
+  border-radius: 16px;
+  overflow: visible;
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.78),
+    0 0 0 2px rgba(214, 188, 114, 0.42),
+    0 0 42px rgba(118, 200, 122, 0.16);
+  transform-origin: center center;
+  transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1);
+  will-change: transform;
+  flex-shrink: 0;
+}
+
+.rb-board-canvas.is-panning {
+  transition: none;
+}
+
+.rb-board-canvas .rb-board-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 16px;
+  display: block;
+}
+
+/* Living Board Animations: Tile Drop, Expanding Hex Ripple, Castle Glow, Floating +VP */
+.rb-placed-tile.is-dropping {
+  animation: rb-tile-drop 0.42s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+}
+
+@keyframes rb-tile-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(1.38) rotate(-5deg);
+    filter: drop-shadow(0 16px 14px rgba(0, 0, 0, 0.75)) brightness(1.3);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) scale(0.95) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+.rb-hex-ripple {
+  position: absolute;
+  inset: -6%;
+  border-radius: 50%;
+  border: 3px solid #f0be4a;
+  pointer-events: none;
+  animation: rb-ripple-out 0.85s cubic-bezier(0.15, 0.85, 0.3, 1) forwards;
+}
+
+@keyframes rb-ripple-out {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+}
+
+.rb-landmark.is-owned-castle::before {
+  content: '';
+  position: absolute;
+  inset: 4%;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--castle-cc, #f0be4a) 45%, transparent) 0%, transparent 72%);
+  pointer-events: none;
+  animation: rb-castle-aura 2.8s ease-in-out infinite alternate;
+}
+
+@keyframes rb-castle-aura {
+  from {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.16);
+    opacity: 0.95;
+  }
+}
+
+.rb-castle-piece.is-alive {
+  animation: rb-castle-rise 0.45s cubic-bezier(0.2, 1.3, 0.35, 1) both;
+}
+
+@keyframes rb-castle-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.72);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.rb-hex-btn.is-legal .rb-legal-ring {
+  animation: rb-legal-breathe 2.2s ease-in-out infinite;
+}
+
+@keyframes rb-legal-breathe {
+  0%, 100% {
+    box-shadow: 0 0 8px rgba(255, 232, 120, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 15px rgba(255, 240, 150, 0.85);
+  }
+}
+
+.rb-float-vp {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  pointer-events: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(9, 22, 16, 0.94);
+  border: 2px solid #f0be4a;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+  animation: rb-vp-rise 1.4s cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+}
+
+@keyframes rb-vp-rise {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -95%) scale(1.08);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -170%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -225%) scale(0.92);
+  }
+}
+
+/* Top-Left Floating Camera Pill & Spirit-Island Edge Drawer Rail */
+.rb-left-edge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+  max-height: calc(100% - 140px);
+}
+
+.rb-left-edge .rb-camera-pill {
+  position: static;
+  pointer-events: auto;
+}
+
+.rb-camera-hint {
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(9, 22, 16, 0.78);
+  color: #b7c9ba;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.rb-edge-rail-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.rb-edge-tabs {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rb-edge-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(163, 212, 156, 0.4);
+  background: rgba(9, 22, 16, 0.88);
+  color: var(--cream);
+  font-size: 0.75rem;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.rb-edge-tab:hover {
+  border-color: var(--gold);
+  background: rgba(18, 44, 31, 0.95);
+  transform: translateX(2px);
+}
+
+.rb-edge-tab.is-active {
+  border-color: var(--gold);
+  background: linear-gradient(135deg, rgba(44, 62, 34, 0.95) 0%, rgba(12, 30, 22, 0.96) 100%);
+  color: #f6d57a;
+}
+
+.rb-edge-drawer {
+  pointer-events: auto;
+  width: min(360px, calc(100vw - 180px));
+  max-height: min(520px, calc(100vh - 210px));
+  overflow-y: auto;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: rgba(9, 22, 16, 0.95);
+  border: 1.5px solid rgba(240, 190, 74, 0.55);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(12px);
+}
+
+.rb-edge-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid rgba(163, 212, 156, 0.25);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f6d57a;
+}
+
+.rb-drawer-missions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rb-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rb-drawer-pm-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rb-drawer-clan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rb-drawer-clan-img {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid rgba(163, 212, 156, 0.35);
+  cursor: zoom-in;
+}
+
+/* Top-Center Floating Ireland Doubling Picker */
+.rb-floating-pm-picker {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  width: min(760px, calc(100vw - 440px));
+  padding: 9px 12px;
+  border-radius: 13px;
+  background: rgba(9, 22, 16, 0.96);
+  border: 2px solid var(--gold);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(10px);
+}
+
+.rb-floating-pm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+/* Top-Right Compact Floating Clan Scoreboard Dock */
+.rb-score-dock {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 34;
+  width: clamp(232px, 19vw, 278px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: rgba(9, 22, 16, 0.9);
+  border: 1.5px solid rgba(163, 212, 156, 0.42);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(10px);
+}
+
+.rb-score-dock.is-collapsed {
+  width: auto;
+}
+
+.rb-score-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Bottom-Right (Desktop Widescreen) / Bottom-Center (Compact) Floating Active Tile Hand Tray */
+.rb-hand-dock {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px 9px;
+  border-radius: 15px;
+  background: rgba(9, 22, 16, 0.92);
+  border: 1.5px solid rgba(240, 190, 74, 0.52);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(10px);
+  max-width: min(560px, calc(100vw - 24px));
+}
+
+@media (min-width: 1120px) {
+  .rb-hand-dock {
+    left: auto;
+    right: 12px;
+    bottom: 58px;
+    transform: none;
+    width: clamp(232px, 19vw, 278px);
+    max-width: 278px;
+  }
+}
+
+.rb-hand-dock.is-tucked {
+  padding: 5px 11px;
+}
+
+.rb-hand-dock-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.rb-tuck-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 190, 74, 0.5);
+  background: rgba(30, 52, 36, 0.9);
+  color: #f6d57a;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.rb-hand-dock-title {
+  font-family: Fraunces, Georgia, serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.rb-hand-dock-meta {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.rb-hand-dock-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rb-dock-tiles-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rb-dock-tiles-row .rb-hand-tile {
+  position: relative;
+  min-width: 92px;
+  padding: 6px 10px;
+}
+
+.rb-dock-tiles-row .rb-hand-tile img {
+  width: 48px;
+  height: 48px;
+}
+
+.rb-tile-keycap {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(9, 22, 16, 0.92);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.64rem;
+  font-weight: 800;
+}
+
+.rb-dock-reserve-tray {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: rgba(18, 44, 31, 0.75);
+  border: 1px solid rgba(163, 212, 156, 0.3);
+}

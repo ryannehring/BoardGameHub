@@ -18,9 +18,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 16px;
+  gap: 8px;
+  flex-wrap: nowrap;
+  padding: 6px 12px;
   background: linear-gradient(90deg, rgba(12, 26, 42, 0.96) 0%, rgba(20, 41, 64, 0.94) 50%, rgba(12, 26, 42, 0.96) 100%);
   border-bottom: 1.5px solid rgba(125, 211, 252, 0.38);
   backdrop-filter: blur(8px);
@@ -28,11 +28,18 @@
   z-index: 40;
 }
 
+@media (max-width: 1180px) {
+  .hoth-topbar {
+    flex-wrap: wrap;
+  }
+}
+
 .hoth-phase-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .hoth-phase-pill {

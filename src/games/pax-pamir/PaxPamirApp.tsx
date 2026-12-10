@@ -7,6 +7,7 @@ import {
   Eye,
   Flag,
   HelpCircle,
+  Keyboard,
   MapPin,
   ScrollText,
   Shield,
@@ -18,7 +19,13 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
@@ -572,6 +579,34 @@ function AfghanistanClothMap({
   );
 }
 
+const PAMIR_HOTKEYS: HotkeySpec[] = [
+  { keys: ['E'], label: 'End Turn / Cleanup (when legal)' },
+  { keys: ['P'], label: 'Peek Board during Dominance / Battle cutscene' },
+  { keys: ['L'], label: 'Toggle Court Chronicle log' },
+  { keys: ['G'], label: 'Open Official Reference Sheets' },
+  { keys: ['R'], label: 'Toggle Quick Rules Summary' },
+  { keys: ['C'], label: 'Toggle Combat & Dominance Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals or cancel current selection' },
+];
+
+interface PamirClashEvent {
+  id: number;
+  kind: 'dominance' | 'battle';
+  title: string;
+  subtitle: string;
+  leftName: string;
+  leftSub: string;
+  leftImg: string;
+  leftBadge: string;
+  rightName: string;
+  rightSub: string;
+  rightImg: string;
+  rightBadge: string;
+  centerPrimary: string;
+  centerSecondary?: string;
+}
+
 const PAMIR_SETUP_WAVES: readonly SetupWave[] = [
   {
     id: 'board',
@@ -634,6 +669,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [moveFrom, setMoveFrom] = useState<RegionId | null>(null);
   const [moveTo, setMoveTo] = useState<RegionId | null>(null);
   const alive = useRef(true);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('pax-pamir');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<PamirClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const prevPamirRef = useRef<PamirState | null>(null);
+  const clashSeqRef = useRef(0);
+  const ppHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   const handleStateSync = useCallback((synced: PamirState | null) => {
     setGame(synced);
@@ -733,10 +776,91 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setBuildBorder('');
   }, [game?.active, game?.pending?.pile, game?.actionsTaken, game?.over]);
 
-  // AI turn driver (in LAN, only host drives AI turns to avoid double-execution; pauses during setup waves)
+  // Detect Dominance Checks & Battles for Cutscene Pop-ups
+  useEffect(() => {
+    const prev = prevPamirRef.current;
+    prevPamirRef.current = game;
+    if (!game) {
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    if (!cutscenesEnabled || !prev) return;
+
+    if (game.checks > prev.checks) {
+      const ranked = [...game.players].sort((a, b) => b.vp - a.vp);
+      const leader = ranked[0]!;
+      const runner = ranked[1] ?? leader;
+      const latestLog =
+        game.log.find((l) => /dominance/i.test(l)) ??
+        game.log[0] ??
+        `Dominance Check #${game.checks} resolved!`;
+      clashSeqRef.current += 1;
+      setClashEvent({
+        id: clashSeqRef.current,
+        kind: 'dominance',
+        title: `Dominance Check #${game.checks}${game.checks === 4 ? ' (2× Final!)' : ''}`,
+        subtitle: latestLog,
+        leftName: leader.name,
+        leftSub: `${COALITION_NAME[leader.loyalty]} Loyalist`,
+        leftImg: PAX_PAMIR_CUTOUT_ASSETS.blocks[leader.loyalty],
+        leftBadge: `${leader.vp} VP`,
+        rightName: runner.name,
+        rightSub: `${COALITION_NAME[runner.loyalty]} Loyalist`,
+        rightImg: PAMIR_ASSETS.dominance,
+        rightBadge: `${runner.vp} VP`,
+        centerPrimary: `CHECK ${game.checks}/4`,
+        centerSecondary: game.checks === 4 ? 'DOUBLE VP' : undefined,
+      });
+      setClashPeek(false);
+      return;
+    }
+
+    const newLog = game.log.length > prev.log.length ? game.log[0] : null;
+    if (newLog && /\bbattl|\bremoved\b/i.test(newLog)) {
+      const actingP = game.players[prev.active] ?? game.players[0]!;
+      const rivalP =
+        game.players.find((p) => p.id !== actingP.id && p.loyalty !== actingP.loyalty) ??
+        game.players.find((p) => p.id !== actingP.id) ??
+        actingP;
+      clashSeqRef.current += 1;
+      setClashEvent({
+        id: clashSeqRef.current,
+        kind: 'battle',
+        title: `Battle in the Great Game`,
+        subtitle: newLog,
+        leftName: actingP.name,
+        leftSub: COALITION_NAME[actingP.loyalty],
+        leftImg: PAX_PAMIR_CUTOUT_ASSETS.blocks[actingP.loyalty],
+        leftBadge: `${actingP.vp} VP`,
+        rightName: rivalP.name,
+        rightSub: COALITION_NAME[rivalP.loyalty],
+        rightImg: PAX_PAMIR_CUTOUT_ASSETS.blocks[rivalP.loyalty],
+        rightBadge: `${rivalP.vp} VP`,
+        centerPrimary: 'BATTLE',
+        centerSecondary: SUIT_NAME[game.favored],
+      });
+      setClashPeek(false);
+    }
+  }, [game, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => ppHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // AI turn driver (in LAN, only host drives AI turns to avoid double-execution; pauses during setup waves & clash cutscene)
   const isLanHost = Boolean(lan.lobby && lan.lobby.hostClientId === lan.clientId) || !inLanGame;
   useEffect(() => {
-    if (!game || game.over || setupAnim.isAnimating) return;
+    if (!game || game.over || setupAnim.isAnimating || clashEvent) return;
     if (inLanGame && !isLanHost) return;
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
@@ -764,7 +888,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       }
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, inLanGame, isLanHost, lan, setupAnim.isAnimating]);
+  }, [game, inLanGame, isLanHost, lan, setupAnim.isAnimating, clashEvent]);
 
   function tell(message: string) {
     window.setTimeout(() => {
@@ -1363,6 +1487,21 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   const menuActions: GameMenuAction[] = [
+    {
+      id: 'cutscenes',
+      label: 'Combat & Dominance Cutscenes',
+      icon: <Swords size={15} />,
+      badge: cutscenesEnabled ? 'ON' : 'OFF',
+      keepOpen: true,
+      onClick: toggleCutscenes,
+    },
+    {
+      id: 'hotkeys',
+      label: 'Keyboard Hotkeys',
+      icon: <Keyboard size={15} />,
+      badge: '?',
+      onClick: () => setShowHotkeys(true),
+    },
     {
       id: 'refs',
       label: 'Official Reference Sheets',
@@ -2257,6 +2396,105 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </section>
         </div>
       ) : null}
+
+      {(() => {
+        ppHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          if (e.key === 'Escape') {
+            if (inspectedCard) setInspectedCard(null);
+            else if (showRefs) setShowRefs(false);
+            else if (help) setHelp(false);
+            else if (selectedHand) setSelectedHand(null);
+            else if (selectedCourt) setSelectedCourt(null);
+            return;
+          }
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setShowLog((v) => !v);
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setShowRefs((v) => !v);
+            return;
+          }
+          if (k === 'r') {
+            e.preventDefault();
+            setHelp((v) => !v);
+            return;
+          }
+          if (k === 'e' && canAct && !game.pending && !inspectedCard && !showRefs) {
+            e.preventDefault();
+            act({ type: 'end' });
+          }
+        };
+        return null;
+      })()}
+
+      {/* DOMINANCE CHECK / BATTLE CUTSCENE POP-UP */}
+      {clashEvent && cutscenesEnabled && !game.over && (
+        <CombatCutsceneModal
+          kicker={
+            clashEvent.kind === 'dominance'
+              ? 'PAX PAMIR · DOMINANCE CHECK'
+              : 'PAX PAMIR · GREAT GAME BATTLE'
+          }
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor="#d97706"
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: clashEvent.kind === 'dominance' ? 'LEADING PLAYER' : 'ATTACKER',
+            name: clashEvent.leftName,
+            sublabel: clashEvent.leftSub,
+            imageUrl: clashEvent.leftImg,
+            imageFit: 'contain',
+            badgeText: clashEvent.leftBadge,
+          }}
+          rightSide={{
+            roleLabel: clashEvent.kind === 'dominance' ? 'DOMINANCE CARD' : 'OPPOSITION',
+            name: clashEvent.rightName,
+            sublabel: clashEvent.rightSub,
+            imageUrl: clashEvent.rightImg,
+            imageFit: 'contain',
+            badgeText: clashEvent.rightBadge,
+          }}
+          centerBadge={{
+            primary: clashEvent.centerPrimary,
+            secondary: clashEvent.centerSecondary,
+            tone: clashEvent.kind === 'dominance' ? 'gold' : 'danger',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Pax Pamir (2E) — Keyboard Hotkeys"
+          subtitle="Manage the Chronicle, Reference Sheets, End Turn, and Dominance/Battle Cutscenes."
+          accentColor="#d97706"
+          shortcuts={PAMIR_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
+      )}
 
       {refModal}
       {inspectModal}

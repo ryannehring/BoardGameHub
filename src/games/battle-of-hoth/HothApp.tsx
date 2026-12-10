@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Crosshair,
   HelpCircle,
+  Keyboard,
   Radio,
   RotateCcw,
   ScrollText,
@@ -53,13 +54,21 @@ import {
   type CustomDieOutcome,
 } from '../../hub/animations';
 import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import {
   getHothCardImage,
+  getHothUnitMiniImage,
   HOTH_DIE_FACE_IMG,
   HOTH_EMBLEM_IMG,
   HOTH_LEADER_IMG,
   HOTH_MEDAL_IMG,
   HOTH_REF_TERRAIN_IMG,
   HOTH_REF_UNITS_IMG,
+  HOTH_STRUCT_IMG,
 } from './hothAssets';
 import { HOTH_DELUXE_ASSETS } from './hothCutoutAssets';
 import { HothBoard, ScenarioMiniMap } from './HothBoard';
@@ -93,6 +102,7 @@ import {
   fireIonCannon,
   hexKey,
   LEADERS,
+  UNIT_STATS,
   leaderName,
   leaveOfficer,
   legalTargets,
@@ -283,6 +293,19 @@ function evaluateHothRollDice(roll: RollRecord): EvaluatedHothDie[] {
   });
 }
 
+const HOTH_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '9'], label: 'Play / select Command Card from hand' },
+  { keys: ['H'], label: 'Raise or tuck Command Card Hand' },
+  { keys: ['E', 'Enter'], label: 'Lock Orders · Proceed to Attacks · End Turn' },
+  { keys: ['P'], label: 'Peek Board during Battle Clash cutscene' },
+  { keys: ['L'], label: 'Toggle Mission Overview & Battle Log' },
+  { keys: ['G'], label: 'Toggle Unit & Terrain Help Card' },
+  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
+  { keys: ['Ctrl+Z'], label: 'Undo last non-rolling tactical step' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals, popovers, or clear selection' },
+];
+
 function isScenarioId(value: unknown): value is ScenarioId {
   return typeof value === 'string' && SCENARIOS.some((scenario) => scenario.id === value);
 }
@@ -384,6 +407,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const [hoveredCard, setHoveredCard] = useState<{ side: Side; uid: string } | null>(null);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [undoStack, setUndoStack] = useState<HothState[]>([]);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('battle-of-hoth');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashDismissedSig, setClashDismissedSig] = useState<string | null>(null);
+  const [clashPeekBoard, setClashPeekBoard] = useState(false);
+  const hothHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   // Sequential animated Combat Dice Roll -> Per-Die Effect Highlight state
   const [rollStage, setRollStage] = useState<'idle' | 'rolling' | 'highlighting' | 'done'>('idle');
@@ -415,6 +444,13 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     }
     if (lastRollSigRef.current === fullRollAnimKey) return;
     lastRollSigRef.current = fullRollAnimKey;
+    setClashPeekBoard(false);
+
+    if (!cutscenesEnabled) {
+      setRollStage('done');
+      setActiveDieIdx(evaluatedDice.length - 1);
+      return;
+    }
 
     setRollStage('rolling');
     setActiveDieIdx(-1);
@@ -430,7 +466,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       clearTimeout(t);
       if (!transitioned) lastRollSigRef.current = null;
     };
-  }, [fullRollAnimKey, evaluatedDice.length]);
+  }, [fullRollAnimKey, evaluatedDice.length, cutscenesEnabled]);
 
   // Step through each landed die one-by-one to spotlight its exact effect!
   useEffect(() => {
@@ -594,13 +630,20 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   }, [setupAnim.isAnimating, setupAnim.skip]);
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => hothHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
     if (!state || state.phase === 'over' || setupAnim.isAnimating) return;
     if (!state.players[state.active].isAi) return;
-    // Wait while the current combat dice roll & die-by-die effect highlight finishes!
+    // Wait while the current combat dice roll & die-by-die effect highlight or Battle Clash cutscene is active!
     if (rollStage === 'rolling' || rollStage === 'highlighting') return;
+    if (cutscenesEnabled && currentRollSig && clashDismissedSig !== currentRollSig) return;
     const timer = setTimeout(() => mutateShared((current) => takeAiTurn(current)), 650);
     return () => clearTimeout(timer);
-  }, [state, mutateShared, rollStage, setupAnim.isAnimating]);
+  }, [state, mutateShared, rollStage, setupAnim.isAnimating, cutscenesEnabled, currentRollSig, clashDismissedSig]);
 
   useEffect(() => {
     setSelectedUnitId(null);
@@ -1791,6 +1834,107 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     ? actor.campaign.filter((uid) => campaignReady(state, uid)).length
     : 0;
   const showDicePopover = Boolean(state.lastRoll && diceDismissedKey !== currentRollSig);
+  const showBattleClashCutscene = Boolean(
+    cutscenesEnabled &&
+      state.lastRoll &&
+      currentRollSig &&
+      clashDismissedSig !== currentRollSig &&
+      state.phase !== 'over'
+  );
+
+  // Build Battle Clash modal combatant data for current lastRoll
+  const hothClashData = (() => {
+    const roll = state.lastRoll;
+    if (!roll) return null;
+    const atkUnit = state.units.find((u) => u.id === roll.attackerId) ?? null;
+    const tgtUnit = state.units.find((u) => u.id === roll.targetId) ?? null;
+    const tgtStruct = state.structures.find((s) => s.id === roll.targetId) ?? null;
+    const atkSide: Side = atkUnit?.side ?? actor.side;
+    const defSide: Side = tgtUnit?.side ?? (atkSide === 'rebel' ? 'empire' : 'rebel');
+    const atkImg = atkUnit
+      ? getHothUnitMiniImage(atkUnit.kind, atkUnit.figures)
+      : HOTH_EMBLEM_IMG[atkSide];
+    const defImg = tgtUnit
+      ? getHothUnitMiniImage(tgtUnit.kind, Math.max(1, tgtUnit.figures))
+      : tgtStruct
+      ? HOTH_STRUCT_IMG[tgtStruct.kind]
+      : HOTH_EMBLEM_IMG[defSide];
+    const defMax = tgtUnit ? UNIT_STATS[tgtUnit.kind].figures : tgtStruct ? 1 : 0;
+    const defAfter = tgtUnit ? tgtUnit.figures : tgtStruct?.alive ? 1 : 0;
+    const defBefore = Math.min(defMax || defAfter + roll.hits, defAfter + roll.hits);
+
+    return {
+      atkSide,
+      defSide,
+      atkImg,
+      defImg,
+      defMax,
+      defBefore,
+      defAfter,
+    };
+  })();
+
+  // Keep global keyboard hotkeys wired to fresh render state
+  hothHotkeyRef.current = (e: KeyboardEvent) => {
+    if (isTypingInInput(e)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (setupAnim.isAnimating || showBattleClashCutscene || showHotkeys) return;
+
+    const k = e.key.toLowerCase();
+    if (e.key === '?' || k === '/') {
+      e.preventDefault();
+      setShowHotkeys(true);
+      return;
+    }
+    if (k === 'c') {
+      e.preventDefault();
+      toggleCutscenes();
+      return;
+    }
+    if (k === 'h' && !covered) {
+      e.preventDefault();
+      setHandOpenOverride(!isHandExpanded);
+      return;
+    }
+    if (k === 'l') {
+      e.preventDefault();
+      setShowOverviewLog((v) => !v);
+      return;
+    }
+    if (k === 'g') {
+      e.preventDefault();
+      setShowHelpPopover((v) => !v);
+      return;
+    }
+    if (showHelp || zoomCard || showDiscardModal) return;
+
+    if (/^[1-9]$/.test(k)) {
+      const idx = Number(k) - 1;
+      const item = dockFanItems[idx];
+      if (item && item.playable && item.onClick) {
+        e.preventDefault();
+        item.onClick();
+      }
+      return;
+    }
+    if ((k === 'e' || e.key === 'Enter') && canAct) {
+      const target = e.target as HTMLElement | null;
+      if (e.key === 'Enter' && target?.closest('button, a, summary')) return;
+      if (state.phase === 'order') {
+        e.preventDefault();
+        commit(lockOrders(state));
+      } else if (state.phase === 'move') {
+        e.preventDefault();
+        commit(lockMovement(state));
+      } else if (state.phase === 'battle' || state.phase === 'relocate') {
+        e.preventDefault();
+        commit(endTurn(state));
+      } else if (state.phase === 'fleet') {
+        e.preventDefault();
+        commit(confirmFleet(state, fleetPick));
+      }
+    }
+  };
 
   return (
     <div
@@ -1928,6 +2072,21 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               },
             ]}
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
               {
                 id: 'rules',
                 label: 'Rules & Unit Charts',
@@ -2756,6 +2915,118 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             </p>
           </div>
         </div>
+      )}
+
+      {/* BATTLE CLASH CUTSCENE POP-UP (with RollingCustomDie + Peek Board + Cutscenes Toggle) */}
+      {showBattleClashCutscene && state.lastRoll && hothClashData && (
+        <CombatCutsceneModal
+          kicker={`BATTLE OF HOTH · ${state.lastRoll.faces.length} COMBAT ${state.lastRoll.faces.length === 1 ? 'DIE' : 'DICE'}`}
+          title={`${state.lastRoll.attackerName} fires on ${state.lastRoll.targetName}`}
+          subtitle={
+            state.lastRoll.eliminated
+              ? `${state.lastRoll.targetName} eliminated from the Hoth snowfield!`
+              : `${state.lastRoll.hits} Hit${state.lastRoll.hits === 1 ? '' : 's'}${
+                  state.lastRoll.retreats > 0
+                    ? ` · ${state.lastRoll.retreats} Retreat${state.lastRoll.retreats === 1 ? '' : 's'}`
+                    : ''
+                }`
+          }
+          accentColor={hothClashData.atkSide === 'rebel' ? '#f97316' : '#38bdf8'}
+          peekBoard={clashPeekBoard}
+          onTogglePeek={() => setClashPeekBoard((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashDismissedSig(currentRollSig);
+            setClashPeekBoard(false);
+            setRollStage('done');
+            setActiveDieIdx(evaluatedDice.length - 1);
+          }}
+          leftSide={{
+            roleLabel: hothClashData.atkSide === 'rebel' ? 'REBEL ATTACKER' : 'IMPERIAL ATTACKER',
+            name: state.lastRoll.attackerName,
+            accentColor: hothClashData.atkSide === 'rebel' ? '#fb923c' : '#38bdf8',
+            imageUrl: hothClashData.atkImg,
+            imageFit: 'contain',
+            badgeText: `${state.lastRoll.faces.length} Dice`,
+            stats: [
+              { label: 'Hits', value: `${state.lastRoll.hits}`, tone: state.lastRoll.hits > 0 ? 'gold' : 'neutral' },
+              ...(state.lastRoll.retreats > 0
+                ? [{ label: 'Retreats', value: `${state.lastRoll.retreats}`, tone: 'good' as const }]
+                : []),
+            ],
+          }}
+          rightSide={{
+            roleLabel: hothClashData.defSide === 'rebel' ? 'REBEL DEFENDER' : 'IMPERIAL DEFENDER',
+            name: state.lastRoll.targetName,
+            accentColor: hothClashData.defSide === 'rebel' ? '#fb923c' : '#38bdf8',
+            imageUrl: hothClashData.defImg,
+            imageFit: 'contain',
+            hpBar:
+              hothClashData.defMax > 0
+                ? {
+                    before: hothClashData.defBefore,
+                    after: hothClashData.defAfter,
+                    max: hothClashData.defMax,
+                    label: 'Figures Remaining',
+                  }
+                : undefined,
+            stamp: state.lastRoll.eliminated
+              ? { text: 'ELIMINATED', tone: 'destroyed' }
+              : state.lastRoll.hits === 0 && state.lastRoll.retreats === 0
+              ? { text: 'UNSCATHED', tone: 'shield' }
+              : undefined,
+          }}
+          centerBadge={{
+            primary: state.lastRoll.eliminated
+              ? 'UNIT DESTROYED'
+              : state.lastRoll.hits > 0
+              ? `${state.lastRoll.hits} HIT${state.lastRoll.hits === 1 ? '' : 'S'}`
+              : 'NO HITS',
+            secondary:
+              state.lastRoll.retreats > 0
+                ? `${state.lastRoll.retreats} Retreat${state.lastRoll.retreats === 1 ? '' : 's'}`
+                : undefined,
+            tone: state.lastRoll.hits > 0 || state.lastRoll.eliminated ? 'danger' : 'info',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', padding: '4px 0' }}>
+            {evaluatedDice.map((die, index) => {
+              const isEvaluated =
+                rollStage === 'done' || (rollStage === 'highlighting' && index <= activeDieIdx);
+              const isSpotlight = rollStage === 'highlighting' && index === activeDieIdx;
+              const isDimmed =
+                (rollStage === 'highlighting' && index > activeDieIdx) ||
+                (rollStage === 'done' && die.outcome === 'miss');
+              return (
+                <RollingCustomDie<DieFace>
+                  key={`modal_${fullRollAnimKey}_${index}`}
+                  value={die.face}
+                  allFaces={ALL_HOTH_DIE_FACES}
+                  faceImages={HOTH_DIE_FACE_IMG}
+                  rollKey={fullRollAnimKey ?? ''}
+                  durationMs={620}
+                  delayMs={index * 75}
+                  size={48}
+                  outcome={isEvaluated ? die.outcome : 'pending'}
+                  outcomeLabel={isEvaluated ? die.badge : null}
+                  spotlight={isSpotlight}
+                  dimmed={isDimmed}
+                  title={`${die.faceTitle}: ${die.explanation}`}
+                />
+              );
+            })}
+          </div>
+        </CombatCutsceneModal>
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Battle of Hoth — Keyboard Hotkeys"
+          subtitle="Command units, trigger attacks, and toggle Battle Cutscenes straight from the keyboard."
+          accentColor="#38bdf8"
+          shortcuts={HOTH_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {/* OFFICIAL RULES & REFERENCE CHARTS MODAL */}

@@ -10,6 +10,7 @@ import {
   EyeOff,
   HelpCircle,
   Info,
+  Keyboard,
   Layers,
   Link2,
   Lock,
@@ -23,12 +24,19 @@ import {
   Shield,
   SkipForward,
   Sparkles,
+  Swords,
   Users,
   Wifi,
   X,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import {
   ActiveRoomSummary,
   claimSeatInGame,
@@ -109,22 +117,51 @@ function isValidTerrainId(val: unknown): val is TerrainId {
   );
 }
 
+const TOY_BATTLE_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '8'], label: 'Select / deselect Troop Tile in your rack' },
+  { keys: ['D'], label: 'Draw 2 Troops from Supply (when legal)' },
+  { keys: ['P'], label: 'Peek Board during Troop Clash cutscene' },
+  { keys: ['L'], label: 'Toggle Battle Chronicle log' },
+  { keys: ['G'], label: 'Open Troop & Rules Guide' },
+  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Deselect troop or close modals & drawers' },
+];
+
+interface ToyClashEvent {
+  id: number;
+  kind: 'capture' | 'hq' | 'region';
+  baseName: string;
+  attacker: TroopTile;
+  defender: TroopTile | null;
+  attackerPlayerName: string;
+  defenderPlayerName: string;
+  medalsClaimed: number;
+  regionNames: string[];
+  summary: string;
+}
+
 interface BoardSnap {
   turn: number;
   lastPlayedBaseId: string | null;
   topOwners: Record<string, 0 | 1 | null>;
+  topTiles: Record<string, TroopTile | null>;
   claimedKeys: string[];
 }
 
 function snapshotBoard(state: ToyBattleState): BoardSnap {
   const topOwners: Record<string, 0 | 1 | null> = {};
+  const topTiles: Record<string, TroopTile | null> = {};
   for (const [bid, stack] of Object.entries(state.baseStacks)) {
-    topOwners[bid] = stack.length > 0 ? stack[stack.length - 1].ownerIndex : null;
+    const top = stack.length > 0 ? stack[stack.length - 1] : null;
+    topOwners[bid] = top ? top.ownerIndex : null;
+    topTiles[bid] = top;
   }
   return {
     turn: state.turn,
     lastPlayedBaseId: state.lastPlayedBaseId ?? null,
     topOwners,
+    topTiles,
     claimedKeys: Object.keys(state.claimedRegions),
   };
 }
@@ -140,6 +177,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   // Game & LAN state
   const [state, setState] = useState<ToyBattleState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('toy-battle');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<ToyClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const clashSeqRef = useRef(0);
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
   const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
@@ -272,12 +315,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   // Keyboard shortcuts: Escape/Space skips setup animation; Escape deselects / closes modals; D draws when legal
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        Boolean(target?.isContentEditable);
+      const isTyping = isTypingInInput(e);
 
       if (
         setupAnim.isAnimating &&
@@ -313,24 +351,74 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         !e.ctrlKey &&
         !e.metaKey &&
         !e.altKey &&
-        (e.key === 'd' || e.key === 'D') &&
-        !helpContext &&
-        discardViewerPlayer === null &&
-        canDrawNow
+        !clashEvent &&
+        !showHotkeys
       ) {
-        e.preventDefault();
-        setSelectedTileId(null);
-        mutateShared((s) => drawTwoTroops(s));
+        const k = e.key.toLowerCase();
+        if (e.key === '?' || k === '/') {
+          e.preventDefault();
+          setShowHotkeys(true);
+          return;
+        }
+        if (k === 'c') {
+          e.preventDefault();
+          toggleCutscenes();
+          return;
+        }
+        if (k === 'l' && state) {
+          e.preventDefault();
+          setShowLogDrawer((v) => !v);
+          return;
+        }
+        if (k === 'g' && state) {
+          e.preventDefault();
+          setHelpContext((cur) =>
+            cur ? null : { mode: 'guide', tab: 'troops', terrainId: state.terrainId }
+          );
+          return;
+        }
+        if (
+          k === 'd' &&
+          !helpContext &&
+          discardViewerPlayer === null &&
+          canDrawNow
+        ) {
+          e.preventDefault();
+          setSelectedTileId(null);
+          mutateShared((s) => drawTwoTroops(s));
+          return;
+        }
+        if (
+          /^[1-8]$/.test(k) &&
+          state &&
+          canControlCurrent &&
+          !state.pending &&
+          !helpContext &&
+          discardViewerPlayer === null
+        ) {
+          const rack = state.players[state.currentPlayerIndex].rack;
+          const tile = rack[Number(k) - 1];
+          if (tile) {
+            e.preventDefault();
+            setSelectedTileId((cur) => (cur === tile.id ? null : tile.id));
+          }
+          return;
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    state,
     helpContext,
     discardViewerPlayer,
     showLogDrawer,
     selectedTileId,
+    canControlCurrent,
     canDrawNow,
+    clashEvent,
+    showHotkeys,
+    toggleCutscenes,
     mutateShared,
     setupAnim.isAnimating,
     setupAnim.skip,
@@ -451,6 +539,48 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     if (wasCapture) setRecentCaptureBaseId(playedId);
     if (newlyClaimed.length > 0) setRecentClaimedRegionIds(newlyClaimed);
 
+    // Emit Clash / HQ / Medal Region Cutscene when Cutscenes are ON
+    if (cutscenesEnabled && (wasCapture || newlyClaimed.length > 0) && playedId && next.topTiles[playedId]) {
+      const atkTile = next.topTiles[playedId]!;
+      const defTile = prev.topTiles[playedId] ?? null;
+      const isHqCapture = Boolean(
+        playedBase?.hqOwner !== undefined && playedBase.hqOwner !== atkTile.ownerIndex
+      );
+      const claimedRegions = newlyClaimed
+        .map((rk) => terrain.regions.find((r) => r.id === rk))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r));
+      const medalsClaimed = claimedRegions.reduce((sum, r) => sum + r.medals, 0);
+      const kind: ToyClashEvent['kind'] = isHqCapture
+        ? 'hq'
+        : wasCapture
+        ? 'capture'
+        : 'region';
+      const atkName = state.players[atkTile.ownerIndex].name;
+      const defIdx = defTile ? defTile.ownerIndex : atkTile.ownerIndex === 0 ? 1 : 0;
+      const defName = state.players[defIdx].name;
+      const baseLabel = playedBase?.label ?? playedId;
+
+      clashSeqRef.current += 1;
+      setClashEvent({
+        id: clashSeqRef.current,
+        kind,
+        baseName: baseLabel,
+        attacker: atkTile,
+        defender: defTile && defTile.ownerIndex !== atkTile.ownerIndex ? defTile : null,
+        attackerPlayerName: atkName,
+        defenderPlayerName: defName,
+        medalsClaimed,
+        regionNames: claimedRegions.map((r) => `${r.name} (+${r.medals})`),
+        summary:
+          kind === 'hq'
+            ? `${atkName}'s ${TROOP_DEFS[atkTile.kind].name} storms ${defName}'s HQ at ${baseLabel}!`
+            : kind === 'capture' && defTile
+            ? `${TROOP_DEFS[atkTile.kind].name} (Str ${TROOP_DEFS[atkTile.kind].badge}) overtakes ${TROOP_DEFS[defTile.kind].name} (Str ${TROOP_DEFS[defTile.kind].badge}) at ${baseLabel}!`
+            : `${atkName} locks down ${claimedRegions.map((r) => r.name).join(' & ')} for +${medalsClaimed} Medal${medalsClaimed === 1 ? '' : 's'}!`,
+      });
+      setClashPeek(false);
+    }
+
     const timer = window.setTimeout(() => {
       setRecentDeployBaseId(null);
       setRecentCaptureBaseId(null);
@@ -458,11 +588,18 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     }, 950);
 
     return () => window.clearTimeout(timer);
-  }, [state]);
+  }, [state, cutscenesEnabled]);
 
-  // Automatic AI Bot turns in Solo vs AI mode (host-guarded if ever in LAN, paused while setup waves animate)
   useEffect(() => {
-    if (!state || state.winnerIndex !== null || setupAnim.isAnimating) return;
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  // Automatic AI Bot turns in Solo vs AI mode (host-guarded if ever in LAN, paused while setup waves or clash cutscene animate)
+  useEffect(() => {
+    if (!state || state.winnerIndex !== null || setupAnim.isAnimating || clashEvent) return;
     if (lanRoomId && lobbyState?.hostClientId !== clientId) return;
     const curr = state.players[state.currentPlayerIndex];
     if (!curr.isAi) return;
@@ -477,6 +614,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     clientId,
     mutateShared,
     setupAnim.isAnimating,
+    clashEvent,
   ]);
 
   // === LOBBY & SETUP ACTIONS ===
@@ -1536,6 +1674,21 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
             ]}
             actions={[
               {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+              {
                 id: 'log',
                 label: showLogDrawer ? 'Hide Battle Log' : 'Battle Chronicle',
                 icon: <ScrollText size={15} />,
@@ -2237,6 +2390,106 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* TROOP CLASH / HQ / MEDAL REGION CUTSCENE POP-UP */}
+      {clashEvent && cutscenesEnabled && state.winnerIndex === null && (
+        <CombatCutsceneModal
+          kicker={
+            clashEvent.kind === 'hq'
+              ? 'HEADQUARTERS ASSAULT'
+              : clashEvent.kind === 'capture'
+              ? 'TOY TROOP CLASH & CAPTURE'
+              : 'MEDAL REGION SURROUNDED'
+          }
+          title={
+            clashEvent.kind === 'hq'
+              ? `${clashEvent.attackerPlayerName} Seizes HQ!`
+              : clashEvent.kind === 'capture'
+              ? `Clash at ${clashEvent.baseName}`
+              : `Medal Region Claimed (+${clashEvent.medalsClaimed})`
+          }
+          subtitle={clashEvent.summary}
+          accentColor={clashEvent.attacker.ownerIndex === 0 ? '#38bdf8' : '#fb7185'}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: `${clashEvent.attackerPlayerName} DEPLOYED`,
+            name: TROOP_DEFS[clashEvent.attacker.kind].name,
+            sublabel: TROOP_DEFS[clashEvent.attacker.kind].shortEffect,
+            accentColor: clashEvent.attacker.ownerIndex === 0 ? '#38bdf8' : '#fb7185',
+            imageUrl: getTroopImageUrl(
+              clashEvent.attacker.ownerIndex,
+              clashEvent.attacker.kind
+            ),
+            imageFit: 'contain',
+            badgeText: `Strength ${TROOP_DEFS[clashEvent.attacker.kind].badge}`,
+            stamp:
+              clashEvent.medalsClaimed > 0
+                ? { text: `+${clashEvent.medalsClaimed} MEDAL${clashEvent.medalsClaimed > 1 ? 'S' : ''}`, tone: 'gold' }
+                : { text: 'VICTORIOUS', tone: 'victory' },
+          }}
+          rightSide={
+            clashEvent.defender
+              ? {
+                  roleLabel: `${clashEvent.defenderPlayerName} OVERRUN`,
+                  name: TROOP_DEFS[clashEvent.defender.kind].name,
+                  sublabel: `At ${clashEvent.baseName}`,
+                  accentColor: clashEvent.defender.ownerIndex === 0 ? '#38bdf8' : '#fb7185',
+                  imageUrl: getTroopImageUrl(
+                    clashEvent.defender.ownerIndex,
+                    clashEvent.defender.kind
+                  ),
+                  imageFit: 'contain',
+                  badgeText: `Strength ${TROOP_DEFS[clashEvent.defender.kind].badge}`,
+                  stamp: { text: 'CAPTURED', tone: 'destroyed' },
+                }
+              : {
+                  roleLabel: clashEvent.kind === 'hq' ? 'ENEMY HQ' : 'MEDAL REGION',
+                  name:
+                    clashEvent.kind === 'hq'
+                      ? `${clashEvent.defenderPlayerName} HQ`
+                      : clashEvent.regionNames.join(' · ') || clashEvent.baseName,
+                  accentColor: '#fbbf24',
+                  imageUrl:
+                    clashEvent.kind === 'hq'
+                      ? clashEvent.attacker.ownerIndex === 0
+                        ? HQ_STAR_RED_URL
+                        : HQ_STAR_BLUE_URL
+                      : MEDAL_IMAGE_URL,
+                  imageFit: 'contain',
+                  stamp:
+                    clashEvent.kind === 'hq'
+                      ? { text: 'HQ SEIZED', tone: 'destroyed' }
+                      : { text: 'SECURED', tone: 'gold' },
+                }
+          }
+          centerBadge={{
+            primary:
+              clashEvent.kind === 'hq'
+                ? 'HQ CAPTURED'
+                : clashEvent.defender
+                ? `${TROOP_DEFS[clashEvent.attacker.kind].badge} vs ${TROOP_DEFS[clashEvent.defender.kind].badge}`
+                : `+${clashEvent.medalsClaimed} MEDAL${clashEvent.medalsClaimed > 1 ? 'S' : ''}`,
+            secondary: clashEvent.regionNames[0],
+            tone: clashEvent.kind === 'region' ? 'gold' : 'danger',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Toy Battle — Keyboard Hotkeys"
+          subtitle="Deploy troops, draw reinforcements, and toggle Clash Cutscenes with the keyboard."
+          accentColor="#f59e0b"
+          shortcuts={TOY_BATTLE_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {/* CONTEXTUAL TROOP, STACK & TERRAIN HELP CARD */}

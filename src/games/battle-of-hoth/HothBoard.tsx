@@ -256,6 +256,11 @@ export const HothBoard: React.FC<HothBoardProps> = ({
           <stop offset="50%" stopColor="#c4dced" />
           <stop offset="100%" stopColor="#acc9e0" />
         </linearGradient>
+        <radialGradient id="hothGlacierHalo" cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.28" />
+          <stop offset="62%" stopColor="#38bdf8" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#082f49" stopOpacity="0" />
+        </radialGradient>
         <radialGradient id="hothHitBurst" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#fff7ed" stopOpacity="0.95" />
           <stop offset="45%" stopColor="#f97316" stopOpacity="0.7" />
@@ -273,17 +278,29 @@ export const HothBoard: React.FC<HothBoardProps> = ({
         })}
       </defs>
 
-      {/* Glacial Hoth Snowfield Surface */}
-      <rect
-        x="2"
-        y="2"
-        width={board.width - 4}
-        height={board.height - 4}
-        rx="10"
-        fill="url(#hothSnowBg)"
-        stroke="rgba(125, 211, 252, 0.55)"
-        strokeWidth="2"
+      {/* Organic Glacial Halo + Feathered Hex-Cluster Snowfield Silhouette (no boxy rectangle!) */}
+      <ellipse
+        cx={board.width / 2}
+        cy={board.height / 2}
+        rx={board.width * 0.52}
+        ry={board.height * 0.52}
+        fill="url(#hothGlacierHalo)"
+        style={{ pointerEvents: 'none' }}
       />
+      <g style={{ pointerEvents: 'none' }}>
+        {cells.map(({ col, row }) => {
+          const { x, y } = hexCenter(state, col, row);
+          return (
+            <polygon
+              key={`crust_${col}_${row}`}
+              points={hexPoints(x, y, size + 3.2)}
+              fill="#7ab3d4"
+              stroke="rgba(186, 230, 253, 0.55)"
+              strokeWidth="1.5"
+            />
+          );
+        })}
+      </g>
 
       {/* LAYER 1: HEX CELLS (Terrain Art + Tactical Highlights) */}
       {cells.map(({ col, row }) => {
@@ -307,8 +324,8 @@ export const HothBoard: React.FC<HothBoardProps> = ({
         const sections = sectionsOf(col, row);
 
         const baseFill = sections.includes('center')
-          ? 'rgba(226, 240, 250, 0.62)'
-          : 'rgba(205, 228, 244, 0.56)';
+          ? 'rgba(226, 240, 250, 0.94)'
+          : 'rgba(205, 228, 244, 0.89)';
 
         const strokeColor = selected
           ? '#ffffff'

@@ -13,6 +13,7 @@ import {
   EyeOff,
   FastForward,
   Info,
+  Keyboard,
   Link2,
   Lock,
   LogOut,
@@ -48,7 +49,13 @@ import {
 } from '../../hub/lanSync';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import {
@@ -113,6 +120,18 @@ function isFighterKnockedOut(f: FighterRuntimeState, shownHp: number): boolean {
   return shownHp <= 0;
 }
 
+const TAG_TEAM_HOTKEYS: HotkeySpec[] = [
+  { keys: ['Space', 'Enter'], label: 'Resolve next Fighter Clash / Enter Build Step' },
+  { keys: ['1', '–', '3'], label: 'Select Build card option (during Build Step)' },
+  { keys: ['A'], label: 'Toggle Auto-Fight playback' },
+  { keys: ['P'], label: 'Peek Board during Fighter Clash cutscene' },
+  { keys: ['L'], label: 'Toggle Combat Log drawer' },
+  { keys: ['G'], label: 'Open Rules & Icon Legend' },
+  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals, drawers, or clear Build selection' },
+];
+
 export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   initialRoomCode,
   onBackHome,
@@ -157,6 +176,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [inspectTarget, setInspectTarget] =
     useState<TagTeamInspectTarget | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('tag-team');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [dismissedClashKey, setDismissedClashKey] = useState<string | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
 
   const controlledPlayerIndex = useMemo<0 | 1 | null>(() => {
     if (!lanRoomId || !state) return null;
@@ -300,6 +324,25 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     initialSpeed: 1,
   });
 
+  const showFighterClashModal = Boolean(
+    cutscenesEnabled &&
+      !autoFighting &&
+      activeClash &&
+      clashSequenceKey &&
+      dismissedClashKey !== clashSequenceKey &&
+      state?.winnerIndex === null
+  );
+
+  useEffect(() => {
+    if (!cutscenesEnabled && clashPlayer.isPlaying) {
+      clashPlayer.skipToEnd();
+    }
+  }, [cutscenesEnabled, clashPlayer]);
+
+  useEffect(() => {
+    setClashPeek(false);
+  }, [clashSequenceKey]);
+
   // Progressive visual HP & Power preview while stepping through a clash's actions
   const visualStats = useMemo(() => {
     if (
@@ -434,11 +477,43 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         return;
       }
 
+      if (isTypingInInput(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (showFighterClashModal || showHotkeys) return;
+
+      const k = e.key.toLowerCase();
+      if (e.key === '?' || k === '/') {
+        e.preventDefault();
+        setShowHotkeys(true);
+        return;
+      }
+      if (k === 'c') {
+        e.preventDefault();
+        toggleCutscenes();
+        return;
+      }
+      if (k === 'l' && state) {
+        e.preventDefault();
+        setShowLogDrawer((v) => !v);
+        return;
+      }
+      if (k === 'g' && state) {
+        e.preventDefault();
+        setInspectTarget((cur) => (cur ? null : { kind: 'guide', initialTab: 'rules' }));
+        return;
+      }
+      if (k === 'a' && state && state.phase === 'fight' && !needsSeatClaim) {
+        e.preventDefault();
+        setAutoFighting((v) => !v);
+        return;
+      }
+      if (/^[1-3]$/.test(k) && state && state.phase === 'build' && !inspectTarget) {
+        const idx = Number(k) - 1;
+        setSelectedBuildOptIdx((cur) => (cur === idx ? null : idx));
+        return;
+      }
+
       if (
         (e.key === ' ' || e.key === 'Enter') &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
         !inspectTarget &&
         !showLogDrawer &&
         state &&
@@ -476,6 +551,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     state,
     needsSeatClaim,
     clashPlayer,
+    showFighterClashModal,
+    showHotkeys,
+    toggleCutscenes,
     mutateShared,
     setupAnim.isAnimating,
     setupAnim.skip,
@@ -2441,6 +2519,21 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             ]}
             actions={[
               {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+              {
                 id: 'combat-log',
                 label: showLogDrawer ? 'Hide Combat Log' : 'Open Combat Log',
                 icon: <ScrollText size={15} />,
@@ -3014,6 +3107,93 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* FIGHTER CLASH CUTSCENE POP-UP */}
+      {showFighterClashModal && activeClash && clashSequenceKey && (() => {
+        const p1Card = ALL_FIGHT_CARDS[activeClash.p1CardId];
+        const p2Card = ALL_FIGHT_CARDS[activeClash.p2CardId];
+        const p1Def = FIGHTERS[activeClash.p1FighterId];
+        const p2Def = FIGHTERS[activeClash.p2FighterId];
+        const p1Idx = state.players[0].fighters.findIndex((f) => f.fighterId === activeClash.p1FighterId);
+        const p2Idx = state.players[1].fighters.findIndex((f) => f.fighterId === activeClash.p2FighterId);
+        const p1Rt = state.players[0].fighters[p1Idx >= 0 ? p1Idx : 0];
+        const p2Rt = state.players[1].fighters[p2Idx >= 0 ? p2Idx : 0];
+        const p1PreHp = activeClash.preHp?.[0]?.[p1Idx >= 0 ? p1Idx : 0] ?? p1Rt.hp;
+        const p2PreHp = activeClash.preHp?.[1]?.[p2Idx >= 0 ? p2Idx : 0] ?? p2Rt.hp;
+        return (
+          <CombatCutsceneModal
+            kicker={`ROUND ${activeClash.round} · TURN ${activeClash.turnNumber} FIGHTER CLASH`}
+            title={`${p1Def.name} vs ${p2Def.name}`}
+            subtitle={`${p1Card?.name ?? activeClash.p1CardId} clashes with ${p2Card?.name ?? activeClash.p2CardId}`}
+            accentColor="#f97316"
+            peekBoard={clashPeek}
+            onTogglePeek={() => setClashPeek((v) => !v)}
+            onDisableCutscenes={() => setCutscenesEnabled(false)}
+            onClose={() => {
+              setDismissedClashKey(clashSequenceKey);
+              setClashPeek(false);
+              if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
+            }}
+            leftSide={{
+              roleLabel: `${state.players[0].name.toUpperCase()} · ${p1Def.name}`,
+              name: p1Card?.name ?? activeClash.p1CardId,
+              sublabel: p1Card?.description,
+              accentColor: p1Def.color,
+              imageUrl: p1Card?.imageUrl ?? p1Def.portraitUrl,
+              imageFit: 'contain',
+              badgeText: `PWR ${p1Rt.power}`,
+              hpBar: { before: p1PreHp, after: p1Rt.hp, max: p1Rt.maxHp, label: `${p1Def.name} HP` },
+              stamp: p1Rt.hp <= 0 ? { text: 'KO!', tone: 'destroyed' } : undefined,
+            }}
+            rightSide={{
+              roleLabel: `${state.players[1].name.toUpperCase()} · ${p2Def.name}`,
+              name: p2Card?.name ?? activeClash.p2CardId,
+              sublabel: p2Card?.description,
+              accentColor: p2Def.color,
+              imageUrl: p2Card?.imageUrl ?? p2Def.portraitUrl,
+              imageFit: 'contain',
+              badgeText: `PWR ${p2Rt.power}`,
+              hpBar: { before: p2PreHp, after: p2Rt.hp, max: p2Rt.maxHp, label: `${p2Def.name} HP` },
+              stamp: p2Rt.hp <= 0 ? { text: 'KO!', tone: 'destroyed' } : undefined,
+            }}
+            centerBadge={{
+              primary: 'CLASH',
+              secondary: `${activeClash.notes.length} effect${activeClash.notes.length === 1 ? '' : 's'}`,
+              tone: 'danger',
+            }}
+          >
+            {activeClash.notes.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {activeClash.notes.slice(0, 5).map((note, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(255,255,255,0.05)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                      fontSize: 12.5,
+                      color: '#e2e8f0',
+                    }}
+                  >
+                    • {note}
+                  </div>
+                ))}
+              </div>
+            )}
+          </CombatCutsceneModal>
+        );
+      })()}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Tag Team — Keyboard Hotkeys"
+          subtitle="Step through clashes, toggle Auto-Fight, and manage Cutscenes from your keyboard."
+          accentColor="#f97316"
+          shortcuts={TAG_TEAM_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
       )}
 
       {/* Contextual Fighter, Card, and Rules/Icon Legend Inspector */}

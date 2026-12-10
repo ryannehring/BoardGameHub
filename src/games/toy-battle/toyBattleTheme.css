@@ -1218,21 +1218,21 @@
   max-height: 100%;
   aspect-ratio: 600 / 1000;
   max-width: 94vw;
-  border-radius: 18px;
-  padding: 6px;
+  border-radius: 26px;
+  padding: 0;
   box-sizing: border-box;
-  background: linear-gradient(165deg, #744924 0%, #3d220e 52%, #241307 100%);
-  border: 2.5px solid #d4a657;
-  box-shadow:
-    0 20px 48px rgba(0, 0, 0, 0.68),
-    inset 0 1px 0 rgba(255, 232, 168, 0.35);
+  background: transparent;
+  border: none;
+  filter: drop-shadow(0 22px 44px rgba(0, 0, 0, 0.72));
 }
 
 .tb-board-svg {
   width: 100%;
   height: 100%;
   display: block;
-  border-radius: 12px;
+  border-radius: 22px;
+  -webkit-mask-image: radial-gradient(ellipse 96% 96% at 50% 50%, #000 84%, rgba(0, 0, 0, 0.72) 94%, transparent 100%);
+  mask-image: radial-gradient(ellipse 96% 96% at 50% 50%, #000 84%, rgba(0, 0, 0, 0.72) 94%, transparent 100%);
 }
 
 .tb-base-node.is-clickable {

@@ -8,6 +8,7 @@ import {
   Crown,
   Hammer,
   Info,
+  Keyboard,
   Map,
   RotateCcw,
   RotateCw,
@@ -21,8 +22,14 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
@@ -222,6 +229,33 @@ function randomRoomCode(): string {
   return code;
 }
 
+const WONDERLAND_HOTKEYS: HotkeySpec[] = [
+  { keys: ['D'], label: 'Draw Chip from War Bag (during Battle)' },
+  { keys: ['H'], label: 'Halt & Lock Strength (during Battle)' },
+  { keys: ['P'], label: 'Peek Board during Battle Clash cutscene' },
+  { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
+  { keys: ['G'], label: 'Open Faction, Chip & Rules Guide' },
+  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals, drawers, or clear card pick' },
+];
+
+interface WonderClashEvent {
+  id: number;
+  kind: 'bust' | 'battle-win' | 'battle-tie';
+  region: RegionId;
+  title: string;
+  subtitle: string;
+  leftSeat: number;
+  rightSeat: number;
+  leftStrength: number;
+  rightStrength: number;
+  leftMadness: number;
+  rightMadness: number;
+  bustedSeat: number | null;
+  winnerSeat: number | null;
+}
+
 export const WonderlandApp: React.FC<{
   initialRoomCode: string | null;
   onBackHome: () => void;
@@ -244,6 +278,14 @@ export const WonderlandApp: React.FC<{
   const [logOpen, setLogOpen] = useState(false);
   const [openBagSeat, setOpenBagSeat] = useState<number | null>(null);
   const [battleFx, setBattleFx] = useState<BattleFx | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('wonderlands-war');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<WonderClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const clashSeqRef = useRef(0);
+  const lastBattleDoneKeyRef = useRef<string | null>(null);
+  const wwHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   // LAN setup controls
   const [lanPlayerName, setLanPlayerName] = useState('Alice Fan');
@@ -376,6 +418,60 @@ export const WonderlandApp: React.FC<{
         tone: 'bust',
         bustSeat: newlyBusted,
       });
+      if (cutscenesEnabled && battle.participants.length > 0) {
+        const rival =
+          battle.participants.find((s) => s !== newlyBusted) ?? newlyBusted;
+        clashSeqRef.current += 1;
+        setClashEvent({
+          id: clashSeqRef.current,
+          kind: 'bust',
+          region: battle.region,
+          title: `${bustedPlayer?.name ?? 'Leader'} BUSTED in ${REGION_NAME[battle.region]}!`,
+          subtitle: `4 Madness reached — Battle Strength drops to 0 and Leader withdraws!`,
+          leftSeat: newlyBusted,
+          rightSeat: rival,
+          leftStrength: battle.strength[newlyBusted] ?? 0,
+          rightStrength: battle.strength[rival] ?? 0,
+          leftMadness: bustedPlayer?.madnessTrack.length ?? 4,
+          rightMadness: game.players[rival]?.madnessTrack.length ?? 0,
+          bustedSeat: newlyBusted,
+          winnerSeat: null,
+        });
+        setClashPeek(false);
+      }
+    } else if (battle.done && battle.participants.length > 0) {
+      const doneKey = `${game.round}_${battle.region}_${battle.winner ?? 'tie'}`;
+      if (cutscenesEnabled && lastBattleDoneKeyRef.current !== doneKey) {
+        lastBattleDoneKeyRef.current = doneKey;
+        const sorted = [...battle.participants].sort(
+          (a, b) => (battle.strength[b] ?? 0) - (battle.strength[a] ?? 0)
+        );
+        const topSeat = battle.winner ?? sorted[0]!;
+        const runnerSeat = sorted.find((s) => s !== topSeat) ?? topSeat;
+        const winnerPlayer = game.players[topSeat];
+        clashSeqRef.current += 1;
+        setClashEvent({
+          id: clashSeqRef.current,
+          kind: battle.tied ? 'battle-tie' : 'battle-win',
+          region: battle.region,
+          title: battle.tied
+            ? `Deadlock in ${REGION_NAME[battle.region]}!`
+            : `${winnerPlayer?.name ?? 'Leader'} Wins ${REGION_NAME[battle.region]}!`,
+          subtitle: battle.tied
+            ? 'Tied battle strength — rewards split across Wonderland!'
+            : `Victorious with ${battle.strength[topSeat] ?? 0} Battle Strength!`,
+          leftSeat: topSeat,
+          rightSeat: runnerSeat,
+          leftStrength: battle.strength[topSeat] ?? 0,
+          rightStrength: battle.strength[runnerSeat] ?? 0,
+          leftMadness: game.players[topSeat]?.madnessTrack.length ?? 0,
+          rightMadness: game.players[runnerSeat]?.madnessTrack.length ?? 0,
+          bustedSeat: null,
+          winnerSeat: battle.tied ? null : topSeat,
+        });
+        setClashPeek(false);
+      }
+      return;
     } else if (newlyDrawn.length > 0) {
       const last = newlyDrawn[newlyDrawn.length - 1]!;
       const drawer = game.players[last.seat];
@@ -408,7 +504,24 @@ export const WonderlandApp: React.FC<{
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = window.setTimeout(() => setBattleFx(null), reduced ? 900 : 1850);
     return () => window.clearTimeout(timer);
-  }, [game]);
+  }, [game, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    if (game) window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [Boolean(game)]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => wwHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Global Escape/Space: skip setup animation; Escape closes help card / zoom modal / chronicle drawer / active selection
   useEffect(() => {
@@ -445,9 +558,9 @@ export const WonderlandApp: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [helpTarget, zoomItem, logOpen, picked, forgeId, setupAnim.isAnimating, setupAnim.skip]);
 
-  // AI turn driver (in LAN, only the host drives AI turns so clients never collide; paused while setup animates)
+  // AI turn driver (in LAN, only the host drives AI turns so clients never collide; paused while setup or clash cutscene animates)
   useEffect(() => {
-    if (!game || game.phase === 'game-over' || setupAnim.isAnimating) return;
+    if (!game || game.phase === 'game-over' || setupAnim.isAnimating || clashEvent) return;
     if (isLan && !isLanHost) return;
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
@@ -1262,6 +1375,21 @@ export const WonderlandApp: React.FC<{
             }
             actions={[
               {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+              {
                 id: 'guide',
                 label: 'Faction, Chip & Rules Guide',
                 icon: <BookOpen size={15} />,
@@ -1694,6 +1822,146 @@ export const WonderlandApp: React.FC<{
           </aside>
         </div>
       ) : null}
+
+      {(() => {
+        wwHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'l') {
+            e.preventDefault();
+            setLogOpen((v) => !v);
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setHelpTarget((cur) =>
+              cur
+                ? null
+                : {
+                    kind: 'guide',
+                    tab: game.phase === 'tea' || game.phase === 'venture' ? 'tea' : 'war',
+                  }
+            );
+            return;
+          }
+          if (helpTarget || zoomItem || !canActLocally) return;
+          if (game.phase === 'battle' && !game.pending) {
+            if (k === 'd') {
+              e.preventDefault();
+              act({ type: 'draw' });
+            } else if (k === 'h') {
+              e.preventDefault();
+              act({ type: 'halt' });
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {/* WONDERLAND BATTLE / BUST CUTSCENE POP-UP */}
+      {clashEvent && cutscenesEnabled && game.phase !== 'game-over' && (() => {
+        const leftP = game.players[clashEvent.leftSeat];
+        const rightP = game.players[clashEvent.rightSeat];
+        if (!leftP || !rightP) return null;
+        return (
+          <CombatCutsceneModal
+            kicker={
+              clashEvent.kind === 'bust'
+                ? `MADNESS BUST · ${REGION_NAME[clashEvent.region].toUpperCase()}`
+                : `WONDERLAND BATTLE · ${REGION_NAME[clashEvent.region].toUpperCase()}`
+            }
+            title={clashEvent.title}
+            subtitle={clashEvent.subtitle}
+            accentColor={FACTION_COLOR[leftP.faction]}
+            peekBoard={clashPeek}
+            onTogglePeek={() => setClashPeek((v) => !v)}
+            onDisableCutscenes={() => setCutscenesEnabled(false)}
+            onClose={() => {
+              setClashEvent(null);
+              setClashPeek(false);
+            }}
+            leftSide={{
+              roleLabel:
+                clashEvent.kind === 'bust'
+                  ? 'BUSTED LEADER'
+                  : clashEvent.kind === 'battle-win'
+                  ? 'BATTLE VICTOR'
+                  : 'TIED CONTENDER',
+              name: leftP.name,
+              sublabel: FACTION_NAME[leftP.faction],
+              accentColor: FACTION_COLOR[leftP.faction],
+              imageUrl: FACTION_FIG_ART[leftP.faction],
+              imageFit: 'contain',
+              badgeText: `STR ${clashEvent.leftStrength}`,
+              stats: [
+                { label: 'Madness', value: `${clashEvent.leftMadness}/4`, tone: clashEvent.leftMadness >= 4 ? 'bad' : 'neutral' },
+                { label: 'VP', value: `${leftP.vp}`, tone: 'gold' },
+              ],
+              stamp:
+                clashEvent.kind === 'bust'
+                  ? { text: 'BUSTED!', tone: 'destroyed' }
+                  : clashEvent.kind === 'battle-win'
+                  ? { text: 'VICTORIOUS', tone: 'victory' }
+                  : { text: 'TIED', tone: 'gold' },
+            }}
+            rightSide={{
+              roleLabel: clashEvent.leftSeat === clashEvent.rightSeat ? 'REGION BATTLEGROUND' : 'RIVAL CONTENDER',
+              name:
+                clashEvent.leftSeat === clashEvent.rightSeat
+                  ? REGION_NAME[clashEvent.region]
+                  : rightP.name,
+              sublabel:
+                clashEvent.leftSeat === clashEvent.rightSeat
+                  ? 'Solo Battle Control'
+                  : FACTION_NAME[rightP.faction],
+              accentColor: FACTION_COLOR[rightP.faction],
+              imageUrl:
+                clashEvent.leftSeat === clashEvent.rightSeat
+                  ? REGION_ART[clashEvent.region]
+                  : FACTION_FIG_ART[rightP.faction],
+              imageFit: clashEvent.leftSeat === clashEvent.rightSeat ? 'cover' : 'contain',
+              badgeText:
+                clashEvent.leftSeat === clashEvent.rightSeat
+                  ? REGION_NAME[clashEvent.region]
+                  : `STR ${clashEvent.rightStrength}`,
+              stats:
+                clashEvent.leftSeat === clashEvent.rightSeat
+                  ? undefined
+                  : [
+                      { label: 'Madness', value: `${clashEvent.rightMadness}/4`, tone: clashEvent.rightMadness >= 4 ? 'bad' : 'neutral' },
+                      { label: 'VP', value: `${rightP.vp}`, tone: 'gold' },
+                    ],
+            }}
+            centerBadge={{
+              primary: clashEvent.kind === 'bust' ? '4 MADNESS' : `${clashEvent.leftStrength} vs ${clashEvent.rightStrength}`,
+              secondary: REGION_NAME[clashEvent.region],
+              tone: clashEvent.kind === 'bust' ? 'danger' : 'gold',
+            }}
+          />
+        );
+      })()}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Wonderland's War — Keyboard Hotkeys"
+          subtitle="Draw War Bag chips, Halt before Madness busts you, and toggle Battle Cutscenes."
+          accentColor="#c084fc"
+          shortcuts={WONDERLAND_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
+      )}
 
       <WonderlandHelpCard
         target={helpTarget}

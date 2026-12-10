@@ -893,12 +893,12 @@
 
 .pp-market-board {
   position: relative;
-  border-radius: 18px;
-  border: 2px solid rgba(215, 181, 106, 0.45);
+  border-radius: 20px;
+  border: 1px solid rgba(215, 181, 106, 0.24);
   background-size: cover;
   background-position: center;
   padding: 12px;
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.52);
   overflow: hidden;
 }
 

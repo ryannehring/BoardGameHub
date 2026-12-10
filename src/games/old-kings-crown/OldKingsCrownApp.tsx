@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   Eye,
   Flame,
   Gavel,
+  Keyboard,
   MapPin,
   Play,
   ScrollText,
@@ -21,7 +22,13 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { CardHandFan } from '../../hub/CardHandFan';
+import {
+  CombatCutsceneModal,
+  HotkeysGuideModal,
+  type HotkeySpec,
+} from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
@@ -234,6 +241,29 @@ function phaseLabel(state: OkcState): string {
   }
 }
 
+const OKC_HOTKEYS: HotkeySpec[] = [
+  { keys: ['1', '–', '9'], label: 'Select / deselect card in your Hand' },
+  { keys: ['P'], label: 'Peek Board during Kingdom Clash cutscene' },
+  { keys: ['G'], label: 'Open Rules & Card Compendium' },
+  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close modals or clear selected Hand card' },
+];
+
+interface OkcClashEvent {
+  id: number;
+  regionId: RegionId;
+  regionName: string;
+  winnerId: string;
+  winnerName: string;
+  winnerFaction: FactionId;
+  winnerStrength: number;
+  runnerName: string;
+  runnerFaction: FactionId;
+  runnerStrength: number;
+  summary: string;
+}
+
 const OKC_SETUP_WAVES: readonly SetupWave[] = [
   {
     id: 'board',
@@ -322,6 +352,14 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     useState<LocationId>('battlefield');
   const [governCouncil, setGovernCouncil] = useState<CouncilId>('oaths');
   const [flankDestRegion, setFlankDestRegion] = useState<RegionId>('plateau');
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('old-kings-crown');
+  const [showHotkeys, setShowHotkeys] = useState(false);
+  const [clashEvent, setClashEvent] = useState<OkcClashEvent | null>(null);
+  const [clashPeek, setClashPeek] = useState(false);
+  const clashSeqRef = useRef(0);
+  const prevOkcRef = useRef<OkcState | null>(null);
+  const okcHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   const lan = useLanRoom<OkcState>({
     gameType: 'old-kings-crown',
@@ -430,9 +468,70 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setupAnim.isAnimating, setupAnim.skip]);
 
-  // Automated AI Turn Loop (runs on host in LAN, or locally offline; pauses during setup waves)
+  // Detect Summer Clash resolution for Kingdom Clash Cutscene Pop-up
   useEffect(() => {
-    if (!gameState || gameState.phase === 'game_over' || setupAnim.isAnimating) {
+    const prev = prevOkcRef.current;
+    prevOkcRef.current = gameState;
+    if (!gameState) {
+      setClashEvent(null);
+      setClashPeek(false);
+      return;
+    }
+    if (!cutscenesEnabled || !prev) return;
+    const enteredReward =
+      prev.phase !== 'summer_claim_reward' && gameState.phase === 'summer_claim_reward';
+    const regionId =
+      enteredReward && gameState.clashOrder
+        ? gameState.clashOrder[gameState.currentClashIndex] ?? null
+        : null;
+    if (enteredReward && regionId) {
+      const regName = REGIONS.find((r) => r.id === regionId)?.name ?? regionId;
+      const ranked = [...gameState.players]
+        .map((p) => ({
+          player: p,
+          str: computeClashStrength(gameState, regionId, p.id),
+        }))
+        .sort((a, b) => b.str - a.str);
+      const winnerEntry =
+        ranked.find((r) => r.player.id === gameState.activePlayerId) ?? ranked[0];
+      const runnerEntry =
+        ranked.find((r) => r.player.id !== winnerEntry.player.id) ?? winnerEntry;
+      if (winnerEntry) {
+        clashSeqRef.current += 1;
+        setClashEvent({
+          id: clashSeqRef.current,
+          regionId,
+          regionName: regName,
+          winnerId: winnerEntry.player.id,
+          winnerName: winnerEntry.player.name,
+          winnerFaction: winnerEntry.player.faction,
+          winnerStrength: winnerEntry.str,
+          runnerName: runnerEntry.player.name,
+          runnerFaction: runnerEntry.player.faction,
+          runnerStrength: runnerEntry.str,
+          summary: `${winnerEntry.player.name} (${FACTIONS[winnerEntry.player.faction].name}) wins the Summer Clash in ${regName} (${winnerEntry.str} vs ${runnerEntry.str} Strength)!`,
+        });
+        setClashPeek(false);
+      }
+    }
+  }, [gameState, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setClashEvent(null);
+      setClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => okcHotkeyRef.current(e);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  // Automated AI Turn Loop (runs on host in LAN, or locally offline; pauses during setup waves & clash cutscene)
+  useEffect(() => {
+    if (!gameState || gameState.phase === 'game_over' || setupAnim.isAnimating || clashEvent) {
       return;
     }
     if (
@@ -1180,6 +1279,32 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   }
                 : null
             }
+            actions={[
+              {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+              {
+                id: 'catalog',
+                label: 'Rules & Card Compendium',
+                icon: <BookOpen size={15} />,
+                onClick: () => {
+                  setCatalogTab('rules');
+                  setShowCatalogModal(true);
+                },
+              },
+            ]}
             onNewGame={() => {
               if (lan.roomId) lan.leaveRoom();
               setGameState(null);
@@ -3385,6 +3510,97 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
           setTab={setPileModalTab}
           onClose={() => setPileModalTab(null)}
           onInspect={setInspectTarget}
+        />
+      )}
+
+      {(() => {
+        okcHotkeyRef.current = (e: KeyboardEvent) => {
+          if (isTypingInInput(e)) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+          if (e.key === 'Escape') {
+            if (inspectTarget) setInspectTarget(null);
+            else if (showCatalogModal) setShowCatalogModal(false);
+            else if (pileModalTab) setPileModalTab(null);
+            else if (selectedHandCardUid) setSelectedHandCardUid(null);
+            return;
+          }
+          const k = e.key.toLowerCase();
+          if (e.key === '?' || k === '/') {
+            e.preventDefault();
+            setShowHotkeys(true);
+            return;
+          }
+          if (k === 'c') {
+            e.preventDefault();
+            toggleCutscenes();
+            return;
+          }
+          if (k === 'g') {
+            e.preventDefault();
+            setShowCatalogModal((v) => !v);
+            return;
+          }
+          if (!showCatalogModal && !inspectTarget && !pileModalTab && /^[1-9]$/.test(k)) {
+            const card = me.hand[Number(k) - 1];
+            if (card) {
+              e.preventDefault();
+              setSelectedHandCardUid((cur) => (cur === card.uid ? null : card.uid));
+            }
+          }
+        };
+        return null;
+      })()}
+
+      {/* KINGDOM CLASH CUTSCENE POP-UP */}
+      {clashEvent && cutscenesEnabled && gameState.phase !== 'game_over' && (
+        <CombatCutsceneModal
+          kicker={`SUMMER CLASH · ${clashEvent.regionName.toUpperCase()}`}
+          title={`${clashEvent.winnerName} Claims ${clashEvent.regionName}!`}
+          subtitle={clashEvent.summary}
+          accentColor="#f59e0b"
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'CLASH VICTOR',
+            name: clashEvent.winnerName,
+            sublabel: FACTIONS[clashEvent.winnerFaction].name,
+            accentColor: FACTIONS[clashEvent.winnerFaction].color,
+            imageUrl: OKC_CUTOUT_ASSETS.tokens.herald,
+            imageFit: 'contain',
+            badgeText: `${clashEvent.winnerStrength} STR`,
+            stamp: { text: 'VICTORIOUS', tone: 'victory' },
+          }}
+          rightSide={{
+            roleLabel: 'RIVAL CLAIMANT',
+            name: clashEvent.runnerName,
+            sublabel: FACTIONS[clashEvent.runnerFaction].name,
+            accentColor: FACTIONS[clashEvent.runnerFaction].color,
+            imageUrl: OKC_CUTOUT_ASSETS.tokens.influence,
+            imageFit: 'contain',
+            badgeText: `${clashEvent.runnerStrength} STR`,
+            stamp: { text: 'DEFEATED', tone: 'destroyed' },
+          }}
+          centerBadge={{
+            primary: `${clashEvent.winnerStrength} vs ${clashEvent.runnerStrength}`,
+            secondary: clashEvent.regionName,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="The Old King's Crown — Keyboard Hotkeys"
+          subtitle="Select Hand cards, open the Compendium, and control Kingdom Clash Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={OKC_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
         />
       )}
 

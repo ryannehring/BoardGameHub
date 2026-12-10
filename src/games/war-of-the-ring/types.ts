@@ -240,6 +240,40 @@ export interface FellowshipState {
   fpDiceInHuntBox: number;
 }
 
+export interface BattleRollSummary {
+  round: number;
+  attackerDice: number[];
+  attackerRerolls: number[];
+  attackerHits: number;
+  attackerTarget: number;
+  defenderDice: number[];
+  defenderRerolls: number[];
+  defenderHits: number;
+  defenderTarget: number;
+  attackerCardId: string | null;
+  defenderCardId: string | null;
+  attackerBefore: ArmyStack;
+  defenderBefore: ArmyStack;
+  attackerAfter: ArmyStack | null;
+  defenderAfter: ArmyStack | null;
+  attackerCasualties: number;
+  defenderCasualties: number;
+  notes: string[];
+}
+
+export interface BattleReport {
+  id: number;
+  attackerSide: Side;
+  fromRegionId: string;
+  targetRegionId: string;
+  round: number;
+  isSiege: boolean;
+  fortifiedFirstRound: boolean;
+  outcome: 'ongoing' | 'attacker_won' | 'defender_won' | 'mutual';
+  conqueredSettlement: boolean;
+  roll: BattleRollSummary;
+}
+
 export interface BattleState {
   attackerSide: Side;
   fromRegionId: string;
@@ -251,15 +285,7 @@ export interface BattleState {
   step: 'choose_cards' | 'await_continue_or_retreat';
   fpCardId: string | null | 'none';
   shadowCardId: string | null | 'none';
-  lastRollSummary: {
-    attackerDice: number[];
-    attackerRerolls: number[];
-    attackerHits: number;
-    defenderDice: number[];
-    defenderRerolls: number[];
-    defenderHits: number;
-    notes: string[];
-  } | null;
+  lastRollSummary: BattleRollSummary | null;
 }
 
 export interface PendingHuntDamage {
@@ -330,6 +356,7 @@ export interface WotrState {
   fpMilitaryVp: number;
   shadowMilitaryVp: number;
   battle: BattleState | null;
+  lastBattleReport: BattleReport | null;
   pendingHunt: PendingHuntDamage | null;
   /** Optional hand-limit discard prompt (max 6 cards in hand) */
   pendingHandDiscardSide: Side | null;

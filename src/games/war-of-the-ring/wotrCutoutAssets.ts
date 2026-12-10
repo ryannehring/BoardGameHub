@@ -32,6 +32,7 @@ export const WOTR_CUTOUT_ASSETS = {
   units: {
     fpRegular: '/assets/wotr/units/unit-fp-regular.webp',
     fpElite: '/assets/wotr/units/unit-fp-elite.webp',
+    fpLeader: '/assets/wotr/units/unit-fp-leader.webp',
     shadowRegular: '/assets/wotr/units/unit-shadow-regular.webp',
     shadowElite: '/assets/wotr/units/unit-shadow-elite.webp',
     nazgul: '/assets/wotr/units/unit-nazgul.webp',

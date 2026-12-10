@@ -359,4 +359,38 @@ describe('War of the Ring 2E Engine & Map', () => {
       expect(r.center.y).toBeLessThan(carto.height);
     }
   });
+
+  it('records complete pre/post army miniature snapshots and dice targets in lastBattleReport', () => {
+    let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 606 });
+    state = endFellowshipPhase(state);
+    state = confirmHuntAllocation(state, 1);
+
+    // Shadow attacks Fortified Fords of Isen from Orthanc
+    state.activeSide = 'shadow';
+    state.politics.isengard.step = 0;
+    state.politics.isengard.active = true;
+    const shDie = state.dice.find((d) => d.side === 'shadow' && !d.used && !d.inHuntBox)!;
+    shDie.face = 'army';
+
+    const atkUnitsBefore = getArmyUnitCount(state.regions.orthanc.army);
+    const defUnitsBefore = getArmyUnitCount(state.regions.fords_of_isen.army);
+
+    state = actionAttack(state, shDie.id, 'orthanc', 'fords_of_isen');
+    expect(state.phase).toBe('combat');
+    expect(state.battle?.fortifiedFirstRound).toBe(true);
+
+    state = submitCombatCard(state, 'fp', 'none');
+    state = submitCombatCard(state, 'shadow', 'none');
+
+    const report = state.lastBattleReport;
+    expect(report).not.toBeNull();
+    expect(report!.targetRegionId).toBe('fords_of_isen');
+    expect(report!.roll.attackerTarget).toBe(6); // Fortified Fords of Isen Rd 1!
+    expect(report!.roll.defenderTarget).toBe(5);
+    expect(getArmyUnitCount(report!.roll.attackerBefore)).toBe(atkUnitsBefore);
+    expect(getArmyUnitCount(report!.roll.defenderBefore)).toBe(defUnitsBefore);
+    expect(report!.roll.attackerDice.length).toBeGreaterThan(0);
+    expect(report!.roll.defenderDice.length).toBeGreaterThan(0);
+    expect(['ongoing', 'attacker_won', 'defender_won', 'mutual']).toContain(report!.outcome);
+  });
 });

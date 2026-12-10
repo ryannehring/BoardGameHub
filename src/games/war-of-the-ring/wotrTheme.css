@@ -1529,3 +1529,1003 @@
   outline: 2.5px solid #4ade80;
   box-shadow: 0 0 16px rgba(74, 222, 128, 0.75);
 }
+
+
+/* ============================================================================
+   SCULPTED MINIATURE FORMATIONS (Shared by Region Popup & Battle Arena)
+   ============================================================================ */
+.wotr-mini-formation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 7px;
+  padding: 6px 4px 2px;
+}
+
+.wotr-mini-empty {
+  font-size: 11.5px;
+  font-style: italic;
+  color: #94a3b8;
+  padding: 12px 8px;
+  text-align: center;
+}
+
+.wotr-mini-fig {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #f4efe4;
+  transition: transform 0.2s ease, opacity 0.35s ease, filter 0.35s ease;
+}
+
+.wotr-mini-fig.is-clickable {
+  cursor: pointer;
+}
+
+.wotr-mini-fig.is-clickable:hover {
+  transform: translateY(-2px);
+}
+
+.wotr-mini-pedestal {
+  position: relative;
+  width: 54px;
+  height: 56px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 88%, color-mix(in srgb, var(--mini-rim, #f5d68a) 42%, transparent) 0%, transparent 68%),
+    linear-gradient(180deg, rgba(22, 30, 44, 0.72) 0%, rgba(10, 14, 22, 0.92) 100%);
+  border: 1.5px solid color-mix(in srgb, var(--mini-rim, #f5d68a) 55%, rgba(148, 163, 184, 0.25));
+  box-shadow:
+    inset 0 -6px 10px rgba(0, 0, 0, 0.55),
+    0 5px 12px rgba(0, 0, 0, 0.55);
+  overflow: visible;
+}
+
+.wotr-mini-formation.size-sm .wotr-mini-pedestal {
+  width: 46px;
+  height: 48px;
+}
+
+.wotr-mini-formation.size-lg .wotr-mini-pedestal {
+  width: 62px;
+  height: 64px;
+}
+
+.wotr-mini-img {
+  width: 50px;
+  height: 50px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.78));
+  transition: transform 0.22s ease;
+}
+
+.wotr-mini-formation.size-sm .wotr-mini-img {
+  width: 42px;
+  height: 42px;
+}
+
+.wotr-mini-img.kind-nazgul {
+  width: 54px;
+  height: 54px;
+}
+
+.wotr-mini-formation.facing-left .wotr-mini-img {
+  transform: scaleX(-1);
+}
+
+.wotr-mini-hero-bust {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--mini-rim, #fde047);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+  background-color: #111827;
+}
+
+.wotr-mini-nation-pip {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid #0b0f18;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.75);
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.wotr-mini-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+  background: rgba(9, 13, 21, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+  padding: 1px 6px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+/* Casualty & Downgrade Choreography */
+.wotr-mini-fig.status-casualty {
+  animation: wotr-mini-fall 0.55s cubic-bezier(0.22, 0.9, 0.3, 1) forwards;
+}
+
+.wotr-mini-fig.status-casualty .wotr-mini-pedestal {
+  border-color: rgba(244, 63, 94, 0.85);
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.55);
+}
+
+.wotr-mini-fig.status-downgraded .wotr-mini-pedestal {
+  border-color: rgba(251, 191, 36, 0.85);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.45);
+}
+
+.wotr-mini-status-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 20px;
+  font-weight: 900;
+  pointer-events: none;
+}
+
+.wotr-mini-status-overlay.is-casualty {
+  background: rgba(159, 18, 57, 0.34);
+  color: #fecdd3;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+.wotr-mini-status-overlay.is-downgraded {
+  background: rgba(146, 64, 14, 0.36);
+  color: #fde68a;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
+
+@keyframes wotr-mini-fall {
+  0% {
+    transform: scale(1.06);
+    filter: brightness(1.4) saturate(1.3);
+    opacity: 1;
+  }
+  30% {
+    transform: translateX(-4px) rotate(-6deg);
+  }
+  60% {
+    transform: translateX(3px) rotate(4deg);
+  }
+  100% {
+    transform: translateY(3px) scale(0.92);
+    filter: grayscale(0.55) brightness(0.78);
+    opacity: 0.72;
+  }
+}
+
+/* ============================================================================
+   REGION MINIATURES & STATS INSPECTOR POP-UP
+   ============================================================================ */
+.wotr-region-popup {
+  pointer-events: auto;
+  width: min(410px, calc(100vw - 175px));
+  max-height: min(620px, calc(100vh - 205px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 13px;
+  border-radius: 13px;
+  background:
+    radial-gradient(ellipse at top left, rgba(56, 42, 22, 0.32) 0%, transparent 55%),
+    rgba(10, 15, 24, 0.96);
+  border: 1.5px solid rgba(212, 175, 95, 0.62);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.84),
+    0 0 0 1px rgba(250, 204, 21, 0.14) inset;
+  backdrop-filter: blur(12px);
+  animation: wotr-pop-in 0.16s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes wotr-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wotr-region-popup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(212, 175, 95, 0.28);
+}
+
+.wotr-region-popup-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.wotr-region-nation-crest {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 214, 138, 0.65);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7);
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.wotr-region-wild-crest {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.wotr-region-popup-name {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fde68a;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+}
+
+.wotr-region-popup-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.wotr-region-settlement-tag {
+  color: #fde047;
+  font-weight: 800;
+}
+
+.wotr-region-state-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wotr-region-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+}
+
+.wotr-region-pill.is-fp {
+  background: rgba(30, 64, 175, 0.38);
+  border-color: rgba(96, 165, 250, 0.65);
+  color: #dbeafe;
+}
+
+.wotr-region-pill.is-shadow {
+  background: rgba(153, 27, 27, 0.42);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+
+.wotr-region-pill.is-war {
+  background: rgba(185, 28, 28, 0.42);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fee2e2;
+}
+
+.wotr-region-pill.is-active-pol {
+  background: rgba(161, 98, 7, 0.32);
+  border-color: rgba(250, 204, 21, 0.6);
+  color: #fef08a;
+}
+
+.wotr-region-pill.is-muster-ok {
+  background: rgba(21, 128, 61, 0.34);
+  border-color: rgba(74, 222, 128, 0.62);
+  color: #bbf7d0;
+}
+
+.wotr-region-rule-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(18, 25, 38, 0.82);
+  border: 1px solid rgba(212, 175, 95, 0.22);
+  font-size: 11px;
+  line-height: 1.38;
+  color: #d6d3d1;
+}
+
+.wotr-region-reserves-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #e2e8f0;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.wotr-region-section-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f5d68a;
+  margin-bottom: 5px;
+}
+
+.wotr-region-minis-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wotr-region-empty-stage {
+  padding: 12px 10px;
+  border-radius: 9px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+.wotr-region-army-box {
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wotr-region-army-box.is-fp {
+  background: linear-gradient(180deg, rgba(23, 37, 84, 0.45) 0%, rgba(12, 18, 34, 0.86) 100%);
+  border-color: rgba(96, 165, 250, 0.42);
+}
+
+.wotr-region-army-box.is-shadow {
+  background: linear-gradient(180deg, rgba(69, 10, 10, 0.48) 0%, rgba(18, 12, 16, 0.88) 100%);
+  border-color: rgba(248, 113, 113, 0.42);
+}
+
+.wotr-region-army-box.is-besieged {
+  background: linear-gradient(180deg, rgba(78, 52, 12, 0.48) 0%, rgba(20, 16, 12, 0.9) 100%);
+  border-color: rgba(250, 204, 21, 0.52);
+}
+
+.wotr-region-army-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.wotr-region-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.wotr-region-stat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 4px 4px;
+  border-radius: 7px;
+  background: rgba(7, 11, 19, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.wotr-stat-k {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.wotr-stat-v {
+  font-size: 13px;
+  font-weight: 900;
+  color: #f8fafc;
+  line-height: 1.2;
+}
+
+.wotr-stat-sub {
+  font-size: 9px;
+  color: #94a3b8;
+}
+
+.wotr-region-fellowship-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(250, 204, 21, 0.55);
+  background: linear-gradient(90deg, rgba(66, 48, 12, 0.52) 0%, rgba(15, 23, 42, 0.88) 100%);
+  cursor: pointer;
+  color: #f8fafc;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.wotr-region-fellowship-card:hover {
+  border-color: #fde047;
+  background: linear-gradient(90deg, rgba(84, 60, 14, 0.65) 0%, rgba(20, 29, 48, 0.92) 100%);
+}
+
+.wotr-region-fellowship-img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(250, 204, 21, 0.4));
+}
+
+.wotr-region-neighbors {
+  padding-top: 6px;
+  border-top: 1px solid rgba(212, 175, 95, 0.22);
+}
+
+.wotr-neighbor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wotr-neighbor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.wotr-neighbor-chip:hover {
+  border-color: #f5d68a;
+  color: #fde68a;
+}
+
+.wotr-neighbor-chip.has-fp {
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #bfdbfe;
+}
+
+.wotr-neighbor-chip.has-shadow {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.wotr-neighbor-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 900;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+/* ============================================================================
+   ANIMATED BATTLE ARENA POP-UP + PEEK BOARD TOGGLE
+   ============================================================================ */
+.wotr-battle-backdrop {
+  backdrop-filter: blur(4px);
+}
+
+.wotr-battle-modal {
+  max-width: min(940px, 95vw) !important;
+  width: 100%;
+  max-height: 92vh;
+  overflow-y: auto;
+  border-color: rgba(245, 214, 138, 0.72) !important;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(30, 64, 175, 0.22) 0%, transparent 45%),
+    radial-gradient(ellipse at 80% 0%, rgba(153, 27, 27, 0.26) 0%, transparent 45%),
+    linear-gradient(180deg, rgba(14, 18, 28, 0.98) 0%, rgba(8, 11, 18, 0.99) 100%) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px !important;
+}
+
+.wotr-battle-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(212, 175, 95, 0.3);
+}
+
+.wotr-battle-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f5d68a;
+}
+
+.wotr-battle-title {
+  margin: 3px 0 0;
+  font-size: 21px;
+  font-weight: 900;
+  color: #fef3c7;
+  letter-spacing: 0.02em;
+}
+
+.wotr-battle-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.wotr-peek-btn {
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.25);
+}
+
+/* Floating Peek Board Return Pill */
+.wotr-battle-peek-bar {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 176;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(12, 16, 26, 0.96);
+  border: 2px solid #f5d68a;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.82), 0 0 18px rgba(250, 204, 21, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.wotr-battle-peek-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #fef3c7;
+}
+
+/* Opposing Miniatures Arena */
+.wotr-battle-arena {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+@media (max-width: 780px) {
+  .wotr-battle-arena {
+    grid-template-columns: 1fr;
+  }
+  .wotr-battle-vs-col {
+    flex-direction: row !important;
+    padding: 4px 0;
+  }
+}
+
+.wotr-battle-side-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.8);
+}
+
+.wotr-battle-side-card.is-fp {
+  background: linear-gradient(160deg, rgba(30, 58, 138, 0.36) 0%, rgba(11, 16, 30, 0.92) 100%);
+  border-color: rgba(96, 165, 250, 0.52);
+}
+
+.wotr-battle-side-card.is-shadow {
+  background: linear-gradient(200deg, rgba(127, 29, 29, 0.42) 0%, rgba(18, 11, 14, 0.94) 100%);
+  border-color: rgba(248, 113, 113, 0.52);
+}
+
+.wotr-battle-side-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wotr-battle-role-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  color: #f8fafc;
+}
+
+.wotr-battle-side-card.is-fp .wotr-battle-role-label {
+  color: #93c5fd;
+}
+
+.wotr-battle-side-card.is-shadow .wotr-battle-role-label {
+  color: #fca5a5;
+}
+
+.wotr-battle-origin {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.wotr-battle-dmg-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #be123c, #e11d48);
+  border: 1px solid #fda4af;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.55);
+  animation: wotr-dmg-pop 0.35s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+@keyframes wotr-dmg-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wotr-battle-mini-stage {
+  min-height: 82px;
+  padding: 6px;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(212, 175, 95, 0.12) 0%, transparent 72%),
+    rgba(6, 10, 18, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wotr-battle-side-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: rgba(8, 12, 20, 0.72);
+}
+
+.wotr-battle-side-stats strong {
+  color: #fef3c7;
+}
+
+.wotr-battle-card-chip {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  background: rgba(30, 24, 14, 0.85);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wotr-battle-card-chip:hover {
+  border-color: #fde047;
+  background: rgba(54, 42, 18, 0.95);
+}
+
+.wotr-battle-vs-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.wotr-battle-vs-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(180, 125, 36, 0.45) 0%, rgba(24, 18, 10, 0.96) 75%);
+  border: 2px solid #f5d68a;
+  color: #fde047;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.35);
+}
+
+.wotr-battle-vs-badge.is-clashing {
+  animation: wotr-vs-clash 0.42s ease-in-out infinite alternate;
+}
+
+@keyframes wotr-vs-clash {
+  from {
+    transform: scale(0.95) rotate(-7deg);
+    box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+  }
+  to {
+    transform: scale(1.1) rotate(7deg);
+    box-shadow: 0 0 24px rgba(251, 146, 60, 0.72);
+  }
+}
+
+.wotr-battle-vs-text {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #f5d68a;
+}
+
+/* Animated Dice Roll Arena */
+.wotr-battle-dice-arena {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(12, 17, 28, 0.88);
+  border: 1.5px solid rgba(212, 175, 95, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wotr-battle-dice-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+}
+
+.wotr-battle-dice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 700px) {
+  .wotr-battle-dice-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wotr-battle-dice-col {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(8, 12, 20, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wotr-battle-dice-col.is-fp {
+  border-color: rgba(96, 165, 250, 0.36);
+}
+
+.wotr-battle-dice-col.is-shadow {
+  border-color: rgba(248, 113, 113, 0.36);
+}
+
+.wotr-battle-dice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wotr-battle-dice-who {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.wotr-battle-hit-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #94a3b8;
+}
+
+.wotr-battle-hit-pill.is-visible.has-hits {
+  background: rgba(21, 128, 61, 0.38);
+  border-color: #4ade80;
+  color: #dcfce7;
+}
+
+.wotr-battle-dice-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wotr-battle-no-dice {
+  font-size: 11px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.wotr-combat-die-slot {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.wotr-combat-die-tag {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.wotr-combat-die-slot.is-hit .wotr-combat-die-tag {
+  background: linear-gradient(135deg, #15803d, #22c55e);
+  border-color: #86efac;
+  color: #052e16;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.45);
+}
+
+.wotr-combat-die-slot.is-miss .wotr-combat-die-tag {
+  opacity: 0.65;
+}
+
+.wotr-battle-reroll-block {
+  padding-top: 6px;
+  border-top: 1px dashed rgba(250, 204, 21, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wotr-battle-reroll-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fde68a;
+  letter-spacing: 0.04em;
+}
+
+.wotr-battle-notes {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(30, 24, 14, 0.55);
+  border: 1px solid rgba(250, 204, 21, 0.25);
+  color: #fde68a;
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wotr-battle-ready-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px dashed rgba(245, 214, 138, 0.42);
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+
+.wotr-battle-outcome-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(66, 48, 12, 0.68) 0%, rgba(15, 23, 42, 0.92) 100%);
+  border: 1.5px solid #fde047;
+  opacity: 0.4;
+  transition: opacity 0.25s ease;
+}
+
+.wotr-battle-outcome-banner.is-visible {
+  opacity: 1;
+}
+
+.wotr-battle-outcome-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 900;
+  color: #fef3c7;
+}
+
+.wotr-battle-controls {
+  padding-top: 4px;
+}

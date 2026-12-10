@@ -409,6 +409,7 @@ export function createWotrGame(config: WotrConfig): WotrState {
     fpMilitaryVp: 0,
     shadowMilitaryVp: 0,
     battle: null,
+    lastBattleReport: null,
     pendingHunt: null,
     pendingHandDiscardSide: null,
     gandalfGreyFell: false,
@@ -1996,6 +1997,18 @@ function resolveCombatRoundInternal(state: WotrState): void {
     return;
   }
 
+  // Snapshot both armies right before combat damage (for visual miniature arena & casualty choreography)
+  const cloneArmy = (stack: ArmyStack): ArmyStack => ({
+    side: stack.side,
+    units: stack.units.map((u) => ({ ...u })),
+    leaders: { ...stack.leaders },
+    nazgul: stack.nazgul,
+    companions: [...stack.companions],
+    minions: [...stack.minions],
+  });
+  const attackerBefore = cloneArmy(atkStack);
+  const defenderBefore = cloneArmy(defStack);
+
   const fpCard = b.fpCardId && b.fpCardId !== 'none' ? EVENT_CARD_BY_ID[b.fpCardId] : null;
   const shCard = b.shadowCardId && b.shadowCardId !== 'none' ? EVENT_CARD_BY_ID[b.shadowCardId] : null;
 
@@ -2106,15 +2119,32 @@ function resolveCombatRoundInternal(state: WotrState): void {
   applyHitsToArmy(state, defStack, atkHits);
   applyHitsToArmy(state, atkStack, defHits);
 
-  b.lastRollSummary = {
+  const atkAlive = getArmyUnitCount(atkStack) > 0;
+  const defAlive = getArmyUnitCount(defStack) > 0;
+  const attackerAfter = atkAlive ? cloneArmy(atkStack) : null;
+  const defenderAfter = defAlive ? cloneArmy(defStack) : null;
+
+  const rollSummary = {
+    round: b.round,
     attackerDice: atkRolls,
     attackerRerolls: atkRerolls,
     attackerHits: atkHits,
+    attackerTarget: atkTarget,
     defenderDice: defRolls,
     defenderRerolls: defRerolls,
     defenderHits: defHits,
+    defenderTarget: defTarget,
+    attackerCardId: atkCard?.id ?? null,
+    defenderCardId: defCard?.id ?? null,
+    attackerBefore,
+    defenderBefore,
+    attackerAfter,
+    defenderAfter,
+    attackerCasualties: defHits,
+    defenderCasualties: atkHits,
     notes,
   };
+  b.lastRollSummary = rollSummary;
 
   addLog(
     state,
@@ -2123,11 +2153,19 @@ function resolveCombatRoundInternal(state: WotrState): void {
     `Combat Rd ${b.round} in ${REGION_BY_ID[b.targetRegionId].name}: Attacker ${atkHits} hit(s) [${atkRolls.join(',')}] vs Defender ${defHits} hit(s) [${defRolls.join(',')}]!`
   );
 
-  const atkAlive = getArmyUnitCount(atkStack) > 0;
-  const defAlive = getArmyUnitCount(defStack) > 0;
-
   cleanEmptyStack(atkReg);
   cleanEmptyStack(defReg);
+
+  const reportBase = {
+    id: state.nextLogId,
+    attackerSide: b.attackerSide,
+    fromRegionId: b.fromRegionId,
+    targetRegionId: b.targetRegionId,
+    round: b.round,
+    isSiege: b.isSiege,
+    fortifiedFirstRound: b.fortifiedFirstRound,
+    roll: rollSummary,
+  };
 
   if (!defAlive && atkAlive) {
     // Attacker wins the battle!
@@ -2139,8 +2177,10 @@ function resolveCombatRoundInternal(state: WotrState): void {
       for (const cid of winnerArmy.companions) state.companions[cid].regionId = b.targetRegionId;
       for (const mid of winnerArmy.minions) state.minions[mid].regionId = b.targetRegionId;
     }
+    let conqueredSettlement = false;
     if (tDef.settlement && tDef.settlement !== 'fortification' && !defReg.besiegedArmy) {
       defReg.control = b.attackerSide;
+      conqueredSettlement = true;
       recomputeMilitaryVp(state);
       addLog(
         state,
@@ -2155,6 +2195,11 @@ function resolveCombatRoundInternal(state: WotrState): void {
       state.fellowship.corruption += 1;
       addLog(state, 'shadow', 'hunt', `${shCard.name} inflicts +1 despair Corruption!`);
     }
+    state.lastBattleReport = {
+      ...reportBase,
+      outcome: 'attacker_won',
+      conqueredSettlement,
+    };
     state.battle = null;
     state.phase = 'action_resolution';
     if (!checkRingVictoryOrDefeat(state)) {
@@ -2164,11 +2209,18 @@ function resolveCombatRoundInternal(state: WotrState): void {
   }
 
   if (!atkAlive) {
+    state.lastBattleReport = {
+      ...reportBase,
+      outcome: !defAlive ? 'mutual' : 'defender_won',
+      conqueredSettlement: false,
+    };
     addLog(
       state,
       otherSide(b.attackerSide),
       'military',
-      `🛡️ Defender repels the assault on ${REGION_BY_ID[b.targetRegionId].name}!`
+      !defAlive
+        ? `💥 Both armies are annihilated in ${REGION_BY_ID[b.targetRegionId].name}!`
+        : `🛡️ Defender repels the assault on ${REGION_BY_ID[b.targetRegionId].name}!`
     );
     state.battle = null;
     state.phase = 'action_resolution';
@@ -2176,6 +2228,11 @@ function resolveCombatRoundInternal(state: WotrState): void {
     return;
   }
 
+  state.lastBattleReport = {
+    ...reportBase,
+    outcome: 'ongoing',
+    conqueredSettlement: false,
+  };
   b.step = 'await_continue_or_retreat';
 }
 

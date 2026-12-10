@@ -106,7 +106,9 @@ import {
   useElvenRing,
 } from './wotrEngine';
 import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
+import { WotrBattleModal } from './WotrBattleModal';
 import { WotrMiddleEarthBoard } from './WotrMiddleEarthBoard';
+import { RegionMiniaturesPopup } from './WotrMiniatures';
 import { WOTR_MAP_HEIGHT, WOTR_MAP_WIDTH, projectWotrPoint } from './wotrCartography';
 import './wotrTheme.css';
 
@@ -192,7 +194,11 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [hoveredModalCardId, setHoveredModalCardId] = useState<string | null>(null);
   const [keepGarrison, setKeepGarrison] = useState<boolean>(true);
   const [aiToast, setAiToast] = useState<{ side: Side; text: string } | null>(null);
+  const [battlePeekBoard, setBattlePeekBoard] = useState<boolean>(false);
+  const [battleDiceAnimating, setBattleDiceAnimating] = useState<boolean>(false);
+  const [dismissedBattleReportId, setDismissedBattleReportId] = useState<number>(0);
   const prevLogIdRef = useRef<number>(0);
+  const prevBattleIdRef = useRef<string | null>(null);
   const mapViewportRef = useRef<HTMLDivElement | null>(null);
   const mapCanvasRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
@@ -342,6 +348,10 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         return;
       }
       if (e.key === 'Escape') {
+        if (battlePeekBoard) {
+          setBattlePeekBoard(false);
+          return;
+        }
         setZoomModal(null);
         setShowRulesModal(false);
         setMapActionMode(null);
@@ -352,7 +362,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setupAnim.isAnimating, setupAnim.skip]);
+  }, [setupAnim.isAnimating, setupAnim.skip, battlePeekBoard]);
 
   // Auto-select first unused die for active side
   useEffect(() => {
@@ -387,14 +397,44 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     }
   }, [mapActionMode]);
 
-  // AI execution loop (pauses while setup waves animate)
+  // Reset battle peek mode whenever a brand-new battle starts
+  const currentBattleId = state?.battle
+    ? `${state.battle.fromRegionId}->${state.battle.targetRegionId}`
+    : null;
+  useEffect(() => {
+    if (currentBattleId && currentBattleId !== prevBattleIdRef.current) {
+      setBattlePeekBoard(false);
+    }
+    if (!currentBattleId && !state?.lastBattleReport) {
+      setBattlePeekBoard(false);
+    }
+    prevBattleIdRef.current = currentBattleId;
+  }, [currentBattleId, state?.lastBattleReport]);
+
+  const pendingConcludedBattleReport = useMemo(() => {
+    if (!state || state.battle || !state.lastBattleReport) return null;
+    if (state.lastBattleReport.outcome === 'ongoing') return null;
+    if (state.lastBattleReport.id === dismissedBattleReportId) return null;
+    return state.lastBattleReport;
+  }, [state, dismissedBattleReportId]);
+
+  // AI execution loop (pauses while setup waves animate, while battle dice roll, while concluded battle recap is open, or while peeking board mid-battle)
   const aiTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (aiTimerRef.current) {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (!state || isLan || setupAnim.isAnimating) return;
+    if (
+      !state ||
+      isLan ||
+      setupAnim.isAnimating ||
+      battleDiceAnimating ||
+      Boolean(pendingConcludedBattleReport) ||
+      (battlePeekBoard && state.phase === 'combat')
+    ) {
+      return;
+    }
     const aiSide = getAiActingSide(state);
     if (!aiSide) return;
 
@@ -408,7 +448,14 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
-  }, [state, isLan, setupAnim.isAnimating]);
+  }, [
+    state,
+    isLan,
+    setupAnim.isAnimating,
+    battleDiceAnimating,
+    pendingConcludedBattleReport,
+    battlePeekBoard,
+  ]);
 
   // Surface AI moves via non-blocking bottom-right spotlight toast
   useEffect(() => {
@@ -455,6 +502,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     setSetupRunSeq((n) => n + 1);
     setSelectedRegionId('rivendell');
     setMapActionMode(null);
+    setBattlePeekBoard(false);
+    setBattleDiceAnimating(false);
+    setDismissedBattleReportId(0);
     setState(fresh);
   };
 
@@ -487,6 +537,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     }
     setState(null);
     setMapActionMode(null);
+    setBattlePeekBoard(false);
+    setBattleDiceAnimating(false);
+    setDismissedBattleReportId(0);
   };
 
   const viewerSide: Side = useMemo(() => {
@@ -512,11 +565,21 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     [state, isLan, lan.controlledPlayerId, setupAnim.isAnimating]
   );
 
-  // Compute highlighted target regions on the Middle-earth map based on mapActionMode!
+  // Compute highlighted target regions on the Middle-earth map based on mapActionMode (or active battle when peeking board!)
   const mapHighlights = useMemo(() => {
     const moveTargets = new Set<string>();
     const attackTargets = new Set<string>();
-    if (!state || !mapActionMode) return { moveTargets, attackTargets };
+    if (!state) return { moveTargets, attackTargets };
+    if (!mapActionMode) {
+      if (battlePeekBoard) {
+        const activeB = state.battle ?? pendingConcludedBattleReport;
+        if (activeB) {
+          moveTargets.add(activeB.fromRegionId);
+          attackTargets.add(activeB.targetRegionId);
+        }
+      }
+      return { moveTargets, attackTargets };
+    }
 
     if (mapActionMode.type === 'declare_fellowship') {
       const reach = getReachableRegionsForFellowship(state, state.fellowship.progress);
@@ -599,7 +662,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     }
 
     return { moveTargets, attackTargets };
-  }, [state, mapActionMode]);
+  }, [state, mapActionMode, battlePeekBoard, pendingConcludedBattleReport]);
 
   const filteredRegionsForSearch = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2290,13 +2353,33 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               </button>
             </div>
 
-            {/* On-demand floating drawer anchored cleanly next to the left edge tabs */}
-            {activeEdgeDrawer && (
+            {/* On-demand floating Region Miniatures Pop-up OR Spirit-Island Edge Drawer */}
+            {activeEdgeDrawer === 'region' && inspectedDef && inspectedReg && (
+              <RegionMiniaturesPopup
+                state={state}
+                regionDef={inspectedDef}
+                regionState={inspectedReg}
+                onSelectRegion={(rid) => {
+                  setSelectedRegionId(rid);
+                }}
+                onFocusRegion={(rid) => focusRegionOnMap(rid)}
+                onInspectCharacter={(kind, id) => {
+                  if (kind === 'ring_bearers') {
+                    setZoomModal({ kind: 'ring_bearers' });
+                  } else if (kind === 'companion' && id) {
+                    setZoomModal({ kind: 'companion', id: id as CompanionId });
+                  } else if (kind === 'minion' && id) {
+                    setZoomModal({ kind: 'minion', id: id as MinionId });
+                  }
+                }}
+                onClose={() => setActiveEdgeDrawer(null)}
+              />
+            )}
+
+            {activeEdgeDrawer && activeEdgeDrawer !== 'region' && (
               <div className="wotr-edge-drawer">
                 <div className="wotr-edge-drawer-head">
                   <span>
-                    {activeEdgeDrawer === 'region' &&
-                      (inspectedDef ? `REGION: ${inspectedDef.name}` : 'REGION INSPECTOR')}
                     {activeEdgeDrawer === 'politics' && 'POLITICAL TRACK & RESERVES'}
                     {activeEdgeDrawer === 'heroes' && 'FELLOWSHIP & HEROES'}
                     {activeEdgeDrawer === 'log' && 'CHRONICLE OF THE THIRD AGE'}
@@ -2310,74 +2393,6 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                     <X size={13} />
                   </button>
                 </div>
-
-                {/* 3. INSPECTED REGION DETAILS */}
-                {activeEdgeDrawer === 'region' && inspectedDef && inspectedReg && (
-                  <div style={{ fontSize: 11.5, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span>
-                        Nation: <strong>{inspectedDef.nation ? NATION_META[inspectedDef.nation].name : 'Neutral'}</strong>
-                        {inspectedDef.settlement ? ` • ${inspectedDef.settlement.toUpperCase()}` : ''}
-                      </span>
-                      {inspectedDef.vp > 0 && (
-                        <span style={{ color: '#fde047', fontWeight: 800 }}>{inspectedDef.vp} VP</span>
-                      )}
-                    </div>
-                    {inspectedReg.control && (
-                      <div>
-                        Controlled by <strong>{inspectedReg.control === 'fp' ? 'Free Peoples' : 'Shadow'}</strong>
-                      </div>
-                    )}
-                    {inspectedReg.army && (
-                      <div style={{ color: inspectedReg.army.side === 'fp' ? '#93c5fd' : '#fca5a5', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                        <img
-                          src={
-                            inspectedReg.army.side === 'fp'
-                              ? WOTR_CUTOUT_ASSETS.units.fpElite
-                              : WOTR_CUTOUT_ASSETS.units.shadowElite
-                          }
-                          alt={inspectedReg.army.side === 'fp' ? 'FP Army' : 'Shadow Army'}
-                          className="wotr-unit-sprite"
-                        />
-                        <strong>{inspectedReg.army.side === 'fp' ? 'FP' : 'Shadow'} Field Army:</strong>{' '}
-                        {inspectedReg.army.units
-                          .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
-                          .join(', ')}
-                        {inspectedReg.army.nazgul > 0 && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                            •
-                            <img
-                              src={WOTR_CUTOUT_ASSETS.units.nazgul}
-                              alt="Nazgûl"
-                              className="wotr-unit-sprite"
-                            />
-                            {inspectedReg.army.nazgul} Nazgûl
-                          </span>
-                        )}
-                        {Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0) > 0
-                          ? ` • ${Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0)} Leader(s)`
-                          : ''}
-                        {inspectedReg.army.companions.length > 0
-                          ? ` • ${inspectedReg.army.companions.map((c) => COMPANIONS[c].name).join(', ')}`
-                          : ''}
-                        {inspectedReg.army.minions.length > 0
-                          ? ` • ${inspectedReg.army.minions.map((m) => MINIONS[m].name).join(', ')}`
-                          : ''}
-                      </div>
-                    )}
-                    {inspectedReg.besiegedArmy && (
-                      <div style={{ color: '#fde047' }}>
-                        <strong>🏰 Besieged Stronghold Garrison:</strong>{' '}
-                        {inspectedReg.besiegedArmy.units
-                          .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
-                          .join(', ')}
-                      </div>
-                    )}
-                    <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                      Borders: {inspectedDef.neighbors.map((nid) => REGION_BY_ID[nid]?.name).join(', ')}
-                    </div>
-                  </div>
-                )}
 
                 {/* 4. POLITICAL TRACK & RESERVES */}
                 {activeEdgeDrawer === 'politics' && (
@@ -2603,230 +2618,41 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         </div>
       )}
 
-      {/* === MODAL 2: TACTICAL BATTLE & SIEGE === */}
-      {state.phase === 'combat' && state.battle && (() => {
-        const b = state.battle;
-        const atkArmy = state.regions[b.fromRegionId].army;
-        const defArmy = b.isSiege
-          ? state.regions[b.targetRegionId].besiegedArmy
-          : state.regions[b.targetRegionId].army;
-        const tDef = REGION_BY_ID[b.targetRegionId];
-
-        const pendingCardSide: Side | null =
-          b.step === 'choose_cards'
-            ? b.fpCardId === null && canControlSide('fp')
-              ? 'fp'
-              : b.shadowCardId === null && canControlSide('shadow')
-              ? 'shadow'
-              : null
-            : null;
-
-        return (
-          <div className="modal-backdrop" style={{ zIndex: 175 }}>
-            <div className="modal-card" style={{ maxWidth: 680, borderColor: '#f5d68a' }}>
-              <h2 className="modal-title" style={{ marginTop: 0, color: '#fde68a' }}>
-                ⚔️ Battle of {tDef.name} — Round {b.round} {b.isSiege ? '(Stronghold Siege)' : ''}
-              </h2>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                <div className="wotr-panel">
-                  <div style={{ fontWeight: 900, color: b.attackerSide === 'fp' ? '#93c5fd' : '#fca5a5' }}>
-                    Attacker ({b.attackerSide === 'fp' ? 'Free Peoples' : 'Shadow'})
-                  </div>
-                  <div style={{ fontSize: 12.5, marginTop: 4 }}>
-                    Units: <strong>{getArmyUnitCount(atkArmy)}</strong> • Combat Dice:{' '}
-                    <strong>{getArmyCombatStrength(atkArmy)}</strong> • Leadership:{' '}
-                    <strong>{getArmyLeadership(atkArmy, state.minions.saruman.status === 'on_map')}</strong>
-                  </div>
-                </div>
-                <div className="wotr-panel">
-                  <div style={{ fontWeight: 900, color: b.attackerSide === 'fp' ? '#fca5a5' : '#93c5fd' }}>
-                    Defender ({b.attackerSide === 'fp' ? 'Shadow' : 'Free Peoples'})
-                  </div>
-                  <div style={{ fontSize: 12.5, marginTop: 4 }}>
-                    Units: <strong>{getArmyUnitCount(defArmy)}</strong> • Combat Dice:{' '}
-                    <strong>{getArmyCombatStrength(defArmy)}</strong> • Leadership:{' '}
-                    <strong>{getArmyLeadership(defArmy, state.minions.saruman.status === 'on_map')}</strong>
-                  </div>
-                </div>
-              </div>
-
-              {b.lastRollSummary && (
-                <div className="wotr-panel" style={{ marginBottom: 12, fontSize: 12 }}>
-                  <div>
-                    <strong>Attacker Roll:</strong> [{b.lastRollSummary.attackerDice.join(', ')}]
-                    {b.lastRollSummary.attackerRerolls.length > 0 &&
-                      ` → Re-rolls [${b.lastRollSummary.attackerRerolls.join(', ')}]`}
-                    {' = '}
-                    <strong style={{ color: '#4ade80' }}>{b.lastRollSummary.attackerHits} hit(s)</strong>
-                  </div>
-                  <div>
-                    <strong>Defender Roll:</strong> [{b.lastRollSummary.defenderDice.join(', ')}]
-                    {b.lastRollSummary.defenderRerolls.length > 0 &&
-                      ` → Re-rolls [${b.lastRollSummary.defenderRerolls.join(', ')}]`}
-                    {' = '}
-                    <strong style={{ color: '#fb7185' }}>{b.lastRollSummary.defenderHits} hit(s)</strong>
-                  </div>
-                  {b.lastRollSummary.notes.map((n, idx) => (
-                    <div key={idx} style={{ color: '#fde68a', marginTop: 2 }}>
-                      • {n}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {b.step === 'choose_cards' ? (
-                pendingCardSide ? (
-                  (() => {
-                    const combatHand = state.players[pendingCardSide].hand;
-                    const hoveredCombatDef =
-                      hoveredModalCardId && combatHand.includes(hoveredModalCardId)
-                        ? EVENT_CARD_BY_ID[hoveredModalCardId]
-                        : null;
-                    return (
-                      <div>
-                        <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 4, color: '#fde68a' }}>
-                          {state.players[pendingCardSide].name}: Choose an optional Combat Card (or Fight Without Card)
-                        </div>
-                        {combatHand.length === 0 ? (
-                          <div className="wotr-hand-empty" style={{ margin: '10px auto' }}>
-                            No Event cards in hand for Combat.
-                          </div>
-                        ) : (
-                          <>
-                            <CardHandFan
-                              className="wotr-hand-fan is-modal"
-                              mobileLayout="scroll"
-                              items={combatHand.filter((cid) => Boolean(EVENT_CARD_BY_ID[cid]))}
-                              getKey={(cid) => cid}
-                              isPlayable={() => true}
-                              getCardClassName={(cid) => {
-                                const c = EVENT_CARD_BY_ID[cid];
-                                return `wotr-fan-card is-${c.side} is-playable`;
-                              }}
-                              renderItem={(cid) => {
-                                const c = EVENT_CARD_BY_ID[cid];
-                                const isChar = isCharacterDeck(c.deck);
-                                return (
-                                  <div
-                                    role="button"
-                                    tabIndex={0}
-                                    className="wotr-fan-card-surface"
-                                    onMouseEnter={() => setHoveredModalCardId(cid)}
-                                    onMouseLeave={() =>
-                                      setHoveredModalCardId((curr) => (curr === cid ? null : curr))
-                                    }
-                                    onFocus={() => setHoveredModalCardId(cid)}
-                                    onBlur={() =>
-                                      setHoveredModalCardId((curr) => (curr === cid ? null : curr))
-                                    }
-                                    onClick={() =>
-                                      commitMove((s) => submitCombatCard(s, pendingCardSide, cid))
-                                    }
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter' || e.key === ' ') {
-                                        e.preventDefault();
-                                        commitMove((s) =>
-                                          submitCombatCard(s, pendingCardSide, cid)
-                                        );
-                                      }
-                                    }}
-                                    title={`Play Combat Card [${c.initiative}] ${c.combatName}: ${c.combatSummary}`}
-                                  >
-                                    <EventCardArtLayer cardId={cid} />
-                                    <div className="wotr-fan-badge-row">
-                                      <span
-                                        className={`wotr-deck-badge ${
-                                          isChar ? 'is-character' : 'is-strategy'
-                                        } is-${c.side}`}
-                                      >
-                                        {isChar ? '✦ CHR' : '⚜ STR'}
-                                      </span>
-                                      <span className="wotr-die-badge" title={`Initiative ${c.initiative}`}>
-                                        {c.initiative}
-                                      </span>
-                                    </div>
-                                    <div className="wotr-fan-card-footer">
-                                      <span className="wotr-fan-combat-tag">
-                                        [{c.initiative}] {c.combatName}
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              }}
-                            />
-                            <div className="wotr-modal-card-readout">
-                              {hoveredCombatDef ? (
-                                <>
-                                  <strong style={{ color: '#fde68a' }}>
-                                    [{hoveredCombatDef.initiative}] {hoveredCombatDef.combatName}
-                                  </strong>{' '}
-                                  <span style={{ color: '#94a3b8' }}>({hoveredCombatDef.name})</span>
-                                  {' — '}
-                                  {hoveredCombatDef.combatSummary}
-                                </>
-                              ) : (
-                                <span style={{ color: '#94a3b8' }}>
-                                  Hover any card to inspect its Combat Initiative &amp; Battle effect; click to commit it.
-                                </span>
-                              )}
-                            </div>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          style={{ marginTop: 6 }}
-                          onClick={() => commitMove((s) => submitCombatCard(s, pendingCardSide, 'none'))}
-                        >
-                          🎲 Fight Round Without a Combat Card
-                        </button>
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div style={{ fontSize: 13, color: '#94a3b8' }}>
-                    Waiting for Combat Card selection…
-                  </div>
-                )
-              ) : canControlSide(b.attackerSide) ? (
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={b.isSiege && !(atkArmy?.units.some((u) => u.elite > 0) ?? false)}
-                    onClick={() => commitMove((s) => continueOrEndBattle(s, 'press'))}
-                  >
-                    ⚔️ {b.isSiege ? 'Downgrade 1 Elite & Press Siege' : `Press Attack (Round ${b.round + 1})`}
-                  </button>
-                  {!b.isSiege &&
-                    tDef.settlement === 'stronghold' &&
-                    state.regions[b.targetRegionId].control === otherSide(b.attackerSide) && (
-                      <button
-                        type="button"
-                        className="btn btn-accent"
-                        onClick={() => commitMove((s) => continueOrEndBattle(s, 'retreat_into_stronghold'))}
-                      >
-                        🏰 Defenders Withdraw into Stronghold
-                      </button>
-                    )}
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => commitMove((s) => continueOrEndBattle(s, 'cease'))}
-                  >
-                    Cease Attack
-                  </button>
-                </div>
-              ) : (
-                <div style={{ fontSize: 13, color: '#94a3b8' }}>
-                  Waiting for Attacker decision…
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      {/* === MODAL 2: ANIMATED TACTICAL BATTLE & SIEGE ARENA (with Miniatures, Dice & Peek Board) === */}
+      {((state.phase === 'combat' && state.battle) || pendingConcludedBattleReport) && (
+        <WotrBattleModal
+          state={state}
+          activeReport={
+            state.phase === 'combat' && state.battle
+              ? state.lastBattleReport
+              : pendingConcludedBattleReport
+          }
+          peekBoard={battlePeekBoard}
+          onTogglePeekBoard={() => setBattlePeekBoard((p) => !p)}
+          canControlSide={canControlSide}
+          onAnimatingChange={setBattleDiceAnimating}
+          onSubmitCombatCard={(side, cardId) =>
+            commitMove((s) => submitCombatCard(s, side, cardId))
+          }
+          onContinueOrEnd={(decision) =>
+            commitMove((s) => continueOrEndBattle(s, decision))
+          }
+          onDismissConcluded={() => {
+            if (pendingConcludedBattleReport) {
+              setDismissedBattleReportId(pendingConcludedBattleReport.id);
+            }
+            setBattlePeekBoard(false);
+          }}
+          onInspectCharacter={(kind, id) => {
+            if (kind === 'companion') {
+              setZoomModal({ kind: 'companion', id: id as CompanionId });
+            } else {
+              setZoomModal({ kind: 'minion', id: id as MinionId });
+            }
+          }}
+          onInspectCard={(cardId) => setZoomModal({ kind: 'event', cardId })}
+        />
+      )}
 
       {/* === MODAL 3: HAND LIMIT DISCARD === */}
       {state.pendingHandDiscardSide && canControlSide(state.pendingHandDiscardSide) && (() => {

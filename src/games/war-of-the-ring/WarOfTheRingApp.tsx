@@ -76,7 +76,6 @@ import {
   actionPlayEventCard,
   actionSeparateCompanion,
   actionSummonCharacter,
-  armyHasAnyLeader,
   canMoveArmyBetween,
   canPassActionTurn,
   canPlayEventCardWithDie,
@@ -107,6 +106,8 @@ import {
   useElvenRing,
 } from './wotrEngine';
 import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
+import { WotrMiddleEarthBoard } from './WotrMiddleEarthBoard';
+import { WOTR_MAP_HEIGHT, WOTR_MAP_WIDTH, projectWotrPoint } from './wotrCartography';
 import './wotrTheme.css';
 
 type SetupMode = 'ai' | 'local' | 'lan';
@@ -250,9 +251,12 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       setSelectedRegionId(rid);
       setActiveEdgeDrawer('region');
       if (!def || !canvas) return;
-      const targetZoom = Math.max(1.75, cameraRef.current.zoom);
-      const offsetX = ((50 - def.x) / 100) * canvas.offsetWidth * targetZoom;
-      const offsetY = ((50 - def.y) / 100) * canvas.offsetHeight * targetZoom;
+      const targetZoom = Math.max(1.85, cameraRef.current.zoom);
+      const pt = projectWotrPoint(def.x, def.y);
+      const offsetX =
+        ((WOTR_MAP_WIDTH / 2 - pt.x) / WOTR_MAP_WIDTH) * canvas.offsetWidth * targetZoom;
+      const offsetY =
+        ((WOTR_MAP_HEIGHT / 2 - pt.y) / WOTR_MAP_HEIGHT) * canvas.offsetHeight * targetZoom;
       setMapZoom(targetZoom);
       setMapPan(clampPan(offsetX, offsetY, targetZoom));
     },
@@ -374,6 +378,13 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     const { min, max } = getHuntAllocationBounds(state);
     setHuntAllocDraft((prev) => Math.max(min, Math.min(max, prev || Math.max(min, 1))));
   }, [state?.phase, state?.round]);
+
+  // Auto-close left edge drawer when entering map-targeting mode so the prompt ribbon never overlaps it
+  useEffect(() => {
+    if (mapActionMode) {
+      setActiveEdgeDrawer(null);
+    }
+  }, [mapActionMode]);
 
   // AI execution loop (pauses while setup waves animate)
   const aiTimerRef = useRef<number | null>(null);
@@ -1173,116 +1184,19 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
             className={`wotr-map-canvas ${isPanning ? 'is-panning' : ''}`}
             style={{
               transform: `translate3d(${mapPan.x}px, ${mapPan.y}px, 0) scale(${mapZoom})`,
-              ['--wotr-node-scale' as string]: (1 / Math.pow(mapZoom, 0.55)).toFixed(3),
             }}
           >
-              <img
-                src="/assets/wotr/board.webp"
-                alt="War of the Ring Middle-earth Map"
-                className="wotr-board-img"
-              />
-
-              {/* Fellowship Token on Map or Mordor Track */}
-              <div
-                className={`wotr-fellowship-marker ${state.fellowship.revealed ? 'is-revealed' : ''} ${setupAnim.waveClass('tracks', 'drop')}`}
-                style={{ left: `${fellowshipPos.x}%`, top: `${fellowshipPos.y}%` }}
-              >
-                {fellowshipPos.label}
-              </div>
-
-              {/* All 105 Interactive Region Nodes */}
-              {REGIONS.map((def) => {
-                const reg = state.regions[def.id];
-                const armyCount = getArmyUnitCount(reg.army);
-                const siegeCount = getArmyUnitCount(reg.besiegedArmy);
-                const hasFreeChars =
-                  reg.freeCompanions.length > 0 || reg.loneNazgul > 0 || reg.loneMinions.length > 0;
-                const isTargetMove = mapHighlights.moveTargets.has(def.id);
-                const isTargetAtk = mapHighlights.attackTargets.has(def.id);
-                const isSel = selectedRegionId === def.id;
-                const capturedFlag =
-                  def.vp > 0 && def.nativeSide && reg.control && reg.control !== def.nativeSide;
-
-                const isQuiet =
-                  armyCount === 0 &&
-                  siegeCount === 0 &&
-                  !hasFreeChars &&
-                  !capturedFlag &&
-                  !isTargetMove &&
-                  !isTargetAtk &&
-                  !isSel;
-
-                return (
-                  <button
-                    key={def.id}
-                    type="button"
-                    onClick={() => handleRegionClick(def.id)}
-                    className={`wotr-region-node ${isSel ? 'is-selected' : ''} ${
-                      isTargetMove ? 'is-target-move' : ''
-                    } ${isTargetAtk ? 'is-target-attack' : ''}`}
-                    style={{ left: `${def.x}%`, top: `${def.y}%` }}
-                    title={`${def.name}${def.settlement ? ` (${def.settlement}, ${def.vp} VP)` : ''}${
-                      armyCount > 0 ? ` — ${reg.army!.side === 'fp' ? 'FP' : 'Shadow'} Army: ${armyCount}` : ''
-                    }${siegeCount > 0 ? ` [Besieged: ${siegeCount}]` : ''}`}
-                  >
-                    <span
-                      className={`wotr-region-dot ${
-                        isQuiet
-                          ? 'empty-quiet'
-                          : armyCount > 0
-                          ? `army-${reg.army!.side}`
-                          : ''
-                      }`}
-                    >
-                      {!isQuiet && (
-                        <>
-                          {armyCount > 0 && reg.army && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
-                              <img
-                                src={
-                                  reg.army.side === 'fp'
-                                    ? reg.army.units.some((u) => u.elite > 0)
-                                      ? WOTR_CUTOUT_ASSETS.units.fpElite
-                                      : WOTR_CUTOUT_ASSETS.units.fpRegular
-                                    : reg.army.units.some((u) => u.elite > 0)
-                                    ? WOTR_CUTOUT_ASSETS.units.shadowElite
-                                    : WOTR_CUTOUT_ASSETS.units.shadowRegular
-                                }
-                                alt={reg.army.side === 'fp' ? 'FP Army' : 'Shadow Army'}
-                                style={{ width: 13, height: 13, objectFit: 'contain' }}
-                                draggable={false}
-                              />
-                              {armyCount}
-                            </span>
-                          )}
-                          {reg.army && armyHasAnyLeader(reg.army) && <span>★</span>}
-                          {siegeCount > 0 && (
-                            <span style={{ color: '#fde047' }}>🏰{siegeCount}</span>
-                          )}
-                          {armyCount === 0 && reg.freeCompanions.length > 0 && (
-                            <span>🧙{reg.freeCompanions.length}</span>
-                          )}
-                          {armyCount === 0 && (reg.loneNazgul > 0 || reg.loneMinions.length > 0) && (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
-                              <img
-                                src={WOTR_CUTOUT_ASSETS.units.nazgul}
-                                alt="Nazgûl"
-                                style={{ width: 13, height: 13, objectFit: 'contain' }}
-                                draggable={false}
-                              />
-                              {reg.loneNazgul + reg.loneMinions.length}
-                            </span>
-                          )}
-                          {capturedFlag && (
-                            <span>{reg.control === 'shadow' ? '🏴' : '🏳️'}</span>
-                          )}
-                        </>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <WotrMiddleEarthBoard
+              state={state}
+              selectedRegionId={selectedRegionId}
+              moveTargets={mapHighlights.moveTargets}
+              attackTargets={mapHighlights.attackTargets}
+              fellowshipPos={fellowshipPos}
+              mapZoom={mapZoom}
+              tracksWaveClass={setupAnim.waveClass('tracks', 'drop')}
+              onRegionClick={handleRegionClick}
+            />
+          </div>
           </div>
 
           {/* BOTTOM FANNED EVENT CARD HAND DOCK */}

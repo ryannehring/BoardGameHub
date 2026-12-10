@@ -105,12 +105,12 @@
 
 .wotr-map-canvas {
   position: relative;
-  aspect-ratio: 3072 / 2167;
-  width: min(99vw, calc((100vh - 46px) * 1.4176));
-  max-height: calc(100% - 6px);
-  border-radius: 8px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.82);
-  border: 1.5px solid rgba(212, 175, 95, 0.42);
+  aspect-ratio: 1600 / 1120;
+  width: min(100vw, calc((100vh - 46px) * 1.4286));
+  max-height: 100%;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   user-select: none;
   flex-shrink: 0;
   transform-origin: center center;
@@ -120,6 +120,112 @@
 
 .wotr-map-canvas.is-panning {
   transition: none;
+}
+
+/* Integrated Vector Middle-earth SVG Board (Spirit Island feathered tabletop style) */
+.wotr-svg-board {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.wotr-territory {
+  cursor: pointer;
+}
+
+.wotr-territory-overlay {
+  fill: transparent;
+  stroke: none;
+  pointer-events: none;
+  transition: fill 0.14s ease, opacity 0.14s ease;
+}
+
+.wotr-territory:hover .wotr-territory-overlay {
+  fill: #fff8d6;
+  opacity: 0.24;
+}
+
+.wotr-territory.is-target-move .wotr-territory-overlay {
+  fill: #22c55e;
+  opacity: 0.36;
+  stroke: #4ade80;
+  stroke-width: 2.6px;
+  animation: wotr-target-pulse 1.5s ease-in-out infinite;
+}
+
+.wotr-territory.is-target-attack .wotr-territory-overlay {
+  fill: #f43f5e;
+  opacity: 0.38;
+  stroke: #fb7185;
+  stroke-width: 2.8px;
+  animation: wotr-target-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes wotr-target-pulse {
+  0%, 100% {
+    opacity: 0.38;
+  }
+  50% {
+    opacity: 0.22;
+  }
+}
+
+.wotr-region-label {
+  font: 700 9.1px/1 Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+  fill: #22170c;
+  stroke: rgba(246, 236, 212, 0.92);
+  stroke-width: 2.6px;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+  letter-spacing: 0.01em;
+}
+
+.wotr-region-label.is-major {
+  font: 800 10.6px/1 Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+  fill: #150d05;
+  stroke: rgba(252, 245, 224, 0.96);
+  stroke-width: 3px;
+}
+
+.wotr-region-label.is-dark-land {
+  fill: #fef0c7;
+  stroke: rgba(20, 8, 8, 0.94);
+  stroke-width: 2.8px;
+}
+
+.wotr-compass-dir {
+  font: 800 11px/1 Georgia, serif;
+  fill: #f5d68a;
+  letter-spacing: 0.06em;
+}
+
+.wotr-sea-title {
+  font: 700 17px/1 Georgia, 'Palatino Linotype', serif;
+  fill: #9ac9d8;
+  letter-spacing: 0.28em;
+}
+
+.wotr-sea-sub {
+  font: italic 600 11.5px/1 Georgia, 'Palatino Linotype', serif;
+  fill: #7cb0c2;
+  letter-spacing: 0.08em;
+}
+
+.wotr-inland-sea-label {
+  font: italic 700 8.5px/1 Georgia, serif;
+  fill: #d7ecf4;
+  stroke: rgba(16, 40, 52, 0.85);
+  stroke-width: 2px;
+  paint-order: stroke fill;
+}
+
+.wotr-svg-token {
+  transition: filter 0.14s ease;
+}
+
+.wotr-svg-token:hover {
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95));
 }
 
 .wotr-board-img {

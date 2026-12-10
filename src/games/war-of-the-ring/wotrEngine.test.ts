@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { WarOfTheRingApp } from './WarOfTheRingApp';
 import { EVENT_CARD_BY_ID, EVENT_CARDS } from './cardsData';
 import { REGIONS, REGION_BY_ID } from './mapData';
+import { getWotrCartography } from './wotrCartography';
 import { takeWotrAiStep } from './wotrAi';
 import {
   actionAdvancePolitics,
@@ -340,5 +341,22 @@ describe('War of the Ring 2E Engine & Map', () => {
 
     expect(getArmyUnitCount(state.regions.minas_tirith.army)).toBe(1);
     expect(getArmyUnitCount(state.regions.osgiliath.army)).toBe(beforeOsg + (beforeMt - 1));
+  });
+
+  it('builds valid non-degenerate SVG cartography polygons for all 105 Middle-earth regions', () => {
+    const carto = getWotrCartography();
+    expect(carto.regions.length).toBe(105);
+    expect(carto.mordorTrack.length).toBe(5);
+    expect(carto.borders.length).toBeGreaterThan(150);
+    expect(carto.mountainPeaks.length).toBeGreaterThan(10);
+
+    for (const r of carto.regions) {
+      expect(r.polygon.length).toBeGreaterThanOrEqual(3);
+      expect(r.pathD.startsWith('M ')).toBe(true);
+      expect(r.center.x).toBeGreaterThan(0);
+      expect(r.center.x).toBeLessThan(carto.width);
+      expect(r.center.y).toBeGreaterThan(0);
+      expect(r.center.y).toBeLessThan(carto.height);
+    }
   });
 });

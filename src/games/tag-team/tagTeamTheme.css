@@ -1943,3 +1943,210 @@
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   POPPED-OUT ANIMATED FIGHT ARENA POPUP & MULTIPLAYER AUTO-FIGHT CONSENSUS
+   ========================================================================== */
+.tt-fight-popup {
+  width: min(1040px, 96vw) !important;
+  max-height: 92vh !important;
+}
+
+.tt-popup-auto-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(249, 115, 22, 0.24);
+  border: 1px solid rgba(251, 146, 60, 0.65);
+  color: #fed7aa;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-left: 6px;
+}
+
+.tt-popup-vitality-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tt-popup-team-vitals {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(8, 12, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tt-popup-team-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.tt-popup-fighters-mini {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tt-popup-fighter-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.tt-popup-fighter-pill.is-active {
+  border-color: var(--tt-fcol, #fb923c);
+  background: color-mix(in srgb, var(--tt-fcol, #fb923c) 16%, rgba(12, 16, 28, 0.85));
+}
+
+.tt-popup-fighter-pill.is-ko {
+  opacity: 0.55;
+  filter: grayscale(0.75);
+}
+
+.tt-popup-fighter-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid var(--tt-fcol, #fb923c);
+  flex-shrink: 0;
+}
+
+.tt-popup-fighter-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tt-popup-fighter-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.tt-popup-fighter-top strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-popup-fighter-top span {
+  font-size: 10px;
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
+.tt-popup-hp-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.tt-popup-hp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
+  transition: width 0.28s ease;
+}
+
+.tt-popup-stage-host {
+  padding: 6px 4px;
+}
+
+.tt-popup-foot {
+  align-items: center;
+}
+
+.tt-popup-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tt-ring-popped-out {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  opacity: 0.72;
+}
+
+.tt-autofight-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.tt-autofight-group.is-agreed {
+  border-color: rgba(249, 115, 22, 0.75);
+  background: rgba(124, 45, 18, 0.45);
+}
+
+.tt-autofight-seat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-autofight-seat-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.tt-autofight-seat-btn.is-on {
+  background: rgba(34, 197, 94, 0.24);
+  border-color: rgba(74, 222, 128, 0.65);
+  color: #bbf7d0;
+}
+
+.tt-autofight-tally {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+  padding: 0 4px;
+}
+
+.tt-autofight-tally.is-agreed {
+  color: #fdba74;
+}
+
+@media (max-width: 780px) {
+  .tt-popup-vitality-strip,
+  .tt-popup-fighters-mini {
+    grid-template-columns: 1fr;
+  }
+}

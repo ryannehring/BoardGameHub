@@ -4,9 +4,11 @@ import {
   commitBuildChoice,
   createTagTeamGame,
   enterBuildPhase,
+  getAutoFightStatus,
   isFightRoundFinished,
   resolveNextClash,
   swapStartingOrder,
+  toggleAutoFightReady,
 } from './tagTeamEngine';
 
 function makeRng(seed = 7): () => number {
@@ -368,5 +370,81 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     expect(state.players[1].fighters[1].hasGolemToken).toBe(false);
     expect(state.players[1].fighters[0].hasGolemToken).toBe(true);
     expect(state.lastClash?.steps?.some((s) => s.badge === '🛡️ GOLEM SHIELD!')).toBe(true);
+  });
+
+  it('requires all non-AI players to opt into Auto-Fight and persists consensus across Build -> Fight', () => {
+    // 1) Solo vs AI: single human opting in immediately activates Auto-Fight and persists across Build!
+    let solo = createTagTeamGame({
+      players: [
+        { name: 'Player 1', fighterIds: ['joan', 'ching-shih'], isAi: false },
+        { name: 'Arena Bot', fighterIds: ['bodvar', 'wong-fei-hung'], isAi: true },
+      ],
+      seed: 101,
+    });
+    expect(getAutoFightStatus(solo)).toMatchObject({
+      readyCount: 0,
+      requiredCount: 1,
+      agreed: false,
+    });
+    solo = toggleAutoFightReady(solo, 0);
+    expect(getAutoFightStatus(solo)).toMatchObject({
+      readyCount: 1,
+      requiredCount: 1,
+      agreed: true,
+    });
+    // Complete Round 1 fight + Build! -> Round 2 enters 'fight' with Auto-Fight still agreed!
+    while (!isFightRoundFinished(solo) && solo.winnerIndex === null) {
+      solo = resolveNextClash(solo);
+    }
+    solo = enterBuildPhase(solo);
+    expect(solo.phase).toBe('build');
+    expect(getAutoFightStatus(solo).agreed).toBe(true);
+    solo = commitBuildChoice(solo, 0, solo.players[0].buildOptions[0], 0);
+    expect(solo.phase).toBe('fight');
+    expect(solo.round).toBe(2);
+    expect(getAutoFightStatus(solo).agreed).toBe(true);
+
+    // 2) Two Human (non-AI) players: BOTH must toggle Auto-Fight ON before agreed === true
+    let pvp = createTagTeamGame({
+      players: [
+        { name: 'Alice', fighterIds: ['joan', 'ching-shih'], isAi: false },
+        { name: 'Bob', fighterIds: ['bodvar', 'wong-fei-hung'], isAi: false },
+      ],
+      seed: 202,
+    });
+    expect(getAutoFightStatus(pvp)).toMatchObject({
+      readyCount: 0,
+      requiredCount: 2,
+      agreed: false,
+    });
+    pvp = toggleAutoFightReady(pvp, 0);
+    expect(getAutoFightStatus(pvp)).toMatchObject({
+      readyCount: 1,
+      requiredCount: 2,
+      agreed: false,
+    });
+    pvp = toggleAutoFightReady(pvp, 1);
+    expect(getAutoFightStatus(pvp)).toMatchObject({
+      readyCount: 2,
+      requiredCount: 2,
+      agreed: true,
+    });
+    // Persists through Build! into Round 2 Fight!
+    while (!isFightRoundFinished(pvp) && pvp.winnerIndex === null) {
+      pvp = resolveNextClash(pvp);
+    }
+    pvp = enterBuildPhase(pvp);
+    pvp = commitBuildChoice(pvp, 0, pvp.players[0].buildOptions[0], 0);
+    pvp = commitBuildChoice(pvp, 1, pvp.players[1].buildOptions[0], 0);
+    expect(pvp.phase).toBe('fight');
+    expect(pvp.round).toBe(2);
+    expect(getAutoFightStatus(pvp).agreed).toBe(true);
+    // Turning OFF for one human immediately cancels consensus
+    pvp = toggleAutoFightReady(pvp, 1);
+    expect(getAutoFightStatus(pvp)).toMatchObject({
+      readyCount: 1,
+      requiredCount: 2,
+      agreed: false,
+    });
   });
 });

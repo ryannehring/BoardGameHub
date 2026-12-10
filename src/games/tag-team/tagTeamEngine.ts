@@ -166,6 +166,7 @@ export function createTagTeamGame(
     roundClashes: [],
     winnerIndex: null,
     winReason: null,
+    autoFightReady: [false, false],
     log: [],
     nextUid: uidCounter,
   };
@@ -2509,6 +2510,51 @@ export function commitBuildChoice(
     );
   }
 
+  return next;
+}
+
+export interface AutoFightStatus {
+  ready: [boolean, boolean];
+  humanIndices: (0 | 1)[];
+  readyCount: number;
+  requiredCount: number;
+  agreed: boolean;
+}
+
+/**
+ * Computes multiplayer Auto-Fight consensus:
+ * Every non-AI (human) player must have Auto-Fight toggled ON for Auto-Fight to engage.
+ * Persists across Build! -> Fight! transitions so completing Build auto-rolls into the Fight Arena!
+ */
+export function getAutoFightStatus(state: TagTeamState): AutoFightStatus {
+  const ready: [boolean, boolean] = [
+    Boolean(state.autoFightReady?.[0]),
+    Boolean(state.autoFightReady?.[1]),
+  ];
+  const humanIndices: (0 | 1)[] = [];
+  if (!state.players[0].isAi) humanIndices.push(0);
+  if (!state.players[1].isAi) humanIndices.push(1);
+  const requiredCount = humanIndices.length;
+  const readyCount = humanIndices.filter((idx) => ready[idx]).length;
+  const agreed =
+    requiredCount > 0 ? readyCount === requiredCount : ready[0] || ready[1];
+  return { ready, humanIndices, readyCount, requiredCount, agreed };
+}
+
+export function toggleAutoFightReady(
+  state: TagTeamState,
+  playerIndex: 0 | 1,
+  forceValue?: boolean
+): TagTeamState {
+  if (state.winnerIndex !== null) return state;
+  const next = cloneTagState(state);
+  const current: [boolean, boolean] = [
+    Boolean(next.autoFightReady?.[0]),
+    Boolean(next.autoFightReady?.[1]),
+  ];
+  current[playerIndex] =
+    forceValue !== undefined ? forceValue : !current[playerIndex];
+  next.autoFightReady = current;
   return next;
 }
 

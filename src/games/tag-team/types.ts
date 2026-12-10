@@ -177,6 +177,8 @@ export interface TagTeamState {
   roundClashes: ClashSummary[];
   winnerIndex: 0 | 1 | 'draw' | null;
   winReason: string | null;
+  /** Persistent per-seat Auto-Fight opt-in; all human (non-AI) players must toggle ON for Auto-Fight to run */
+  autoFightReady?: [boolean, boolean];
   log: TagTeamLogEntry[];
   nextUid: number;
 }

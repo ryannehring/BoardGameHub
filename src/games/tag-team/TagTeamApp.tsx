@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -50,7 +51,6 @@ import {
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
-  CombatCutsceneModal,
   HotkeysGuideModal,
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
@@ -82,9 +82,11 @@ import {
   commitBuildChoice,
   createTagTeamGame,
   enterBuildPhase,
+  getAutoFightStatus,
   isFightRoundFinished,
   resolveNextClash,
   swapStartingOrder,
+  toggleAutoFightReady,
 } from './tagTeamEngine';
 import {
   ClashStep,
@@ -172,14 +174,13 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [hotSeatRevealedIndex, setHotSeatRevealedIndex] = useState<0 | 1 | null>(
     null
   );
-  const [autoFighting, setAutoFighting] = useState(false);
   const [inspectTarget, setInspectTarget] =
     useState<TagTeamInspectTarget | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('tag-team');
   const [showHotkeys, setShowHotkeys] = useState(false);
-  const [dismissedClashKey, setDismissedClashKey] = useState<string | null>(null);
+  const [popupDismissedRound, setPopupDismissedRound] = useState<number | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
 
   const controlledPlayerIndex = useMemo<0 | 1 | null>(() => {
@@ -284,7 +285,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     setSelectedBuildOptIdx(null);
     setSelectedInsertIndex(null);
     setHotSeatRevealedIndex(null);
-    if (state?.phase !== 'fight') setAutoFighting(false);
+    if (state?.phase === 'fight') {
+      setPopupDismissedRound(null);
+      setClashPeek(false);
+    }
   }, [state?.round, state?.phase]);
 
   // Step-by-step animated clash player (powered by reusable Hub animations!)
@@ -324,13 +328,25 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     initialSpeed: 1,
   });
 
-  const showFighterClashModal = Boolean(
+  const autoFightStatus = useMemo(
+    () => (state ? getAutoFightStatus(state) : null),
+    [state]
+  );
+  const autoFightAgreed = Boolean(autoFightStatus?.agreed);
+
+  const needsSeatClaim = Boolean(
+    lanRoomId && lanPhase === 'playing' && controlledPlayerIndex === null
+  );
+
+  // Pop-out Fight Arena modal: opens when Fight Cutscenes are ON and either a clash is active or Auto-Fight consensus is active!
+  const showFightPopup = Boolean(
     cutscenesEnabled &&
-      !autoFighting &&
-      activeClash &&
-      clashSequenceKey &&
-      dismissedClashKey !== clashSequenceKey &&
-      state?.winnerIndex === null
+      state &&
+      !needsSeatClaim &&
+      (state.phase === 'fight' ||
+        (state.phase === 'game_over' && clashPlayer.isPlaying)) &&
+      popupDismissedRound !== state.round &&
+      (Boolean(activeClash) || autoFightAgreed)
   );
 
   useEffect(() => {
@@ -338,10 +354,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       clashPlayer.skipToEnd();
     }
   }, [cutscenesEnabled, clashPlayer]);
-
-  useEffect(() => {
-    setClashPeek(false);
-  }, [clashSequenceKey]);
 
   // Progressive visual HP & Power preview while stepping through a clash's actions
   const visualStats = useMemo(() => {
@@ -399,42 +411,51 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     settleDurationMs: 560,
   });
 
-  // Auto-Fight waits for EVERY animated step in the current clash (and setup waves) to finish before advancing!
+  // Multiplayer-aware Auto-Fight driver: runs automatically once ALL non-AI players have Auto-Fight toggled ON!
+  // In LAN rooms, only Player 0 drives clash ticks so clients never double-dispatch.
   useEffect(() => {
-    if (!autoFighting || !state || setupAnim.isAnimating) return;
+    if (!autoFightAgreed || !state || setupAnim.isAnimating) return;
     if (
       state.phase !== 'fight' ||
       state.winnerIndex !== null ||
       isFightRoundFinished(state)
     ) {
-      setAutoFighting(false);
       return;
     }
+    if (lanRoomId && controlledPlayerIndex !== 0) return;
     if (clashPlayer.isPlaying) return;
 
     const pauseBetweenTurnsMs =
       state.fightTurnIndex === 0
-        ? 220
-        : Math.max(260, Math.round(580 / clashPlayer.speed));
+        ? 340
+        : Math.max(280, Math.round(620 / clashPlayer.speed));
 
     const t = setTimeout(() => {
       mutateShared((s) => resolveNextClash(s));
     }, pauseBetweenTurnsMs);
     return () => clearTimeout(t);
   }, [
-    autoFighting,
+    autoFightAgreed,
     state,
+    lanRoomId,
+    controlledPlayerIndex,
     mutateShared,
     clashPlayer.isPlaying,
     clashPlayer.speed,
     setupAnim.isAnimating,
   ]);
 
-  const needsSeatClaim = Boolean(
-    lanRoomId && lanPhase === 'playing' && controlledPlayerIndex === null
+  const handleToggleAutoFightForSeat = useCallback(
+    (seatIdx: 0 | 1) => {
+      if (!state || state.winnerIndex !== null) return;
+      if (state.players[seatIdx].isAi) return;
+      setPopupDismissedRound(null);
+      mutateShared((s) => toggleAutoFightReady(s, seatIdx));
+    },
+    [state, mutateShared]
   );
 
-  // Global keyboard shortcuts: Escape/Space skips setup animation; Escape closes modals/drawers/selections; Space/Enter advances clash
+  // Global keyboard shortcuts: Escape/Space skips setup animation; Escape closes modals/drawers/selections; Space/Enter advances clash; P peeks board; A toggles Auto-Fight
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
@@ -459,6 +480,16 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           setInspectTarget(null);
           return;
         }
+        if (showFightPopup && clashPeek) {
+          e.preventDefault();
+          setClashPeek(false);
+          return;
+        }
+        if (showFightPopup && state) {
+          e.preventDefault();
+          setPopupDismissedRound(state.round);
+          return;
+        }
         if (showLogDrawer) {
           e.preventDefault();
           setShowLogDrawer(false);
@@ -478,9 +509,14 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       }
 
       if (isTypingInInput(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (showFighterClashModal || showHotkeys) return;
+      if (showHotkeys) return;
 
       const k = e.key.toLowerCase();
+      if (k === 'p' && showFightPopup) {
+        e.preventDefault();
+        setClashPeek((v) => !v);
+        return;
+      }
       if (e.key === '?' || k === '/') {
         e.preventDefault();
         setShowHotkeys(true);
@@ -491,19 +527,27 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         toggleCutscenes();
         return;
       }
-      if (k === 'l' && state) {
+      if (k === 'l' && state && !showFightPopup) {
         e.preventDefault();
         setShowLogDrawer((v) => !v);
         return;
       }
-      if (k === 'g' && state) {
+      if (k === 'g' && state && !showFightPopup) {
         e.preventDefault();
         setInspectTarget((cur) => (cur ? null : { kind: 'guide', initialTab: 'rules' }));
         return;
       }
-      if (k === 'a' && state && state.phase === 'fight' && !needsSeatClaim) {
-        e.preventDefault();
-        setAutoFighting((v) => !v);
+      if (k === 'a' && state && !needsSeatClaim && state.winnerIndex === null) {
+        const seat: 0 | 1 =
+          lanRoomId && controlledPlayerIndex !== null
+            ? controlledPlayerIndex
+            : !state.players[0].isAi
+            ? 0
+            : 1;
+        if (!state.players[seat].isAi) {
+          e.preventDefault();
+          handleToggleAutoFightForSeat(seat);
+        }
         return;
       }
       if (/^[1-3]$/.test(k) && state && state.phase === 'build' && !inspectTarget) {
@@ -532,6 +576,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           return;
         }
         e.preventDefault();
+        setPopupDismissedRound(null);
+        setClashPeek(false);
         if (!isFightRoundFinished(state)) {
           if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
           mutateShared((s) => resolveNextClash(s));
@@ -549,11 +595,15 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     selectedInsertIndex,
     selectedBuildOptIdx,
     state,
+    lanRoomId,
+    controlledPlayerIndex,
     needsSeatClaim,
     clashPlayer,
-    showFighterClashModal,
+    showFightPopup,
+    clashPeek,
     showHotkeys,
     toggleCutscenes,
+    handleToggleAutoFightForSeat,
     mutateShared,
     setupAnim.isAnimating,
     setupAnim.skip,
@@ -717,7 +767,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   };
 
   const handleLeaveOrReset = async () => {
-    setAutoFighting(false);
+    setPopupDismissedRound(null);
+    setClashPeek(false);
     setShowLogDrawer(false);
     if (lanRoomId && lanPhase === 'lobby') {
       await leaveLanLobby(lanRoomId, clientId);
@@ -2196,6 +2247,243 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     state.players[1].fightDeck.length
   );
 
+  // Multiplayer-aware persistent Auto-Fight toggle control (1P vs AI: 1-click toggle; 2P Human: BOTH non-AI players must toggle ON!)
+  const renderAutoFightControl = () => {
+    if (!autoFightStatus || state.winnerIndex !== null) return null;
+    const { humanIndices, ready, readyCount, requiredCount, agreed } = autoFightStatus;
+    if (requiredCount === 0) return null;
+
+    // Single human vs AI Bot
+    if (requiredCount === 1) {
+      const seat = humanIndices[0]!;
+      const isOn = ready[seat];
+      return (
+        <button
+          type="button"
+          className={`btn ${isOn ? 'btn-danger' : 'btn-accent'}`}
+          disabled={needsSeatClaim || setupAnim.isAnimating}
+          aria-pressed={isOn}
+          onClick={() => handleToggleAutoFightForSeat(seat)}
+          title="Persistent Auto-Fight toggle (A) — automatically rolls into the Fight Popup once Build ends"
+        >
+          <FastForward size={14} />{' '}
+          {isOn ? 'Auto-Fight: ON' : 'Auto-Fight'}
+          <span className="tt-kbd-hint">A</span>
+        </button>
+      );
+    }
+
+    // 2 Human Players over LAN: each player controls their own opt-in; displays 1/2 -> 2/2 consensus
+    if (lanRoomId && controlledPlayerIndex !== null) {
+      const mySeat = controlledPlayerIndex;
+      const mineOn = ready[mySeat];
+      const oppSeat = mySeat === 0 ? 1 : 0;
+      const oppOn = ready[oppSeat];
+      return (
+        <button
+          type="button"
+          className={`btn ${agreed ? 'btn-danger' : mineOn ? 'btn-success' : 'btn-accent'}`}
+          disabled={needsSeatClaim || setupAnim.isAnimating}
+          aria-pressed={mineOn}
+          onClick={() => handleToggleAutoFightForSeat(mySeat)}
+          title="Both human players must toggle Auto-Fight ON for Auto-Fight to run automatically after Build"
+        >
+          <FastForward size={14} />{' '}
+          {agreed
+            ? 'Auto-Fight: ON (2/2)'
+            : mineOn
+            ? `Auto-Fight ✓ (1/2 Waiting)`
+            : oppOn
+            ? 'Agree Auto-Fight (1/2)'
+            : 'Auto-Fight (0/2)'}
+        </button>
+      );
+    }
+
+    // 2 Human Players Local Pass-and-Play: explicit per-player opt-in pills so BOTH humans must agree!
+    return (
+      <div
+        className={`tt-autofight-group${agreed ? ' is-agreed' : ''}`}
+        role="group"
+        aria-label="Auto-Fight consensus (both players must opt in)"
+      >
+        {([0, 1] as const).map((seat) => {
+          const isOn = ready[seat];
+          return (
+            <button
+              key={seat}
+              type="button"
+              className={`tt-autofight-seat-btn${isOn ? ' is-on' : ''}`}
+              disabled={setupAnim.isAnimating}
+              aria-pressed={isOn}
+              onClick={() => handleToggleAutoFightForSeat(seat)}
+              title={`Toggle Auto-Fight opt-in for ${state.players[seat].name}`}
+            >
+              {isOn ? <Check size={12} /> : <FastForward size={12} />}
+              <span>{state.players[seat].name}</span>
+            </button>
+          );
+        })}
+        <span className={`tt-autofight-tally${agreed ? ' is-agreed' : ''}`}>
+          {agreed ? 'AUTO ON ✓' : `Auto ${readyCount}/${requiredCount}`}
+        </span>
+      </div>
+    );
+  };
+
+  // Shared live animated Fight Arena stage (renders in the pop-out spotlight when Cutscenes ON, or inline when Cutscenes OFF — NEVER animating in both places at once!)
+  const renderAnimatedClashArena = () => {
+    if (!activeClash) {
+      return (
+        <div className={`tt-clash-empty ${setupAnim.waveClass('stage', 'drop')}`}>
+          <div className="tt-clash-empty-emblem">
+            <Swords size={26} />
+          </div>
+          <div
+            className="font-display"
+            style={{ fontSize: 18, fontWeight: 800, color: '#fff' }}
+          >
+            {autoFightAgreed
+              ? `Round ${state.round} Auto-Fight Rolling…`
+              : `Round ${state.round} Arena Ready`}
+          </div>
+          <div style={{ fontSize: 13, maxWidth: 460 }}>
+            {autoFightAgreed
+              ? 'All players opted into Auto-Fight — revealing Turn #1 automatically!'
+              : state.round === 1 && state.fightTurnIndex === 0
+              ? 'Optionally swap your 2 Starting Cards below, then press Reveal Turn #1 (or Space)!'
+              : `Press Reveal Turn #1 (or Space) or start Auto-Fight to clash through Round ${state.round}!`}
+          </div>
+        </div>
+      );
+    }
+
+    const p1Anim = getCardAnimation(0);
+    const p2Anim = getCardAnimation(1);
+    return (
+      <div className="tt-clash-arena">
+        <div className="tt-clash-corner">
+          <div className="tt-clash-corner-label">
+            <span>{state.players[0].name}</span>
+            <span>•</span>
+            <strong
+              style={{
+                color: FIGHTERS[activeClash.p1FighterId].color,
+              }}
+            >
+              {FIGHTERS[activeClash.p1FighterId].name}
+            </strong>
+          </div>
+          <AnimatedActionCard
+            animState={p1Anim.animState}
+            animKey={currentAnimKey}
+            accentColor={p1Anim.accentColor}
+            glowColor={p1Anim.glowColor}
+            activeBadge={p1Anim.activeBadge}
+            dimmed={p1Anim.dimmed}
+          >
+            <FightCardView
+              card={ALL_FIGHT_CARDS[activeClash.p1CardId]}
+              flipped={activeClash.p1CardFlipped}
+              badgeText={`Turn #${activeClash.turnNumber}`}
+              onZoom={() =>
+                setInspectTarget({
+                  kind: 'card',
+                  card: ALL_FIGHT_CARDS[activeClash.p1CardId],
+                  flipped: activeClash.p1CardFlipped,
+                })
+              }
+            />
+          </AnimatedActionCard>
+        </div>
+
+        <div className="tt-clash-center">
+          <BattleProjectileLane
+            activeStep={currentAnimStep}
+            stepKey={currentAnimKey}
+          />
+
+          <BattleStepBanner player={clashPlayer} />
+
+          <div className="tt-step-checklist">
+            {clashSteps.map((st, i) => {
+              const isCurrentStep =
+                clashPlayer.isPlaying && i === clashPlayer.activeIndex;
+              const isRevealed =
+                clashPlayer.isFinished || i <= clashPlayer.activeIndex;
+              const theme = BATTLE_ACTION_THEME[st.kind];
+              return (
+                <div
+                  key={st.id}
+                  className="tt-step-row"
+                  style={{
+                    background: isCurrentStep ? `${theme.bg}` : 'transparent',
+                    borderColor: isCurrentStep ? theme.border : 'transparent',
+                    color: isCurrentStep
+                      ? '#fff'
+                      : isRevealed
+                      ? 'var(--tt-text)'
+                      : 'var(--tt-text-muted)',
+                    opacity: isRevealed ? 1 : 0.34,
+                    fontWeight: isCurrentStep ? 700 : 500,
+                  }}
+                >
+                  <span
+                    style={{
+                      color: theme.accent,
+                      marginTop: 1,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {renderActionIcon(st.kind, 12)}
+                  </span>
+                  <span>
+                    {isRevealed ? st.label : 'Upcoming effect...'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="tt-clash-corner">
+          <div className="tt-clash-corner-label">
+            <span>{state.players[1].name}</span>
+            <span>•</span>
+            <strong
+              style={{
+                color: FIGHTERS[activeClash.p2FighterId].color,
+              }}
+            >
+              {FIGHTERS[activeClash.p2FighterId].name}
+            </strong>
+          </div>
+          <AnimatedActionCard
+            animState={p2Anim.animState}
+            animKey={currentAnimKey}
+            accentColor={p2Anim.accentColor}
+            glowColor={p2Anim.glowColor}
+            activeBadge={p2Anim.activeBadge}
+            dimmed={p2Anim.dimmed}
+          >
+            <FightCardView
+              card={ALL_FIGHT_CARDS[activeClash.p2CardId]}
+              flipped={activeClash.p2CardFlipped}
+              badgeText={`Turn #${activeClash.turnNumber}`}
+              onZoom={() =>
+                setInspectTarget({
+                  kind: 'card',
+                  card: ALL_FIGHT_CARDS[activeClash.p2CardId],
+                  flipped: activeClash.p2CardFlipped,
+                })
+              }
+            />
+          </AnimatedActionCard>
+        </div>
+      </div>
+    );
+  };
+
   // Build! step contextual helpers for prompt ribbon
   const activeBuilder =
     activeBuildPlayerIndex !== null
@@ -2275,6 +2563,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   className="btn btn-primary"
                   disabled={needsSeatClaim || setupAnim.isAnimating}
                   onClick={() => {
+                    setPopupDismissedRound(null);
+                    setClashPeek(false);
                     if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
                     mutateShared((s) => resolveNextClash(s));
                   }}
@@ -2282,29 +2572,36 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   <Swords size={15} /> Reveal Turn #{state.fightTurnIndex + 1}
                   <span className="tt-kbd-hint">Space</span>
                 </button>
-                <button
-                  type="button"
-                  className={`btn ${autoFighting ? 'btn-danger' : 'btn-accent'}`}
-                  disabled={needsSeatClaim || setupAnim.isAnimating}
-                  onClick={() => setAutoFighting((v) => !v)}
-                >
-                  <FastForward size={14} />{' '}
-                  {autoFighting ? 'Stop Auto' : 'Auto-Fight'}
-                </button>
+                {renderAutoFightControl()}
+                {cutscenesEnabled && activeClash && popupDismissedRound === state.round && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      setPopupDismissedRound(null);
+                      setClashPeek(false);
+                    }}
+                  >
+                    <Eye size={14} /> Pop Out Fight
+                  </button>
+                )}
               </>
             ) : state.phase === 'fight' && fightFinished ? (
-              <button
-                type="button"
-                className="btn btn-success"
-                disabled={needsSeatClaim || clashPlayer.isPlaying}
-                onClick={() => mutateShared((s) => enterBuildPhase(s))}
-              >
-                <Sparkles size={15} />{' '}
-                {clashPlayer.isPlaying
-                  ? 'Resolving Final Clash...'
-                  : 'Enter BUILD! Step'}
-                {!clashPlayer.isPlaying && <span className="tt-kbd-hint">Space</span>}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  disabled={needsSeatClaim || clashPlayer.isPlaying}
+                  onClick={() => mutateShared((s) => enterBuildPhase(s))}
+                >
+                  <Sparkles size={15} />{' '}
+                  {clashPlayer.isPlaying
+                    ? 'Resolving Final Clash...'
+                    : 'Enter BUILD! Step'}
+                  {!clashPlayer.isPlaying && <span className="tt-kbd-hint">Space</span>}
+                </button>
+                {renderAutoFightControl()}
+              </>
             ) : null}
           </div>
         </div>
@@ -2330,6 +2627,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               </div>
             </div>
           </div>
+          <div className="tt-prompt-actions">{renderAutoFightControl()}</div>
         </div>
       );
     }
@@ -2388,6 +2686,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           </div>
         </div>
         <div className="tt-prompt-actions">
+          {renderAutoFightControl()}
           <button
             type="button"
             className="btn btn-success"
@@ -2620,160 +2919,25 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           })}
         </section>
 
-        {/* Center Ring Stage: FIGHT! */}
+        {/* Center Ring Stage: FIGHT! (quiescent placeholder when popped out so zero duplicate animation runs behind the popup!) */}
         {(state.phase === 'fight' ||
           (state.phase === 'game_over' && clashPlayer.isPlaying)) && (
           <section className="tt-ring-stage" aria-label="Clash Arena">
-            {activeClash ? (
-              (() => {
-                const p1Anim = getCardAnimation(0);
-                const p2Anim = getCardAnimation(1);
-                return (
-                  <div className="tt-clash-arena">
-                    <div className="tt-clash-corner">
-                      <div className="tt-clash-corner-label">
-                        <span>{state.players[0].name}</span>
-                        <span>•</span>
-                        <strong
-                          style={{
-                            color: FIGHTERS[activeClash.p1FighterId].color,
-                          }}
-                        >
-                          {FIGHTERS[activeClash.p1FighterId].name}
-                        </strong>
-                      </div>
-                      <AnimatedActionCard
-                        animState={p1Anim.animState}
-                        animKey={currentAnimKey}
-                        accentColor={p1Anim.accentColor}
-                        glowColor={p1Anim.glowColor}
-                        activeBadge={p1Anim.activeBadge}
-                        dimmed={p1Anim.dimmed}
-                      >
-                        <FightCardView
-                          card={ALL_FIGHT_CARDS[activeClash.p1CardId]}
-                          flipped={activeClash.p1CardFlipped}
-                          badgeText={`Turn #${activeClash.turnNumber}`}
-                          onZoom={() =>
-                            setInspectTarget({
-                              kind: 'card',
-                              card: ALL_FIGHT_CARDS[activeClash.p1CardId],
-                              flipped: activeClash.p1CardFlipped,
-                            })
-                          }
-                        />
-                      </AnimatedActionCard>
-                    </div>
-
-                    <div className="tt-clash-center">
-                      <BattleProjectileLane
-                        activeStep={currentAnimStep}
-                        stepKey={currentAnimKey}
-                      />
-
-                      <BattleStepBanner player={clashPlayer} />
-
-                      <div className="tt-step-checklist">
-                        {clashSteps.map((st, i) => {
-                          const isCurrentStep =
-                            clashPlayer.isPlaying &&
-                            i === clashPlayer.activeIndex;
-                          const isRevealed =
-                            clashPlayer.isFinished ||
-                            i <= clashPlayer.activeIndex;
-                          const theme = BATTLE_ACTION_THEME[st.kind];
-                          return (
-                            <div
-                              key={st.id}
-                              className="tt-step-row"
-                              style={{
-                                background: isCurrentStep
-                                  ? `${theme.bg}`
-                                  : 'transparent',
-                                borderColor: isCurrentStep
-                                  ? theme.border
-                                  : 'transparent',
-                                color: isCurrentStep
-                                  ? '#fff'
-                                  : isRevealed
-                                  ? 'var(--tt-text)'
-                                  : 'var(--tt-text-muted)',
-                                opacity: isRevealed ? 1 : 0.34,
-                                fontWeight: isCurrentStep ? 700 : 500,
-                              }}
-                            >
-                              <span
-                                style={{
-                                  color: theme.accent,
-                                  marginTop: 1,
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {renderActionIcon(st.kind, 12)}
-                              </span>
-                              <span>
-                                {isRevealed ? st.label : 'Upcoming effect...'}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="tt-clash-corner">
-                      <div className="tt-clash-corner-label">
-                        <span>{state.players[1].name}</span>
-                        <span>•</span>
-                        <strong
-                          style={{
-                            color: FIGHTERS[activeClash.p2FighterId].color,
-                          }}
-                        >
-                          {FIGHTERS[activeClash.p2FighterId].name}
-                        </strong>
-                      </div>
-                      <AnimatedActionCard
-                        animState={p2Anim.animState}
-                        animKey={currentAnimKey}
-                        accentColor={p2Anim.accentColor}
-                        glowColor={p2Anim.glowColor}
-                        activeBadge={p2Anim.activeBadge}
-                        dimmed={p2Anim.dimmed}
-                      >
-                        <FightCardView
-                          card={ALL_FIGHT_CARDS[activeClash.p2CardId]}
-                          flipped={activeClash.p2CardFlipped}
-                          badgeText={`Turn #${activeClash.turnNumber}`}
-                          onZoom={() =>
-                            setInspectTarget({
-                              kind: 'card',
-                              card: ALL_FIGHT_CARDS[activeClash.p2CardId],
-                              flipped: activeClash.p2CardFlipped,
-                            })
-                          }
-                        />
-                      </AnimatedActionCard>
-                    </div>
-                  </div>
-                );
-              })()
-            ) : (
-              <div className={`tt-clash-empty ${setupAnim.waveClass('stage', 'drop')}`}>
+            {showFightPopup && !clashPeek ? (
+              <div className="tt-ring-popped-out">
                 <div className="tt-clash-empty-emblem">
-                  <Swords size={26} />
+                  <Swords size={24} />
                 </div>
-                <div
-                  className="font-display"
-                  style={{ fontSize: 18, fontWeight: 800, color: '#fff' }}
-                >
-                  Round {state.round} Arena Ready
+                <div className="font-display" style={{ fontSize: 17, fontWeight: 800, color: '#fff' }}>
+                  Round {state.round} Fight Arena Active in Spotlight
                 </div>
-                <div style={{ fontSize: 13, maxWidth: 460 }}>
-                  {state.round === 1 && state.fightTurnIndex === 0
-                    ? 'Optionally swap your 2 Starting Cards in your Fight Deck below, then press Reveal Turn #1 (or Space)!'
-                    : `Press Reveal Turn #1 (or Space) or start Auto-Fight to clash through Round ${state.round}!`}
+                <div style={{ fontSize: 12.5, color: 'var(--tt-text-soft)' }}>
+                  Turn {Math.min(state.fightTurnIndex, totalTurnsThisRound)} of {totalTurnsThisRound}
+                  {autoFightAgreed ? ' · Auto-Fight Engaged' : ''}
                 </div>
               </div>
+            ) : (
+              renderAnimatedClashArena()
             )}
           </section>
         )}
@@ -3109,82 +3273,203 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         </div>
       )}
 
-      {/* FIGHTER CLASH CUTSCENE POP-UP */}
-      {showFighterClashModal && activeClash && clashSequenceKey && (() => {
-        const p1Card = ALL_FIGHT_CARDS[activeClash.p1CardId];
-        const p2Card = ALL_FIGHT_CARDS[activeClash.p2CardId];
-        const p1Def = FIGHTERS[activeClash.p1FighterId];
-        const p2Def = FIGHTERS[activeClash.p2FighterId];
-        const p1Idx = state.players[0].fighters.findIndex((f) => f.fighterId === activeClash.p1FighterId);
-        const p2Idx = state.players[1].fighters.findIndex((f) => f.fighterId === activeClash.p2FighterId);
-        const p1Rt = state.players[0].fighters[p1Idx >= 0 ? p1Idx : 0];
-        const p2Rt = state.players[1].fighters[p2Idx >= 0 ? p2Idx : 0];
-        const p1PreHp = activeClash.preHp?.[0]?.[p1Idx >= 0 ? p1Idx : 0] ?? p1Rt.hp;
-        const p2PreHp = activeClash.preHp?.[1]?.[p2Idx >= 0 ? p2Idx : 0] ?? p2Rt.hp;
-        return (
-          <CombatCutsceneModal
-            kicker={`ROUND ${activeClash.round} · TURN ${activeClash.turnNumber} FIGHTER CLASH`}
-            title={`${p1Def.name} vs ${p2Def.name}`}
-            subtitle={`${p1Card?.name ?? activeClash.p1CardId} clashes with ${p2Card?.name ?? activeClash.p2CardId}`}
-            accentColor="#f97316"
-            peekBoard={clashPeek}
-            onTogglePeek={() => setClashPeek((v) => !v)}
-            onDisableCutscenes={() => setCutscenesEnabled(false)}
-            onClose={() => {
-              setDismissedClashKey(clashSequenceKey);
-              setClashPeek(false);
-              if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
-            }}
-            leftSide={{
-              roleLabel: `${state.players[0].name.toUpperCase()} · ${p1Def.name}`,
-              name: p1Card?.name ?? activeClash.p1CardId,
-              sublabel: p1Card?.description,
-              accentColor: p1Def.color,
-              imageUrl: p1Card?.imageUrl ?? p1Def.portraitUrl,
-              imageFit: 'contain',
-              badgeText: `PWR ${p1Rt.power}`,
-              hpBar: { before: p1PreHp, after: p1Rt.hp, max: p1Rt.maxHp, label: `${p1Def.name} HP` },
-              stamp: p1Rt.hp <= 0 ? { text: 'KO!', tone: 'destroyed' } : undefined,
-            }}
-            rightSide={{
-              roleLabel: `${state.players[1].name.toUpperCase()} · ${p2Def.name}`,
-              name: p2Card?.name ?? activeClash.p2CardId,
-              sublabel: p2Card?.description,
-              accentColor: p2Def.color,
-              imageUrl: p2Card?.imageUrl ?? p2Def.portraitUrl,
-              imageFit: 'contain',
-              badgeText: `PWR ${p2Rt.power}`,
-              hpBar: { before: p2PreHp, after: p2Rt.hp, max: p2Rt.maxHp, label: `${p2Def.name} HP` },
-              stamp: p2Rt.hp <= 0 ? { text: 'KO!', tone: 'destroyed' } : undefined,
-            }}
-            centerBadge={{
-              primary: 'CLASH',
-              secondary: `${activeClash.notes.length} effect${activeClash.notes.length === 1 ? '' : 's'}`,
-              tone: 'danger',
-            }}
-          >
-            {activeClash.notes.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {activeClash.notes.slice(0, 5).map((note, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: 8,
-                      background: 'rgba(255,255,255,0.05)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      fontSize: 12.5,
-                      color: '#e2e8f0',
+      {/* POPPED-OUT ANIMATED FIGHT ARENA POPUP (portaled to document.body; full step-by-step animation + Reveal Turn + Multiplayer Auto-Fight inside!) */}
+      {showFightPopup &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          clashPeek ? (
+            <div
+              className="bgh-cs-peek-bar"
+              role="status"
+              aria-live="polite"
+              style={{ ['--cs-accent' as string]: '#f97316' }}
+            >
+              <span className="bgh-cs-peek-label">
+                <Swords size={14} color="#f97316" />
+                <strong>
+                  Round {state.round} · Turn{' '}
+                  {Math.min(state.fightTurnIndex, totalTurnsThisRound)}/{totalTurnsThisRound}
+                </strong>
+              </span>
+              <button
+                type="button"
+                className="bgh-cs-btn is-primary"
+                onClick={() => setClashPeek(false)}
+              >
+                <Eye size={13} /> Return to Fight <kbd className="bgh-cs-kbd">P</kbd>
+              </button>
+              <button
+                type="button"
+                className="bgh-cs-btn"
+                onClick={() => {
+                  setPopupDismissedRound(state.round);
+                  setClashPeek(false);
+                }}
+              >
+                Minimize <kbd className="bgh-cs-kbd">Esc</kbd>
+              </button>
+            </div>
+          ) : (
+            <div
+              className="bgh-cs-backdrop tt-fight-popup-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Round ${state.round} Fight Arena`}
+              style={{ ['--cs-accent' as string]: '#f97316' }}
+            >
+              <div className="bgh-cs-modal tt-fight-popup">
+                {/* Popup Header */}
+                <div className="bgh-cs-head">
+                  <div>
+                    <div className="bgh-cs-kicker">
+                      <Swords size={12} /> TAG TEAM · ROUND {state.round} · TURN{' '}
+                      {Math.min(state.fightTurnIndex, totalTurnsThisRound)} OF{' '}
+                      {totalTurnsThisRound}
+                      {autoFightAgreed && (
+                        <span className="tt-popup-auto-pill">AUTO-FIGHT ACTIVE</span>
+                      )}
+                    </div>
+                    <h2 className="bgh-cs-title">
+                      {activeClash
+                        ? `${FIGHTERS[activeClash.p1FighterId].name} vs ${
+                            FIGHTERS[activeClash.p2FighterId].name
+                          }`
+                        : `Round ${state.round} Fight Arena`}
+                    </h2>
+                  </div>
+                  <div className="bgh-cs-head-actions">
+                    <button
+                      type="button"
+                      className="bgh-cs-btn is-accent"
+                      onClick={() => setClashPeek(true)}
+                      title="Peek at the full arena & Fight Decks behind the popup (P)"
+                    >
+                      <Eye size={13} /> Peek Board <kbd className="bgh-cs-kbd">P</kbd>
+                    </button>
+                    <button
+                      type="button"
+                      className="bgh-cs-close"
+                      onClick={() => {
+                        setPopupDismissedRound(state.round);
+                        setClashPeek(false);
+                      }}
+                      aria-label="Minimize fight popup"
+                      title="Minimize fight popup to inline ring (Esc)"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Animated Fighter HP & Power Strip (updates step-by-step with visualStats!) */}
+                <div className="tt-popup-vitality-strip">
+                  {([0, 1] as const).map((side) => {
+                    const p = state.players[side];
+                    return (
+                      <div key={p.id} className="tt-popup-team-vitals">
+                        <span className="tt-popup-team-label">{p.name}</span>
+                        <div className="tt-popup-fighters-mini">
+                          {p.fighters.map((f, fi) => {
+                            const def = FIGHTERS[f.fighterId];
+                            const liveHp = visualStats ? visualStats.hp[side][fi] : f.hp;
+                            const livePow = visualStats
+                              ? visualStats.power[side][fi]
+                              : f.power;
+                            const pct = Math.max(
+                              0,
+                              Math.min(100, (liveHp / Math.max(1, f.maxHp)) * 100)
+                            );
+                            const isActive = p.activeFighterIndex === fi;
+                            return (
+                              <div
+                                key={f.fighterId}
+                                className={`tt-popup-fighter-pill${
+                                  isActive ? ' is-active' : ''
+                                }${liveHp <= 0 ? ' is-ko' : ''}`}
+                                style={{ ['--tt-fcol' as string]: def.color }}
+                              >
+                                <img
+                                  src={def.portraitUrl}
+                                  alt={def.name}
+                                  className="tt-popup-fighter-thumb"
+                                />
+                                <div className="tt-popup-fighter-info">
+                                  <div className="tt-popup-fighter-top">
+                                    <strong>{def.name}</strong>
+                                    <span>
+                                      {liveHp}/{f.maxHp} HP · ⚡{livePow}
+                                    </span>
+                                  </div>
+                                  <div className="tt-popup-hp-bar">
+                                    <div
+                                      className="tt-popup-hp-fill"
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Full Live Animated Fight Stage (AnimatedActionCard + BattleProjectileLane + BattleStepBanner!) */}
+                <div className="tt-popup-stage-host">{renderAnimatedClashArena()}</div>
+
+                {/* Interactive Fight Controls Right Inside the Popup */}
+                <div className="bgh-cs-foot tt-popup-foot">
+                  <button
+                    type="button"
+                    className="bgh-cs-link"
+                    onClick={() => {
+                      setCutscenesEnabled(false);
+                      setClashPeek(false);
                     }}
                   >
-                    • {note}
+                    Prefer inline board? Turn Combat Cutscenes Off
+                  </button>
+
+                  <div className="tt-popup-controls">
+                    {renderAutoFightControl()}
+                    {state.phase === 'fight' && !fightFinished ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={needsSeatClaim || setupAnim.isAnimating}
+                        onClick={() => {
+                          if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
+                          mutateShared((s) => resolveNextClash(s));
+                        }}
+                      >
+                        <Swords size={15} /> Reveal Turn #{state.fightTurnIndex + 1}
+                        <span className="tt-kbd-hint">Space</span>
+                      </button>
+                    ) : state.phase === 'fight' && fightFinished ? (
+                      <button
+                        type="button"
+                        className="btn btn-success"
+                        disabled={needsSeatClaim || clashPlayer.isPlaying}
+                        onClick={() => mutateShared((s) => enterBuildPhase(s))}
+                      >
+                        <Sparkles size={15} />{' '}
+                        {clashPlayer.isPlaying
+                          ? 'Resolving Final Clash...'
+                          : 'Enter BUILD! Step'}
+                        {!clashPlayer.isPlaying && (
+                          <span className="tt-kbd-hint">Space</span>
+                        )}
+                      </button>
+                    ) : null}
                   </div>
-                ))}
+                </div>
               </div>
-            )}
-          </CombatCutsceneModal>
-        );
-      })()}
+            </div>
+          ),
+          document.body
+        )}
 
       {showHotkeys && (
         <HotkeysGuideModal

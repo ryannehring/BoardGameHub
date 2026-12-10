@@ -7,6 +7,11 @@ export const BOARD_ART: Record<MapId, string> = {
   ireland: `${BASE}/boards/ireland.webp`,
 };
 
+export const BOARD_ISLAND_ART: Record<MapId, string> = {
+  scotland: `${BASE}/boards/scotland-island.webp`,
+  ireland: `${BASE}/boards/ireland-island.webp`,
+};
+
 export const AID_TIES_ART = `${BASE}/boards/aid-ties.webp`;
 export const AID_TOWERS_ART = `${BASE}/boards/aid-towers.webp`;
 

@@ -2,6 +2,7 @@ import type { ClanId } from './types';
 
 export const REBIRTH_DELUXE_ASSETS = {
   tabletopBg: '/assets/rebirth/bg-tabletop.webp',
+  celticSeaBg: '/assets/rebirth/bg-celtic-sea.webp',
   hubCover: '/assets/hub/cover-rebirth.webp',
   castles: {
     orange: '/assets/rebirth/pieces/castle-orange.webp',

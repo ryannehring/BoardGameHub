@@ -31,6 +31,7 @@ import {
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import {
   RebirthCutsceneModal,
+  RebirthGuideModal,
   RebirthHotkeysModal,
   RebirthSpaceInspector,
   detectRebirthSpotlight,
@@ -41,6 +42,7 @@ import {
   AID_TIES_ART,
   AID_TOWERS_ART,
   BOARD_ART,
+  BOARD_ISLAND_ART,
   CLAN_META,
   CLANS,
   IRELAND_MISSION_BACK,
@@ -144,6 +146,7 @@ export const RebirthApp: React.FC<{
   const [inspectedHexId, setInspectedHexId] = useState<string | null>(null);
   const [focusedHexId, setFocusedHexId] = useState<string | null>(null);
   const [showHotkeysModal, setShowHotkeysModal] = useState<boolean>(false);
+  const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [menuToast, setMenuToast] = useState<string | null>(null);
   const [handTucked, setHandTucked] = useState<boolean>(false);
   const [scoresCollapsed, setScoresCollapsed] = useState<boolean>(false);
@@ -518,15 +521,27 @@ export const RebirthApp: React.FC<{
 
       const key = e.key;
 
-      // Toggle Hotkeys Guide with '?'
+      // Toggle Hotkeys Guide with '?' and Scoring & Tips Guide with 'G'
       if (key === '?') {
         e.preventDefault();
+        setShowGuideModal(false);
         setShowHotkeysModal((v) => !v);
+        return;
+      }
+      if (key === 'g' || key === 'G') {
+        e.preventDefault();
+        setShowHotkeysModal(false);
+        setShowGuideModal((v) => !v);
         return;
       }
 
       // Layered Escape dismissal
       if (key === 'Escape') {
+        if (showGuideModal) {
+          e.preventDefault();
+          setShowGuideModal(false);
+          return;
+        }
         if (showHotkeysModal) {
           e.preventDefault();
           setShowHotkeysModal(false);
@@ -585,7 +600,7 @@ export const RebirthApp: React.FC<{
         return;
       }
 
-      if (showHotkeysModal || zoom) return;
+      if (showHotkeysModal || showGuideModal || zoom) return;
 
       // Camera Zoom shortcuts (+ / - / 0)
       if (key === '+' || key === '=') {
@@ -760,6 +775,7 @@ export const RebirthApp: React.FC<{
     game,
     setupAnim.isAnimating,
     showHotkeysModal,
+    showGuideModal,
     zoom,
     cutsceneEvent,
     cutscenePeekBoard,
@@ -1236,7 +1252,12 @@ export const RebirthApp: React.FC<{
   return (
     <div
       className={`rb ${isLiveTable ? 'is-live-table' : ''}`}
-      style={{ '--rb-tabletop-bg': `url(${REBIRTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
+      style={
+        {
+          '--rb-tabletop-bg': `url(${REBIRTH_DELUXE_ASSETS.tabletopBg})`,
+          '--rb-sea-bg': `url(${REBIRTH_DELUXE_ASSETS.celticSeaBg})`,
+        } as React.CSSProperties
+      }
     >
       <SetupStageToast setup={setupAnim} />
 
@@ -1244,9 +1265,6 @@ export const RebirthApp: React.FC<{
         <div className="rb-top-title">
           <div className="rb-kicker-row">
             <span className="rb-kicker">Rebirth · {map.name}</span>
-            <span className="rb-kbd-hint-pill" title="Press ? to view all keyboard hotkeys">
-              Arrows/Tab · Enter Place · ? Hotkeys
-            </span>
           </div>
           <h1>{promptLine(game)}</h1>
         </div>
@@ -1254,8 +1272,16 @@ export const RebirthApp: React.FC<{
         <div className="rb-top-right">
           <button
             type="button"
-            className="rb-btn rb-btn-sm"
-            onClick={() => setShowHotkeysModal(true)}
+            className={`rb-btn rb-btn-sm ${showGuideModal ? 'is-on' : ''}`}
+            onClick={() => setShowGuideModal((v) => !v)}
+            title="Toggle Scoring, Tips & Official Aids (G)"
+          >
+            <BookOpen size={14} /> <span className="rb-hide-sm">Tips &amp; Scoring</span>
+          </button>
+          <button
+            type="button"
+            className={`rb-btn rb-btn-sm ${showHotkeysModal ? 'is-on' : ''}`}
+            onClick={() => setShowHotkeysModal((v) => !v)}
             title="Keyboard Hotkeys (?)"
           >
             <Keyboard size={14} /> <span className="rb-hide-sm">Hotkeys</span>
@@ -1290,17 +1316,18 @@ export const RebirthApp: React.FC<{
                 onClick: handleToggleCutscenes,
               },
               {
+                id: 'guide',
+                label: 'Tips, Scoring & Aids',
+                icon: <BookOpen size={15} />,
+                badge: 'G',
+                onClick: () => setShowGuideModal(true),
+              },
+              {
                 id: 'hotkeys',
                 label: 'Keyboard Hotkeys',
                 icon: <Keyboard size={15} />,
                 badge: '?',
                 onClick: () => setShowHotkeysModal(true),
-              },
-              {
-                id: 'aids',
-                label: 'Player Aids & Boards',
-                icon: <BookOpen size={15} />,
-                onClick: () => openAidGallery(game.mapId),
               },
             ]}
             onNewGame={() => {
@@ -1380,15 +1407,15 @@ export const RebirthApp: React.FC<{
             >
               <div
                 ref={boardCanvasRef}
-                className={`rb-board-canvas ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
+                className={`rb-board-canvas is-organic-island ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
                 style={{
                   transform: `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
                 }}
               >
                 <img
-                  src={BOARD_ART[game.mapId]}
+                  src={BOARD_ISLAND_ART[game.mapId]}
                   alt={map.name}
-                  className="rb-board-img"
+                  className="rb-board-img is-island"
                   draggable={false}
                 />
 
@@ -1545,7 +1572,17 @@ export const RebirthApp: React.FC<{
                             />
                           </>
                         ) : isLegal && activePlayer && activeTileKind ? (
-                          <span className="rb-legal-ring">
+                          <span className="rb-legal-hex">
+                            <svg
+                              viewBox="0 0 100 112"
+                              className="rb-legal-hex-svg"
+                              aria-hidden="true"
+                            >
+                              <polygon
+                                points="50,4 95,30 95,82 50,108 5,82 5,30"
+                                className="rb-legal-hex-poly"
+                              />
+                            </svg>
                             <img
                               src={tileArt(activePlayer.clan, activeTileKind)}
                               alt=""
@@ -1672,14 +1709,13 @@ export const RebirthApp: React.FC<{
                 <button
                   type="button"
                   className="rb-cam-btn"
-                  onClick={() => setZoom({ title: `${map.name} Board`, image: BOARD_ART[game.mapId] })}
-                  title="Inspect clean board art"
-                  aria-label="Inspect clean board art"
+                  onClick={() => setShowGuideModal(true)}
+                  title="Tips, Scoring & Official Board (G)"
+                  aria-label="Tips, Scoring & Official Board"
                 >
-                  <Eye size={13} />
+                  <BookOpen size={13} />
                 </button>
               </div>
-              <div className="rb-camera-hint">Ctrl+Scroll zoom • Right-drag pan</div>
 
               <div className="rb-edge-rail-row">
                 <div className="rb-edge-tabs">
@@ -1925,65 +1961,179 @@ export const RebirthApp: React.FC<{
               </div>
             </div>
 
-            {/* ===== TOP-RIGHT FLOATING COMPACT CLAN SCOREBOARD DOCK ===== */}
+            {/* ===== TOP-RIGHT CASTLES OF BURGUNDY / ARNAK VISUAL VP RACE & METRICS TRACK ===== */}
             <aside className={`rb-score-dock ${scoresCollapsed ? 'is-collapsed' : ''}`}>
               <div className="rb-score-dock-head">
                 <span className="rb-kicker">
-                  <Crown size={12} /> Clans &amp; Scores
+                  <Crown size={12} /> VP Race &amp; Clans
                 </span>
                 <button
                   type="button"
                   className="rb-cam-btn"
                   onClick={() => setScoresCollapsed((v) => !v)}
-                  title={scoresCollapsed ? 'Expand Clan Scores' : 'Collapse Clan Scores'}
-                  aria-label={scoresCollapsed ? 'Expand Clan Scores' : 'Collapse Clan Scores'}
+                  title={scoresCollapsed ? 'Expand VP Track' : 'Collapse VP Track'}
+                  aria-label={scoresCollapsed ? 'Expand VP Track' : 'Collapse VP Track'}
                 >
                   {scoresCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
                 </button>
               </div>
-              {!scoresCollapsed && (
-                <div className="rb-clan-scores">
-                  {game.players.map((p, pIdx) => {
-                    const castles = Object.values(game.castleOwners).filter((o) => o === p.id).length;
-                    const milestone = p.score >= 300 ? 300 : p.score >= 200 ? 200 : p.score >= 100 ? 100 : null;
-                    return (
-                      <div
-                        key={p.id}
-                        className={`rb-srow ${p.id === activeSeat ? 'is-turn' : ''} ${setupAnim.waveClass('clans', 'drop')}`}
-                        style={{
-                          ...({ '--cc': CLAN_META[p.clan].color } as React.CSSProperties),
-                          ...setupAnim.itemStyle('clans', pIdx, 75),
-                        }}
-                      >
-                        <img src={tileArt(p.clan, 'back')} alt="" className="rb-srow-tok" />
-                        <div className="rb-srow-info">
-                          <strong>
-                            {p.name}
-                            {p.ai ? <span className="rb-tag">AI</span> : null}
-                          </strong>
-                          <small>
-                            🏰<b>{castles}</b> (+{castles * 5}) · <b>{p.supply.length + p.hand.length}</b> left
-                            {game.mapId === 'scotland'
-                              ? ` · ✦${p.privateMissions.length}`
-                              : ` · 🗼${p.visitedTowers.length}`}
-                          </small>
-                        </div>
-                        {milestone ? (
-                          <img
-                            src={airshipArt(p.clan, milestone)}
-                            alt={`${milestone}+`}
-                            className="rb-airship-badge"
-                          />
-                        ) : null}
-                        <div className="rb-srow-pts">
-                          <b>{p.score}</b>
-                          <span>VP</span>
-                        </div>
+              {!scoresCollapsed && (() => {
+                const maxScore = Math.max(0, ...game.players.map((p) => p.score));
+                const trackScale =
+                  maxScore < 45 ? 50 : maxScore < 95 ? 100 : maxScore < 145 ? 150 : Math.ceil((maxScore + 25) / 50) * 50;
+                const ticks = [0, Math.round(trackScale * 0.25), Math.round(trackScale * 0.5), Math.round(trackScale * 0.75), trackScale];
+                const startingSupply = game.players.length === 2 ? 33 : game.players.length === 3 ? 28 : 22;
+
+                return (
+                  <>
+                    {/* Visual VP Race Track (Castles of Burgundy / Lost Ruins of Arnak style) */}
+                    <div className="rb-vp-track" aria-label="Victory Point Race Track">
+                      <div className="rb-vp-track-rail">
+                        {ticks.map((tk) => (
+                          <span
+                            key={tk}
+                            className={`rb-vp-tick ${tk === 100 || tk === 200 ? 'is-milestone' : ''}`}
+                            style={{ left: `${(tk / trackScale) * 100}%` }}
+                          >
+                            <i>{tk}</i>
+                          </span>
+                        ))}
+                        {game.players.map((p, idx) => {
+                          const pct = Math.min(100, Math.max(0, (p.score / trackScale) * 100));
+                          return (
+                            <div
+                              key={p.id}
+                              className={`rb-vp-runner ${p.id === activeSeat ? 'is-active' : ''}`}
+                              style={{
+                                left: `${pct}%`,
+                                zIndex: p.id === activeSeat ? 8 : 4 + idx,
+                                borderColor: CLAN_META[p.clan].color,
+                              }}
+                              title={`${p.name}: ${p.score} VP`}
+                            >
+                              <img src={tileArt(p.clan, 'back')} alt={p.name} />
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                    </div>
+
+                    {/* Visual Clan Metric Cards (Sculpted Castle/Cathedral icons + Tile Supply Meter + Projected VP) */}
+                    <div className="rb-clan-scores">
+                      {game.players.map((p, pIdx) => {
+                        const castles = Object.values(game.castleOwners).filter((o) => o === p.id).length;
+                        const milestone = p.score >= 300 ? 300 : p.score >= 200 ? 200 : p.score >= 100 ? 100 : null;
+                        const tilesLeft = p.supply.length + p.hand.length;
+                        const supplyPct = Math.min(100, Math.max(0, (tilesLeft / startingSupply) * 100));
+                        const metPrivateVp =
+                          p.id === viewerPlayer.id
+                            ? p.privateMissions.reduce((acc, mid) => {
+                                const ok =
+                                  game.mapId === 'scotland'
+                                    ? evaluateScotlandMission(game, p.id, mid)
+                                    : evaluateIrelandMission(game, p.id, mid);
+                                if (!ok) return acc;
+                                return (
+                                  acc +
+                                  (game.mapId === 'scotland'
+                                    ? scotlandMissionById(mid).points
+                                    : irelandMissionById(mid).firstPoints)
+                                );
+                              }, 0)
+                            : 0;
+                        const projectedVp = p.score + castles * 5 + metPrivateVp;
+
+                        return (
+                          <div
+                            key={p.id}
+                            className={`rb-srow rb-metric-card ${p.id === activeSeat ? 'is-turn' : ''} ${setupAnim.waveClass('clans', 'drop')}`}
+                            style={{
+                              ...({ '--cc': CLAN_META[p.clan].color } as React.CSSProperties),
+                              ...setupAnim.itemStyle('clans', pIdx, 75),
+                            }}
+                          >
+                            <div className="rb-metric-top">
+                              <img src={tileArt(p.clan, 'back')} alt="" className="rb-srow-tok" />
+                              <div className="rb-srow-info">
+                                <strong>
+                                  {p.name}
+                                  {p.ai ? <span className="rb-tag">AI</span> : null}
+                                </strong>
+                                <div className="rb-metric-pieces">
+                                  <span
+                                    className="rb-piece-stat"
+                                    title={`${castles} Castle${castles === 1 ? '' : 's'} controlled (+${castles * 5} VP at end)`}
+                                  >
+                                    <img
+                                      src={REBIRTH_DELUXE_ASSETS.castles[p.clan]}
+                                      alt="Castles"
+                                      className="rb-mini-stat-icon"
+                                    />
+                                    <b>{castles}</b>
+                                    {castles > 0 ? <em className="rb-bonus-tag">+{castles * 5}</em> : null}
+                                  </span>
+                                  <span
+                                    className="rb-piece-stat"
+                                    title={
+                                      game.mapId === 'scotland'
+                                        ? `${p.privateMissions.length} Cathedral Mission(s)`
+                                        : `${p.visitedTowers.length} Round Tower(s) visited`
+                                    }
+                                  >
+                                    <img
+                                      src={
+                                        game.mapId === 'scotland'
+                                          ? REBIRTH_DELUXE_ASSETS.cathedrals[p.clan]
+                                          : towerBonusArt('pts3')
+                                      }
+                                      alt={game.mapId === 'scotland' ? 'Cathedrals' : 'Towers'}
+                                      className="rb-mini-stat-icon"
+                                    />
+                                    <b>
+                                      {game.mapId === 'scotland'
+                                        ? p.privateMissions.length
+                                        : p.visitedTowers.length}
+                                    </b>
+                                  </span>
+                                  {milestone ? (
+                                    <img
+                                      src={airshipArt(p.clan, milestone)}
+                                      alt={`${milestone}+`}
+                                      className="rb-airship-badge"
+                                    />
+                                  ) : null}
+                                </div>
+                              </div>
+                              <div className="rb-srow-pts">
+                                <b>{p.score}</b>
+                                <span>
+                                  {projectedVp > p.score ? `~${projectedVp}` : 'VP'}
+                                </span>
+                              </div>
+                            </div>
+                            {/* Visual Tile Supply Meter (Game Clock) */}
+                            <div
+                              className="rb-supply-meter"
+                              title={`${tilesLeft} wooden tiles left in supply`}
+                            >
+                              <div className="rb-supply-bar">
+                                <span
+                                  className="rb-supply-fill"
+                                  style={{
+                                    width: `${supplyPct}%`,
+                                    background: CLAN_META[p.clan].color,
+                                  }}
+                                />
+                              </div>
+                              <small>{tilesLeft}</small>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                );
+              })()}
             </aside>
 
             {/* ===== BOTTOM-CENTER FLOATING ACTIVE TILE HAND TRAY (BATTLE-OF-HOTH / WOTR STYLE) ===== */}
@@ -2139,6 +2289,13 @@ export const RebirthApp: React.FC<{
             setCutsceneEvent(null);
             setCutscenePeekBoard(false);
           }}
+        />
+      )}
+
+      {showGuideModal && (
+        <RebirthGuideModal
+          mapId={game.mapId}
+          onClose={() => setShowGuideModal(false)}
         />
       )}
 

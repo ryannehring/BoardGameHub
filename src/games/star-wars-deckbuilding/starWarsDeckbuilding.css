@@ -4417,3 +4417,300 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   color: #cbd5e1;
   line-height: 1.3;
 }
+
+
+/* ============================================================================
+   2-CARD ATTACK & DAMAGE CUTSCENE POP-UP + PEEK BOARD + HOTKEYS
+   ============================================================================ */
+.sw-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fde68a;
+  margin-left: 4px;
+}
+
+.sw-kbd.is-lg {
+  min-width: 72px;
+  padding: 2px 8px;
+  margin-left: 0;
+  font-size: 11.5px;
+}
+
+.sw-cutscene-backdrop {
+  backdrop-filter: blur(4px);
+}
+
+.sw-cutscene-modal {
+  max-width: min(760px, 95vw) !important;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border: 2px solid rgba(250, 204, 21, 0.65) !important;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(239, 68, 68, 0.22) 0%, transparent 48%),
+    radial-gradient(ellipse at 80% 0%, rgba(59, 130, 246, 0.22) 0%, transparent 48%),
+    linear-gradient(180deg, rgba(13, 18, 32, 0.98) 0%, rgba(7, 10, 18, 0.99) 100%) !important;
+}
+
+.sw-cutscene-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.sw-cutscene-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  color: #fde047;
+}
+
+.sw-cutscene-title {
+  margin: 3px 0 2px;
+  font-size: 20px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.sw-cutscene-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.sw-cutscene-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sw-cutscene-clash {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: rgba(6, 10, 20, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+@media (max-width: 680px) {
+  .sw-cutscene-clash {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sw-clash-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.sw-clash-role {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+}
+
+.sw-clash-card-stack {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sw-clash-card-img {
+  width: 148px;
+  height: auto;
+  border-radius: 10px;
+  border: 2px solid rgba(250, 204, 21, 0.55);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.78);
+  transition: transform 0.25s ease;
+}
+
+.sw-clash-card-img.is-wingman {
+  width: 108px;
+  margin-left: -48px;
+  opacity: 0.85;
+  transform: rotate(5deg);
+}
+
+.sw-clash-base-img {
+  width: 210px;
+  height: auto;
+  border-radius: 10px;
+  border: 2px solid rgba(248, 113, 113, 0.65);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.8);
+}
+
+.sw-clash-target-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sw-clash-side.is-destroyed .sw-clash-card-img,
+.sw-clash-side.is-destroyed .sw-clash-base-img {
+  filter: saturate(0.45) brightness(0.75);
+  border-color: #f43f5e;
+}
+
+.sw-clash-destroyed-stamp {
+  position: absolute;
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: rgba(190, 18, 60, 0.92);
+  border: 2px solid #fecdd3;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  transform: rotate(-10deg);
+  box-shadow: 0 8px 22px rgba(225, 29, 72, 0.7);
+}
+
+.sw-clash-fallback-card {
+  width: 140px;
+  height: 196px;
+  border-radius: 10px;
+  border: 2px dashed rgba(250, 204, 21, 0.55);
+  background: rgba(30, 41, 59, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.sw-clash-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-clash-bolt-badge {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(220, 38, 38, 0.72) 0%, rgba(69, 10, 10, 0.96) 76%);
+  border: 2.5px solid #facc15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  box-shadow: 0 0 24px rgba(244, 63, 94, 0.58);
+}
+
+.sw-clash-bolt-badge strong {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.sw-clash-bolt-badge span {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+}
+
+.sw-clash-shield-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(30, 64, 175, 0.48);
+  border: 1px solid #60a5fa;
+  color: #dbeafe;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.sw-clash-name {
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+.sw-clash-hp-bar {
+  width: min(190px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sw-clash-hp-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  overflow: hidden;
+}
+
+.sw-clash-hp-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #f97316, #22c55e);
+  transition: width 0.45s ease;
+}
+
+.sw-clash-hp-label {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.sw-cutscene-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sw-cutscene-peek-bar {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 215;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(10, 15, 28, 0.96);
+  border: 2px solid #facc15;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.82);
+  backdrop-filter: blur(8px);
+}
+
+.sw-cutscene-peek-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #fef3c7;
+}

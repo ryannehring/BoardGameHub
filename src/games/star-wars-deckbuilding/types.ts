@@ -337,6 +337,16 @@ export interface GameActionEvent {
   detail: string;
   cardDefId?: string;
   baseDefId?: string;
+  /** Enriched 2-card clash metadata for Combat Cutscene Pop-up */
+  attackerCardDefIds?: string[];
+  targetCardDefId?: string;
+  targetBaseDefId?: string;
+  damageDealt?: number;
+  shieldBlocked?: number;
+  targetHpBefore?: number;
+  targetHpAfter?: number;
+  targetMaxHp?: number;
+  targetDestroyed?: boolean;
 }
 
 export interface BattleLogEntry {

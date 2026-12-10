@@ -7,7 +7,9 @@ import {
   Coins,
   Crosshair,
   Eye,
+  Film,
   Flame,
+  Keyboard,
   Layers,
   Play,
   RotateCcw,
@@ -34,6 +36,8 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { SwdbCombatCutsceneModal, SwdbHotkeysModal } from './SwdbCombatCutsceneModal';
 import { takeAiStep } from './ai';
 import {
   BaseCardView,
@@ -241,7 +245,25 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const combatTimerRef = useRef<number | null>(null);
   const [handTucked, setHandTucked] = useState(false);
   const [spotlightQueue, setSpotlightQueue] = useState<GameActionEvent[]>([]);
+  const [clashQueue, setClashQueue] = useState<GameActionEvent[]>([]);
+  const [clashPeekBoard, setClashPeekBoard] = useState(false);
+  const [showHotkeysModal, setShowHotkeysModal] = useState(false);
+  const [menuToast, setMenuToast] = useState<string | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('star-wars-deckbuilding');
   const lastSeenEventIdRef = useRef<number>(0);
+
+  const handleToggleCutscenes = useCallback(() => {
+    const nextVal = !cutscenesEnabled;
+    toggleCutscenes();
+    if (!nextVal) {
+      setClashQueue([]);
+      setClashPeekBoard(false);
+      setSpotlightQueue([]);
+    }
+    setMenuToast(nextVal ? 'Cutscenes ON' : 'Cutscenes OFF');
+    window.setTimeout(() => setMenuToast(null), 1600);
+  }, [cutscenesEnabled, toggleCutscenes]);
 
   const openInspector = useCallback((target: NonNullable<HelpInspectTarget>) => {
     setHelpTarget(target);
@@ -355,11 +377,13 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     settleDurationMs: 620,
   });
 
-  // Queue newly emitted engine action events into the Card Action Spotlight overlay (StrictMode-safe via monotonic id ref)
+  // Queue newly emitted engine action events into 2-Card Combat Cutscene Pop-up or Card Action Spotlight (when Cutscenes ON)
   useEffect(() => {
     if (!gameState) {
       lastSeenEventIdRef.current = 0;
       setSpotlightQueue([]);
+      setClashQueue([]);
+      setClashPeekBoard(false);
       return;
     }
     const events = gameState.recentEvents ?? [];
@@ -367,10 +391,27 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     const fresh = events.filter((ev) => ev.id > lastSeenEventIdRef.current);
     if (fresh.length === 0) return;
     lastSeenEventIdRef.current = fresh[fresh.length - 1].id;
-    setSpotlightQueue((prev) => [...prev, ...fresh].slice(-5));
-  }, [gameState]);
+    if (!cutscenesEnabled) return;
 
-  const activeSpotlight = spotlightQueue[0] ?? null;
+    const clashes: GameActionEvent[] = [];
+    const spotlights: GameActionEvent[] = [];
+    for (const ev of fresh) {
+      if (ev.kind === 'attack' && (ev.targetCardDefId || ev.targetBaseDefId)) {
+        clashes.push(ev);
+      } else {
+        spotlights.push(ev);
+      }
+    }
+    if (clashes.length > 0) {
+      setClashQueue((prev) => [...prev, ...clashes].slice(-4));
+    }
+    if (spotlights.length > 0) {
+      setSpotlightQueue((prev) => [...prev, ...spotlights].slice(-5));
+    }
+  }, [gameState, cutscenesEnabled]);
+
+  const activeClash = clashQueue[0] ?? null;
+  const activeSpotlight = activeClash ? null : spotlightQueue[0] ?? null;
   useEffect(() => {
     if (!activeSpotlight) return;
     const duration =
@@ -392,7 +433,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (!gameState || gameState.winner || isLan || setupAnim.isAnimating) return;
+    if (!gameState || gameState.winner || isLan || setupAnim.isAnimating || activeClash) return;
     const activePlayer = getPlayer(gameState, gameState.activeFaction);
     const promptOwnerIsAI = gameState.prompt
       ? getPlayer(gameState, gameState.prompt.faction).isAI
@@ -416,7 +457,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     return () => {
       if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
     };
-  }, [gameState, isLan, setupAnim.isAnimating]);
+  }, [gameState, isLan, setupAnim.isAnimating, activeClash]);
 
   // Determine viewing perspective (which faction sits at the bottom of the screen)
   const viewerFaction: Faction = useMemo(() => {
@@ -451,15 +492,36 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     return myPlayer.hand.some((c) => isSimpleAutoPlayCard(getCardDef(c.defId)));
   }, [gameState, isMyTurn, viewerFaction]);
 
-  // Global keyboard shortcuts: Escape/Space skips setup animation; Escape closes modals/drawers; P triggers Play All
+  // Global keyboard shortcuts: 1-9 Play Card, A Play All, E End Turn, P Peek Board, H Hand Tuck, L Log, C Cutscenes, ? Guide, Esc cancel
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingInInput(e)) return;
       if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
         e.preventDefault();
         setupAnim.skip();
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShowHotkeysModal((v) => !v);
+        return;
+      }
+
       if (e.key === 'Escape') {
+        if (showHotkeysModal) {
+          setShowHotkeysModal(false);
+          return;
+        }
+        if (activeClash) {
+          if (clashPeekBoard) {
+            setClashPeekBoard(false);
+          } else {
+            setClashQueue((prev) => prev.slice(1));
+          }
+          return;
+        }
         if (helpOpen) {
           setHelpOpen(false);
           return;
@@ -478,50 +540,88 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         return;
       }
 
-      if (
-        (e.key === 'p' || e.key === 'P') &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        const target = e.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable)
-        ) {
+      if (activeClash) {
+        if (e.key === 'p' || e.key === 'P') {
+          e.preventDefault();
+          setClashPeekBoard((v) => !v);
           return;
         }
-        if (
-          helpOpen ||
-          pileView ||
-          showChronicleDrawer ||
-          privacyHandoffFor !== null ||
-          !gameState ||
-          gameState.winner ||
-          gameState.prompt
-        ) {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setClashPeekBoard(false);
+          setClashQueue((prev) => prev.slice(1));
           return;
         }
+        return;
+      }
+
+      if (!gameState || gameState.winner || showHotkeysModal || helpOpen || pileView || privacyHandoffFor !== null) {
+        return;
+      }
+
+      if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        handleToggleCutscenes();
+        return;
+      }
+      if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        setHandTucked((v) => !v);
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setShowChronicleDrawer((v) => !v);
+        return;
+      }
+
+      if (showChronicleDrawer || gameState.prompt || !isMyTurn) return;
+
+      // 1-9 plays card from player's hand
+      if (/^[1-9]$/.test(e.key)) {
+        const idx = Number(e.key) - 1;
+        const myP = getPlayer(gameState, viewerFaction);
+        const card = myP.hand[idx];
+        if (card) {
+          e.preventDefault();
+          commitMove((s) => playCard(s, card.uid));
+        }
+        return;
+      }
+
+      // A (or legacy P when no clash is open) triggers Play All simple cards
+      if (e.key === 'a' || e.key === 'A' || e.key === 'p' || e.key === 'P') {
         if (canPlayAnySimple) {
           e.preventDefault();
           commitMove((s) => playAllSimpleCards(s));
         }
+        return;
+      }
+
+      // E ends turn
+      if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        setSelectedAttackers([]);
+        commitMove((s) => endTurn(s), false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    showHotkeysModal,
+    activeClash,
+    clashPeekBoard,
     helpOpen,
     pileView,
     showChronicleDrawer,
     selectedAttackers.length,
     privacyHandoffFor,
     gameState,
+    isMyTurn,
+    viewerFaction,
     canPlayAnySimple,
     commitMove,
+    handleToggleCutscenes,
     setupAnim.isAnimating,
     setupAnim.skip,
   ]);
@@ -1213,7 +1313,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       return {
         badge: 'PLAY CARDS',
         tone: 'action',
-        text: `Click cards in your hand to deploy them (${handCount} in hand), or press P to Play All.`,
+        text: `Click cards in your hand to deploy them (${handCount} in hand), or press A to Play All.`,
       };
     }
     const hints: string[] = [];
@@ -1341,6 +1441,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           <GameMenu
             theme="galactic"
             seed={gameState.seed}
+            toastLabel={menuToast}
             lan={
               isLan && lan.roomId
                 ? {
@@ -1369,6 +1470,21 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 : null
             }
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Film size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: handleToggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeysModal(true),
+              },
               {
                 id: 'guide',
                 label: 'Card, Base & Rules Guide',
@@ -1433,7 +1549,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             onClick={() => commitMove((s) => playAllSimpleCards(s))}
             title="Play all non-choice cards in hand (Hotkey: P)"
           >
-            <Flame size={13} /> Play All Cards <kbd className="sw-kbd">P</kbd>
+            <Flame size={13} /> Play All Cards <kbd className="sw-kbd">A</kbd>
           </button>
           <button
             type="button"
@@ -2246,8 +2362,31 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         </div>
       )}
 
+      {/* === 2-CARD ATTACK & DAMAGE CUTSCENE POP-UP (with Peek Board toggle & Fast Mode off-switch) === */}
+      {activeClash && !gameState.winner && (
+        <SwdbCombatCutsceneModal
+          event={activeClash}
+          peekBoard={clashPeekBoard}
+          onTogglePeek={() => setClashPeekBoard((v) => !v)}
+          onDisableCutscenes={() => {
+            setCutscenesEnabled(false);
+            setClashQueue([]);
+            setClashPeekBoard(false);
+            setSpotlightQueue([]);
+            setMenuToast('Cutscenes OFF');
+            window.setTimeout(() => setMenuToast(null), 1600);
+          }}
+          onClose={() => {
+            setClashPeekBoard(false);
+            setClashQueue((prev) => prev.slice(1));
+          }}
+        />
+      )}
+
+      {showHotkeysModal && <SwdbHotkeysModal onClose={() => setShowHotkeysModal(false)} />}
+
       {/* === INTERACTIVE PROMPTS MODAL === */}
-      {gameState.prompt && canActNow && !gameState.winner && (
+      {gameState.prompt && canActNow && !gameState.winner && !activeClash && (
         <PromptModal
           state={gameState}
           multiSelectUids={multiSelectUids}

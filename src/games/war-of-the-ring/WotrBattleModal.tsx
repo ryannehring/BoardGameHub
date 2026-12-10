@@ -35,6 +35,8 @@ export interface WotrBattleModalProps {
   state: WotrState;
   /** Latest battle report to animate/display (used both during active battles and right after a decisive final round) */
   activeReport: BattleReport | null;
+  /** Whether dice roll tumble & cutscene animations are enabled (Settings toggle) */
+  animateDice?: boolean;
   /** Whether the user has toggled "Peek Board" to inspect Middle-earth during combat */
   peekBoard: boolean;
   onTogglePeekBoard: () => void;
@@ -62,6 +64,7 @@ function clampDie(n: number): DieValue {
 export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
   state,
   activeReport,
+  animateDice = true,
   peekBoard,
   onTogglePeekBoard,
   canControlSide,
@@ -104,7 +107,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
 
   // Track rolling -> settled choreography so casualties drop right as dice land!
   useEffect(() => {
-    if (!rollAnimId || !displayedRoll) {
+    if (!rollAnimId || !displayedRoll || !animateDice) {
       setDiceSettled(true);
       onAnimatingChange?.(false);
       return;
@@ -136,7 +139,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
       window.clearTimeout(timer);
       onAnimatingChange?.(false);
     };
-  }, [rollAnimId, displayedRoll, onAnimatingChange]);
+  }, [rollAnimId, displayedRoll, animateDice, onAnimatingChange]);
 
   // If neither active battle nor concluded recap, render nothing
   if (!b && !isConcludedRecap) return null;
@@ -267,9 +270,9 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                 >
                   <RollingDie
                     value={clampDie(val)}
-                    rollKey={rollAnimId}
-                    delayMs={idx * 95}
-                    durationMs={700}
+                    rollKey={animateDice ? rollAnimId : null}
+                    delayMs={animateDice ? idx * 95 : 0}
+                    durationMs={animateDice ? 700 : 120}
                     size={42}
                     color={dieColor}
                     pipColor={pipColor}
@@ -303,9 +306,9 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                   >
                     <RollingDie
                       value={clampDie(val)}
-                      rollKey={rollAnimId}
-                      delayMs={840 + idx * 105}
-                      durationMs={660}
+                      rollKey={animateDice ? rollAnimId : null}
+                      delayMs={animateDice ? 840 + idx * 105 : 0}
+                      durationMs={animateDice ? 660 : 120}
                       size={38}
                       color={rerollColor}
                       pipColor={rerollPip}

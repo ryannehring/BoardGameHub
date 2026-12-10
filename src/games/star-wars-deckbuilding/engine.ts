@@ -3089,16 +3089,19 @@ export function attackGalaxyCard(
   }
 
   const committedUnits: CardInstance[] = [];
+  const committedDefIds: string[] = [];
   for (const uid of chosenUids) {
     const unit = player.inPlay.find((c) => c.uid === uid);
     if (unit) {
       unit.attacked = true;
       committedUnits.push(unit);
+      committedDefIds.push(unit.defId);
       continue;
     }
     const ship = player.capitalShips.find((c) => c.uid === uid);
     if (ship) {
       ship.attacked = true;
+      committedDefIds.push(ship.defId);
     }
   }
   if (useBonus) {
@@ -3135,6 +3138,13 @@ export function attackGalaxyCard(
     title: `${player.name} ${verb} ${targetDef.name}`,
     detail: `Reward: ${rewardSummary}`,
     cardDefId: targetDef.id,
+    attackerCardDefIds: committedDefIds,
+    targetCardDefId: targetDef.id,
+    damageDealt: targetVal,
+    targetHpBefore: targetVal,
+    targetHpAfter: 0,
+    targetMaxHp: targetVal,
+    targetDestroyed: true,
   });
 
   // Grant printed reward (or Ord Mantell / optional neutral reward)
@@ -3236,6 +3246,7 @@ export function attackOpponent(
 
     let totalAttack = 0;
     const committedNames: string[] = [];
+    const committedDefIds: string[] = [];
 
     if (explicitAttackerUids && explicitAttackerUids.length > 0) {
       for (const uid of explicitAttackerUids) {
@@ -3247,6 +3258,7 @@ export function attackOpponent(
         card.attacked = true;
         totalAttack += atk;
         committedNames.push(getCardDef(card.defId).name);
+        committedDefIds.push(card.defId);
       }
       if (totalAttack < neededHp && next.turnPool.bonusAttack > 0) {
         totalAttack += next.turnPool.bonusAttack;
@@ -3263,6 +3275,7 @@ export function attackOpponent(
           card.attacked = true;
           totalAttack += getEffectiveCardAttack(next, card, false);
           committedNames.push(getCardDef(card.defId).name);
+          committedDefIds.push(card.defId);
         }
       }
       if (auto.useBonusAttack && next.turnPool.bonusAttack > 0) {
@@ -3280,6 +3293,7 @@ export function attackOpponent(
         ? committedNames.join(' + ')
         : `${committedNames.length} attackers`;
 
+    const hpBefore = Math.max(0, shipHp - targetShip.damage);
     targetShip.damage += totalAttack;
     if (targetShip.damage >= shipHp) {
       opp.capitalShips.splice(resolvedIdx, 1);
@@ -3297,8 +3311,16 @@ export function attackOpponent(
         title: `${shipDef.name} Destroyed!`,
         detail: `${sourceSummary} dealt ${totalAttack} attack (no spillover)`,
         cardDefId: shipDef.id,
+        attackerCardDefIds: committedDefIds,
+        targetCardDefId: shipDef.id,
+        damageDealt: totalAttack,
+        targetHpBefore: hpBefore,
+        targetHpAfter: 0,
+        targetMaxHp: shipHp,
+        targetDestroyed: true,
       });
     } else {
+      const hpAfter = Math.max(0, shipHp - targetShip.damage);
       addLog(
         next,
         faction,
@@ -3309,8 +3331,15 @@ export function attackOpponent(
         faction,
         kind: 'attack',
         title: `Strike on ${shipDef.name}`,
-        detail: `${sourceSummary} dealt ${totalAttack} damage (${targetShip.damage}/${shipHp})`,
+        detail: `${sourceSummary} dealt ${totalAttack} damage (${hpAfter}/${shipHp} HP left)`,
         cardDefId: shipDef.id,
+        attackerCardDefIds: committedDefIds,
+        targetCardDefId: shipDef.id,
+        damageDealt: totalAttack,
+        targetHpBefore: hpBefore,
+        targetHpAfter: hpAfter,
+        targetMaxHp: shipHp,
+        targetDestroyed: false,
       });
     }
 
@@ -3323,6 +3352,7 @@ export function attackOpponent(
 
   let totalAttack = 0;
   const committedNames: string[] = [];
+  const committedDefIds: string[] = [];
 
   if (explicitAttackerUids && explicitAttackerUids.length > 0) {
     for (const uid of explicitAttackerUids) {
@@ -3334,6 +3364,7 @@ export function attackOpponent(
       card.attacked = true;
       totalAttack += atk;
       committedNames.push(getCardDef(card.defId).name);
+      committedDefIds.push(card.defId);
     }
     if (next.turnPool.bonusAttack > 0) {
       totalAttack += next.turnPool.bonusAttack;
@@ -3347,6 +3378,7 @@ export function attackOpponent(
           unit.attacked = true;
           totalAttack += atk;
           committedNames.push(getCardDef(unit.defId).name);
+          committedDefIds.push(unit.defId);
         }
       }
     }
@@ -3357,6 +3389,7 @@ export function attackOpponent(
           ship.attacked = true;
           totalAttack += atk;
           committedNames.push(getCardDef(ship.defId).name);
+          committedDefIds.push(ship.defId);
         }
       }
     }
@@ -3376,14 +3409,29 @@ export function attackOpponent(
       : `${committedNames.length} attackers`;
 
   const oppBaseBefore = opp.activeBase ? getBaseDef(opp.activeBase.defId) : null;
+  const baseHpBefore =
+    oppBaseBefore && opp.activeBase ? Math.max(0, oppBaseBefore.hp - opp.activeBase.damage) : 0;
+  const shieldUsedBefore = next.turnPool.hothShieldUsedThisTurn;
   dealDirectDamageToBase(next, faction, totalAttack, sourceSummary, true);
-  if (oppBaseBefore && opp.activeBase !== null) {
+  const shieldBlocked = Math.max(0, next.turnPool.hothShieldUsedThisTurn - shieldUsedBefore);
+  if (oppBaseBefore) {
+    const destroyed = opp.activeBase === null;
+    const baseHpAfter =
+      destroyed || !opp.activeBase ? 0 : Math.max(0, oppBaseBefore.hp - opp.activeBase.damage);
     pushActionEvent(next, {
       faction,
       kind: 'attack',
-      title: `Assault on ${oppBaseBefore.name}`,
-      detail: `${sourceSummary} attacks for ${totalAttack} (${Math.max(0, oppBaseBefore.hp - opp.activeBase.damage)}/${oppBaseBefore.hp} HP)`,
+      title: destroyed ? `${oppBaseBefore.name} Destroyed!` : `Assault on ${oppBaseBefore.name}`,
+      detail: `${sourceSummary} attacks for ${totalAttack}${shieldBlocked > 0 ? ` (Hoth Shield blocked ${shieldBlocked})` : ''} → ${baseHpAfter}/${oppBaseBefore.hp} HP`,
       baseDefId: oppBaseBefore.id,
+      attackerCardDefIds: committedDefIds,
+      targetBaseDefId: oppBaseBefore.id,
+      damageDealt: Math.max(0, totalAttack - shieldBlocked),
+      shieldBlocked,
+      targetHpBefore: baseHpBefore,
+      targetHpAfter: baseHpAfter,
+      targetMaxHp: oppBaseBefore.hp,
+      targetDestroyed: destroyed,
     });
   }
 

@@ -10,6 +10,11 @@ import { SetupScreen } from './components/SetupScreen';
 import { SpiritCornerHub, cornerPositionsFor } from './components/SpiritCornerHub';
 import { SpiritSheetOverlay, SteamHandDrawer } from './components/SpiritSheetOverlay';
 import {
+  LandClashCutsceneModal,
+  detectSpiritIslandDamageClash,
+  type SpiritLandClashEvent,
+} from './components/LandClashCutscene';
+import {
   FloatingChronicleDrawer,
   FloatingLandDrawer,
   SteamFlowBar,
@@ -81,6 +86,7 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SPIRITS } from './engine/spirits';
 
 const HOTKEYS: [string[], string][] = [
@@ -93,6 +99,8 @@ const HOTKEYS: [string[], string][] = [
   [['[', ']'], 'Previous / next spirit'],
   [['L'], 'Land info'],
   [['C'], 'Chronicle / log'],
+  [['P'], 'Peek Board during Land Clash cutscene'],
+  [['V'], 'Toggle Land Damage Cutscenes ON / OFF'],
   [['K'], 'Map key'],
   [['M'], 'Game menu'],
   [['S'], 'Save game (local games)'],
@@ -138,6 +146,12 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [handOpen, setHandOpen] = useState(false);
   const [openPopover, setOpenPopover] = useState<'land' | 'chronicle' | null>(null);
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('spirit-island');
+  const [landClashEvent, setLandClashEvent] = useState<SpiritLandClashEvent | null>(null);
+  const [landClashPeek, setLandClashPeek] = useState(false);
+  const prevGameStateRef = useRef<GameState | null>(null);
+  const clashSeqRef = useRef(0);
 
   const clientIdRef = useRef<string>(getClientId());
   const [lanRoomId, setLanRoomId] = useState<string | null>(null);
@@ -486,8 +500,18 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         !curr.winner &&
         guard < 12
       ) {
+        const beforeStep = curr;
         curr = stepInvaderPhase(curr);
         guard += 1;
+        // When Action Cutscenes are ON, pause right after a Ravage that dealt damage/blight/defense
+        // so the Land Clash Cutscene displays the exact Ravage state before Build/Explore run.
+        if (
+          cutscenesEnabled &&
+          beforeStep.invaderSubPhase === 'ravage' &&
+          detectSpiritIslandDamageClash(beforeStep, curr, 0)
+        ) {
+          break;
+        }
       }
       return curr;
     });
@@ -532,6 +556,31 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     settleDurationMs: 560,
   });
 
+  // Detect Land Damage / Ravage / Blight clashes when Action Cutscenes are enabled
+  useEffect(() => {
+    const prev = prevGameStateRef.current;
+    prevGameStateRef.current = gameState;
+    if (!gameState) {
+      setLandClashEvent(null);
+      setLandClashPeek(false);
+      return;
+    }
+    if (!cutscenesEnabled || !prev) return;
+    const clash = detectSpiritIslandDamageClash(prev, gameState, clashSeqRef.current + 1);
+    if (clash) {
+      clashSeqRef.current = clash.id;
+      setLandClashEvent(clash);
+      setLandClashPeek(false);
+    }
+  }, [gameState, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!cutscenesEnabled) {
+      setLandClashEvent(null);
+      setLandClashPeek(false);
+    }
+  }, [cutscenesEnabled]);
+
   // ---------------------------------------------------------------- Keyboard shortcuts
   // The handler is rebuilt every render (so it always sees fresh state) and read through a ref
   // by a single window listener.
@@ -555,11 +604,37 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     };
 
     if (e.key === 'Escape') {
+      if (landClashEvent) {
+        e.preventDefault();
+        if (landClashPeek) {
+          setLandClashPeek(false);
+        } else {
+          setLandClashEvent(null);
+        }
+        return;
+      }
       setSheetOpen(false);
       setOpenPopover(null);
       setHandOpen(false);
       setShowHotkeys(false);
       document.querySelectorAll<HTMLDetailsElement>('.si-map-key, .si-flow-menu').forEach((d) => { d.open = false; });
+      return;
+    }
+
+    // Active Land Clash Cutscene hotkeys (Peek Board / Continue)
+    if (landClashEvent) {
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k === 'p') {
+        e.preventDefault();
+        setLandClashPeek((v) => !v);
+        return;
+      }
+      if (k === 'Enter' || k === ' ') {
+        e.preventDefault();
+        setLandClashEvent(null);
+        setLandClashPeek(false);
+        return;
+      }
       return;
     }
 
@@ -587,6 +662,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           return true;
         case 'c':
           setOpenPopover((cur) => (cur === 'chronicle' ? null : 'chronicle'));
+          return true;
+        case 'v':
+          toggleCutscenes();
           return true;
         case 'k':
           toggleDetails('.si-map-key');
@@ -970,6 +1048,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         onSaveGame={localGameState ? handleManualSave : undefined}
         onShowHelp={() => setShowHelp(true)}
         onShowHotkeys={() => setShowHotkeys(true)}
+        cutscenesEnabled={cutscenesEnabled}
+        onToggleCutscenes={toggleCutscenes}
         onNewGame={handleLeaveLobby}
         onBackHome={onBackHome}
         flowClassName={setupAnim.waveClass('flow', 'slide')}
@@ -1134,6 +1214,19 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           }
           onSkipRepeat={() => mutateShared((s) => skipRepeatPower(s))}
           onZoomCard={(id, choices) => setZoomItem({ kind: 'power', id, choices })}
+        />
+      )}
+
+      {landClashEvent && cutscenesEnabled && !gameState.winner && (
+        <LandClashCutsceneModal
+          event={landClashEvent}
+          peekBoard={landClashPeek}
+          onTogglePeek={() => setLandClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setLandClashEvent(null);
+            setLandClashPeek(false);
+          }}
         />
       )}
 

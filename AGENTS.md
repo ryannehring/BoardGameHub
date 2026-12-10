@@ -55,10 +55,10 @@ Always read the matching skill's `SKILL.md` before starting multi-step work:
    - Surface AI moves via non-blocking `pointer-events: none` bottom-right toasts and detailed Chronicle log entries (naming exact cards, rewards, nodes, and zones).
    - Guard AI timers so only the host executes AI turns in LAN rooms.
 6. **Clean Desktop Responsive Breakpoints**: Verify desktop layouts at both `1440×900` and `1024×768` so side-by-side boards, docks, and 7-card market rows never collapse or clip horizontally.
-7. **HD 3D-Relief Boards, Combat Cutscenes Toggle & Keyboard Hotkeys**:
-   - Build map/hex boards crisp enough to zoom (`2048px+` / 4K 3D relief with directional lighting, clean border-traced outlines, sculpted miniature sprites, and click-to-inspect Space/Region pop-ups).
-   - Surface visual Combat / Damage / Scoring Cutscene Pop-ups with a mandatory **`Peek Board`** toggle AND a persistent **`Cutscenes: ON / OFF`** setting in `<GameMenu />` (`useCutscenesPreference`).
-   - Ship keyboard-first hotkeys (`1–9`, `Arrows`/`Tab`, `Enter`, `Esc`, `P`, `H`, `L`, `+/-`/`0`, `?` cheat sheet) guarded with `isTypingInInput(e)`.
+7. **Organic Environment-Integrated Boards, Combat Cutscenes Toggle & Keyboard Hotkeys**:
+   - Drop boxy rectangular board frames & printed border tracks: float feathered organic landmasses/islands (`2048px+` / 4K 3D relief or clean island cutouts) over painted dark-mode environment playmats (`bg-celtic-sea.webp`, `bg-tabletop.webp`), match legal overlays to true hex/region geometry, visualize scoring via CoB/Arnak-style VP Race & supply tracks in open margins, move extra tips/rules into a toggleable **`Tips & Scoring` (`G`)** pop-up, and ship click-to-inspect Space/Region Miniatures pop-ups.
+   - Surface visual Combat / Damage / Scoring Cutscene Pop-ups with a mandatory **`Peek Board`** toggle (`P`) AND a persistent **`Cutscenes: ON / OFF`** setting in `<GameMenu />` (`useCutscenesPreference`).
+   - Ship keyboard-first hotkeys (`1–9`, `Arrows`/`Tab`, `Enter`, `Esc`, `P`, `H`, `L`, `G`, `+/-`/`0`, `?` cheat sheet) guarded with `isTypingInInput(e)`.
 8. **Asset Hygiene & Clean Commits**:
    - Visually inspect every newly generated or sliced `.webp` cutout on a checkerboard contact sheet before shipping.
    - Never commit `dist/`, temporary scratch files, or raw asset `.zip` archives.

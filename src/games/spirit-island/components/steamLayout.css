@@ -1486,3 +1486,338 @@
   background: #f6ecd2; color: #2a1d10; font: 700 12px/1.3 'Barlow', 'Segoe UI', sans-serif;
 }
 .si-kbd { min-width: 0; padding: 0 4px; margin-left: 6px; font-size: 10.5px; opacity: .8; }
+
+.si-menu-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.si-menu-badge.is-on {
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.48);
+}
+.si-menu-badge.is-off {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
+/* ==========================================================================
+   LAND DAMAGE / RAVAGE / DAHAN COUNTERATTACK CUTSCENE POP-UP
+   ========================================================================== */
+.si-clash-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(6, 18, 22, 0.72);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.si-clash-modal {
+  width: min(760px, 95vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.12), transparent 58%),
+    linear-gradient(180deg, #1b312d 0%, #101f1d 100%);
+  border: 2px solid #b59457;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.75);
+  color: #f6eed9;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.si-clash-modal.kind-ravage,
+.si-clash-modal.kind-blight {
+  border-color: #d97706;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(239, 68, 68, 0.16), transparent 58%),
+    linear-gradient(180deg, #271d1a 0%, #14100f 100%);
+}
+.si-clash-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(235, 206, 138, 0.22);
+  padding-bottom: 10px;
+}
+.si-clash-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  margin-bottom: 4px;
+}
+.si-clash-fear-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.22);
+  border: 1px solid rgba(192, 132, 252, 0.5);
+  color: #e9d5ff;
+  font-size: 11px;
+}
+.si-clash-fear-pill img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+.si-clash-title {
+  margin: 0;
+  font-family: var(--si-display);
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff6df;
+}
+.si-clash-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #d6ceb6;
+}
+.si-clash-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.si-clash-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(235, 206, 138, 0.3);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6eed9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.si-clash-close:hover { background: rgba(255, 255, 255, 0.14); }
+
+.si-clash-lands {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.si-clash-land-card {
+  border-radius: 10px;
+  padding: 11px 13px;
+  background: rgba(10, 20, 18, 0.62);
+  border: 1px solid rgba(235, 206, 138, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.si-clash-land-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: #fde68a;
+}
+.si-clash-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.si-clash-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.si-clash-badge img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+}
+.si-clash-badge.is-defend {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+.si-clash-badge.is-safe {
+  background: rgba(52, 211, 153, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #a7f3d0;
+}
+.si-clash-badge.is-blight {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
+.si-clash-versus {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+}
+.si-clash-col {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.si-clash-col-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #c8bfa3;
+}
+.si-clash-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+.si-clash-sprite {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+}
+.si-clash-fallen {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.si-clash-fallen .si-clash-sprite {
+  opacity: 0.38;
+  filter: grayscale(0.75) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+.si-clash-fallen i {
+  position: absolute;
+  font-style: normal;
+  font-weight: 900;
+  font-size: 18px;
+  color: #f87171;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.si-clash-none {
+  font-size: 12px;
+  color: #9ca3af;
+  font-style: italic;
+}
+.si-clash-delta {
+  font-size: 11px;
+  font-weight: 700;
+}
+.si-clash-delta.is-good { color: #6ee7b7; }
+.si-clash-delta.is-bad { color: #fca5a5; }
+
+.si-clash-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 64px;
+}
+.si-clash-hit-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.si-clash-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-top: 1px solid rgba(235, 206, 138, 0.2);
+  padding-top: 10px;
+}
+.si-clash-link {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.si-clash-link:hover { color: #fde68a; }
+
+.si-clash-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(235, 206, 138, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8f2e2;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.si-clash-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.si-clash-btn.is-primary {
+  background: linear-gradient(180deg, #529c3a, #326a20);
+  border-color: #79c261;
+  color: #f9ffef;
+}
+.si-clash-btn.is-accent {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fef3c7;
+}
+
+.si-clash-peek-bar {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(14, 28, 26, 0.94);
+  border: 2px solid #d97706;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  color: #fef3c7;
+}
+.si-clash-peek-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

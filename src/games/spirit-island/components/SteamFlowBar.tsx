@@ -320,6 +320,8 @@ interface SteamFlowBarProps {
   onSaveGame?: () => void;
   onShowHelp: () => void;
   onShowHotkeys?: () => void;
+  cutscenesEnabled?: boolean;
+  onToggleCutscenes?: () => void;
   onNewGame: () => void;
   onBackHome: () => void;
   flowClassName?: string;
@@ -374,6 +376,8 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
   onSaveGame,
   onShowHelp,
   onShowHotkeys,
+  cutscenesEnabled = true,
+  onToggleCutscenes,
   onNewGame,
   onBackHome,
   flowClassName,
@@ -460,6 +464,20 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
             >
               <BookOpenCheck size={15} /> Rules &amp; victory guide
             </button>
+            {onToggleCutscenes && (
+              <button
+                type="button"
+                className="si-menu-action"
+                onClick={onToggleCutscenes}
+                aria-pressed={cutscenesEnabled}
+              >
+                <Swords size={15} />
+                <span style={{ flex: 1 }}>Action Cutscenes</span>
+                <span className={`si-menu-badge ${cutscenesEnabled ? 'is-on' : 'is-off'}`}>
+                  {cutscenesEnabled ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            )}
             {onShowHotkeys && (
               <button
                 type="button"

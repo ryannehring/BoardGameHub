@@ -8,7 +8,9 @@ import {
   ChevronUp,
   Crown,
   Eye,
+  Film,
   Flame,
+  Keyboard,
   MapPin,
   Play,
   RotateCcw,
@@ -34,6 +36,7 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import {
   ActionDieView,
   CharacterCardSprite,
@@ -197,6 +200,9 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [battlePeekBoard, setBattlePeekBoard] = useState<boolean>(false);
   const [battleDiceAnimating, setBattleDiceAnimating] = useState<boolean>(false);
   const [dismissedBattleReportId, setDismissedBattleReportId] = useState<number>(0);
+  const [showHotkeysModal, setShowHotkeysModal] = useState<boolean>(false);
+  const [menuToast, setMenuToast] = useState<string | null>(null);
+  const { cutscenesEnabled, toggleCutscenes } = useCutscenesPreference('war-of-the-ring');
   const prevLogIdRef = useRef<number>(0);
   const prevBattleIdRef = useRef<string | null>(null);
   const mapViewportRef = useRef<HTMLDivElement | null>(null);
@@ -330,26 +336,42 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     settleDurationMs: 560,
   });
 
+  const handleToggleCutscenes = useCallback(() => {
+    const nextVal = !cutscenesEnabled;
+    toggleCutscenes();
+    setMenuToast(nextVal ? 'Cutscenes ON' : 'Cutscenes OFF');
+    window.setTimeout(() => setMenuToast(null), 1600);
+  }, [cutscenesEnabled, toggleCutscenes]);
+
+  const pendingConcludedBattleReport = useMemo(() => {
+    if (!cutscenesEnabled || !state || state.battle || !state.lastBattleReport) return null;
+    if (state.lastBattleReport.outcome === 'ongoing') return null;
+    if (state.lastBattleReport.id === dismissedBattleReportId) return null;
+    return state.lastBattleReport;
+  }, [cutscenesEnabled, state, dismissedBattleReportId]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isTypingInInput(e)) return;
       if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
-        const target = e.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable)
-        ) {
-          return;
-        }
         e.preventDefault();
         setupAnim.skip();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShowHotkeysModal((v) => !v);
         return;
       }
       if (e.key === 'Escape') {
         if (battlePeekBoard) {
           setBattlePeekBoard(false);
+          return;
+        }
+        if (showHotkeysModal) {
+          setShowHotkeysModal(false);
           return;
         }
         setZoomModal(null);
@@ -358,11 +380,77 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         setRingPickerId(null);
         setSelectedHandCardId(null);
         setActiveEdgeDrawer(null);
+        return;
+      }
+
+      if (!state || showRulesModal || zoomModal || showHotkeysModal) return;
+
+      // Toggle Peek Board during combat or concluded battle recap
+      if (
+        (e.key === 'p' || e.key === 'P') &&
+        ((state.phase === 'combat' && state.battle) || pendingConcludedBattleReport)
+      ) {
+        e.preventDefault();
+        setBattlePeekBoard((p) => !p);
+        return;
+      }
+      if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        handleToggleCutscenes();
+        return;
+      }
+      if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        setHandCollapsed((v) => !v);
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setActiveEdgeDrawer((d) => (d === 'log' ? null : 'log'));
+        return;
+      }
+      if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        applyZoomAt(cameraRef.current.zoom * 1.25);
+        return;
+      }
+      if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        applyZoomAt(cameraRef.current.zoom / 1.25);
+        return;
+      }
+      if (e.key === '0') {
+        e.preventDefault();
+        setMapZoom(1);
+        setMapPan({ x: 0, y: 0 });
+        return;
+      }
+
+      // 1-9 selects unused Action Die during Action Resolution
+      if (state.phase === 'action_resolution' && /^[1-9]$/.test(e.key)) {
+        const unused = getUnusedDice(state, state.activeSide);
+        const picked = unused[Number(e.key) - 1];
+        if (picked) {
+          e.preventDefault();
+          setSelectedDieId(picked.id);
+          setMapActionMode(null);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setupAnim.isAnimating, setupAnim.skip, battlePeekBoard]);
+  }, [
+    setupAnim.isAnimating,
+    setupAnim.skip,
+    battlePeekBoard,
+    showHotkeysModal,
+    showRulesModal,
+    zoomModal,
+    state,
+    pendingConcludedBattleReport,
+    handleToggleCutscenes,
+    applyZoomAt,
+  ]);
 
   // Auto-select first unused die for active side
   useEffect(() => {
@@ -410,13 +498,6 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     }
     prevBattleIdRef.current = currentBattleId;
   }, [currentBattleId, state?.lastBattleReport]);
-
-  const pendingConcludedBattleReport = useMemo(() => {
-    if (!state || state.battle || !state.lastBattleReport) return null;
-    if (state.lastBattleReport.outcome === 'ongoing') return null;
-    if (state.lastBattleReport.id === dismissedBattleReportId) return null;
-    return state.lastBattleReport;
-  }, [state, dismissedBattleReportId]);
 
   // AI execution loop (pauses while setup waves animate, while battle dice roll, while concluded battle recap is open, or while peeking board mid-battle)
   const aiTimerRef = useRef<number | null>(null);
@@ -985,7 +1066,81 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           </div>
         </div>
 
-        {showRulesModal && (
+        {showHotkeysModal && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 215 }}
+          onClick={() => setShowHotkeysModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="War of the Ring Keyboard Hotkeys"
+        >
+          <div
+            className="modal-card"
+            style={{ maxWidth: 520, borderColor: '#f5d68a' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2 className="modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Keyboard size={18} color="#fde047" /> War of the Ring Hotkeys
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowHotkeysModal(false)}
+                aria-label="Close"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13 }}>
+              {[
+                ['1 – 9', 'Select unused Action Die in Action Resolution'],
+                ['P', 'Toggle Peek Board during Battle Arena'],
+                ['H', 'Tuck / expand floating Hand fan'],
+                ['L', 'Toggle Chronicle drawer'],
+                ['C', 'Toggle Combat Cutscenes ON / OFF'],
+                ['+ / - / 0', 'Zoom Middle-earth map in, out, or reset 100%'],
+                ['Ctrl+Scroll / Right-Drag', 'Focal zoom & pan across Middle-earth'],
+                ['Esc', 'Cancel targeting, close modal, or return from Peek Board'],
+                ['?', 'Toggle this Keyboard Hotkeys guide'],
+              ].map(([k, desc]) => (
+                <div
+                  key={k}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '6px 9px',
+                    borderRadius: 8,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(212, 175, 95, 0.25)',
+                  }}
+                >
+                  <kbd
+                    style={{
+                      minWidth: 112,
+                      textAlign: 'center',
+                      padding: '2px 7px',
+                      borderRadius: 6,
+                      background: 'rgba(30, 41, 59, 0.95)',
+                      border: '1px solid rgba(245, 214, 138, 0.5)',
+                      color: '#fde68a',
+                      fontSize: 11.5,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {k}
+                  </kbd>
+                  <span style={{ color: '#e2e8f0' }}>{desc}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRulesModal && (
           <WotrReferenceModal
             tab={rulesTab}
             setTab={setRulesTab}
@@ -1180,6 +1335,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
           <GameMenu
             theme="temple"
+            toastLabel={menuToast}
             lan={
               isLan && lan.roomId
                 ? {
@@ -1208,6 +1364,21 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 : null
             }
             actions={[
+              {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Film size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: handleToggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeysModal(true),
+              },
               {
                 id: 'rules',
                 label: 'Rules & 96-Card Reference',
@@ -2622,6 +2793,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       {((state.phase === 'combat' && state.battle) || pendingConcludedBattleReport) && (
         <WotrBattleModal
           state={state}
+          animateDice={cutscenesEnabled}
           activeReport={
             state.phase === 'combat' && state.battle
               ? state.lastBattleReport
@@ -2790,6 +2962,80 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               <button type="button" className="btn btn-ghost" onClick={handleBackToSetup}>
                 Back to Setup
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showHotkeysModal && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 215 }}
+          onClick={() => setShowHotkeysModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="War of the Ring Keyboard Hotkeys"
+        >
+          <div
+            className="modal-card"
+            style={{ maxWidth: 520, borderColor: '#f5d68a' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h2 className="modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Keyboard size={18} color="#fde047" /> War of the Ring Hotkeys
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowHotkeysModal(false)}
+                aria-label="Close"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13 }}>
+              {[
+                ['1 – 9', 'Select unused Action Die in Action Resolution'],
+                ['P', 'Toggle Peek Board during Battle Arena'],
+                ['H', 'Tuck / expand floating Hand fan'],
+                ['L', 'Toggle Chronicle drawer'],
+                ['C', 'Toggle Combat Cutscenes ON / OFF'],
+                ['+ / - / 0', 'Zoom Middle-earth map in, out, or reset 100%'],
+                ['Ctrl+Scroll / Right-Drag', 'Focal zoom & pan across Middle-earth'],
+                ['Esc', 'Cancel targeting, close modal, or return from Peek Board'],
+                ['?', 'Toggle this Keyboard Hotkeys guide'],
+              ].map(([k, desc]) => (
+                <div
+                  key={k}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '6px 9px',
+                    borderRadius: 8,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(212, 175, 95, 0.25)',
+                  }}
+                >
+                  <kbd
+                    style={{
+                      minWidth: 112,
+                      textAlign: 'center',
+                      padding: '2px 7px',
+                      borderRadius: 6,
+                      background: 'rgba(30, 41, 59, 0.95)',
+                      border: '1px solid rgba(245, 214, 138, 0.5)',
+                      color: '#fde68a',
+                      fontSize: 11.5,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {k}
+                  </kbd>
+                  <span style={{ color: '#e2e8f0' }}>{desc}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

@@ -59,14 +59,15 @@ This skill defines the visual language, interaction architecture, shared primiti
 * Every game uses `src/hub/GameMenu.tsx` instead of scattering `Rules`, `Undo`, `Seed`, `LAN Link`, `New Game`, and `Home` buttons across the top header.
 * Top bar keeps only live gameplay HUD (phase, turn/round, tracks, scores, optional single primary action) + `<GameMenu />`.
 
-### 1.6 High-Definition 3D-Relief Boards, Sculpted Miniatures & Dynamic Camera (War of the Ring 4K Standard)
-* **Never ship blurry upscaled scans or flat geometric polygon fills** when a painted 4K tabletop board can be rendered cleanly.
-* **From-Scratch 4K 3D-Relief Board Pipeline**:
-  1. Generate a **text-free painted master board** matched to the game's canonical layout, then run a **2×2 overlapping 4K directional-light 3D-relief remaster** (NW golden-hour light, SE valley shadows, snow-capped alpine peaks, volumetric multi-layered forests, misty marshes, sculpted river gorges, feathered Spirit-Island coastline over dark-mode `bg-tabletop.webp`) stitched at exact `(0, 0)` pixel alignment.
-  2. Refit interactive hitboxes by tracing exact painted region/hex boundaries into crisp SVG contours so glowing move/attack/build highlights hug real geography.
-  3. Render region/landmark names as **pure toggleable vector calligraphy** (`Labels` toggle) with adaptive light/dark halo contrast over shaded terrain (parchment ink `#fef3c7` + dark halo over forests, mountains, and dark biomes).
-  4. Represent armies, pieces, and landmarks with **painted 3D tabletop miniature WebPs** (`128×128` RGBA cutouts verified on a bright teal checkerboard with zero trapped white pockets or black shadow blobs) and a floating **Region / Space Inspector Pop-up** showing every miniature on that space plus all tactical land stats.
-* **Full-Bleed Dynamic Camera**: On large maps and hex boards, support **`Ctrl+Scroll` focal-point zoom** (`100%–300%`), **right-click drag panning**, zoom `+ / 100% / -` controls, and automatic smooth focus on selected/searched spaces.
+### 1.6 Organic Environment-Integrated 3D-Relief Boards, Sculpted Miniatures & Dynamic Camera (War of the Ring & Rebirth Standard)
+* **Drop rectangular cardboard frames & printed border tracks.** Never leave a boxy rectangular scan floating in the middle of the screen with printed `0–99` VP tracks, card-slot rectangles, or printed legend tables baked onto the edges:
+  1. **Organic Feathered Silhouette over Bespoke Environment Playmat**: Extract the organic landmass, island, or arena silhouette (`scotland-island.webp`, `ireland-island.webp`, `board-hd.webp`) with a soft feathered coastal/environmental glow (`drop-shadow` teal reef / misty sea aura) floating directly over a custom-painted full-bleed dark-mode environment tabletop (`bg-celtic-sea.webp`, `bg-tabletop.webp`) — keeping the exact source pixel frame so all interactive hexes/regions stay 100% pixel-locked!
+  2. **From-Scratch 4K 3D-Relief Pipeline (for blurry or legacy maps)**: Generate a text-free painted master board, run a 2×2 overlapping 4K directional-light 3D-relief remaster (NW golden-hour light, SE valley shadows, snow-capped alpine peaks, volumetric forests, misty marshes, sculpted river cliffs), stitch at exact `(0, 0)` alignment, and trace interactive SVG region contours with toggleable pure-vector calligraphy (`Labels` toggle) and dark-terrain parchment-ink halo contrast.
+  3. **Geometry-Matched Interactive Slots**: Match glowing legal placement/target overlays to real board geometry (pointy-top/flat-top SVG hexagonal frames for hex boards, border-traced SVG contours for region maps — never generic circles over hexagons!).
+  4. **Castles of Burgundy / Lost Ruins of Arnak Visual Scoring & Metric Tracks**: Replace printed border score tracks and text tables with compact visual VP Race Tracks (gliding faction tokens, sculpted miniature piece counters, live + projected VP, and visual supply/round progress bars) docked in open outer margins so 100% of the organic board stays unobstructed.
+  5. **Toggleable `Tips, Scoring & Aids` Pop-up (`G`)**: Keep the live tabletop free of permanent hint text and legend clutter — place scoring formulas, payout tiers, tactical tips, and official Player Aids inside one crisp toggleable pop-up.
+  6. **Sculpted Miniatures & Space Inspector**: Render armies, landmarks, and pieces with painted 3D tabletop WebP cutouts (`128×128` RGBA audited on bright teal checkerboard) and a click-to-inspect **Region / Space Miniatures Pop-up** showing every piece and live majority/combat stats.
+* **Full-Bleed Dynamic Camera**: On large maps and hex boards, fill `100vh × 100vw` with zero page scroll, supporting **`Ctrl+Scroll` focal-point zoom** (`100%–280%`), **right-click drag panning**, `+ / 100% / -` controls, and Spirit-Island-style collapsible edge drawers (`Missions`, `Politics`, `Chronicle`) + tuckable hand tray (`H`).
 
 ### 1.7 Tactical Combat, Damage & Scoring Cutscene Pop-ups (With Settings Toggle & `Peek Board`)
 * **Show the clash visually instead of mutating numbers silently.** In games with combat, damage, sieges, area ravages, or major scoring triggers, surface a focused **Action / Combat Cutscene Pop-up** showing both sides' cards, units, or miniatures and what happened (see [docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md](docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md)):
@@ -122,7 +123,7 @@ When building or upgrading a specific pattern, copy the proven structure from th
 * **Visual scenario picker + sculpted miniature meeples + sequential combat dice + contextual unit/terrain help card** → Study `src/games/battle-of-hoth/HothApp.tsx`, `HothBoard.tsx`, and `HothHelpCard.tsx`.
 * **Staged tabletop setup waves (base board → bases → tracks → Galaxy Row → fanned opening hand)** → Study `SWDB_SETUP_WAVES` and `useSetupChoreography` in `src/games/star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx`.
 * **4K 3D-relief stitched board + Region Miniatures Inspector + Animated Battle Arena with `Peek Board`** → Study `WotrMiddleEarthBoard.tsx`, `WotrMiniatures.tsx`, and `WotrBattleModal.tsx` in `src/games/war-of-the-ring/`.
-* **Keyboard-first hex navigation + Cutscenes ON/OFF toggle + Dynamic Zoom/Pan** → Study `src/games/rebirth/RebirthApp.tsx` and `src/hub/useTabletopPreferences.ts`.
+* **Organic feathered island over Celtic Sea + hexagonal SVG slots + CoB/Arnak VP Race Track + toggleable Tips (`G`) + Cutscenes ON/OFF + full Hotkeys** → Study `src/games/rebirth/RebirthApp.tsx`, `RebirthOverlays.tsx`, and `src/hub/useTabletopPreferences.ts`.
 
 ---
 

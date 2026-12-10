@@ -527,4 +527,36 @@ describe('Star Wars: The Deckbuilding Game Engine', () => {
       }
     }
   });
+
+  it('emits structured 2-card combat clash metadata on Galaxy Row, Capital Ship, and Base attacks', () => {
+    let state = createStarWarsDeckGame({ seed: 4242 });
+    // 1) Attack Galaxy Row card
+    state.galaxyRow[0] = mkCard('row-xwing', 'reb-x-wing'); // cost 3
+    getPlayer(state, 'empire').inPlay = [mkCard('emp-tie-1', 'emp-tie-fighter'), mkCard('emp-st-1', 'emp-stormtrooper')]; // 1 + 2 = 3 Atk
+    state = attackGalaxyCard(state, 'row-xwing', ['emp-tie-1', 'emp-st-1']);
+    const galaxyEvt = state.recentEvents.find((e) => e.kind === 'attack' && e.targetCardDefId === 'reb-x-wing');
+    expect(galaxyEvt).toBeDefined();
+    expect(galaxyEvt!.attackerCardDefIds).toEqual(['emp-tie-fighter', 'emp-stormtrooper']);
+    expect(galaxyEvt!.damageDealt).toBe(3);
+    expect(galaxyEvt!.targetDestroyed).toBe(true);
+
+    // 2) Attack Planetary Base with Hoth Shield soak
+    getPlayer(state, 'rebel').activeBase = {
+      defId: 'base-hoth',
+      damage: 0,
+      abilityUsed: false,
+      passiveUsedThisTurn: false,
+    };
+    getPlayer(state, 'empire').inPlay = [mkCard('emp-atat-2', 'emp-at-at')]; // 6 Atk
+    state = attackOpponent(state, ['emp-atat-2']);
+    const baseEvt = state.recentEvents.find((e) => e.kind === 'attack' && e.targetBaseDefId === 'base-hoth');
+    expect(baseEvt).toBeDefined();
+    expect(baseEvt!.attackerCardDefIds).toEqual(['emp-at-at']);
+    expect(baseEvt!.damageDealt).toBe(4);
+    expect(baseEvt!.shieldBlocked).toBe(2);
+    expect(baseEvt!.targetHpBefore).toBe(14);
+    expect(baseEvt!.targetHpAfter).toBe(10);
+    expect(baseEvt!.targetMaxHp).toBe(14);
+    expect(baseEvt!.targetDestroyed).toBe(false);
+  });
 });

@@ -234,7 +234,12 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
             const isCity = r.def.settlement === 'city';
             const isMajor = isStronghold || isCity;
             const isFortOrTown = r.def.settlement === 'fortification' || r.def.settlement === 'town';
-            const isDarkBiome = r.biome === 'mordor';
+            const isDarkBiome =
+              r.biome === 'mordor' ||
+              r.biome === 'forest' ||
+              r.biome === 'mountains' ||
+              r.id === 'dead_marshes' ||
+              r.id === 'erech';
             const isTarget = moveTargets.has(r.id) || attackTargets.has(r.id);
 
             const fontSize = isStronghold ? 10.6 : isCity ? 9.8 : isFortOrTown ? 8.6 : 8.1;
@@ -260,9 +265,9 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
             const stroke = isTarget
               ? 'rgba(10, 14, 18, 0.96)'
               : isMajor || isDarkBiome
-              ? 'rgba(18, 12, 8, 0.94)'
-              : 'rgba(248, 238, 210, 0.92)';
-            const strokeW = isMajor ? 3.2 : 2.6;
+              ? 'rgba(14, 10, 6, 0.95)'
+              : 'rgba(248, 238, 210, 0.94)';
+            const strokeW = isMajor ? 3.2 : 2.8;
 
             return (
               <g

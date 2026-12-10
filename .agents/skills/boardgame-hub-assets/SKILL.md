@@ -18,9 +18,10 @@ Use this workflow whenever adding, replacing, or auditing `.webp` art under `pub
 |---|---|---|---|
 | Hub Cover | `public/assets/hub/cover-<game-id>.webp` | `960×540` (16:9) | Rich atmospheric banner, zero clipping |
 | Tabletop Playmat | `public/assets/<game-id>/bg-tabletop.webp` | `1920×1080` | Dark mode (`luma 20–50`), CSS `cover` + subtle scrim |
+| HD 3D-Relief Board | `public/assets/<game-id>/board-hd.webp` | `2048px–2560px` wide | Text-free 4K 2×2 stitched directional-light 3D relief (NW light / SE shadows, volumetric forests, snow peaks, feathered ocean cutout) so `Ctrl+Scroll` zoom (`100–300%`) stays razor-sharp |
 | Card Back | `public/assets/<game-id>/cards/card-back-*.webp` | `360×504` (`504×360` landscape) | Match container `aspect-ratio` + `object-fit: cover` |
 | Painted Card Art | `public/assets/<game-id>/cards/<card-id>.webp` | `384px` wide (`~3:2` or `5:7`) | WebP quality `88`, zero text/numbers baked in |
-| Token / Piece Cutout | `public/assets/<game-id>/tokens/*.webp` | `128×128` RGBA | Transparent background, centered (`~80–88%` fill), zero dark shadow blobs |
+| Sculpted Miniatures / Tokens | `public/assets/<game-id>/units/*.webp` or `tokens/*.webp` | `128×128` RGBA | Transparent background (exterior + enclosed interior white pockets cleared), centered (`~84–90%` fill), zero dark shadow blobs |
 
 ---
 

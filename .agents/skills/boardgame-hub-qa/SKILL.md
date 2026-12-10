@@ -48,7 +48,8 @@ Use when the user asks to play a round of a game vs 1–3 AI opponents and colle
    - Exercise every core mechanic available in Round 1 (draft/recruit, activate/play, move/travel, discover/sonar, dive/combat, resource/market, pass, round cleanup/reassignment).
    - **Test every `ⓘ` Inspect trigger** on ready, occupied, recruitable, and market cards—verify none trigger the card's primary action or fail silently.
    - **Test hover states & footer CTA buttons** on every card list/grid/fan—watch for top-edge clipping or hover-lift shifting a button out from under the pointer.
-   - **Test prompt shortcut buttons** (e.g. `"View My Crew"`, `"Jump to Impact Board"`, `"Peek Board"`)—verify they switch tabs and scroll the target into view.
+   - **Test prompt shortcut buttons & `Peek Board`** (e.g. `"View My Crew"`, `"Jump to Impact Board"`, `"Peek Board"` / `"Return to Battle"`)—verify they switch views cleanly and preserve active combat/modal state.
+   - **Test Cutscenes ON/OFF toggle & Keyboard Hotkeys**: Toggle `Cutscenes` ON and OFF in `<GameMenu />` (verifying persistence and streamlined direct-on-board behavior when OFF), and play at least 2–3 actions using keyboard hotkeys (`Arrows`/`Tab`, `Enter`, `Esc`, `P`, `L`, `?`) verifying zero stuck focus and zero interference when typing in inputs.
 3. **Audit AI Turns & Chronicle**:
    - Verify AI turns run promptly without stalling or looping.
    - Verify AI turns **do not hijack the human's active tab or focus**.

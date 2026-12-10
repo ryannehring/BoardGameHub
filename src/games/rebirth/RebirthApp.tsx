@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -6,13 +6,17 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Film,
+  Keyboard,
   Sparkles,
   Users,
   Wifi,
   X,
   ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
-import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
+import { GameMenu } from '../../hub/GameMenu';
+import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
@@ -20,6 +24,14 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import {
+  RebirthCutsceneModal,
+  RebirthHotkeysModal,
+  RebirthSpaceInspector,
+  detectRebirthSpotlight,
+  type RebirthCutsceneEvent,
+} from './RebirthOverlays';
 import { takeAiTurn } from './ai';
 import {
   AID_TIES_ART,
@@ -118,6 +130,110 @@ export const RebirthApp: React.FC<{
   const [note, setNote] = useState('');
   const [zoom, setZoom] = useState<ZoomModalData | null>(null);
   const [zoomTab, setZoomTab] = useState<string | null>(null);
+
+  // HD Zoom/Pan, Space Inspector, Cutscene Pop-up + Settings Toggle, and Keyboard Hotkeys
+  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+    useCutscenesPreference('rebirth');
+  const [cutsceneEvent, setCutsceneEvent] = useState<RebirthCutsceneEvent | null>(null);
+  const [cutscenePeekBoard, setCutscenePeekBoard] = useState<boolean>(false);
+  const [actionToast, setActionToast] = useState<{ text: string; color: string } | null>(null);
+  const [inspectedHexId, setInspectedHexId] = useState<string | null>(null);
+  const [focusedHexId, setFocusedHexId] = useState<string | null>(null);
+  const [showHotkeysModal, setShowHotkeysModal] = useState<boolean>(false);
+  const [menuToast, setMenuToast] = useState<string | null>(null);
+  const [boardZoom, setBoardZoom] = useState<number>(1);
+  const [boardPan, setBoardPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const boardFrameRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
+  cameraRef.current = { zoom: boardZoom, panX: boardPan.x, panY: boardPan.y };
+  const panDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    origPanX: number;
+    origPanY: number;
+  } | null>(null);
+  const prevGameRef = useRef<RebirthState | null>(null);
+  const eventSeqRef = useRef<number>(1);
+
+  const clampPan = useCallback((panX: number, panY: number, z: number) => {
+    const el = boardFrameRef.current;
+    if (!el || z <= 1.001) return { x: 0, y: 0 };
+    const maxX = (el.clientWidth * (z - 1)) / 2 + 40;
+    const maxY = (el.clientHeight * (z - 1)) / 2 + 40;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, panX)),
+      y: Math.max(-maxY, Math.min(maxY, panY)),
+    };
+  }, []);
+
+  const applyBoardZoom = useCallback(
+    (rawZoom: number, clientX?: number, clientY?: number) => {
+      const nextZ = Math.max(1, Math.min(2.6, Number(rawZoom.toFixed(2))));
+      const { zoom: oldZ, panX, panY } = cameraRef.current;
+      if (nextZ <= 1.001) {
+        setBoardZoom(1);
+        setBoardPan({ x: 0, y: 0 });
+        return;
+      }
+      const el = boardFrameRef.current;
+      if (el && clientX !== undefined && clientY !== undefined) {
+        const rect = el.getBoundingClientRect();
+        const mx = clientX - (rect.left + rect.width / 2);
+        const my = clientY - (rect.top + rect.height / 2);
+        const ratio = nextZ / oldZ;
+        setBoardZoom(nextZ);
+        setBoardPan(clampPan(mx - (mx - panX) * ratio, my - (my - panY) * ratio, nextZ));
+      } else {
+        const ratio = nextZ / oldZ;
+        setBoardZoom(nextZ);
+        setBoardPan(clampPan(panX * ratio, panY * ratio, nextZ));
+      }
+    },
+    [clampPan]
+  );
+
+  // Ctrl+Wheel / trackpad pinch zoom on the Rebirth hex board
+  const hasGame = Boolean(game);
+  useEffect(() => {
+    const el = boardFrameRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      applyBoardZoom(cameraRef.current.zoom * factor, e.clientX, e.clientY);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [applyBoardZoom, hasGame]);
+
+  // Right-click / middle-click drag pan when zoomed in
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const drag = panDragRef.current;
+      if (!drag?.active) return;
+      setBoardPan(
+        clampPan(
+          drag.origPanX + (e.clientX - drag.startX),
+          drag.origPanY + (e.clientY - drag.startY),
+          cameraRef.current.zoom
+        )
+      );
+    };
+    const onUp = () => {
+      if (!panDragRef.current?.active) return;
+      panDragRef.current = null;
+      setIsPanning(false);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [clampPan]);
 
   // LAN setup controls
   const [lanName, setLanName] = useState('Highlander');
@@ -231,9 +347,52 @@ export const RebirthApp: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [zoom]);
 
-  // AI turn driver (host-only in LAN; pauses during setup waves)
+  // Detect major turn events (Castle seized/claimed, Settlement completed, Cathedral, Tower, Mission)
   useEffect(() => {
-    if (!game || game.phase === 'game-over' || setupAnim.isAnimating) return;
+    const prev = prevGameRef.current;
+    prevGameRef.current = game;
+    if (!prev || !game) return;
+    if (prev.mapId !== game.mapId || prev.players.length !== game.players.length) return;
+    if (game.phase === 'game-over') {
+      setCutsceneEvent(null);
+      setCutscenePeekBoard(false);
+      return;
+    }
+
+    const spotlight = detectRebirthSpotlight(prev, game, eventSeqRef.current++);
+    if (spotlight) {
+      if (cutscenesEnabled) {
+        setCutsceneEvent(spotlight);
+        setCutscenePeekBoard(false);
+      } else {
+        const actor = game.players[spotlight.actorSeat];
+        setActionToast({
+          text: `${spotlight.title}${spotlight.vpDelta > 0 ? ` (+${spotlight.vpDelta} VP)` : ''}`,
+          color: actor ? CLAN_META[actor.clan].color : '#76c87a',
+        });
+      }
+      return;
+    }
+
+    // For normal farm placements by AI or human, surface a crisp non-blocking corner toast
+    if (prev.lastPlacedHex !== game.lastPlacedHex && game.log[0]) {
+      const actor = game.players[prev.activePlayer];
+      setActionToast({
+        text: game.log[0],
+        color: actor ? CLAN_META[actor.clan].color : '#76c87a',
+      });
+    }
+  }, [game, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!actionToast) return;
+    const t = window.setTimeout(() => setActionToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [actionToast]);
+
+  // AI turn driver (host-only in LAN; pauses during setup waves and active cutscene modals)
+  useEffect(() => {
+    if (!game || game.phase === 'game-over' || setupAnim.isAnimating || cutsceneEvent) return;
     if (isLan && !isLanHost) return;
     const p = game.players[game.activePlayer];
     if (!p?.ai) return;
@@ -255,7 +414,7 @@ export const RebirthApp: React.FC<{
       else setGame((cur) => (cur ? step(cur) : cur));
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating]);
+  }, [game, isLan, isLanHost, lan, setupAnim.isAnimating, cutsceneEvent]);
 
   const dispatch = useCallback(
     (action: RebirthAction) => {
@@ -285,10 +444,281 @@ export const RebirthApp: React.FC<{
     return activePlayer.hand[selectedHandIdx] ?? activePlayer.hand[0] ?? null;
   }, [game, activePlayer, selectedHandIdx]);
 
-  const legalHexSet = useMemo<Set<string>>(() => {
-    if (!game || !canActLocally || !activeTileKind) return new Set();
-    return new Set(legalHexesForTile(game, activeTileKind));
+  const legalHexList = useMemo<string[]>(() => {
+    if (!game || !canActLocally || !activeTileKind) return [];
+    return legalHexesForTile(game, activeTileKind);
   }, [game, canActLocally, activeTileKind]);
+
+  const legalHexSet = useMemo<Set<string>>(() => new Set(legalHexList), [legalHexList]);
+
+  // Keep keyboard-focused hex synced to a legal hex when the player's turn / tile changes
+  useEffect(() => {
+    if (legalHexList.length === 0) {
+      setFocusedHexId(null);
+      return;
+    }
+    setFocusedHexId((curr) => (curr && legalHexSet.has(curr) ? curr : legalHexList[0] ?? null));
+  }, [legalHexList, legalHexSet]);
+
+  const handleToggleCutscenes = useCallback(() => {
+    const nextVal = !cutscenesEnabled;
+    toggleCutscenes();
+    if (!nextVal) {
+      setCutsceneEvent(null);
+      setCutscenePeekBoard(false);
+    }
+    setMenuToast(nextVal ? 'Cutscenes ON' : 'Cutscenes OFF');
+    window.setTimeout(() => setMenuToast(null), 1600);
+  }, [cutscenesEnabled, toggleCutscenes]);
+
+  // Comprehensive Keyboard-First Hotkeys (Arrows/Tab hex nav, Enter place, 1-8 pick, I inspect, P peek, C cutscenes, R reserve, +/-/0 zoom, ? guide, Esc cancel)
+  useEffect(() => {
+    if (!game || setupAnim.isAnimating) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingInInput(e)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const key = e.key;
+
+      // Toggle Hotkeys Guide with '?'
+      if (key === '?') {
+        e.preventDefault();
+        setShowHotkeysModal((v) => !v);
+        return;
+      }
+
+      // Layered Escape dismissal
+      if (key === 'Escape') {
+        if (showHotkeysModal) {
+          e.preventDefault();
+          setShowHotkeysModal(false);
+          return;
+        }
+        if (zoom) {
+          e.preventDefault();
+          setZoom(null);
+          return;
+        }
+        if (cutsceneEvent) {
+          e.preventDefault();
+          if (cutscenePeekBoard) {
+            setCutscenePeekBoard(false);
+          } else {
+            setCutsceneEvent(null);
+          }
+          return;
+        }
+        if (inspectedHexId) {
+          e.preventDefault();
+          setInspectedHexId(null);
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          return;
+        }
+        return;
+      }
+
+      // Cutscene modal shortcuts (P = Peek Board, Enter/Space = Continue)
+      if (cutsceneEvent) {
+        if (key === 'p' || key === 'P') {
+          e.preventDefault();
+          setCutscenePeekBoard((v) => !v);
+          return;
+        }
+        if (key === 'Enter' || key === ' ') {
+          e.preventDefault();
+          setCutsceneEvent(null);
+          setCutscenePeekBoard(false);
+          return;
+        }
+        if (!cutscenePeekBoard) return;
+      }
+
+      // Privacy curtain quick confirm
+      if (showCurtain && (key === 'Enter' || key === ' ')) {
+        e.preventDefault();
+        setSeenSeat(activeSeat);
+        return;
+      }
+
+      if (showHotkeysModal || zoom) return;
+
+      // Camera Zoom shortcuts (+ / - / 0)
+      if (key === '+' || key === '=') {
+        e.preventDefault();
+        applyBoardZoom(cameraRef.current.zoom * 1.25);
+        return;
+      }
+      if (key === '-' || key === '_') {
+        e.preventDefault();
+        applyBoardZoom(cameraRef.current.zoom / 1.25);
+        return;
+      }
+      if (key === '0') {
+        e.preventDefault();
+        applyBoardZoom(1);
+        return;
+      }
+
+      // Toggle Cutscenes (C) and Reserve Peek (R)
+      if (key === 'c' || key === 'C') {
+        e.preventDefault();
+        handleToggleCutscenes();
+        return;
+      }
+      if (key === 'r' || key === 'R') {
+        e.preventDefault();
+        setShowReserve((v) => !v);
+        return;
+      }
+
+      // Inspect focused hex (I)
+      if (key === 'i' || key === 'I') {
+        if (focusedHexId) {
+          e.preventDefault();
+          setInspectedHexId((curr) => (curr === focusedHexId ? null : focusedHexId));
+        }
+        return;
+      }
+
+      if (!canActLocally) return;
+
+      // Pick Ireland Double Mission via 1..8
+      if (game.phase === 'pick-double-mission') {
+        if (/^[1-8]$/.test(key)) {
+          const pm = game.publicMissions[Number(key) - 1];
+          if (
+            pm &&
+            pm.firstWinner !== activeSeat &&
+            !pm.laterWinners.includes(activeSeat)
+          ) {
+            e.preventDefault();
+            dispatch({ type: 'pick-double-mission', missionId: pm.missionId });
+          }
+        }
+        return;
+      }
+
+      // Select Hand Tile (1..3 when Draw-3 Tower active)
+      if (key === '1' || key === '2' || key === '3') {
+        const idx = Number(key) - 1;
+        if (activePlayer && idx < activePlayer.hand.length) {
+          e.preventDefault();
+          setSelectedHandIdx(idx);
+        }
+        return;
+      }
+
+      if (legalHexList.length === 0) return;
+
+      // Tab / Shift+Tab cycles legal hexes cleanly
+      if (key === 'Tab') {
+        e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        const curIdx = focusedHexId ? legalHexList.indexOf(focusedHexId) : -1;
+        const delta = e.shiftKey ? -1 : 1;
+        const nextIdx = (curIdx + delta + legalHexList.length) % legalHexList.length;
+        setFocusedHexId(legalHexList[nextIdx] ?? null);
+        return;
+      }
+
+      // Spatial Arrow Key navigation across legal hexes using exact board xPct / yPct!
+      if (
+        key === 'ArrowUp' ||
+        key === 'ArrowDown' ||
+        key === 'ArrowLeft' ||
+        key === 'ArrowRight'
+      ) {
+        e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        const curMap = mapById(game.mapId);
+        const hexLookup = new Map(curMap.hexes.map((h) => [h.id, h]));
+        const curHex = focusedHexId ? hexLookup.get(focusedHexId) : hexLookup.get(legalHexList[0]!);
+        if (!curHex) return;
+
+        const dirX = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0;
+        const dirY = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+
+        let bestId: string | null = null;
+        let bestScore = Infinity;
+        for (const candId of legalHexList) {
+          if (candId === curHex.id) continue;
+          const ch = hexLookup.get(candId);
+          if (!ch) continue;
+          const dx = ch.xPct - curHex.xPct;
+          const dy = ch.yPct - curHex.yPct;
+          const proj = dx * dirX + dy * dirY;
+          if (proj <= 0.4) continue;
+          const perp = Math.abs(dx * dirY - dy * dirX);
+          const score = proj + perp * 2.1;
+          if (score < bestScore) {
+            bestScore = score;
+            bestId = candId;
+          }
+        }
+        if (bestId) {
+          setFocusedHexId(bestId);
+        } else {
+          // Wrap cleanly if already at edge
+          const curIdx = legalHexList.indexOf(curHex.id);
+          const step = dirX > 0 || dirY > 0 ? 1 : -1;
+          setFocusedHexId(
+            legalHexList[(curIdx + step + legalHexList.length) % legalHexList.length] ?? null
+          );
+        }
+        return;
+      }
+
+      // Enter / Space places the active tile on the focused legal hex!
+      if ((key === 'Enter' || key === ' ') && focusedHexId && legalHexSet.has(focusedHexId)) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        // Let focused sidebar/menu buttons handle their own Enter/Space, but never block map hex placement from a landmark button!
+        if (
+          activeEl &&
+          activeEl.tagName === 'BUTTON' &&
+          !activeEl.classList.contains('rb-hex-btn') &&
+          !activeEl.classList.contains('rb-landmark')
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setInspectedHexId(null);
+        dispatch({
+          type: 'place-tile',
+          hexId: focusedHexId,
+          handIndex: selectedHandIdx,
+        });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    game,
+    setupAnim.isAnimating,
+    showHotkeysModal,
+    zoom,
+    cutsceneEvent,
+    cutscenePeekBoard,
+    inspectedHexId,
+    showCurtain,
+    activeSeat,
+    canActLocally,
+    activePlayer,
+    legalHexList,
+    legalHexSet,
+    focusedHexId,
+    selectedHandIdx,
+    applyBoardZoom,
+    handleToggleCutscenes,
+    dispatch,
+  ]);
 
   function openAidGallery(curMap: MapId) {
     setZoom({
@@ -306,6 +736,12 @@ export const RebirthApp: React.FC<{
     setSetupRunSeq((n) => n + 1);
     setSeenSeat(null);
     setNote('');
+    setCutsceneEvent(null);
+    setCutscenePeekBoard(false);
+    setInspectedHexId(null);
+    setBoardZoom(1);
+    setBoardPan({ x: 0, y: 0 });
+    prevGameRef.current = null;
     setGame(
       createGame({
         players: seats.slice(0, playerCount),
@@ -559,28 +995,30 @@ export const RebirthApp: React.FC<{
                   <div
                     key={mid}
                     className={`rb-map-card ${mapId === mid ? 'is-on' : ''}`}
-                    onClick={() => setMapId(mid)}
-                    role="button"
-                    tabIndex={0}
                   >
-                    <div className="rb-map-thumb">
-                      <img src={BOARD_ART[mid]} alt={m.name} />
-                      <button
-                        type="button"
-                        className="rb-zoom-fab"
-                        aria-label={`Inspect ${m.name} board`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setZoom({ title: `${m.name} Board`, subtitle: m.subtitle, image: BOARD_ART[mid] });
-                        }}
-                      >
-                        <ZoomIn size={13} />
-                      </button>
-                    </div>
-                    <div className="rb-map-card-info">
-                      <strong>{m.name}</strong>
-                      <small>{m.subtitle}</small>
-                    </div>
+                    <button
+                      type="button"
+                      className="rb-map-card-trigger"
+                      onClick={() => setMapId(mid)}
+                    >
+                      <div className="rb-map-thumb">
+                        <img src={BOARD_ART[mid]} alt={m.name} />
+                      </div>
+                      <div className="rb-map-card-info">
+                        <strong>{m.name}</strong>
+                        <small>{m.subtitle}</small>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="rb-zoom-fab"
+                      aria-label={`Inspect ${m.name} board`}
+                      onClick={() =>
+                        setZoom({ title: `${m.name} Board`, subtitle: m.subtitle, image: BOARD_ART[mid] })
+                      }
+                    >
+                      <ZoomIn size={13} />
+                    </button>
                   </div>
                 );
               })}
@@ -724,6 +1162,12 @@ export const RebirthApp: React.FC<{
   const unclaimedLanSeats = isLan
     ? game.players.filter((p) => !p.ai && !lan.seatOwners[String(p.id)])
     : [];
+  const inspectedHex = inspectedHexId
+    ? map.hexes.find((h) => h.id === inspectedHexId) ?? null
+    : null;
+  const eventHighlightSet = new Set(
+    cutsceneEvent && cutscenePeekBoard ? cutsceneEvent.highlightHexIds : []
+  );
 
   return (
     <div
@@ -733,34 +1177,79 @@ export const RebirthApp: React.FC<{
       <SetupStageToast setup={setupAnim} />
 
       <header className="rb-top">
-        <button
-          type="button"
-          className="rb-back"
-          onClick={() => {
-            if (isLan) void lan.leaveRoom();
-            onBackHome();
-          }}
-        >
-          <ArrowLeft size={16} /> Hub
-        </button>
-
         <div className="rb-top-title">
           <div className="rb-kicker-row">
             <span className="rb-kicker">Rebirth · {map.name}</span>
-            {isLan ? (
-              <span className={`rb-conn ${lan.connected ? 'is-ok' : ''}`}>
-                <Wifi size={12} /> {lan.roomId} ({lan.clientsCount})
-              </span>
-            ) : null}
+            <span className="rb-kbd-hint-pill" title="Press ? to view all keyboard hotkeys">
+              Arrows/Tab · Enter Place · ? Hotkeys
+            </span>
           </div>
           <h1>{promptLine(game)}</h1>
         </div>
 
         <div className="rb-top-right">
-          <button type="button" className="rb-btn rb-btn-sm" onClick={() => openAidGallery(game.mapId)}>
-            <BookOpen size={14} /> Player Aids
+          <button
+            type="button"
+            className="rb-btn rb-btn-sm"
+            onClick={() => setShowHotkeysModal(true)}
+            title="Keyboard Hotkeys (?)"
+          >
+            <Keyboard size={14} /> <span className="rb-hide-sm">Hotkeys</span>
           </button>
-          <SeedBadge seed={game.seed} />
+          <GameMenu
+            theme="forest"
+            seed={game.seed ?? null}
+            toastLabel={menuToast}
+            lan={
+              isLan
+                ? {
+                    roomId: lan.roomId,
+                    connected: lan.connected,
+                    clientsCount: lan.clientsCount,
+                    url: `${window.location.origin}${window.location.pathname}?game=rebirth&room=${lan.roomId}`,
+                  }
+                : null
+            }
+            infoItems={[
+              {
+                id: 'map',
+                label: `Map: ${map.name} (${game.players.length}P)`,
+              },
+            ]}
+            actions={[
+              {
+                id: 'cutscenes',
+                label: 'Event Cutscenes',
+                icon: <Film size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: handleToggleCutscenes,
+              },
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeysModal(true),
+              },
+              {
+                id: 'aids',
+                label: 'Player Aids & Boards',
+                icon: <BookOpen size={15} />,
+                onClick: () => openAidGallery(game.mapId),
+              },
+            ]}
+            onNewGame={() => {
+              if (isLan) void lan.leaveRoom();
+              setCutsceneEvent(null);
+              setInspectedHexId(null);
+              setGame(null);
+            }}
+            onBackHome={() => {
+              if (isLan) void lan.leaveRoom();
+              onBackHome();
+            }}
+          />
         </div>
       </header>
 
@@ -828,26 +1317,34 @@ export const RebirthApp: React.FC<{
                           key={pm.missionId}
                           className={`rb-pm-card ${canDouble ? 'is-pickable' : ''} ${setupAnim.waveClass('landmarks', 'deal')}`}
                           style={setupAnim.itemStyle('landmarks', pmIdx, 60)}
-                          onClick={() =>
-                            canDouble && dispatch({ type: 'pick-double-mission', missionId: pm.missionId })
-                          }
-                          role={canDouble ? 'button' : undefined}
-                          tabIndex={canDouble ? 0 : undefined}
                         >
                           <div className="rb-pm-img-wrap">
-                            <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                            {canDouble ? (
+                              <button
+                                type="button"
+                                className="rb-pm-pick-btn"
+                                onClick={() =>
+                                  dispatch({ type: 'pick-double-mission', missionId: pm.missionId })
+                                }
+                                title={`Double ${def.title} (Key ${pmIdx + 1})`}
+                              >
+                                <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                                <span className="rb-pm-keycap">{pmIdx + 1}</span>
+                              </button>
+                            ) : (
+                              <img src={missionArt(pm.missionId)} alt={def.title} loading="lazy" />
+                            )}
                             <button
                               type="button"
                               className="rb-zoom-fab"
                               aria-label={`Inspect ${def.title}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
+                              onClick={() =>
                                 setZoom({
                                   title: def.title,
                                   subtitle: `First: ${def.firstPoints} VP · Later: ${def.laterPoints} VP — ${def.description}`,
                                   image: missionArt(pm.missionId),
-                                });
-                              }}
+                                })
+                              }
                             >
                               <ZoomIn size={11} />
                             </button>
@@ -891,144 +1388,221 @@ export const RebirthApp: React.FC<{
                 </section>
               ) : null}
 
-              <div className={`rb-board-frame ${setupAnim.waveClass('board', 'slide')}`}>
-                <img src={BOARD_ART[game.mapId]} alt={map.name} className="rb-board-img" />
+              <div
+                ref={boardFrameRef}
+                className={`rb-board-frame ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
+                onContextMenu={(e) => e.preventDefault()}
+                onMouseDown={(e) => {
+                  if (e.button === 2 || e.button === 1) {
+                    e.preventDefault();
+                    panDragRef.current = {
+                      active: true,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origPanX: boardPan.x,
+                      origPanY: boardPan.y,
+                    };
+                    setIsPanning(true);
+                  }
+                }}
+              >
+                {/* Floating Camera Zoom & Pan Bar */}
+                <div className="rb-camera-pill">
+                  <button
+                    type="button"
+                    className="rb-cam-btn"
+                    onClick={() => applyBoardZoom(boardZoom / 1.25)}
+                    title="Zoom out (- or Ctrl+Scroll)"
+                    aria-label="Zoom out"
+                  >
+                    <ZoomOut size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="rb-cam-pct"
+                    onClick={() => applyBoardZoom(1)}
+                    title="Reset zoom & pan (0)"
+                  >
+                    {Math.round(boardZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    className="rb-cam-btn"
+                    onClick={() => applyBoardZoom(boardZoom * 1.25)}
+                    title="Zoom in (+ or Ctrl+Scroll)"
+                    aria-label="Zoom in"
+                  >
+                    <ZoomIn size={13} />
+                  </button>
+                </div>
 
                 <button
                   type="button"
                   className="rb-zoom-fab rb-board-zoom"
-                  title="Inspect clean board"
+                  title="Inspect full clean board"
+                  aria-label="Inspect full clean board"
                   onClick={() => setZoom({ title: `${map.name} Board`, image: BOARD_ART[game.mapId] })}
                 >
                   <ZoomIn size={14} />
                 </button>
 
-                {/* Hex Interactive Layer */}
-                <div className="rb-hex-layer">
-                  {map.hexes.map((hex, hexIdx) => {
-                    const placed = game.board[hex.id];
-                    const isLegal = legalHexSet.has(hex.id);
-                    const isLast = game.lastPlacedHex === hex.id;
-                    const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
-                    const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] : undefined;
-                    const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
+                <div
+                  className={`rb-board-transform ${isPanning ? 'is-panning' : ''}`}
+                  style={{
+                    transform: `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
+                  }}
+                >
+                  <img src={BOARD_ART[game.mapId]} alt={map.name} className="rb-board-img" draggable={false} />
 
-                    // Landmark Hexes (Castles, Cathedrals, Round Towers)
-                    if (hex.terrain === 'castle' || hex.terrain === 'cathedral' || hex.terrain === 'tower') {
+                  {/* Hex Interactive Layer */}
+                  <div className="rb-hex-layer">
+                    {map.hexes.map((hex, hexIdx) => {
+                      const placed = game.board[hex.id];
+                      const isLegal = legalHexSet.has(hex.id);
+                      const isLast = game.lastPlacedHex === hex.id;
+                      const isKbdFocus = focusedHexId === hex.id && isLegal;
+                      const isEventSpot = eventHighlightSet.has(hex.id);
+                      const isInspected = inspectedHexId === hex.id;
+                      const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
+                      const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] : undefined;
+                      const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
+
+                      // Landmark Hexes (Castles, Cathedrals, Round Towers) — now clickable to inspect pieces & standings!
+                      if (hex.terrain === 'castle' || hex.terrain === 'cathedral' || hex.terrain === 'tower') {
+                        return (
+                          <button
+                            key={hex.id}
+                            type="button"
+                            className={[
+                              'rb-landmark',
+                              `is-${hex.terrain}`,
+                              isInspected ? 'is-inspected' : '',
+                              isEventSpot ? 'is-event-spot' : '',
+                              setupAnim.waveClass('landmarks', 'drop'),
+                            ].join(' ')}
+                            style={{
+                              left: `${hex.xPct}%`,
+                              top: `${hex.yPct}%`,
+                              width: `${map.hexRadiusPct}%`,
+                              ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
+                            }}
+                            onClick={() =>
+                              setInspectedHexId((curr) => (curr === hex.id ? null : hex.id))
+                            }
+                            aria-label={`Inspect ${hex.name ?? hex.terrain}`}
+                            title={
+                              hex.terrain === 'tower' && towerBonus
+                                ? `${hex.name} — ${TOWER_BONUS_META[towerBonus].name}: ${TOWER_BONUS_META[towerBonus].detail} (Click to inspect)`
+                                : `${hex.name ?? hex.terrain} (Click to inspect pieces & majority)`
+                            }
+                          >
+                            {castleOwner != null ? (
+                              <img
+                                src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
+                                alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
+                                className="rb-castle-piece"
+                              />
+                            ) : null}
+
+                            {cathStack && cathStack.length > 0 ? (
+                              <div className="rb-cath-dots">
+                                {cathStack.map((s) => (
+                                  <img
+                                    key={s}
+                                    src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
+                                    alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
+                                    className="rb-cath-piece"
+                                  />
+                                ))}
+                              </div>
+                            ) : null}
+
+                            {towerBonus ? (
+                              <div className="rb-tower-wrap">
+                                <img
+                                  src={towerBonusArt(towerBonus)}
+                                  alt={TOWER_BONUS_META[towerBonus].name}
+                                  className="rb-tower-tile"
+                                />
+                                <div className="rb-cath-dots">
+                                  {game.players
+                                    .filter((p) => p.visitedTowers.includes(hex.id))
+                                    .map((p) => (
+                                      <span
+                                        key={p.id}
+                                        className="rb-cath-dot"
+                                        style={{ background: CLAN_META[p.clan].color }}
+                                      />
+                                    ))}
+                                </div>
+                              </div>
+                            ) : null}
+                          </button>
+                        );
+                      }
+
+                      // Playable & Occupied Terrain Hexes
                       return (
-                        <div
+                        <button
                           key={hex.id}
-                          className={`rb-landmark is-${hex.terrain} ${setupAnim.waveClass('landmarks', 'drop')}`}
+                          type="button"
+                          className={[
+                            'rb-hex-btn',
+                            isLegal ? 'is-legal' : '',
+                            placed ? 'is-occupied' : '',
+                            isLast ? 'is-last' : '',
+                            isKbdFocus ? 'is-kbd-focus' : '',
+                            isEventSpot ? 'is-event-spot' : '',
+                            isInspected ? 'is-inspected' : '',
+                          ].join(' ')}
                           style={{
                             left: `${hex.xPct}%`,
                             top: `${hex.yPct}%`,
-                            width: `${map.hexRadiusPct}%`,
-                            ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
+                            width: `${map.hexRadiusPct * 0.94}%`,
+                          }}
+                          disabled={!isLegal && !placed}
+                          onMouseEnter={() => {
+                            if (isLegal) setFocusedHexId(hex.id);
+                          }}
+                          onClick={() => {
+                            if (isLegal) {
+                              setInspectedHexId(null);
+                              dispatch({
+                                type: 'place-tile',
+                                hexId: hex.id,
+                                handIndex: selectedHandIdx,
+                              });
+                            } else if (placed) {
+                              setInspectedHexId((curr) => (curr === hex.id ? null : hex.id));
+                            }
                           }}
                           title={
-                            hex.terrain === 'tower' && towerBonus
-                              ? `${hex.name} — ${TOWER_BONUS_META[towerBonus].name}: ${TOWER_BONUS_META[towerBonus].detail}`
-                              : hex.name ?? hex.terrain
+                            placed
+                              ? placed.kind === 'blocked'
+                                ? 'Blocked space (2P) — Click to inspect'
+                                : `${game.players[placed.owner]?.name}: ${tileLabel(placed.kind)} — Click to inspect`
+                              : `${hex.terrain.toUpperCase()}${hex.port ? ' (+1 Port/Offshore)' : ''}${hex.englishBorder ? ' (English Border)' : ''}`
                           }
                         >
-                          {castleOwner != null ? (
+                          {placed ? (
                             <img
-                              src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
-                              alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
-                              className="rb-castle-piece"
-                              title={`${hex.name} controlled by ${game.players[castleOwner]!.name} (+5 VP)`}
+                              src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
+                              alt={placed.kind}
+                              className="rb-placed-tile"
                             />
-                          ) : null}
-
-                          {cathStack && cathStack.length > 0 ? (
-                            <div className="rb-cath-dots">
-                              {cathStack.map((s) => (
-                                <img
-                                  key={s}
-                                  src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
-                                  alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
-                                  className="rb-cath-piece"
-                                  title={`Visited by ${game.players[s]!.name}`}
-                                />
-                              ))}
-                            </div>
-                          ) : null}
-
-                          {towerBonus ? (
-                            <div className="rb-tower-wrap">
+                          ) : isLegal && activePlayer && activeTileKind ? (
+                            <span className="rb-legal-ring">
                               <img
-                                src={towerBonusArt(towerBonus)}
-                                alt={TOWER_BONUS_META[towerBonus].name}
-                                className="rb-tower-tile"
+                                src={tileArt(activePlayer.clan, activeTileKind)}
+                                alt=""
+                                className="rb-hover-ghost"
                               />
-                              <div className="rb-cath-dots">
-                                {game.players
-                                  .filter((p) => p.visitedTowers.includes(hex.id))
-                                  .map((p) => (
-                                    <span
-                                      key={p.id}
-                                      className="rb-cath-dot"
-                                      style={{ background: CLAN_META[p.clan].color }}
-                                    />
-                                  ))}
-                              </div>
-                            </div>
+                            </span>
                           ) : null}
-                        </div>
+                        </button>
                       );
-                    }
-
-                    // Playable Terrain Hexes
-                    return (
-                      <button
-                        key={hex.id}
-                        type="button"
-                        className={[
-                          'rb-hex-btn',
-                          isLegal ? 'is-legal' : '',
-                          placed ? 'is-occupied' : '',
-                          isLast ? 'is-last' : '',
-                        ].join(' ')}
-                        style={{
-                          left: `${hex.xPct}%`,
-                          top: `${hex.yPct}%`,
-                          width: `${map.hexRadiusPct * 0.94}%`,
-                        }}
-                        disabled={!isLegal}
-                        onClick={() =>
-                          isLegal &&
-                          dispatch({
-                            type: 'place-tile',
-                            hexId: hex.id,
-                            handIndex: selectedHandIdx,
-                          })
-                        }
-                        title={
-                          placed
-                            ? placed.kind === 'blocked'
-                              ? 'Blocked space (2P)'
-                              : `${game.players[placed.owner]?.name}: ${tileLabel(placed.kind)}`
-                            : `${hex.terrain.toUpperCase()}${hex.port ? ' (+1 Port/Offshore)' : ''}${hex.englishBorder ? ' (English Border)' : ''}`
-                        }
-                      >
-                        {placed ? (
-                          <img
-                            src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
-                            alt={placed.kind}
-                            className="rb-placed-tile"
-                          />
-                        ) : isLegal && activePlayer && activeTileKind ? (
-                          <span className="rb-legal-ring">
-                            <img
-                              src={tileArt(activePlayer.clan, activeTileKind)}
-                              alt=""
-                              className="rb-hover-ghost"
-                            />
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1040,9 +1614,20 @@ export const RebirthApp: React.FC<{
                 <div className="rb-hand-head">
                   <div>
                     <span className="rb-kicker">
-                      {canActLocally ? 'Your Turn' : activePlayer?.ai ? 'AI Thinking…' : `Waiting for ${activePlayer?.name}`}
+                      {canActLocally
+                        ? 'Your Turn'
+                        : activePlayer?.ai
+                        ? `${activePlayer.name} Thinking…`
+                        : `Waiting for ${activePlayer?.name}`}
                     </span>
-                    <h3 style={{ color: CLAN_META[viewerPlayer.clan].color }}>{viewerPlayer.name}</h3>
+                    <h3 style={{ color: CLAN_META[viewerPlayer.clan].color }}>
+                      {viewerPlayer.name}
+                      {!canActLocally && activePlayer && activePlayer.id !== viewerPlayer.id ? (
+                        <span className="rb-tag" style={{ marginLeft: 6 }}>
+                          Your Hand
+                        </span>
+                      ) : null}
+                    </h3>
                   </div>
                   <img
                     src={clanBoardArt(viewerPlayer.clan)}
@@ -1246,6 +1831,69 @@ export const RebirthApp: React.FC<{
           </div>
         )}
       </div>
+
+      {/* Viewport-anchored Click-to-Inspect Hex / Landmark Pop-up (always visible above the fold!) */}
+      {inspectedHex && (
+        <RebirthSpaceInspector
+          game={game}
+          hex={inspectedHex}
+          isLegal={legalHexSet.has(inspectedHex.id)}
+          activeTileKind={activeTileKind}
+          onPlaceHere={() => {
+            if (!legalHexSet.has(inspectedHex.id)) return;
+            const targetId = inspectedHex.id;
+            setInspectedHexId(null);
+            dispatch({
+              type: 'place-tile',
+              hexId: targetId,
+              handIndex: selectedHandIdx,
+            });
+          }}
+          onClose={() => {
+            setInspectedHexId(null);
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+          }}
+        />
+      )}
+
+      {/* Non-blocking streamlined toast (for normal placements or when Cutscenes = OFF) */}
+      {actionToast && !cutsceneEvent && (
+        <div
+          className="rb-event-toast"
+          style={{ borderColor: actionToast.color }}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="rb-event-toast-dot" style={{ background: actionToast.color }} />
+          <span>{actionToast.text}</span>
+        </div>
+      )}
+
+      {/* Major Event Cutscene Pop-up (with Peek Board toggle & Settings OFF shortcut) */}
+      {cutsceneEvent && (
+        <RebirthCutsceneModal
+          event={cutsceneEvent}
+          game={game}
+          viewerSeat={viewerSeat}
+          peekBoard={cutscenePeekBoard}
+          onTogglePeek={() => setCutscenePeekBoard((v) => !v)}
+          onDisableCutscenes={() => {
+            setCutscenesEnabled(false);
+            setMenuToast('Cutscenes OFF');
+            window.setTimeout(() => setMenuToast(null), 1600);
+          }}
+          onClose={() => {
+            setCutsceneEvent(null);
+            setCutscenePeekBoard(false);
+          }}
+        />
+      )}
+
+      {showHotkeysModal && (
+        <RebirthHotkeysModal onClose={() => setShowHotkeysModal(false)} />
+      )}
 
       <ZoomModal data={zoom} activeTab={zoomTab} setActiveTab={setZoomTab} onClose={() => setZoom(null)} />
     </div>

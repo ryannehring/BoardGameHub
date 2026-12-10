@@ -22,7 +22,7 @@ description: >-
 
 ## Repository Map
 
-- `src/hub/` — Shared Hub primitives (`GameMenu`, `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useLanRoom`, `random.ts`). **Always reuse these instead of duplicating.**
+- `src/hub/` — Shared Hub primitives (`GameMenu`, `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useTabletopPreferences`, `useLanRoom`, `random.ts`). **Always reuse these instead of duplicating.**
 - `src/games/<game-id>/` — Self-contained game module:
   - `types.ts` (serializable state & actions), `data.ts` (printed catalog), `engine.ts` (pure deterministic rules), `ai.ts` (automated opponents), `assets.ts` / `*CutoutAssets.ts`, `<Game>App.tsx`, `<Game>HelpCard.tsx`, `*.css`, `engine.test.ts`, `index.ts`.
 - `src/games/registry.ts` — Central `GAME_REGISTRY` (all 17 lazy `GameModule`s).
@@ -38,7 +38,7 @@ Always read the matching skill's `SKILL.md` before starting multi-step work:
 
 | Task | Skill | Supporting Docs / Scripts |
 |---|---|---|
-| Build a new game or overhaul UI | [boardgame-hub-design](.agents/skills/boardgame-hub-design/SKILL.md) | [tool.md](tool.md) |
+| Build a new game or overhaul UI | [boardgame-hub-design](.agents/skills/boardgame-hub-design/SKILL.md) | [tool.md](tool.md), [COMBAT_CUTSCENES_AND_HOTKEYS.md](docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md) |
 | Debug rules, card abilities, or state bugs | [boardgame-hub-debug](.agents/skills/boardgame-hub-debug/SKILL.md) | `docs/audits/` |
 | Live browser QA & vs-AI playtesting | [boardgame-hub-qa](.agents/skills/boardgame-hub-qa/SKILL.md) | [QA_PLAYTEST_PLAYBOOK.md](docs/playbooks/QA_PLAYTEST_PLAYBOOK.md) |
 | Generate, slice, clean, or audit `.webp` assets | [boardgame-hub-assets](.agents/skills/boardgame-hub-assets/SKILL.md) | `scripts/audit-assets.mjs`, `scripts/make-contact-sheets.py` |
@@ -55,7 +55,11 @@ Always read the matching skill's `SKILL.md` before starting multi-step work:
    - Surface AI moves via non-blocking `pointer-events: none` bottom-right toasts and detailed Chronicle log entries (naming exact cards, rewards, nodes, and zones).
    - Guard AI timers so only the host executes AI turns in LAN rooms.
 6. **Clean Desktop Responsive Breakpoints**: Verify desktop layouts at both `1440×900` and `1024×768` so side-by-side boards, docks, and 7-card market rows never collapse or clip horizontally.
-7. **Asset Hygiene & Clean Commits**:
+7. **HD 3D-Relief Boards, Combat Cutscenes Toggle & Keyboard Hotkeys**:
+   - Build map/hex boards crisp enough to zoom (`2048px+` / 4K 3D relief with directional lighting, clean border-traced outlines, sculpted miniature sprites, and click-to-inspect Space/Region pop-ups).
+   - Surface visual Combat / Damage / Scoring Cutscene Pop-ups with a mandatory **`Peek Board`** toggle AND a persistent **`Cutscenes: ON / OFF`** setting in `<GameMenu />` (`useCutscenesPreference`).
+   - Ship keyboard-first hotkeys (`1–9`, `Arrows`/`Tab`, `Enter`, `Esc`, `P`, `H`, `L`, `+/-`/`0`, `?` cheat sheet) guarded with `isTypingInInput(e)`.
+8. **Asset Hygiene & Clean Commits**:
    - Visually inspect every newly generated or sliced `.webp` cutout on a checkerboard contact sheet before shipping.
    - Never commit `dist/`, temporary scratch files, or raw asset `.zip` archives.
    - Always finish code changes with `npx tsc --noEmit && npx vitest run && npm run build`.

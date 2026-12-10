@@ -15,6 +15,7 @@ This skill defines the visual language, interaction architecture, shared primiti
 2. **Lost Ruins of Arnak** (`src/games/lost-ruins-of-arnak/`) — High-res board art with crisp SVG viewport crops, unified on-board target highlighting, hover/click zoom inspection, and fanned card play.
 3. **Castles of Burgundy** (`src/games/castles-of-burgundy/`) — Custom deluxe SVG hex boards & tiles, staged dice-to-board animations, and click-anywhere icon/tile inspectors.
 4. **Battle of Hoth** (`src/games/battle-of-hoth/`) — Visual scenario cards (no walls of text), sculpted workshop miniature meeples, step-by-step combat dice synced with hex pulses, and contextual unit/terrain help cards.
+5. **War of the Ring** (`src/games/war-of-the-ring/`) — From-scratch 4K directional-light 3D-relief board (`2304×1728` stitched over dark tabletop), border-traced interactive SVG outlines, crisp toggleable vector typography, sculpted painted miniature sprites, Region Miniatures Inspector pop-up, and Animated Battle Arena with tumbling `RollingDie` + `Peek Board` toggle.
 
 ---
 
@@ -58,6 +59,38 @@ This skill defines the visual language, interaction architecture, shared primiti
 * Every game uses `src/hub/GameMenu.tsx` instead of scattering `Rules`, `Undo`, `Seed`, `LAN Link`, `New Game`, and `Home` buttons across the top header.
 * Top bar keeps only live gameplay HUD (phase, turn/round, tracks, scores, optional single primary action) + `<GameMenu />`.
 
+### 1.6 High-Definition 3D-Relief Boards, Sculpted Miniatures & Dynamic Camera (War of the Ring 4K Standard)
+* **Never ship blurry upscaled scans or flat geometric polygon fills** when a painted 4K tabletop board can be rendered cleanly.
+* **From-Scratch 4K 3D-Relief Board Pipeline**:
+  1. Generate a **text-free painted master board** matched to the game's canonical layout, then run a **2×2 overlapping 4K directional-light 3D-relief remaster** (NW golden-hour light, SE valley shadows, snow-capped alpine peaks, volumetric multi-layered forests, misty marshes, sculpted river gorges, feathered Spirit-Island coastline over dark-mode `bg-tabletop.webp`) stitched at exact `(0, 0)` pixel alignment.
+  2. Refit interactive hitboxes by tracing exact painted region/hex boundaries into crisp SVG contours so glowing move/attack/build highlights hug real geography.
+  3. Render region/landmark names as **pure toggleable vector calligraphy** (`Labels` toggle) with adaptive light/dark halo contrast over shaded terrain (parchment ink `#fef3c7` + dark halo over forests, mountains, and dark biomes).
+  4. Represent armies, pieces, and landmarks with **painted 3D tabletop miniature WebPs** (`128×128` RGBA cutouts verified on a bright teal checkerboard with zero trapped white pockets or black shadow blobs) and a floating **Region / Space Inspector Pop-up** showing every miniature on that space plus all tactical land stats.
+* **Full-Bleed Dynamic Camera**: On large maps and hex boards, support **`Ctrl+Scroll` focal-point zoom** (`100%–300%`), **right-click drag panning**, zoom `+ / 100% / -` controls, and automatic smooth focus on selected/searched spaces.
+
+### 1.7 Tactical Combat, Damage & Scoring Cutscene Pop-ups (With Settings Toggle & `Peek Board`)
+* **Show the clash visually instead of mutating numbers silently.** In games with combat, damage, sieges, area ravages, or major scoring triggers, surface a focused **Action / Combat Cutscene Pop-up** showing both sides' cards, units, or miniatures and what happened (see [docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md](docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md)):
+  * **War of the Ring**: Opposing sculpted miniatures facing off + staggered `RollingDie` combat dice & Leader re-roll waves + animated casualty overlays + decisive final-round recap.
+  * **Star Wars: The Deckbuilding Game**: Attacking card/unit and target Capital Ship or Base popping up side-by-side showing attack damage, shield soak (e.g., Hoth shield), destruction, or Force/Exile triggers.
+  * **Spirit Island**: When Invaders Ravage, Dahan counterattack, or a Spirit Power deals damage/Blight in a land, a land-clash pop-up showing the active Power card + Dahan/Invader/Blight miniatures resolving the damage.
+  * **Battle of Hoth / Toy Battle / Tag Team / Wonderland's War / Rebirth**: Opposing units, cards, or scoring landmarks popping up to celebrate and explain every clash or major scoring event.
+* **Mandatory `Cutscenes: ON / OFF` Settings Toggle**: Every game with cutscene/combat pop-ups MUST include a persistent **`Cutscenes: ON / OFF`** toggle in `<GameMenu />` (via `useCutscenesPreference(gameId)` from `src/hub/useTabletopPreferences.ts`). When toggled **OFF**, skip the cutscene pop-up for streamlined, fast-paced tabletop play—simply animate/move cards and figures directly on the board and log the full detail in the Chronicle.
+* **Mandatory `Peek Board` Toggle**: Every active combat or choice pop-up MUST include a 1-click **`Peek Board`** / **`Return to Battle`** button (and `P` hotkey) that hides the modal cleanly so players can zoom, pan, and inspect the live board with the involved spaces highlighted, then snap right back.
+
+### 1.8 Keyboard-First Hotkeys Standard
+* **Design every game so players can play comfortably from the keyboard with minimal mouse travel.** See [docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md](docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md) for the full binding table.
+* **Standard Universal Keymap**:
+  * `1`–`9`: Select hand card / action die / slot / tile option
+  * `Arrow Keys` or `Tab` / `Shift+Tab`: Navigate legal board spaces, hexes, or targets
+  * `Enter` / `Space`: Confirm focused placement, attack, action, or End Turn
+  * `Esc`: Cancel active targeting mode, close modal/inspector, or return from Peek Board
+  * `P`: Toggle **Peek Board** during combat/cutscene/choice modals
+  * `H`: Toggle floating hand tuck (`Hand / Tuck`)
+  * `L`: Toggle Chronicle log drawer
+  * `+` / `-` / `0`: Camera zoom in / zoom out / reset (`100%`)
+  * `?`: Toggle the **Keyboard Hotkeys** reference overlay (also accessible from `<GameMenu />` / `<Game>HelpCard.tsx`)
+* **Safety & Discoverability**: Always guard keydown listeners with `isTypingInInput(e)` (`src/hub/useTabletopPreferences.ts`), ignore `ctrlKey`/`metaKey`/`altKey` shortcuts that conflict with browser controls, and display compact `<kbd>` keycap hints on primary actions.
+
 ---
 
 ## 2. Shared BoardGameHub Primitives (Reuse First!)
@@ -73,6 +106,7 @@ Always check `src/hub/` before writing bespoke infrastructure:
 | **Combat FX** | `src/hub/BattleEffects.tsx` + `battleAnimations.css` | Reusable hit flashes, floating damage/retreat callouts, and battle choreography helpers. |
 | **Seeded RNG & UI** | `src/hub/random.ts` + `SeedControls.tsx` | `createRng(seed)`, `resolveGameSeed(input)`, `shuffleWithRng`, `<SeedInputRow />`, `<SeedBadge />` for deterministic replays & bug repros. |
 | **LAN Multiplayer** | `src/hub/useLanRoom.ts` + `lanSync.ts` | Auto-join `?room=CODE`, SSE real-time state sync, lobby creation/joining, seat claiming (`claimSeat`), and `mutateShared(fn)` for synchronized moves. |
+| **Tabletop Preferences & Hotkey Guards** | `src/hub/useTabletopPreferences.ts` | `useCutscenesPreference(gameId)` (`localStorage`-persisted Cutscenes ON/OFF toggle for `<GameMenu />`) and `isTypingInInput(event)` safe keyboard guard. |
 | **Module Contract** | `src/hub/types.ts` + `src/games/registry.ts` | `GameModule` metadata (`id`, `coverImage`, `genreGroup`, `architectureSummary`, `features`, `React.lazy` `Component`) automatically wired into Home Screen, URL routing, ErrorBoundary, and LAN discovery. |
 
 ---
@@ -87,6 +121,8 @@ When building or upgrading a specific pattern, copy the proven structure from th
 * **Deluxe SVG hex board + staged round/dice animation + Icon Guide modal** → Study `src/games/castles-of-burgundy/EstateBoard.tsx`, `CobIcons.tsx`, and `CastlesOfBurgundyApp.tsx`.
 * **Visual scenario picker + sculpted miniature meeples + sequential combat dice + contextual unit/terrain help card** → Study `src/games/battle-of-hoth/HothApp.tsx`, `HothBoard.tsx`, and `HothHelpCard.tsx`.
 * **Staged tabletop setup waves (base board → bases → tracks → Galaxy Row → fanned opening hand)** → Study `SWDB_SETUP_WAVES` and `useSetupChoreography` in `src/games/star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx`.
+* **4K 3D-relief stitched board + Region Miniatures Inspector + Animated Battle Arena with `Peek Board`** → Study `WotrMiddleEarthBoard.tsx`, `WotrMiniatures.tsx`, and `WotrBattleModal.tsx` in `src/games/war-of-the-ring/`.
+* **Keyboard-first hex navigation + Cutscenes ON/OFF toggle + Dynamic Zoom/Pan** → Study `src/games/rebirth/RebirthApp.tsx` and `src/hub/useTabletopPreferences.ts`.
 
 ---
 

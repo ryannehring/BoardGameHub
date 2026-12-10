@@ -75,74 +75,51 @@
   color: #fee2e2;
 }
 
-.wotr-main {
+/* === FULL-BLEED MIDDLE-EARTH TABLETOP STAGE === */
+.wotr-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(285px, 26vw, 375px);
-  gap: 0;
-}
-
-@media (max-width: 920px) {
-  .wotr-main {
-    grid-template-columns: 1fr;
-    overflow-y: auto;
-  }
-  .wotr-left-col {
-    flex: 0 0 auto;
-    border-right: none;
-  }
-  .wotr-map-viewport {
-    min-height: 440px;
-  }
-}
-
-.wotr-left-col {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow: visible;
-  border-right: 1px solid rgba(212, 175, 95, 0.25);
-}
-
-.wotr-map-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 12px;
-  background: rgba(12, 18, 28, 0.92);
-  border-bottom: 1px solid rgba(212, 175, 95, 0.2);
-  font-size: 12px;
-  flex-shrink: 0;
-  flex-wrap: wrap;
+  width: 100%;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(10, 16, 24, 0.35) 0%, rgba(6, 10, 16, 0.86) 100%),
+    url('/assets/wotr/bg-tabletop.webp') center / cover no-repeat;
 }
 
 .wotr-map-viewport {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background:
-    radial-gradient(ellipse at 50% 50%, rgba(10, 16, 24, 0.45) 0%, rgba(6, 10, 16, 0.82) 100%),
-    url('/assets/wotr/bg-tabletop.webp') center / cover no-repeat;
-  position: relative;
+  position: absolute;
+  inset: 0;
   z-index: 1;
+  overflow: hidden;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: 8px;
+  cursor: default;
+  touch-action: none;
+}
+
+.wotr-map-viewport.is-panning {
+  cursor: grabbing;
 }
 
 .wotr-map-canvas {
   position: relative;
   aspect-ratio: 3072 / 2167;
+  width: min(99vw, calc((100vh - 46px) * 1.4176));
+  max-height: calc(100% - 6px);
   border-radius: 8px;
-  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.82);
   border: 1.5px solid rgba(212, 175, 95, 0.42);
   user-select: none;
   flex-shrink: 0;
+  transform-origin: center center;
+  transition: transform 0.16s cubic-bezier(0.2, 0.85, 0.25, 1);
+  will-change: transform;
+}
+
+.wotr-map-canvas.is-panning {
+  transition: none;
 }
 
 .wotr-board-img {
@@ -155,7 +132,7 @@
 
 .wotr-region-node {
   position: absolute;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--wotr-node-scale, 1));
   background: transparent;
   border: none;
   padding: 0;
@@ -170,7 +147,7 @@
 
 .wotr-region-node:hover,
 .wotr-region-node.is-selected {
-  transform: translate(-50%, -50%) scale(1.18);
+  transform: translate(-50%, -50%) scale(calc(var(--wotr-node-scale, 1) * 1.18));
   z-index: 18;
 }
 
@@ -238,7 +215,7 @@
 
 .wotr-fellowship-marker {
   position: absolute;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--wotr-node-scale, 1));
   z-index: 25;
   padding: 2px 7px;
   border-radius: 99px;
@@ -259,87 +236,139 @@
 }
 
 /* ==========================================================================
-   PLAYER EVENT CARD HAND — TACTILE FANNED HAND DOCK
+   FLOATING EVENT CARD HAND OVERLAY (Battle of Hoth style over full-bleed map)
    ========================================================================== */
-.wotr-hand-dock {
-  position: relative;
-  z-index: 30;
-  overflow: visible;
-  flex-shrink: 0;
-  padding: 6px 14px 10px;
-  background:
-    radial-gradient(ellipse 68% 120% at 50% 100%, rgba(196, 154, 72, 0.14) 0%, rgba(20, 16, 12, 0) 70%),
-    linear-gradient(180deg, rgba(20, 17, 14, 0.96) 0%, rgba(11, 10, 11, 0.99) 100%);
-  border-top: 1px solid rgba(212, 175, 95, 0.38);
-  box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.52);
-}
-
-.wotr-hand-dock.is-fp {
-  background:
-    radial-gradient(ellipse 64% 115% at 50% 100%, rgba(212, 175, 95, 0.16) 0%, rgba(30, 58, 138, 0.08) 42%, rgba(11, 12, 16, 0) 72%),
-    linear-gradient(180deg, rgba(18, 20, 26, 0.96) 0%, rgba(10, 12, 17, 0.99) 100%);
-  border-top-color: rgba(212, 175, 95, 0.44);
-}
-
-.wotr-hand-dock.is-shadow {
-  background:
-    radial-gradient(ellipse 64% 115% at 50% 100%, rgba(185, 28, 28, 0.2) 0%, rgba(120, 53, 15, 0.08) 42%, rgba(12, 9, 10, 0) 72%),
-    linear-gradient(180deg, rgba(24, 14, 14, 0.96) 0%, rgba(12, 8, 9, 0.99) 100%);
-  border-top-color: rgba(220, 68, 68, 0.48);
-}
-
-.wotr-hand-crest {
+.wotr-floating-hand {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 32;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  padding: 0 14px 6px;
+  overflow: visible;
+}
+
+.wotr-floating-hand.is-open::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 146px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(10, 12, 18, 0.42) 48%,
+    rgba(8, 10, 15, 0.86) 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wotr-floating-hand.is-shadow.is-open::before {
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(22, 10, 11, 0.46) 48%,
+    rgba(12, 6, 7, 0.88) 100%
+  );
+}
+
+.wotr-floating-hand-bar {
+  position: relative;
+  z-index: 14;
+  pointer-events: auto;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  padding: 4px 11px;
+  margin-bottom: 3px;
+  border-radius: 999px;
+  background: rgba(12, 15, 22, 0.9);
+  border: 1px solid rgba(212, 175, 95, 0.45);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(8px);
   font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: #e7d4a6;
+}
+
+.wotr-floating-hand.is-shadow .wotr-floating-hand-bar {
+  background: rgba(24, 11, 12, 0.92);
+  border-color: rgba(248, 113, 113, 0.48);
+}
+
+.wotr-hand-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 95, 0.48);
+  background: rgba(30, 26, 18, 0.9);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.wotr-hand-toggle-btn:hover {
+  background: rgba(212, 175, 95, 0.25);
+  border-color: #fde68a;
 }
 
 .wotr-hand-crest-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 99px;
-  background: rgba(18, 15, 12, 0.86);
-  border: 1px solid rgba(212, 175, 95, 0.34);
   color: #f5d68a;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  text-transform: uppercase;
 }
 
-.wotr-hand-dock.is-shadow .wotr-hand-crest-pill {
-  border-color: rgba(220, 72, 72, 0.45);
+.wotr-floating-hand.is-shadow .wotr-hand-crest-pill {
   color: #fecaca;
 }
 
 .wotr-hand-crest-pill.is-over-limit {
+  padding: 1px 7px;
+  border-radius: 99px;
   background: rgba(153, 27, 27, 0.72);
-  border-color: #f87171;
+  border: 1px solid #f87171;
   color: #fef2f2;
 }
 
 .wotr-hand-crest-meta {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: #b7ad9a;
   text-transform: none;
 }
 
 .wotr-hand-dock-inner {
   position: relative;
+  z-index: 16;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   gap: 16px;
   overflow: visible;
+  pointer-events: none;
+}
+
+.wotr-hand-dock-inner .wotr-deck-stack,
+.wotr-hand-dock-inner .hub-hand-slot,
+.wotr-hand-dock-inner .wotr-hand-empty {
+  pointer-events: auto;
 }
 
 .wotr-deck-stack {
@@ -759,10 +788,11 @@
 /* Floating Middle-earth Parchment Preview / Quick-Action Ribbon */
 .wotr-card-preview-bar {
   position: absolute;
-  bottom: calc(100% + 26px);
+  bottom: calc(100% + 28px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 75;
+  pointer-events: auto;
   width: min(680px, calc(100% - 24px));
   padding: 9px 12px;
   border-radius: 10px;
@@ -855,14 +885,22 @@
 
 /* Responsive fallback (<= 900px flattens the fanned hand) */
 @media (max-width: 900px) {
-  .wotr-hand-dock {
-    padding: 6px 8px 8px;
+  .wotr-floating-hand {
+    padding: 0 6px 6px;
+  }
+
+  .wotr-command-dock {
+    width: min(290px, calc(100vw - 20px));
+  }
+
+  .wotr-edge-drawer {
+    width: min(290px, calc(100vw - 110px));
   }
 
   .wotr-hand-dock-inner {
     flex-wrap: wrap;
     gap: 8px;
-    justify-content: space-between;
+    justify-content: center;
   }
 
   .wotr-deck-stack {
@@ -893,20 +931,349 @@
   }
 }
 
-.wotr-right-col {
+/* ==========================================================================
+   SPIRIT-ISLAND-STYLE FLOATING BORDER HUD & COLLAPSIBLE EDGE DRAWERS
+   ========================================================================== */
+
+/* Top-Center Floating Map Action Prompt Ribbon */
+.wotr-map-prompt {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  max-width: min(580px, calc(100vw - 620px));
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(11, 18, 28, 0.94);
+  border: 1.5px solid rgba(74, 222, 128, 0.65);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), 0 0 16px rgba(34, 197, 94, 0.22);
+  backdrop-filter: blur(8px);
+  color: #86efac;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+@media (max-width: 1140px) {
+  .wotr-map-prompt {
+    top: 52px;
+    max-width: min(540px, calc(100vw - 360px));
+  }
+}
+
+.wotr-garrison-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+/* Top-Left Camera/Search Pill + Vertical Border Drawer Tabs */
+.wotr-left-edge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 35;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  pointer-events: none;
+  max-height: calc(100% - 175px);
+}
+
+.wotr-camera-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(12, 16, 24, 0.88);
+  border: 1px solid rgba(212, 175, 95, 0.42);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(8px);
+}
+
+.wotr-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.8);
+  color: #f4efe4;
+  cursor: pointer;
+}
+
+.wotr-cam-btn:hover {
+  border-color: #f5d68a;
+  color: #fde68a;
+}
+
+.wotr-cam-pct {
+  border: none;
+  background: transparent;
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  min-width: 40px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.wotr-cam-pct:hover {
+  text-decoration: underline;
+}
+
+.wotr-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 3px;
+  padding-left: 6px;
+  border-left: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.wotr-search-input {
+  width: 132px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.8);
+  color: #f8fafc;
+  font-size: 11px;
+}
+
+.wotr-search-input:focus {
+  outline: none;
+  border-color: #f5d68a;
+}
+
+.wotr-search-results {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 60;
+  width: 215px;
+  background: rgba(12, 16, 26, 0.97);
+  border: 1px solid #f5d68a;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.78);
+}
+
+.wotr-search-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 9px;
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.wotr-search-item:hover {
+  background: rgba(212, 175, 95, 0.2);
+}
+
+.wotr-camera-hint {
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(10, 14, 22, 0.72);
+  color: #cbd5e1;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.wotr-edge-rail-row {
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
-  padding: 10px;
+  pointer-events: none;
+}
+
+.wotr-edge-tabs {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wotr-edge-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 146px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(212, 175, 95, 0.38);
+  background: rgba(12, 16, 24, 0.88);
+  color: #e7decb;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.wotr-edge-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wotr-edge-tab:hover {
+  border-color: #f5d68a;
+  background: rgba(24, 30, 44, 0.94);
+  transform: translateX(2px);
+}
+
+.wotr-edge-tab.is-active {
+  border-color: #fde047;
+  background: linear-gradient(135deg, rgba(44, 34, 18, 0.95) 0%, rgba(18, 22, 34, 0.96) 100%);
+  color: #fde68a;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.25);
+}
+
+.wotr-edge-drawer {
+  pointer-events: auto;
+  width: min(320px, calc(100vw - 170px));
+  max-height: min(440px, calc(100vh - 285px));
   overflow-y: auto;
-  background: rgba(12, 16, 24, 0.96);
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: rgba(12, 16, 25, 0.94);
+  border: 1.5px solid rgba(212, 175, 95, 0.52);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.wotr-edge-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(212, 175, 95, 0.26);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f5d68a;
+}
+
+/* Top-Right Floating Collapsible Command & Action Dice Corner Dock */
+.wotr-command-dock {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 34;
+  width: clamp(275px, 22vw, 326px);
+  max-height: calc(100% - 130px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 11px;
+  background: rgba(12, 16, 25, 0.92);
+  border: 1.5px solid rgba(212, 175, 95, 0.48);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.74);
+  backdrop-filter: blur(10px);
+  overflow: hidden;
+}
+
+.wotr-command-dock.is-collapsed {
+  width: auto;
+  max-height: none;
+}
+
+.wotr-command-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: linear-gradient(90deg, rgba(24, 30, 44, 0.96) 0%, rgba(30, 22, 16, 0.96) 100%);
+  border-bottom: 1px solid rgba(212, 175, 95, 0.28);
+}
+
+.wotr-command-dock.is-collapsed .wotr-command-dock-head {
+  border-bottom: none;
+}
+
+.wotr-command-dock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #f5d68a;
+}
+
+.wotr-command-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.wotr-dock-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.wotr-dock-collapse-btn:hover {
+  border-color: #f5d68a;
+  color: #fde68a;
+}
+
+.wotr-command-dock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  overflow-y: auto;
 }
 
 .wotr-panel {
-  background: rgba(20, 27, 39, 0.9);
-  border: 1px solid rgba(212, 175, 95, 0.26);
-  border-radius: 10px;
-  padding: 10px 11px;
+  background: rgba(20, 27, 39, 0.82);
+  border: 1px solid rgba(212, 175, 95, 0.24);
+  border-radius: 9px;
+  padding: 7px 9px;
 }
 
 .wotr-panel-title {

@@ -4,11 +4,15 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Eye,
   Flame,
+  MapPin,
   Play,
   RotateCcw,
+  ScrollText,
   Search,
   Shield,
   Swords,
@@ -169,6 +173,13 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [huntAllocDraft, setHuntAllocDraft] = useState<number>(1);
   const [ringPickerId, setRingPickerId] = useState<ElvenRingId | null>(null);
   const [mapZoom, setMapZoom] = useState<number>(1);
+  const [mapPan, setMapPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const [handCollapsed, setHandCollapsed] = useState<boolean>(false);
+  const [commandCollapsed, setCommandCollapsed] = useState<boolean>(false);
+  const [activeEdgeDrawer, setActiveEdgeDrawer] = useState<
+    'region' | 'politics' | 'heroes' | 'log' | null
+  >(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [zoomModal, setZoomModal] = useState<ZoomModalTarget>(null);
   const [showRulesModal, setShowRulesModal] = useState(false);
@@ -180,6 +191,110 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const [keepGarrison, setKeepGarrison] = useState<boolean>(true);
   const [aiToast, setAiToast] = useState<{ side: Side; text: string } | null>(null);
   const prevLogIdRef = useRef<number>(0);
+  const mapViewportRef = useRef<HTMLDivElement | null>(null);
+  const mapCanvasRef = useRef<HTMLDivElement | null>(null);
+  const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
+  cameraRef.current = { zoom: mapZoom, panX: mapPan.x, panY: mapPan.y };
+  const panDragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    origPanX: number;
+    origPanY: number;
+  } | null>(null);
+
+  const clampPan = useCallback((panX: number, panY: number, zoom: number) => {
+    const vp = mapViewportRef.current;
+    const canvas = mapCanvasRef.current;
+    if (!vp || !canvas) return { x: panX, y: panY };
+    const maxPanX = Math.max(160, (canvas.offsetWidth * zoom - vp.clientWidth) / 2 + 220);
+    const maxPanY = Math.max(140, (canvas.offsetHeight * zoom - vp.clientHeight) / 2 + 200);
+    return {
+      x: Math.max(-maxPanX, Math.min(maxPanX, panX)),
+      y: Math.max(-maxPanY, Math.min(maxPanY, panY)),
+    };
+  }, []);
+
+  const applyZoomAt = useCallback(
+    (rawZoom: number, clientX?: number, clientY?: number) => {
+      const newZoom = Math.max(1, Math.min(3, Number(rawZoom.toFixed(2))));
+      const { zoom: oldZoom, panX, panY } = cameraRef.current;
+      if (newZoom <= 1.001) {
+        setMapZoom(1);
+        setMapPan({ x: 0, y: 0 });
+        return;
+      }
+      const vp = mapViewportRef.current;
+      if (vp && clientX !== undefined && clientY !== undefined) {
+        const rect = vp.getBoundingClientRect();
+        const mx = clientX - (rect.left + rect.width / 2);
+        const my = clientY - (rect.top + rect.height / 2);
+        const ratio = newZoom / oldZoom;
+        const nextPan = clampPan(mx - (mx - panX) * ratio, my - (my - panY) * ratio, newZoom);
+        setMapZoom(newZoom);
+        setMapPan(nextPan);
+      } else {
+        const ratio = newZoom / oldZoom;
+        const nextPan = clampPan(panX * ratio, panY * ratio, newZoom);
+        setMapZoom(newZoom);
+        setMapPan(nextPan);
+      }
+    },
+    [clampPan]
+  );
+
+  const focusRegionOnMap = useCallback(
+    (rid: string) => {
+      const def = REGION_BY_ID[rid];
+      const canvas = mapCanvasRef.current;
+      setSelectedRegionId(rid);
+      setActiveEdgeDrawer('region');
+      if (!def || !canvas) return;
+      const targetZoom = Math.max(1.75, cameraRef.current.zoom);
+      const offsetX = ((50 - def.x) / 100) * canvas.offsetWidth * targetZoom;
+      const offsetY = ((50 - def.y) / 100) * canvas.offsetHeight * targetZoom;
+      setMapZoom(targetZoom);
+      setMapPan(clampPan(offsetX, offsetY, targetZoom));
+    },
+    [clampPan]
+  );
+
+  // Ctrl+Wheel / trackpad pinch focal-point zoom on the full-bleed map
+  const hasActiveMatch = Boolean(state);
+  useEffect(() => {
+    const el = mapViewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      applyZoomAt(cameraRef.current.zoom * factor, e.clientX, e.clientY);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [applyZoomAt, hasActiveMatch]);
+
+  // Right-click (or middle-click) drag panning across the map
+  useEffect(() => {
+    const onMouseMove = (e: MouseEvent) => {
+      const drag = panDragRef.current;
+      if (!drag?.active) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      setMapPan(clampPan(drag.origPanX + dx, drag.origPanY + dy, cameraRef.current.zoom));
+    };
+    const onMouseUp = () => {
+      if (!panDragRef.current?.active) return;
+      panDragRef.current = null;
+      setIsPanning(false);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [clampPan]);
 
   const lan = useLanRoom<WotrState>({
     gameType: 'war-of-the-ring',
@@ -227,6 +342,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         setMapActionMode(null);
         setRingPickerId(null);
         setSelectedHandCardId(null);
+        setActiveEdgeDrawer(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -835,7 +951,10 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
   const handleRegionClick = (rid: string) => {
     setSelectedRegionId(rid);
-    if (!mapActionMode) return;
+    if (!mapActionMode) {
+      setActiveEdgeDrawer('region');
+      return;
+    }
 
     if (mapActionMode.type === 'declare_fellowship') {
       if (mapHighlights.moveTargets.has(rid)) {
@@ -1028,178 +1147,35 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         </div>
       </header>
 
-      {/* === MAIN SPLIT LAYOUT === */}
-      <div className="wotr-main">
-        {/* LEFT: INTERACTIVE MIDDLE-EARTH BOARD + PLAYER HAND */}
-        <div className="wotr-left-col">
-          <div className="wotr-map-toolbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setMapZoom((z) => Math.max(1, Number((z - 0.35).toFixed(2))))}
-                title="Zoom out"
-              >
-                <ZoomOut size={13} />
-              </button>
-              <span style={{ fontWeight: 700, minWidth: 44, textAlign: 'center' }}>
-                {Math.round(mapZoom * 100)}%
-              </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setMapZoom((z) => Math.min(2.05, Number((z + 0.35).toFixed(2))))}
-                title="Zoom in"
-              >
-                <ZoomIn size={13} />
-              </button>
-
-              <div style={{ position: 'relative', marginLeft: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Search size={13} color="#94a3b8" />
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Find region (e.g. Minas Tirith)…"
-                    style={{
-                      width: 185,
-                      padding: '3px 8px',
-                      borderRadius: 6,
-                      border: '1px solid rgba(148,163,184,0.3)',
-                      background: 'rgba(15,23,42,0.85)',
-                      color: '#f8fafc',
-                      fontSize: 11.5,
-                    }}
-                  />
-                </div>
-                {filteredRegionsForSearch.length > 0 && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: '100%',
-                      left: 0,
-                      zIndex: 50,
-                      marginTop: 3,
-                      width: 220,
-                      background: '#0f172a',
-                      border: '1px solid #f5d68a',
-                      borderRadius: 7,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {filteredRegionsForSearch.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedRegionId(r.id);
-                          setSearchQuery('');
-                        }}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '5px 9px',
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#f8fafc',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {r.name} {r.settlement ? `(${r.settlement})` : ''}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {mapActionMode ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#86efac', fontWeight: 800 }}>
-                <span>
-                  {mapActionMode.type === 'declare_fellowship' && 'Click a highlighted region on the map to Declare the Fellowship!'}
-                  {mapActionMode.type === 'separate_companion' &&
-                    `Click a highlighted region to send ${COMPANIONS[mapActionMode.companionId].name}!`}
-                  {mapActionMode.type === 'move_army' &&
-                    (mapActionMode.fromRegionId
-                      ? `Selected ${REGION_BY_ID[mapActionMode.fromRegionId].name}: click green neighbor to March or red neighbor to Attack!`
-                      : 'Click one of your highlighted Armies on the map to March or Attack!')}
-                  {mapActionMode.type === 'move_character' && 'Click a highlighted destination region on the map!'}
-                  {mapActionMode.type === 'muster' &&
-                    (mapActionMode.firstRegionId
-                      ? `1st unit in ${REGION_BY_ID[mapActionMode.firstRegionId].name} — click 2nd settlement (or Finish 1 below)!`
-                      : `Click a highlighted ${NATION_META[mapActionMode.nation].name} settlement to Muster!`)}
-                </span>
-                {mapActionMode.type === 'move_army' &&
-                  mapActionMode.fromRegionId &&
-                  getArmyUnitCount(state.regions[mapActionMode.fromRegionId]?.army) >= 2 && (
-                    <label
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: '#fde68a',
-                        background: 'rgba(15, 23, 42, 0.85)',
-                        border: '1px solid rgba(250, 204, 21, 0.45)',
-                        borderRadius: 6,
-                        padding: '3px 8px',
-                        cursor: 'pointer',
-                      }}
-                      title="Keep 1 unit behind to hold the settlement/stronghold while marching the rest"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={keepGarrison}
-                        onChange={(e) => setKeepGarrison(e.target.checked)}
-                      />
-                      Leave 1 Garrison
-                    </label>
-                  )}
-                {mapActionMode.type === 'muster' && mapActionMode.firstRegionId && (
-                  <button
-                    type="button"
-                    className="btn btn-success btn-sm"
-                    onClick={() =>
-                      commitMove((s) =>
-                        actionMusterUnits(
-                          s,
-                          mapActionMode.dieId,
-                          mapActionMode.nation,
-                          mapActionMode.firstRegionId!,
-                          mapActionMode.unitType
-                        )
-                      )
-                    }
-                  >
-                    Finish (1 Unit)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setMapActionMode(null)}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <span style={{ color: '#94a3b8' }}>
-                Click any region to inspect armies, strongholds &amp; borders
-              </span>
-            )}
-          </div>
-
-          <div className={`wotr-map-viewport ${setupAnim.waveClass('board', 'slide')}`}>
-            <div
-              className="wotr-map-canvas"
-              style={{
-                width: `${Math.round(mapZoom * 100)}%`,
-                minWidth: mapZoom > 1 ? `${Math.round(mapZoom * 980)}px` : undefined,
-              }}
-            >
+      {/* === FULL-BLEED MIDDLE-EARTH TABLETOP STAGE === */}
+      <div className="wotr-stage">
+        {/* FULL-BLEED INTERACTIVE MAP VIEWPORT (Ctrl+Scroll zoom, Right-drag pan) */}
+        <div
+          ref={mapViewportRef}
+          className={`wotr-map-viewport ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
+          onContextMenu={(e) => e.preventDefault()}
+          onMouseDown={(e) => {
+            if (e.button === 2 || e.button === 1) {
+              e.preventDefault();
+              panDragRef.current = {
+                active: true,
+                startX: e.clientX,
+                startY: e.clientY,
+                origPanX: cameraRef.current.panX,
+                origPanY: cameraRef.current.panY,
+              };
+              setIsPanning(true);
+            }
+          }}
+        >
+          <div
+            ref={mapCanvasRef}
+            className={`wotr-map-canvas ${isPanning ? 'is-panning' : ''}`}
+            style={{
+              transform: `translate3d(${mapPan.x}px, ${mapPan.y}px, 0) scale(${mapZoom})`,
+              ['--wotr-node-scale' as string]: (1 / Math.pow(mapZoom, 0.55)).toFixed(3),
+            }}
+          >
               <img
                 src="/assets/wotr/board.webp"
                 alt="War of the Ring Middle-earth Map"
@@ -1336,9 +1312,13 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               canPlayEventCardWithDie(state, activeDie, previewCardId);
 
             return (
-              <div className={`wotr-hand-dock is-${viewerSide}`}>
+              <div
+                className={`wotr-floating-hand is-${viewerSide} ${
+                  handCollapsed ? 'is-tucked' : 'is-open'
+                }`}
+              >
                 {/* Floating Parchment Card Readout & Quick-Action Bar */}
-                {previewDef && previewCardId && (
+                {!handCollapsed && previewDef && previewCardId && (
                   <div
                     className={`wotr-card-preview-bar is-${previewDef.side} ${
                       previewIsSelected ? '' : 'is-hover-only'
@@ -1433,28 +1413,46 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                   </div>
                 )}
 
-                {/* Hand Crest Header */}
-                <div className="wotr-hand-crest">
+                {/* Floating Hand Crest Pill Bar (Battle of Hoth style) */}
+                <div className="wotr-floating-hand-bar">
+                  <button
+                    type="button"
+                    className="wotr-hand-toggle-btn"
+                    onClick={() => setHandCollapsed((v) => !v)}
+                    title={handCollapsed ? 'Show Event Hand' : 'Tuck Event Hand to view map'}
+                  >
+                    {handCollapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                    {handCollapsed ? 'Hand' : 'Tuck'}
+                  </button>
                   <span
                     className={`wotr-hand-crest-pill ${
                       myHand.length > 6 ? 'is-over-limit' : ''
                     }`}
                   >
-                    {viewerSide === 'fp' ? '🛡️ Free Peoples Hand' : '👁️ Shadow Hand'} •{' '}
-                    {myHand.length} / 6
+                    <img
+                      src={
+                        viewerSide === 'fp'
+                          ? WOTR_CUTOUT_ASSETS.crests.fp
+                          : WOTR_CUTOUT_ASSETS.crests.shadow
+                      }
+                      alt=""
+                      className="wotr-hud-crest"
+                    />
+                    {viewerSide === 'fp' ? 'Free Peoples Hand' : 'Shadow Hand'} • {myHand.length}/6
                   </span>
                   <span className="wotr-hand-crest-meta">
                     Discard: {viewerPlayer.discard.length}
                     {viewerPlayer.tableCards.length > 0
-                      ? ` • On Table: ${viewerPlayer.tableCards.length}`
+                      ? ` • Table: ${viewerPlayer.tableCards.length}`
                       : ''}
-                    {isActionTurnForViewer && activeDie
-                      ? ` • Click card to inspect or Play with [${DIE_FACE_META[activeDie.face].label}]`
-                      : ' • Hover to read Event & Combat text, click to lock'}
+                    {!handCollapsed && isActionTurnForViewer && activeDie
+                      ? ` • [${DIE_FACE_META[activeDie.face].label}]`
+                      : ''}
                   </span>
                 </div>
 
                 {/* Symmetric Dock: Character Deck | Fanned Hand | Strategy Deck */}
+                {!handCollapsed && (
                 <div className="wotr-hand-dock-inner">
                   {/* Left Stack: Character Deck */}
                   <button
@@ -1611,13 +1609,97 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                     </span>
                   </button>
                 </div>
+                )}
               </div>
             );
           })()}
-        </div>
 
-        {/* RIGHT: COMMAND CONSOLE, DICE, POLITICS, FELLOWSHIP & LOG */}
-        <aside className="wotr-right-col">
+        {/* TOP-CENTER FLOATING MAP ACTION PROMPT RIBBON (only while choosing map targets) */}
+        {mapActionMode && (
+          <div className="wotr-map-prompt">
+            <span>
+              {mapActionMode.type === 'declare_fellowship' &&
+                'Click a highlighted region on the map to Declare the Fellowship!'}
+              {mapActionMode.type === 'separate_companion' &&
+                `Click a highlighted region to send ${COMPANIONS[mapActionMode.companionId].name}!`}
+              {mapActionMode.type === 'move_army' &&
+                (mapActionMode.fromRegionId
+                  ? `Selected ${REGION_BY_ID[mapActionMode.fromRegionId].name}: click green neighbor to March or red neighbor to Attack!`
+                  : 'Click one of your highlighted Armies on the map to March or Attack!')}
+              {mapActionMode.type === 'move_character' &&
+                'Click a highlighted destination region on the map!'}
+              {mapActionMode.type === 'muster' &&
+                (mapActionMode.firstRegionId
+                  ? `1st unit in ${REGION_BY_ID[mapActionMode.firstRegionId].name} — click 2nd settlement (or Finish 1)!`
+                  : `Click a highlighted ${NATION_META[mapActionMode.nation].name} settlement to Muster!`)}
+            </span>
+            {mapActionMode.type === 'move_army' &&
+              mapActionMode.fromRegionId &&
+              getArmyUnitCount(state.regions[mapActionMode.fromRegionId]?.army) >= 2 && (
+                <label
+                  className="wotr-garrison-toggle"
+                  title="Keep 1 unit behind to hold the settlement/stronghold while marching the rest"
+                >
+                  <input
+                    type="checkbox"
+                    checked={keepGarrison}
+                    onChange={(e) => setKeepGarrison(e.target.checked)}
+                  />
+                  Leave 1 Garrison
+                </label>
+              )}
+            {mapActionMode.type === 'muster' && mapActionMode.firstRegionId && (
+              <button
+                type="button"
+                className="btn btn-success btn-sm"
+                onClick={() =>
+                  commitMove((s) =>
+                    actionMusterUnits(
+                      s,
+                      mapActionMode.dieId,
+                      mapActionMode.nation,
+                      mapActionMode.firstRegionId!,
+                      mapActionMode.unitType
+                    )
+                  )
+                }
+              >
+                Finish (1 Unit)
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setMapActionMode(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
+        {/* TOP-RIGHT FLOATING COLLAPSIBLE COMMAND & ACTION DICE DOCK (Spirit Island corner hub style) */}
+        <aside className={`wotr-command-dock ${commandCollapsed ? 'is-collapsed' : ''}`}>
+          <div className="wotr-command-dock-head">
+            <span className="wotr-command-dock-title">
+              <Swords size={13} />
+              <span>Command &amp; Dice</span>
+              <span className="wotr-command-badge">
+                {getUnusedDice(state, state.activeSide).length} dice
+              </span>
+            </span>
+            <button
+              type="button"
+              className="wotr-dock-collapse-btn"
+              onClick={() => setCommandCollapsed((v) => !v)}
+              aria-label={commandCollapsed ? 'Expand Command Dock' : 'Collapse Command Dock'}
+              title={commandCollapsed ? 'Expand Command & Dice' : 'Collapse to border'}
+            >
+              {commandCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
+          </div>
+
+          {!commandCollapsed && (
+            <div className="wotr-command-dock-body">
           {/* 1. PHASE / DIE COMMAND CONSOLE */}
           <div className="wotr-panel" style={{ borderColor: 'rgba(250, 204, 21, 0.5)' }}>
             <div className="wotr-panel-title">
@@ -2168,226 +2250,360 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               )}
             </div>
           </div>
-
-          {/* 3. INSPECTED REGION DETAILS */}
-          {inspectedDef && inspectedReg && (
-            <div className="wotr-panel">
-              <div className="wotr-panel-title">
-                <span>REGION: {inspectedDef.name}</span>
-                {inspectedDef.vp > 0 && (
-                  <span style={{ color: '#fde047' }}>{inspectedDef.vp} VP</span>
-                )}
-              </div>
-              <div style={{ fontSize: 11.5, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div>
-                  Nation: <strong>{inspectedDef.nation ? NATION_META[inspectedDef.nation].name : 'Neutral'}</strong>
-                  {inspectedDef.settlement ? ` • ${inspectedDef.settlement.toUpperCase()}` : ''}
-                  {inspectedReg.control ? ` • Controlled by ${inspectedReg.control === 'fp' ? 'Free Peoples' : 'Shadow'}` : ''}
-                </div>
-                {inspectedReg.army && (
-                  <div style={{ color: inspectedReg.army.side === 'fp' ? '#93c5fd' : '#fca5a5', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
-                    <img
-                      src={
-                        inspectedReg.army.side === 'fp'
-                          ? WOTR_CUTOUT_ASSETS.units.fpElite
-                          : WOTR_CUTOUT_ASSETS.units.shadowElite
-                      }
-                      alt={inspectedReg.army.side === 'fp' ? 'FP Army' : 'Shadow Army'}
-                      className="wotr-unit-sprite"
-                    />
-                    <strong>{inspectedReg.army.side === 'fp' ? 'FP' : 'Shadow'} Field Army:</strong>{' '}
-                    {inspectedReg.army.units
-                      .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
-                      .join(', ')}
-                    {inspectedReg.army.nazgul > 0 && (
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                        •
-                        <img
-                          src={WOTR_CUTOUT_ASSETS.units.nazgul}
-                          alt="Nazgûl"
-                          className="wotr-unit-sprite"
-                        />
-                        {inspectedReg.army.nazgul} Nazgûl
-                      </span>
-                    )}
-                    {Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0) > 0
-                      ? ` • ${Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0)} Leader(s)`
-                      : ''}
-                    {inspectedReg.army.companions.length > 0
-                      ? ` • ${inspectedReg.army.companions.map((c) => COMPANIONS[c].name).join(', ')}`
-                      : ''}
-                    {inspectedReg.army.minions.length > 0
-                      ? ` • ${inspectedReg.army.minions.map((m) => MINIONS[m].name).join(', ')}`
-                      : ''}
-                  </div>
-                )}
-                {inspectedReg.besiegedArmy && (
-                  <div style={{ color: '#fde047' }}>
-                    <strong>🏰 Besieged Stronghold Garrison:</strong>{' '}
-                    {inspectedReg.besiegedArmy.units
-                      .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
-                      .join(', ')}
-                  </div>
-                )}
-                <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                  Borders: {inspectedDef.neighbors.map((nid) => REGION_BY_ID[nid]?.name).join(', ')}
-                </div>
-              </div>
             </div>
           )}
+        </aside>
 
-          {/* 4. POLITICAL TRACK & RESERVES */}
-          <div className={`wotr-panel ${setupAnim.waveClass('tracks', 'slide')}`}>
-            <div className="wotr-panel-title">POLITICAL TRACK &amp; RESERVES</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {([...FP_NATIONS, ...SHADOW_NATIONS] as NationId[]).map((nid) => {
-                const meta = NATION_META[nid];
-                const pol = state.politics[nid];
-                const res = state.reserves[nid];
-                return (
-                  <div
-                    key={nid}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 6,
-                      padding: '3px 6px',
-                      borderRadius: 6,
-                      background: 'rgba(15, 23, 42, 0.65)',
-                      fontSize: 11,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <img
-                        src={meta.tokenImg}
-                        alt={meta.name}
-                        style={{ width: 18, height: 18, borderRadius: '50%' }}
-                      />
-                      <strong style={{ color: meta.color }}>{meta.name}</strong>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 10, color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                        <img
-                          src={meta.side === 'fp' ? WOTR_CUTOUT_ASSETS.units.fpRegular : WOTR_CUTOUT_ASSETS.units.shadowRegular}
-                          alt="Regular"
-                          style={{ width: 12, height: 12, objectFit: 'contain' }}
-                          draggable={false}
-                        />
-                        {res.regular}
-                        <img
-                          src={meta.side === 'fp' ? WOTR_CUTOUT_ASSETS.units.fpElite : WOTR_CUTOUT_ASSETS.units.shadowElite}
-                          alt="Elite"
-                          style={{ width: 12, height: 12, objectFit: 'contain', marginLeft: 2 }}
-                          draggable={false}
-                        />
-                        {res.elite}
-                        {res.leader > 0 ? `/${res.leader}L` : ''}
-                      </span>
-                      <span
-                        style={{
-                          padding: '1px 6px',
-                          borderRadius: 99,
-                          fontWeight: 800,
-                          fontSize: 10,
-                          background:
-                            pol.step === 0
-                              ? 'rgba(220, 38, 38, 0.38)'
-                              : pol.active
-                              ? 'rgba(234, 179, 8, 0.25)'
-                              : 'rgba(71, 85, 105, 0.38)',
-                          color: pol.step === 0 ? '#fecaca' : pol.active ? '#fde047' : '#cbd5e1',
-                        }}
-                      >
-                        {pol.step === 0 ? 'AT WAR' : `Step ${pol.step} (${pol.active ? 'Active' : 'Passive'})`}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+        {/* TOP-LEFT FLOATING CAMERA, SEARCH & SPIRIT-ISLAND EDGE DRAWER RAIL */}
+        <div className="wotr-left-edge">
+          <div className="wotr-camera-pill">
+            <button
+              type="button"
+              className="wotr-cam-btn"
+              onClick={() => applyZoomAt(mapZoom / 1.25)}
+              title="Zoom out (Ctrl + Scroll)"
+              aria-label="Zoom out"
+            >
+              <ZoomOut size={13} />
+            </button>
+            <button
+              type="button"
+              className="wotr-cam-pct"
+              onClick={() => {
+                setMapZoom(1);
+                setMapPan({ x: 0, y: 0 });
+              }}
+              title="Reset camera zoom & pan to 100%"
+            >
+              {Math.round(mapZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="wotr-cam-btn"
+              onClick={() => applyZoomAt(mapZoom * 1.25)}
+              title="Zoom in (Ctrl + Scroll)"
+              aria-label="Zoom in"
+            >
+              <ZoomIn size={13} />
+            </button>
+
+            <div className="wotr-search-wrap">
+              <Search size={12} color="#94a3b8" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Find region…"
+                className="wotr-search-input"
+              />
+              {filteredRegionsForSearch.length > 0 && (
+                <div className="wotr-search-results">
+                  {filteredRegionsForSearch.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className="wotr-search-item"
+                      onClick={() => {
+                        focusRegionOnMap(r.id);
+                        setSearchQuery('');
+                      }}
+                    >
+                      {r.name} {r.settlement ? `(${r.settlement})` : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 5. FELLOWSHIP & CHARACTERS */}
-          <div
-            className={`wotr-panel ${setupAnim.waveClass('tracks', 'slide')}`}
-            style={setupAnim.itemStyle('tracks', 1, 90)}
-          >
-            <div className="wotr-panel-title">
-              <span>FELLOWSHIP &amp; HEROES</span>
+          <div className="wotr-camera-hint">Ctrl+Scroll zoom • Right-drag pan</div>
+
+          <div className="wotr-edge-rail-row">
+            {/* Vertical Spirit-Island-style border tabs */}
+            <div className="wotr-edge-tabs">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ padding: '1px 6px', fontSize: 10 }}
-                onClick={() => setZoomModal({ kind: 'ring_bearers' })}
+                className={`wotr-edge-tab ${activeEdgeDrawer === 'region' ? 'is-active' : ''}`}
+                onClick={() =>
+                  setActiveEdgeDrawer((d) => (d === 'region' ? null : 'region'))
+                }
+                title="Inspect selected region"
               >
-                Frodo &amp; Sam
+                <MapPin size={13} />
+                <span>{inspectedDef ? inspectedDef.name : 'Region'}</span>
+              </button>
+              <button
+                type="button"
+                className={`wotr-edge-tab ${activeEdgeDrawer === 'politics' ? 'is-active' : ''}`}
+                onClick={() =>
+                  setActiveEdgeDrawer((d) => (d === 'politics' ? null : 'politics'))
+                }
+                title="Political Track & Reserves"
+              >
+                <Crown size={13} />
+                <span>Politics</span>
+              </button>
+              <button
+                type="button"
+                className={`wotr-edge-tab ${activeEdgeDrawer === 'heroes' ? 'is-active' : ''}`}
+                onClick={() =>
+                  setActiveEdgeDrawer((d) => (d === 'heroes' ? null : 'heroes'))
+                }
+                title="Fellowship & Heroes"
+              >
+                <Users size={13} />
+                <span>Heroes</span>
+              </button>
+              <button
+                type="button"
+                className={`wotr-edge-tab ${activeEdgeDrawer === 'log' ? 'is-active' : ''}`}
+                onClick={() =>
+                  setActiveEdgeDrawer((d) => (d === 'log' ? null : 'log'))
+                }
+                title="Chronicle of the Third Age"
+              >
+                <ScrollText size={13} />
+                <span>Chronicle</span>
               </button>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-              {(Object.keys(COMPANIONS) as CompanionId[]).map((cid) => {
-                const rt = state.companions[cid];
-                if (rt.status === 'available' || rt.status === 'eliminated') return null;
-                const isGuide = state.fellowship.guideId === cid;
-                return (
-                  <button
-                    key={cid}
-                    type="button"
-                    onClick={() => setZoomModal({ kind: 'companion', id: cid })}
-                    className="btn btn-ghost btn-sm"
-                    style={{
-                      padding: '2px 7px',
-                      fontSize: 10.5,
-                      borderColor: isGuide ? '#facc15' : 'rgba(96, 165, 250, 0.4)',
-                    }}
-                  >
-                    {isGuide ? '👑 ' : ''}
-                    {COMPANIONS[cid].name}
-                    {rt.status === 'on_map' && rt.regionId ? ` (${REGION_BY_ID[rt.regionId].name})` : ''}
-                  </button>
-                );
-              })}
-              {(Object.keys(MINIONS) as MinionId[]).map((mid) => {
-                const rt = state.minions[mid];
-                if (rt.status !== 'on_map') return null;
-                return (
-                  <button
-                    key={mid}
-                    type="button"
-                    onClick={() => setZoomModal({ kind: 'minion', id: mid })}
-                    className="btn btn-ghost btn-sm"
-                    style={{ padding: '2px 7px', fontSize: 10.5, borderColor: '#f87171', color: '#fecaca' }}
-                  >
-                    🔥 {MINIONS[mid].name} ({rt.regionId ? REGION_BY_ID[rt.regionId].name : ''})
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* 6. CHRONICLE LOG */}
-          <div className="wotr-panel" style={{ maxHeight: 190, overflowY: 'auto' }}>
-            <div className="wotr-panel-title">CHRONICLE OF THE THIRD AGE</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
-              {state.log.slice(0, 28).map((entry) => (
-                <div
-                  key={entry.id}
-                  style={{
-                    color:
-                      entry.side === 'fp'
-                        ? '#bfdbfe'
-                        : entry.side === 'shadow'
-                        ? '#fecaca'
-                        : '#fde68a',
-                    lineHeight: 1.35,
-                  }}
-                >
-                  <span style={{ opacity: 0.6 }}>[R{entry.round}]</span> {entry.text}
+            {/* On-demand floating drawer anchored cleanly next to the left edge tabs */}
+            {activeEdgeDrawer && (
+              <div className="wotr-edge-drawer">
+                <div className="wotr-edge-drawer-head">
+                  <span>
+                    {activeEdgeDrawer === 'region' &&
+                      (inspectedDef ? `REGION: ${inspectedDef.name}` : 'REGION INSPECTOR')}
+                    {activeEdgeDrawer === 'politics' && 'POLITICAL TRACK & RESERVES'}
+                    {activeEdgeDrawer === 'heroes' && 'FELLOWSHIP & HEROES'}
+                    {activeEdgeDrawer === 'log' && 'CHRONICLE OF THE THIRD AGE'}
+                  </span>
+                  <button
+                    type="button"
+                    className="wotr-dock-collapse-btn"
+                    onClick={() => setActiveEdgeDrawer(null)}
+                    aria-label="Close drawer"
+                  >
+                    <X size={13} />
+                  </button>
                 </div>
-              ))}
-            </div>
+
+                {/* 3. INSPECTED REGION DETAILS */}
+                {activeEdgeDrawer === 'region' && inspectedDef && inspectedReg && (
+                  <div style={{ fontSize: 11.5, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span>
+                        Nation: <strong>{inspectedDef.nation ? NATION_META[inspectedDef.nation].name : 'Neutral'}</strong>
+                        {inspectedDef.settlement ? ` • ${inspectedDef.settlement.toUpperCase()}` : ''}
+                      </span>
+                      {inspectedDef.vp > 0 && (
+                        <span style={{ color: '#fde047', fontWeight: 800 }}>{inspectedDef.vp} VP</span>
+                      )}
+                    </div>
+                    {inspectedReg.control && (
+                      <div>
+                        Controlled by <strong>{inspectedReg.control === 'fp' ? 'Free Peoples' : 'Shadow'}</strong>
+                      </div>
+                    )}
+                    {inspectedReg.army && (
+                      <div style={{ color: inspectedReg.army.side === 'fp' ? '#93c5fd' : '#fca5a5', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+                        <img
+                          src={
+                            inspectedReg.army.side === 'fp'
+                              ? WOTR_CUTOUT_ASSETS.units.fpElite
+                              : WOTR_CUTOUT_ASSETS.units.shadowElite
+                          }
+                          alt={inspectedReg.army.side === 'fp' ? 'FP Army' : 'Shadow Army'}
+                          className="wotr-unit-sprite"
+                        />
+                        <strong>{inspectedReg.army.side === 'fp' ? 'FP' : 'Shadow'} Field Army:</strong>{' '}
+                        {inspectedReg.army.units
+                          .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
+                          .join(', ')}
+                        {inspectedReg.army.nazgul > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                            •
+                            <img
+                              src={WOTR_CUTOUT_ASSETS.units.nazgul}
+                              alt="Nazgûl"
+                              className="wotr-unit-sprite"
+                            />
+                            {inspectedReg.army.nazgul} Nazgûl
+                          </span>
+                        )}
+                        {Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0) > 0
+                          ? ` • ${Object.values(inspectedReg.army.leaders).reduce((a, b) => a + (b ?? 0), 0)} Leader(s)`
+                          : ''}
+                        {inspectedReg.army.companions.length > 0
+                          ? ` • ${inspectedReg.army.companions.map((c) => COMPANIONS[c].name).join(', ')}`
+                          : ''}
+                        {inspectedReg.army.minions.length > 0
+                          ? ` • ${inspectedReg.army.minions.map((m) => MINIONS[m].name).join(', ')}`
+                          : ''}
+                      </div>
+                    )}
+                    {inspectedReg.besiegedArmy && (
+                      <div style={{ color: '#fde047' }}>
+                        <strong>🏰 Besieged Stronghold Garrison:</strong>{' '}
+                        {inspectedReg.besiegedArmy.units
+                          .map((u) => `${NATION_META[u.nation].short} ${u.regular}R/${u.elite}E`)
+                          .join(', ')}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 10.5, color: '#94a3b8' }}>
+                      Borders: {inspectedDef.neighbors.map((nid) => REGION_BY_ID[nid]?.name).join(', ')}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. POLITICAL TRACK & RESERVES */}
+                {activeEdgeDrawer === 'politics' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {([...FP_NATIONS, ...SHADOW_NATIONS] as NationId[]).map((nid) => {
+                      const meta = NATION_META[nid];
+                      const pol = state.politics[nid];
+                      const res = state.reserves[nid];
+                      return (
+                        <div
+                          key={nid}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 6,
+                            padding: '3px 6px',
+                            borderRadius: 6,
+                            background: 'rgba(15, 23, 42, 0.65)',
+                            fontSize: 11,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <img
+                              src={meta.tokenImg}
+                              alt={meta.name}
+                              style={{ width: 18, height: 18, borderRadius: '50%' }}
+                            />
+                            <strong style={{ color: meta.color }}>{meta.name}</strong>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span style={{ fontSize: 10, color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <img
+                                src={meta.side === 'fp' ? WOTR_CUTOUT_ASSETS.units.fpRegular : WOTR_CUTOUT_ASSETS.units.shadowRegular}
+                                alt="Regular"
+                                style={{ width: 12, height: 12, objectFit: 'contain' }}
+                                draggable={false}
+                              />
+                              {res.regular}
+                              <img
+                                src={meta.side === 'fp' ? WOTR_CUTOUT_ASSETS.units.fpElite : WOTR_CUTOUT_ASSETS.units.shadowElite}
+                                alt="Elite"
+                                style={{ width: 12, height: 12, objectFit: 'contain', marginLeft: 2 }}
+                                draggable={false}
+                              />
+                              {res.elite}
+                              {res.leader > 0 ? `/${res.leader}L` : ''}
+                            </span>
+                            <span
+                              style={{
+                                padding: '1px 6px',
+                                borderRadius: 99,
+                                fontWeight: 800,
+                                fontSize: 10,
+                                background:
+                                  pol.step === 0
+                                    ? 'rgba(220, 38, 38, 0.38)'
+                                    : pol.active
+                                    ? 'rgba(234, 179, 8, 0.25)'
+                                    : 'rgba(71, 85, 105, 0.38)',
+                                color: pol.step === 0 ? '#fecaca' : pol.active ? '#fde047' : '#cbd5e1',
+                              }}
+                            >
+                              {pol.step === 0 ? 'AT WAR' : `Step ${pol.step} (${pol.active ? 'Active' : 'Passive'})`}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 5. FELLOWSHIP & CHARACTERS */}
+                {activeEdgeDrawer === 'heroes' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ alignSelf: 'flex-start', padding: '3px 9px', fontSize: 11 }}
+                      onClick={() => setZoomModal({ kind: 'ring_bearers' })}
+                    >
+                      💍 Inspect Frodo &amp; Sam
+                    </button>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {(Object.keys(COMPANIONS) as CompanionId[]).map((cid) => {
+                        const rt = state.companions[cid];
+                        if (rt.status === 'available' || rt.status === 'eliminated') return null;
+                        const isGuide = state.fellowship.guideId === cid;
+                        return (
+                          <button
+                            key={cid}
+                            type="button"
+                            onClick={() => setZoomModal({ kind: 'companion', id: cid })}
+                            className="btn btn-ghost btn-sm"
+                            style={{
+                              padding: '2px 7px',
+                              fontSize: 10.5,
+                              borderColor: isGuide ? '#facc15' : 'rgba(96, 165, 250, 0.4)',
+                            }}
+                          >
+                            {isGuide ? '👑 ' : ''}
+                            {COMPANIONS[cid].name}
+                            {rt.status === 'on_map' && rt.regionId ? ` (${REGION_BY_ID[rt.regionId].name})` : ''}
+                          </button>
+                        );
+                      })}
+                      {(Object.keys(MINIONS) as MinionId[]).map((mid) => {
+                        const rt = state.minions[mid];
+                        if (rt.status !== 'on_map') return null;
+                        return (
+                          <button
+                            key={mid}
+                            type="button"
+                            onClick={() => setZoomModal({ kind: 'minion', id: mid })}
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '2px 7px', fontSize: 10.5, borderColor: '#f87171', color: '#fecaca' }}
+                          >
+                            🔥 {MINIONS[mid].name} ({rt.regionId ? REGION_BY_ID[rt.regionId].name : ''})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 6. CHRONICLE LOG */}
+                {activeEdgeDrawer === 'log' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11 }}>
+                    {state.log.slice(0, 36).map((entry) => (
+                      <div
+                        key={entry.id}
+                        style={{
+                          color:
+                            entry.side === 'fp'
+                              ? '#bfdbfe'
+                              : entry.side === 'shadow'
+                              ? '#fecaca'
+                              : '#fde68a',
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        <span style={{ opacity: 0.6 }}>[R{entry.round}]</span> {entry.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </aside>
+        </div>
       </div>
 
       {/* === MODAL 1: HUNT DAMAGE RESOLUTION === */}

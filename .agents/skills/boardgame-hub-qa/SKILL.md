@@ -15,11 +15,19 @@ Use this structured workflow to catch real visual, interactive, responsive, and 
 ## Prerequisites
 
 1. Ensure the Vite dev server is running (`npm run dev` as a background daemon) on `http://localhost:5173/`.
-2. Delegate live UI testing to the `browser` subagent (never scrape or probe localhost with `curl` as a substitute for visual inspection).
-3. Always attach listeners for:
+2. Run the instant 17-game structural compliance check when sweeping wave upgrades:
+   ```bash
+   node .agents/skills/boardgame-hub-qa/scripts/audit-wave-compliance.mjs
+   ```
+3. Delegate live UI testing to the `browser` subagent (never scrape or probe localhost with `curl` as a substitute for visual inspection).
+4. Always attach listeners for:
    - `console.error`
    - uncaught `pageerror`
    - failed HTTP responses (`status >= 400`, especially under `/assets/`)
+5. During Cutscene & Hotkey QA specifically verify:
+   - Board dimensions do **not** shrink or shift while a Cutscene or Hotkeys modal is open (portal check).
+   - `<GameMenu />` dropdown never clips past `x < 0` or `x > innerWidth` on desktop `1440×900`.
+   - On-screen `<kbd>` hints match the `?` Hotkeys modal bindings verbatim, and cutscene subtitles show the newest event with zero `null`/`undefined` text on wild/joker pieces.
 
 ---
 

@@ -67,3 +67,21 @@ Every BoardGameHub game should be comfortably playable from the keyboard to redu
 2. **Pause during AI turns & setup animations**: Only accept gameplay action hotkeys when the local player controls the active seat (navigation/camera/inspector/log/cutscene/help keys may remain active anytime).
 3. **Visual keyboard cursor**: When the player uses `Arrow Keys` or `Tab` to navigate hexes/regions/targets, visibly highlight the focused target on the board AND show a subtle footer/prompt hint (e.g., `Enter to place • Arrows/Tab to move • ? Hotkeys`).
 4. **Live QA verification**: During Mode B browser playtests, exercise at least 3 keyboard hotkeys (`Arrow`/`Tab`, `Enter`, `Esc`, `?`, and `Cutscenes ON/OFF`) to verify zero stuck focus, zero double-firing, and clean visual feedback.
+
+---
+
+## 3. Shared Hub Primitive & Battle-Tested Pitfalls (Waves 2–3)
+
+### Always Reuse `src/hub/CombatCutsceneShell.tsx`
+Instead of writing bespoke modal CSS or Peek Board bars for each game, import directly from `src/hub/CombatCutsceneShell.tsx`:
+- **`CombatCutsceneModal`**: Renders side-by-side Attacker vs. Defender artwork/miniatures, HP bars, status stamps (`DESTROYED`, `VICTORIOUS`, `SHIELD`), optional custom children (e.g. `RollingCustomDie` tray or clash notes), mandatory **`Peek Board` (`P`)** floating top pill bar, **`Turn Combat Cutscenes Off`** quick link, and `Enter`/`Esc` keyboard handlers.
+- **`HotkeysGuideModal`**: Renders the standardized `?` Keyboard Controls modal (`shortcuts: HotkeySpec[]`).
+- **Automatic `createPortal(..., document.body)`**: Both modals portal directly to `document.body` so `position: fixed` overlays never shrink flex/grid board containers or get trapped by parent `transform`/`backdrop-filter` containing blocks.
+
+### Wave 2–3 Pitfalls Checklist (Check Before Shipping)
+1. **Verify `state.log` direction before displaying "latest action"**: Engines using `unshift()` (Spirit Island, Pax Pamir) store the newest entry at `log[0]`, whereas engines using `push()` store it at `log[log.length - 1]`.
+2. **Multi-return `App.tsx` safety**: Games with separate Setup, LAN Lobby, and Active Gameplay `return (...)` blocks often repeat `<HelpCard` or `{refModal}`. Always include unique active-game context when editing and confirm with `grep` that `CombatCutsceneModal` / `HotkeysGuideModal` only mount once in the active game view.
+3. **Wild / Joker pieces**: Use display badge strings (e.g., `TROOP_DEFS[kind].badge` → `'★'`) rather than nullable numeric `strength` so cutscenes never print `null vs 5`.
+4. **Sync on-screen `<kbd>` hints with `?` Hotkeys modal**: Whenever you bind `P` to Peek Board, update any legacy on-screen `P` hint (e.g., `"Play All"` → `A`) so inline labels and the cheat sheet match 100%.
+5. **Desktop topbar & scroll hygiene**: Keep desktop topbars single-row (`flex-wrap: nowrap` above `1180px`) so `<GameMenu />` never wraps onto row 2 and clips its dropdown off the left edge; call `window.scrollTo({ top: 0, behavior: 'instant' })` when transitioning from a tall setup lobby into an active game.
+6. **Automated 17-Game Compliance Audit**: Run `node .agents/skills/boardgame-hub-qa/scripts/audit-wave-compliance.mjs` before and after any wave rollout to verify Hub-wide cutscene, hotkey, input-guard, and playmat coverage in under 1 second.

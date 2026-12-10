@@ -42,11 +42,15 @@ Systematically check these recurring failure modes while reasoning through the e
 4. **Trigger Timing & Zone Leaks**:
    * Check *When you purchase* vs *When you play* vs *When this specific unit defeats a target* vs *At the end of your turn* (e.g., temporary cards that must be exiled at end of turn instead of discarded).
    * Check whether targeting rules exclude non-targetable card types (e.g., Capital Ships in the Galaxy Row have no target value and cannot be bounty-hunted/sabotaged by normal unit attacks).
-5. **React StrictMode & Animation Bugs**:
+5. **React StrictMode, Portal & Animation Bugs**:
    * Check for double-firing `useEffect` animations (use monotonic `rollId`/`eventId` refs and proper timer cleanup).
    * Check for hooks placed after early returns or nested `<button>` elements.
-6. **Desktop Viewport & Visibility Bugs**:
+   * **Portal full-screen Cutscene / Hotkeys modals to `document.body`** (`CombatCutsceneShell.tsx` does this automatically via `createPortal`) so `position: fixed` overlays never become grid/flex items that shrink the underlying board or get clipped by parent `transform`/`backdrop-filter` containing blocks.
+   * **Verify `state.log` order** (`unshift()` → `log[0]` vs `push()` → `log[log.length - 1]`) and **nullable wild/joker stats** (display `.badge` like `'★'`, never raw `null`) in cutscene subtitles.
+   * **Multi-return `App.tsx` edits**: Never accidentally inject active-game modals or hotkey closures into Setup or LAN Lobby return blocks when targeting repeated tags like `<HelpCard` or `{refModal}`.
+6. **Desktop Viewport, Topbar & Visibility Bugs**:
    * Measure `scrollHeight` vs `innerHeight` at `1440×900` and `1280×800`. The player's hand, played row, central market/board, and opponent's public card counts (hand size, deck size, inspectable discard) should all be visible on one screen on desktop without vertical scrolling.
+   * Keep desktop topbars single-row (`flex-wrap: nowrap` above `1180px`) so `<GameMenu />` stays anchored on the right and its dropdown never clips off the left viewport edge, and reset `window.scrollTo({ top: 0, behavior: 'instant' })` when entering an active match from a tall lobby screen.
 
 ---
 

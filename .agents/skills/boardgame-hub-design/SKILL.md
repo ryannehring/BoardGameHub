@@ -16,7 +16,8 @@ Follow the canonical architecture and design philosophies in [tool.md](../../../
 
 1. **Read the full blueprint**: Open [tool.md](../../../tool.md) and [COMBAT_CUTSCENES_AND_HOTKEYS.md](../../../docs/playbooks/COMBAT_CUTSCENES_AND_HOTKEYS.md) for the exact patterns from Spirit Island, Lost Ruins of Arnak, Castles of Burgundy, Battle of Hoth, and War of the Ring.
 2. **Reuse `src/hub/` primitives** instead of rebuilding them:
-   * `GameMenu` (`src/hub/GameMenu.tsx`) for a clean Spirit-Island-style in-game topbar menu (LAN link, Seed copy, Cutscenes ON/OFF toggle, Hotkeys guide, Rules/Help, Log, New Game, Home).
+   * `GameMenu` (`src/hub/GameMenu.tsx`) for a clean Spirit-Island-style in-game topbar menu (LAN link, Seed copy, Cutscenes ON/OFF toggle, Hotkeys guide, Rules/Help, Log, New Game, Home). Keep desktop topbars single-row (`flex-wrap: nowrap` above `1180px`) so `<GameMenu />` never wraps and clips its dropdown.
+   * `CombatCutsceneModal` & `HotkeysGuideModal` (`src/hub/CombatCutsceneShell.tsx`) for portaled (`document.body`) side-by-side Combat/Action Cutscenes with mandatory `Peek Board` (`P`), `Turn Cutscenes Off`, and `?` Keyboard Hotkeys cheat sheets.
    * `useCutscenesPreference` & `isTypingInInput` (`src/hub/useTabletopPreferences.ts`) for persistent `Cutscenes: ON / OFF` settings and safe keyboard hotkey guards.
    * `CardHandFan` (`src/hub/CardHandFan.tsx`) for arched, jitter-free card hands.
    * `RollingDie` / `RollingCustomDie` (`src/hub/RollingDie.tsx`) for StrictMode-safe dice animations synced with board effects.

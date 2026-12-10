@@ -18,11 +18,12 @@ description: >-
 | Run one game's tests | `npx vitest run src/games/<game-id>/` |
 | Production build | `npm run build` |
 | Asset path & wiring audit | `node .agents/skills/boardgame-hub-assets/scripts/audit-assets.mjs` |
+| Cutscene / hotkey / playmat compliance audit | `node .agents/skills/boardgame-hub-qa/scripts/audit-wave-compliance.mjs` |
 | Visual asset contact sheets | `python3 .agents/skills/boardgame-hub-assets/scripts/make-contact-sheets.py <output-dir>` |
 
 ## Repository Map
 
-- `src/hub/` — Shared Hub primitives (`GameMenu`, `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useTabletopPreferences`, `useLanRoom`, `random.ts`). **Always reuse these instead of duplicating.**
+- `src/hub/` — Shared Hub primitives (`GameMenu`, `CombatCutsceneShell` [`CombatCutsceneModal` + `HotkeysGuideModal`], `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useTabletopPreferences`, `useLanRoom`, `random.ts`). **Always reuse these instead of duplicating.**
 - `src/games/<game-id>/` — Self-contained game module:
   - `types.ts` (serializable state & actions), `data.ts` (printed catalog), `engine.ts` (pure deterministic rules), `ai.ts` (automated opponents), `assets.ts` / `*CutoutAssets.ts`, `<Game>App.tsx`, `<Game>HelpCard.tsx`, `*.css`, `engine.test.ts`, `index.ts`.
 - `src/games/registry.ts` — Central `GAME_REGISTRY` (all 17 lazy `GameModule`s).

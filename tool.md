@@ -107,6 +107,7 @@ Always check `src/hub/` before writing bespoke infrastructure:
 | **Combat FX** | `src/hub/BattleEffects.tsx` + `battleAnimations.css` | Reusable hit flashes, floating damage/retreat callouts, and battle choreography helpers. |
 | **Seeded RNG & UI** | `src/hub/random.ts` + `SeedControls.tsx` | `createRng(seed)`, `resolveGameSeed(input)`, `shuffleWithRng`, `<SeedInputRow />`, `<SeedBadge />` for deterministic replays & bug repros. |
 | **LAN Multiplayer** | `src/hub/useLanRoom.ts` + `lanSync.ts` | Auto-join `?room=CODE`, SSE real-time state sync, lobby creation/joining, seat claiming (`claimSeat`), and `mutateShared(fn)` for synchronized moves. |
+| **Combat Cutscene & Hotkeys Shell** | `src/hub/CombatCutsceneShell.tsx` + `combatCutsceneShell.css` | Portaled (`createPortal(..., document.body)`) `<CombatCutsceneModal />` (side-by-side Attacker vs. Defender art, HP bars, stamps, `Peek Board` [`P`], `Turn Cutscenes Off`) and `<HotkeysGuideModal />` (`?` cheat sheet). |
 | **Tabletop Preferences & Hotkey Guards** | `src/hub/useTabletopPreferences.ts` | `useCutscenesPreference(gameId)` (`localStorage`-persisted Cutscenes ON/OFF toggle for `<GameMenu />`) and `isTypingInInput(event)` safe keyboard guard. |
 | **Module Contract** | `src/hub/types.ts` + `src/games/registry.ts` | `GameModule` metadata (`id`, `coverImage`, `genreGroup`, `architectureSummary`, `features`, `React.lazy` `Component`) automatically wired into Home Screen, URL routing, ErrorBoundary, and LAN discovery. |
 
@@ -124,6 +125,7 @@ When building or upgrading a specific pattern, copy the proven structure from th
 * **Staged tabletop setup waves (base board → bases → tracks → Galaxy Row → fanned opening hand)** → Study `SWDB_SETUP_WAVES` and `useSetupChoreography` in `src/games/star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx`.
 * **4K 3D-relief stitched board + Region Miniatures Inspector + Animated Battle Arena with `Peek Board`** → Study `WotrMiddleEarthBoard.tsx`, `WotrMiniatures.tsx`, and `WotrBattleModal.tsx` in `src/games/war-of-the-ring/`.
 * **Organic feathered island over Celtic Sea + hexagonal SVG slots + CoB/Arnak VP Race Track + toggleable Tips (`G`) + Cutscenes ON/OFF + full Hotkeys** → Study `src/games/rebirth/RebirthApp.tsx`, `RebirthOverlays.tsx`, and `src/hub/useTabletopPreferences.ts`.
+* **Shared portaled Combat Cutscene & Hotkeys Shell across battle/arena games** → Study `src/hub/CombatCutsceneShell.tsx`, `src/games/battle-of-hoth/HothApp.tsx` (custom dice inside modal), `src/games/toy-battle/ToyBattleApp.tsx`, and `src/games/tag-team/TagTeamApp.tsx`.
 
 ---
 

@@ -77,6 +77,32 @@ export function getProgressUsage(player: DrillerPlayer): number {
   return player.progressTiles.length + player.overflow.length;
 }
 
+function normalizeSecondPersonLog(playerName: string, text: string): string {
+  if (playerName !== 'You') return text;
+  const verbs: Array<[RegExp, string]> = [
+    [/^Plays\b/, 'Play'],
+    [/^Sells\b/, 'Sell'],
+    [/^Moves\b/, 'Move'],
+    [/^Collects\b/, 'Collect'],
+    [/^Excavates\b/, 'Excavate'],
+    [/^Smashes\b/, 'Smash'],
+    [/^Repairs\b/, 'Repair'],
+    [/^Buys\b/, 'Buy'],
+    [/^Upgrades\b/, 'Upgrade'],
+    [/^⛏️ Excavates\b/, '⛏️ Excavate'],
+    [/^💥 Smashes\b/, '💥 Smash'],
+    [/^🔧 Repairs\b/, '🔧 Repair'],
+    [/\band moves free\b/, 'and move free'],
+    [/\bTakes 1 Damage\b/, 'Take 1 Damage'],
+    [/\bYou crosses\b/, 'You cross'],
+  ];
+  let out = text;
+  for (const [rx, rep] of verbs) {
+    out = out.replace(rx, rep);
+  }
+  return out;
+}
+
 function addLog(
   state: DrillersState,
   playerName: string,
@@ -88,7 +114,7 @@ function addLog(
     turn: state.turn,
     playerName,
     category,
-    text,
+    text: normalizeSecondPersonLog(playerName, text),
   });
   if (state.log.length > 140) {
     state.log.length = 140;
@@ -871,7 +897,7 @@ export function sellAllMineralsOnSurface(state: DrillersState): DrillersState {
     next,
     player.name,
     'surface',
-    `Sells all ${count} Storage minerals into Market for +${earned} Credits.`
+    `Sells all ${count} Storage ${count === 1 ? 'mineral' : 'minerals'} into Market for +${earned} Credits.`
   );
 
   if (anyOverflow) {
@@ -936,7 +962,7 @@ export function buyShopCard(
     next,
     player.name,
     state.phase === 'surfacing' ? 'surface' : 'ops',
-    `Buys ${def.name} (${def.cost} Cr${chosenBattery ? ` + flips 🔋 ${chosenBattery.name}` : ''}${state.phase === 'operations' ? ', Drone' : ''}) → ${def.kind === 'permanent' ? 'placed beside Dashboard' : 'placed on TOP of Deck!'}.`
+    `Buys ${def.name} (${def.cost} Cr${chosenBattery ? ` + flips 🔋 ${chosenBattery.name}` : ''}${state.phase === 'operations' ? ', Drone' : ''}) → ${def.kind === 'permanent' ? 'placed beside Dashboard.' : 'placed on TOP of Deck!'}`
   );
   next.version++;
   return next;

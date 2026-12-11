@@ -423,20 +423,22 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     const delta = Math.max(0, targetPlayer.vp - oldVp);
     if (delta === 0 && !/completed/i.test(latest.message)) return;
 
+    const isSold = /sold/i.test(latest.message);
+    const isYou = targetPlayer.name === 'You';
     clashSeqRef.current += 1;
     setClashEvent({
       id: clashSeqRef.current,
-      title: /sold/i.test(latest.message)
-        ? `${targetPlayer.name} Sells Goods (+${delta} VP)!`
-        : `${targetPlayer.name} Scores Estate Bonus (+${delta} VP)!`,
+      title: isSold
+        ? `${targetPlayer.name} ${isYou ? 'Sell' : 'Sells'} Goods (+${delta} VP)!`
+        : `${targetPlayer.name} ${isYou ? 'Score' : 'Scores'} Estate Bonus (+${delta} VP)!`,
       subtitle: latest.message,
       playerName: targetPlayer.name,
       vpDelta: delta,
       vpAfter: targetPlayer.vp,
-      imgUrl: /sold/i.test(latest.message)
+      imgUrl: isSold
         ? COB_CUTOUT_ASSETS.tokens.silverling
-        : COB_CUTOUT_ASSETS.tokens.worker,
-      badge: /sold/i.test(latest.message) ? 'GOODS SOLD' : 'ESTATE BONUS',
+        : COB_CUTOUT_ASSETS.tokens.hexBackStandard,
+      badge: isSold ? 'GOODS SOLD' : 'ESTATE BONUS',
     });
     setClashPeek(false);
   }, [gameState, cutscenesEnabled]);
@@ -450,8 +452,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => cobHotkeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   // Auto-run AI steps smoothly (wait while setup waves, clash cutscene, or round-start die roll & goods flight plays)
@@ -1691,33 +1693,29 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       {/* 4. BALANCED BOARD-FIRST 3-COLUMN TABLETOP */}
       <div className="cob-workspace">
         {/* LEFT COLUMN: DUCHIES & TURN ORDER + BLACK MARKET */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {/* Player Cards with DIGIDICED Mini 37-Hex Estate Previews */}
           <div
             className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'slide')}`}
-            style={{ padding: 9, ...setupAnim.itemStyle('dice', 0, 90) }}
+            style={{ padding: 7, ...setupAnim.itemStyle('dice', 0, 90) }}
           >
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.07em', marginBottom: 6 }}>
+            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.07em', marginBottom: 5 }}>
               DUCHIES &amp; TURN ORDER (Click to Inspect)
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {gameState.turnOrder.map((pid, idx) => {
                 const p = getPlayer(gameState, pid);
                 const isTurn = pid === activePlayer.id && !gameState.gameOver;
                 const isViewed = pid === displayedPlayer.id;
                 return (
-                  <button
+                  <div
                     key={pid}
-                    type="button"
-                    onClick={() => setViewedPlayerId(pid)}
                     className="cob-parchment-inset"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: 8,
-                      padding: '5px 7px',
-                      textAlign: 'left',
-                      cursor: 'pointer',
+                      gap: 7,
+                      padding: '4px 6px',
                       borderColor: isTurn ? '#8c1b27' : isViewed ? '#b45309' : '#ad844f',
                       borderWidth: isTurn || isViewed ? 2 : 1.5,
                       background: isTurn
@@ -1725,50 +1723,94 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         : undefined,
                     }}
                   >
-                    <MiniEstateSvg player={p} size={48} />
+                    <button
+                      type="button"
+                      onClick={() => setViewedPlayerId(pid)}
+                      aria-label={`Inspect ${p.name === 'You' ? 'your' : `${p.name}'s`} Duchy (${p.vp} VP)`}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <MiniEstateSvg player={p} size={44} />
+                    </button>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => setViewedPlayerId(pid)}
+                        style={{
+                          width: '100%',
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 4,
+                          textAlign: 'left',
+                        }}
+                      >
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 800, fontSize: 12, color: '#2c1b0e', minWidth: 0 }}>
                           <span style={{ fontSize: 10, color: '#785a3a' }}>#{idx + 1}</span>
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: p.color, flexShrink: 0 }} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
                         </span>
-                        <strong style={{ fontSize: 13.5, color: '#6d141c', flexShrink: 0 }}>{p.vp} VP</strong>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#452b15', fontWeight: 800, marginTop: 4 }}>
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setInspectorTarget({ kind: 'silverling' });
+                        <strong style={{ fontSize: 13, color: '#6d141c', flexShrink: 0 }}>{p.vp} VP</strong>
+                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#452b15', fontWeight: 800, marginTop: 3 }}>
+                        <button
+                          type="button"
+                          onClick={() => setInspectorTarget({ kind: 'silverling' })}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            color: 'inherit',
+                            font: 'inherit',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            cursor: 'zoom-in',
                           }}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 3, cursor: 'zoom-in' }}
+                          aria-label={`${p.name} Silverlings: ${p.silverlings} — click to enlarge`}
                           title="Silverlings — Click to enlarge"
                         >
-                          <SilverlingTokenIcon size={17} />
+                          <SilverlingTokenIcon size={16} />
                           <span>{p.silverlings}</span>
-                        </span>
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setInspectorTarget({ kind: 'worker' });
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInspectorTarget({ kind: 'worker' })}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            color: 'inherit',
+                            font: 'inherit',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            cursor: 'zoom-in',
                           }}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 3, cursor: 'zoom-in' }}
+                          aria-label={`${p.name} Workers: ${p.workers} — click to enlarge`}
                           title="Workers — Click to enlarge"
                         >
-                          <WorkerTokenIcon size={18} />
+                          <WorkerTokenIcon size={17} />
                           <span>{p.workers}</span>
-                        </span>
+                        </button>
                         <span style={{ display: 'inline-flex', gap: 2, marginLeft: 'auto' }}>
                           {p.dice.map((d, dIdx) => (
                             <DieFaceSvg
                               key={d.id}
                               value={d.value}
                               color={p.color}
-                              size={17}
+                              size={16}
                               used={d.used}
                               rollKey={currentRoundKey}
                               durationMs={760}
@@ -1778,7 +1820,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         </span>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -1788,12 +1830,12 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           <div
             className={`cob-parchment-panel ${setupAnim.waveClass('depots', 'drop')}`}
             style={{
-              padding: 9,
+              padding: 7,
               borderColor: canBuyBlackMarket ? '#8c1b27' : '#9c7444',
               ...setupAnim.itemStyle('depots', 6, 70),
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
               <button
                 type="button"
                 onClick={() => setInspectorTarget({ kind: 'black_market' })}
@@ -1815,15 +1857,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   src={COB_CUTOUT_ASSETS.tokens.hexBackBlack}
                   alt=""
                   aria-hidden="true"
-                  style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }}
+                  style={{ width: 17, height: 17, objectFit: 'contain', flexShrink: 0 }}
                 />
-                <SilverlingTokenIcon
-                  size={17}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setInspectorTarget({ kind: 'silverling' });
-                  }}
-                />
+                <SilverlingTokenIcon size={16} />
                 <span>BLACK MARKET (2)</span>
                 <Info size={12} color="#8c1b27" />
               </button>
@@ -1987,7 +2023,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ fontSize: 10.5, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em' }}>
-                {activePlayer.name.toUpperCase()}&apos;S DICE
+                {activePlayer.name === 'You' ? 'YOUR DICE' : `${activePlayer.name.toUpperCase()}'S DICE`}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {activePlayer.dice.map((die, dIdx) => {
@@ -2036,26 +2072,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     mutateShared((s) => useDieTakeWorkers(s, activePlayer.id, activeDie.id))
                   }
                 >
-                  <WorkerTokenIcon
-                    size={22}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setInspectorTarget({ kind: 'worker' });
-                    }}
-                  />
+                  <WorkerTokenIcon size={22} />
                   <span>
                     Die [{activeDie.value}] → +{hasKnowledge(activePlayer, 14) ? 4 : 2} Workers
                   </span>
                   {hasKnowledge(activePlayer, 13) && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                       &amp; +1{' '}
-                      <SilverlingTokenIcon
-                        size={15}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setInspectorTarget({ kind: 'silverling' });
-                        }}
-                      />
+                      <SilverlingTokenIcon size={15} />
                     </span>
                   )}
                 </button>
@@ -2212,7 +2236,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             style={{ padding: 9, ...setupAnim.itemStyle('estates', 1, 85) }}
           >
             <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
-              {displayedPlayer.name.toUpperCase()}&apos;S GOODS ({displayedPlayer.goodsStorage.length}/3) — Click to Sell
+              {displayedPlayer.name === 'You'
+                ? 'YOUR GOODS'
+                : `${displayedPlayer.name.toUpperCase()}'S GOODS`}{' '}
+              ({displayedPlayer.goodsStorage.length}/3) — Click to Sell
             </div>
             <div
               className="cob-parchment-inset"
@@ -2273,6 +2300,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         title={`Sell ${slot.count}× ${GOODS_META[slot.colorIndex].name} for +${vpGain} VP & +${
                           hasKnowledge(displayedPlayer, 3) ? 2 : 1
                         } Silverling`}
+                        aria-label={`Sell ${slot.count} ${GOODS_META[slot.colorIndex].name} for +${vpGain} VP${
+                          wCost !== null && wCost > 0 && !isWarehouseSell && !isCastleFree
+                            ? `, costs ${wCost} ${wCost === 1 ? 'Worker' : 'Workers'}`
+                            : ''
+                        }`}
                       >
                         <GoodsCrateBadge colorIndex={slot.colorIndex} count={slot.count} size={32} />
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 9.5, fontWeight: 900, color: '#5c1018' }}>
@@ -2280,13 +2312,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                           {wCost !== null && wCost > 0 && !isWarehouseSell && !isCastleFree && (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#9a3412' }}>
                               (
-                              <WorkerTokenIcon
-                                size={13}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setInspectorTarget({ kind: 'worker' });
-                                }}
-                              />
+                              <WorkerTokenIcon size={13} />
                               -{wCost})
                             </span>
                           )}
@@ -2335,7 +2361,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             style={{ padding: 9, ...setupAnim.itemStyle('estates', 2, 85) }}
           >
             <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
-              {displayedPlayer.name.toUpperCase()}&apos;S KNOWLEDGE ({activePassives.length})
+              {displayedPlayer.name === 'You'
+                ? 'YOUR KNOWLEDGE'
+                : `${displayedPlayer.name.toUpperCase()}'S KNOWLEDGE`}{' '}
+              ({activePassives.length})
             </div>
             {activePassives.length === 0 ? (
               <div style={{ fontSize: 11.5, color: '#785a3a' }}>
@@ -2382,15 +2411,15 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* Parchment Chronicle Log */}
-          <div className="cob-parchment-panel" style={{ padding: 9 }}>
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
+          <div className="cob-parchment-panel" style={{ padding: 7 }}>
+            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 4 }}>
               CHRONICLE LOG
             </div>
             <div
               className="cob-parchment-inset"
               style={{
-                padding: 8,
-                maxHeight: 210,
+                padding: 7,
+                maxHeight: 148,
                 overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
@@ -2809,7 +2838,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             roleLabel: 'DUCHY OF BURGUNDY',
             name: clashEvent.playerName,
             accentColor: '#f59e0b',
-            imageUrl: COB_CUTOUT_ASSETS.tokens.silverling,
+            imageUrl: COB_CUTOUT_ASSETS.tokens.hexBackStandard,
             imageFit: 'contain',
             badgeText: `${clashEvent.vpAfter} VP Total`,
           }}

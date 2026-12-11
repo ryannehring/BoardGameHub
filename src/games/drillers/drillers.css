@@ -2037,7 +2037,7 @@
 
 .dr-pile-stack {
   position: relative;
-  z-index: 2;
+  z-index: 8;
   flex: 0 0 auto;
   width: 58px;
   height: 92px;
@@ -2189,14 +2189,14 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
 }
 
-/* Symmetrical Fanned Hand Container (uses shared hub CardHandFan) */
+/* Symmetrical Fanned Hand Container (uses shared hub CardHandFan — rock-steady click targets) */
 .dr-hand-fan {
-  --hf-lift-y: -30px;
-  --hf-hover-scale: 1.15;
-  --hf-selected-y: -20px;
-  --hf-selected-scale: 1.06;
-  --hf-selected-hover-y: -30px;
-  --hf-selected-hover-scale: 1.15;
+  --hf-lift-y: -4px;
+  --hf-hover-scale: 1.02;
+  --hf-selected-y: -6px;
+  --hf-selected-scale: 1.03;
+  --hf-selected-hover-y: -6px;
+  --hf-selected-hover-scale: 1.03;
   --hf-dim-filter: brightness(0.72) saturate(0.74);
   --hf-hover-filter: brightness(1.06) saturate(1.05);
   z-index: 6;
@@ -2211,7 +2211,7 @@
 }
 
 .dr-hand-fan .hub-hand-slot {
-  width: clamp(138px, 10.6vw, 156px);
+  width: clamp(114px, 9.2vw, 144px);
 }
 
 .dr-fan-card {
@@ -2358,6 +2358,31 @@
 .dr-tcard-shop {
   width: 100%;
   min-width: 0;
+  height: auto;
+}
+
+.dr-tcard-shop .dr-tcard-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 5px 6px;
+}
+
+.dr-tcard-shop .dr-tcard-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.18;
+  font-size: 10.5px;
+}
+
+.dr-tcard-shop .dr-tcard-badges {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.dr-tcard-shop .dr-tcard-paper {
+  flex: 0 0 auto;
 }
 
 .dr-tcard-future {

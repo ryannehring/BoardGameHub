@@ -88,7 +88,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           }}
         />
         <strong className="font-display" style={{ fontSize: 15, letterSpacing: '0.03em' }}>
-          {player.name}&apos;s Estate
+          {player.name === 'You' ? 'Your Estate' : `${player.name}'s Estate`}
         </strong>
         <span style={{ fontSize: 11.5, opacity: 0.88 }}>
           {estate.name.split('—')[0].trim()} • {placedCount}/{estate.hexes.length} Built
@@ -117,13 +117,17 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         height={780}
         viewBox="-264 -264 528 528"
         style={{
-          width: 'min(100%, 840px, 78vh)',
+          width: 'min(100%, 720px, calc(100vh - 258px))',
           height: 'auto',
           display: 'block',
           filter: 'drop-shadow(0 12px 24px rgba(38, 20, 7, 0.45))',
         }}
         role="img"
-        aria-label={`${player.name}'s Castles of Burgundy Estate`}
+        aria-label={
+          player.name === 'You'
+            ? 'Your Castles of Burgundy Estate'
+            : `${player.name}'s Castles of Burgundy Estate`
+        }
       >
         <defs>
           <radialGradient id="cobRingWood" cx="45%" cy="35%" r="65%">
@@ -351,16 +355,37 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           const workersNeeded = isLegal ? validHexCosts[hex.id] : 0;
           const pal = DIGI_TERRAIN[hex.category];
 
+          const catName = CATEGORY_META[hex.category].name;
+          const hexLabel = placed
+            ? `${catName} hex [${hex.dieValue}] — built (${CATEGORY_META[placed.category].name}), click to inspect`
+            : isLegal
+            ? `Place tile on ${catName} hex [${hex.dieValue}]${
+                workersNeeded > 0 ? ` (-${workersNeeded} ${workersNeeded === 1 ? 'Worker' : 'Workers'})` : ''
+              }`
+            : `Empty ${catName} hex [${hex.dieValue}]`;
+
           return (
             <g
               key={hex.id}
               transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
               style={{ cursor: isLegal || placed ? 'pointer' : 'default' }}
+              role={isLegal || placed ? 'button' : undefined}
+              tabIndex={isLegal || placed ? 0 : undefined}
+              aria-label={hexLabel}
               onClick={() => {
                 if (isLegal) onHexClick(hex.id);
                 else if (placed) onInspectTile(placed);
               }}
+              onKeyDown={(e) => {
+                if (!(isLegal || placed)) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (isLegal) onHexClick(hex.id);
+                  else if (placed) onInspectTile(placed);
+                }
+              }}
             >
+              <title>{hexLabel}</title>
               {placed ? (
                 <g transform="translate(-31.5, -31.5)">
                   <HexTileSvg tile={placed} size={63} />

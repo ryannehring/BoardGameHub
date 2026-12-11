@@ -195,7 +195,10 @@ export const PlayerHudCard: React.FC<{
         </div>
 
         <div className="arnak-phud-counters">
-          <div className="arnak-hand-badge" title={`${player.hand.length} cards in hand`}>
+          <div
+            className="arnak-hand-badge"
+            title={`${player.hand.length} ${player.hand.length === 1 ? 'card' : 'cards'} in hand`}
+          >
             {player.hand.length}
           </div>
           <div
@@ -386,6 +389,8 @@ export const PlayerHudCard: React.FC<{
                   <button
                     key={i}
                     type="button"
+                    disabled={!usable}
+                    aria-disabled={!usable}
                     className={`arnak-boon-chip ${usable ? 'usable' : ''} ${
                       g.boonUsed ? 'used' : ''
                     }`}
@@ -917,7 +922,13 @@ export const PaymentModal: React.FC<{
   const siteObj = req.siteIndex != null ? state.board.sites[req.siteIndex] : null;
 
   return (
-    <div className="arnak-focus-backdrop" onClick={onCancel}>
+    <div
+      className="arnak-focus-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={req.title}
+      onClick={onCancel}
+    >
       <div className="arnak-focus-stage" onClick={(e) => e.stopPropagation()}>
         <AstrolabeRingsSvg />
 
@@ -1017,53 +1028,55 @@ export const PaymentModal: React.FC<{
             </div>
           )}
 
-          <div>
-            <div className="arnak-field-label" style={{ marginBottom: 4 }}>
-              Select Hand Cards for Travel Value
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
-              {player.hand.map((c) => (
-                <div
-                  key={c.uid}
-                  className={`arnak-pay-card ${cards.includes(c.uid) ? 'on' : ''}`}
-                  onClick={() => toggle(c.uid)}
-                  title={cardDef(c.id).name}
-                >
-                  <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
+          {req.cost.length > 0 && (
+            <>
+              <div>
+                <div className="arnak-field-label" style={{ marginBottom: 4 }}>
+                  Select Hand Cards for Travel Value
                 </div>
-              ))}
-              {player.hand.length === 0 && (
-                <em style={{ fontSize: 12.5, opacity: 0.7 }}>Your hand is empty.</em>
-              )}
-            </div>
-          </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+                  {player.hand.map((c) => (
+                    <div
+                      key={c.uid}
+                      className={`arnak-pay-card ${cards.includes(c.uid) ? 'on' : ''}`}
+                      onClick={() => toggle(c.uid)}
+                      title={cardDef(c.id).name}
+                    >
+                      <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
+                    </div>
+                  ))}
+                  {player.hand.length === 0 && (
+                    <em style={{ fontSize: 12.5, opacity: 0.7 }}>Your hand is empty.</em>
+                  )}
+                </div>
+              </div>
 
-          <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f3dfb8' }}>
-                Hire ✈️ Planes (2 Coins):
-              </span>
-              <button
-                type="button"
-                className="arnak-btn small ghost"
-                onClick={() => setPlanes((n) => Math.max(0, n - 1))}
-              >
-                −
-              </button>
-              <span style={{ fontWeight: 800, minWidth: 18, textAlign: 'center', color: '#ffe8a3' }}>
-                {planes}
-              </span>
-              <button
-                type="button"
-                className="arnak-btn small ghost"
-                onClick={() => setPlanes((n) => n + 1)}
-                disabled={(planes + 1) * 2 > player.res.coin - (req.coinsReserved ?? 0)}
-              >
-                +
-              </button>
-            </div>
+              <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f3dfb8' }}>
+                    Hire ✈️ Planes (2 Coins):
+                  </span>
+                  <button
+                    type="button"
+                    className="arnak-btn small ghost"
+                    onClick={() => setPlanes((n) => Math.max(0, n - 1))}
+                  >
+                    −
+                  </button>
+                  <span style={{ fontWeight: 800, minWidth: 18, textAlign: 'center', color: '#ffe8a3' }}>
+                    {planes}
+                  </span>
+                  <button
+                    type="button"
+                    className="arnak-btn small ghost"
+                    onClick={() => setPlanes((n) => n + 1)}
+                    disabled={(planes + 1) * 2 > player.res.coin - (req.coinsReserved ?? 0)}
+                  >
+                    +
+                  </button>
+                </div>
 
-            {state.turn.pool.length > 0 && (
+                {state.turn.pool.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f3dfb8' }}>
                   Turn Travel:
@@ -1111,6 +1124,8 @@ export const PaymentModal: React.FC<{
               </div>
             )}
           </div>
+            </>
+          )}
 
           {req.needsUseUp && (
             <div>

@@ -213,7 +213,7 @@ function startNewRound(state: CobGameState, rng: () => number): void {
     'system',
     `Phase ${getPhaseLetter(state)} • Round ${state.roundInPhase}/5 — White Die rolled [${state.whiteDie}]${
       nextGood ? ` (${GOODS_META[nextGood.colorIndex].name} added to Depot ${state.whiteDie})` : ''
-    }. ${firstPlayer.name} goes first.`
+    }. ${firstPlayer.name} ${firstPlayer.name === 'You' ? 'go' : 'goes'} first.`
   );
 }
 
@@ -498,7 +498,7 @@ function placeTileAndTriggerEffects(
     addLog(
       state,
       'score',
-      `${player.name}'s Pasture scored +${totalAnimVp} VP (${matchingCount} ${ANIMAL_META[tile.animalType].name}${
+      `${player.name === 'You' ? 'Your' : `${player.name}'s`} Pasture scored +${totalAnimVp} VP (${matchingCount} ${ANIMAL_META[tile.animalType].name}${
         k7Bonus ? ` + ${k7Bonus} Husbandry` : ''
       })!`
     );
@@ -522,7 +522,7 @@ function placeTileAndTriggerEffects(
       });
     }
   } else if (tile.category === 'castle') {
-    addLog(state, 'bonus', `${player.name}'s Castle grants 1 FREE bonus action (any die value)!`);
+    addLog(state, 'bonus', `${player.name === 'You' ? 'Your' : `${player.name}'s`} Castle grants 1 FREE bonus action (any die value)!`);
     queuePending(state, {
       type: 'castle_free_action',
       playerId: player.id,
@@ -851,7 +851,7 @@ export function buyBlackMarketTile(
     next,
     player,
     tile,
-    source === 'black' ? 'Black Market (-2 Silverlings)' : `Open Markets • Depot ${source} (-2 Silverlings)`
+    source === 'black' ? 'Black Market • -2 Silverlings' : `Open Markets • Depot ${source} • -2 Silverlings`
   );
   return next;
 }
@@ -928,7 +928,7 @@ export function resolveShipChooseDepot(
     addLog(
       next,
       'bonus',
-      `${player.name} loaded ${takenCount} Goods tile(s) from Depot ${depotNumber}${
+      `${player.name} loaded ${takenCount} Goods ${takenCount === 1 ? 'tile' : 'tiles'} from Depot ${depotNumber}${
         leftBehind.length > 0 ? ` (${leftBehind.length} left on Depot — storage full)` : ''
       }.`
     );
@@ -936,7 +936,7 @@ export function resolveShipChooseDepot(
     addLog(
       next,
       'bonus',
-      `${player.name}'s Goods storage is full — all ${leftBehind.length} tile(s) remained on Depot ${depotNumber}.`
+      `${player.name === 'You' ? 'Your' : `${player.name}'s`} Goods storage is full — all ${leftBehind.length} ${leftBehind.length === 1 ? 'tile' : 'tiles'} remained on Depot ${depotNumber}.`
     );
   }
 
@@ -1092,7 +1092,7 @@ export function endPlayerTurn(
       addLog(
         next,
         'bonus',
-        `End of Phase ${phaseLetter} Mines: ${p.name} earned +${mines} Silverling(s)${
+        `End of Phase ${phaseLetter} Mines: ${p.name} earned +${mines} ${mines === 1 ? 'Silverling' : 'Silverlings'}${
           bonusWorkers ? ` & +${bonusWorkers} Worker(s)` : ''
         }.`
       );

@@ -95,7 +95,7 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
               title={`${p.name} (${p.floor === 0 ? 'Surface' : `Floor ${p.floor}`})`}
             >
               <MechIllustrationSvg mechId={p.mechId} isCorpBot={p.isCorpBot} size={38} />
-              <span className="dr-shaft-mech-tag">{p.name.split(' ')[0]}</span>
+              <span className="dr-shaft-mech-tag">{p.name}</span>
             </div>
           ))}
         </div>

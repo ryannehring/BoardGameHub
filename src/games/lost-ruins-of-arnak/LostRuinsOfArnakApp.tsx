@@ -48,7 +48,9 @@ import {
   PLAYER_COLOR_HEX,
   RULEBOOK_URL,
   cardImageUrl,
+  guardianUrl,
 } from './assets';
+import { GUARDIANS } from './data/board';
 import {
   ArnakBoard,
   ArnakMarketRow,
@@ -131,12 +133,13 @@ const ARNAK_HOTKEYS: HotkeySpec[] = [
 
 interface ArnakClashEvent {
   id: number;
-  kind: 'guardian' | 'discover' | 'temple';
+  kind: 'guardian_awaken' | 'guardian_defeat' | 'discover' | 'temple';
   title: string;
   subtitle: string;
   playerName: string;
   playerColor: string;
   badge: string;
+  targetName: string;
   imgUrl: string;
 }
 
@@ -323,7 +326,12 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     }
   }, [gameState?.turn.player, gameState?.round, lan.roomId]);
 
-  // Detect Guardian Overcome / Site Discovery / Temple Tile cutscenes from log (push order: log[length - 1] is newest)
+  // Clear hover tooltip whenever a pending decision opens/closes so tooltips never stick
+  useEffect(() => {
+    setHovered(null);
+  }, [gameState?.pending]);
+
+  // Detect Guardian Awakening / Guardian Overcome / Site Discovery / Temple Tile cutscenes from log (push order: log[length - 1] is newest)
   useEffect(() => {
     if (!gameState) {
       lastLogNRef.current = 0;
@@ -338,28 +346,51 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     if (prevN === 0 || !cutscenesEnabled) return;
 
     const text = latest.text;
-    const isGuardian = /overcame|defeated guardian|guardian/i.test(text);
-    const isDiscover = /discovered/i.test(text);
+    const isGuardianAwaken = /guardian awakens/i.test(text);
+    const isGuardianDefeat = !isGuardianAwaken && /overcame|defeated guardian/i.test(text);
+    const isDiscover = !isGuardianAwaken && !isGuardianDefeat && /discovered|discovers a level/i.test(text);
     const isTemple = /temple tile|research temple/i.test(text);
-    if (!isGuardian && !isDiscover && !isTemple) return;
+    if (!isGuardianAwaken && !isGuardianDefeat && !isDiscover && !isTemple) return;
 
     const p =
       (latest.player != null && latest.player >= 0 ? gameState.players[latest.player] : null) ??
       gameState.players[gameState.turn.player] ??
       gameState.players[0];
+    const matchedGuardian = GUARDIANS.find((g) => text.includes(g.name));
+    const actorName = p?.name ?? 'Explorer';
+
+    const kind: ArnakClashEvent['kind'] = isGuardianAwaken
+      ? 'guardian_awaken'
+      : isGuardianDefeat
+      ? 'guardian_defeat'
+      : isTemple
+      ? 'temple'
+      : 'discover';
+
     setClashEvent({
       id: latest.n,
-      kind: isGuardian ? 'guardian' : isTemple ? 'temple' : 'discover',
-      title: isGuardian
-        ? `${p?.name ?? 'Explorer'} Overcomes Guardian!`
+      kind,
+      title: isGuardianAwaken
+        ? `${actorName} Awakens ${matchedGuardian?.name ?? 'a Guardian'}!`
+        : isGuardianDefeat
+        ? `${actorName} Overcomes ${matchedGuardian?.name ?? 'Guardian'}!`
         : isTemple
-        ? `${p?.name ?? 'Explorer'} Claims Temple Tile!`
-        : `${p?.name ?? 'Explorer'} Discovers New Site!`,
+        ? `${actorName} Claims Temple Tile!`
+        : `${actorName} Discovers New Site!`,
       subtitle: text,
-      playerName: p?.name ?? 'Explorer',
+      playerName: actorName,
       playerColor: (p ? PLAYER_COLOR_HEX[p.color] : null) ?? '#f59e0b',
-      badge: isGuardian ? 'GUARDIAN DEFEATED' : isTemple ? 'TEMPLE REWARD' : 'NEW SITE',
-      imgUrl: isGuardian
+      badge: isGuardianAwaken
+        ? 'GUARDIAN AWAKENS'
+        : isGuardianDefeat
+        ? 'GUARDIAN DEFEATED'
+        : isTemple
+        ? 'TEMPLE REWARD'
+        : 'NEW SITE',
+      targetName: matchedGuardian?.name ?? (isTemple ? 'Temple Tile' : 'Uncharted Site'),
+      imgUrl: matchedGuardian
+        ? guardianUrl(matchedGuardian.id)
+        : isGuardianDefeat
         ? ARNAK_DELUXE_ASSETS.resources3d.arrowhead
         : isTemple
         ? ARNAK_DELUXE_ASSETS.resources3d.jewel
@@ -377,8 +408,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => arnakHotkeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   // Auto-step AI or Solo Rival (paused while setup choreography or cutscene is active)
@@ -1724,7 +1755,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             <div
               className={`arnak-pile-stack ${setupAnim.waveClass('player', 'slide')}`}
               onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
-              title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} cards)`}
+              title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} ${viewedPlayer.deck.length === 1 ? 'card' : 'cards'})`}
             >
               {viewedPlayer.deck.length > 0 && (
                 <img src={CARD_BACK_URL} alt="Draw deck" draggable={false} />
@@ -1797,7 +1828,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             ) : (
               <div className="arnak-hand-fan">
                 <div className="arnak-hand-hidden">
-                  {viewedPlayer.name}'s hand ({viewedPlayer.hand.length} cards hidden)
+                  {viewedPlayer.name}'s hand ({viewedPlayer.hand.length}{' '}
+                  {viewedPlayer.hand.length === 1 ? 'card' : 'cards'} hidden)
                 </div>
               </div>
             )}
@@ -1806,7 +1838,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             <div
               className={`arnak-pile-stack ${setupAnim.waveClass('player', 'slide')}`}
               onClick={() => setOpenDrawer((d) => (d === 'piles' ? null : 'piles'))}
-              title={`Played this round (${viewedPlayer.play.length} cards) — click to inspect`}
+              title={`Played this round (${viewedPlayer.play.length} ${viewedPlayer.play.length === 1 ? 'card' : 'cards'}) — click to inspect`}
             >
               {viewedPlayer.play.length > 0 ? (
                 <img
@@ -1902,7 +1934,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
       {/* Seat Claim Modal (LAN mid-match join) */}
       {needsSeatClaim && (
-        <div className="arnak-modal-backdrop">
+        <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Pass Device">
           <div className="arnak-modal arnak-folio" style={{ maxWidth: 480 }}>
             <h2 className="arnak-title" style={{ color: '#ffe6a8', margin: '0 0 8px' }}>
               Claim Your Expedition Seat
@@ -2075,17 +2107,40 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             badgeText: `Round ${gameState.round}/5`,
           }}
           rightSide={{
-            roleLabel: clashEvent.kind === 'guardian' ? 'GUARDIAN ENCOUNTER' : 'ARNAK DISCOVERY',
-            name: clashEvent.badge,
-            accentColor: '#f59e0b',
+            roleLabel:
+              clashEvent.kind === 'guardian_awaken'
+                ? 'SITE GUARDIAN'
+                : clashEvent.kind === 'guardian_defeat'
+                ? 'GUARDIAN ENCOUNTER'
+                : 'ARNAK DISCOVERY',
+            name: clashEvent.targetName,
+            accentColor: clashEvent.kind === 'guardian_awaken' ? '#ef4444' : '#f59e0b',
             imageUrl: clashEvent.imgUrl,
             imageFit: 'contain',
-            stamp: { text: clashEvent.kind === 'guardian' ? 'OVERCOME!' : 'CLAIMED', tone: 'gold' },
+            stamp: {
+              text:
+                clashEvent.kind === 'guardian_awaken'
+                  ? 'AWAKENED!'
+                  : clashEvent.kind === 'guardian_defeat'
+                  ? 'OVERCOME!'
+                  : 'CLAIMED',
+              tone:
+                clashEvent.kind === 'guardian_awaken'
+                  ? 'destroyed'
+                  : clashEvent.kind === 'guardian_defeat'
+                  ? 'victory'
+                  : 'gold',
+            },
           }}
           centerBadge={{
-            primary: clashEvent.kind === 'guardian' ? 'DEFEATED' : 'DISCOVERED',
+            primary:
+              clashEvent.kind === 'guardian_awaken'
+                ? 'AWAKENS'
+                : clashEvent.kind === 'guardian_defeat'
+                ? 'DEFEATED'
+                : 'DISCOVERED',
             secondary: `Round ${gameState.round}`,
-            tone: 'gold',
+            tone: clashEvent.kind === 'guardian_awaken' ? 'danger' : 'gold',
           }}
         />
       )}

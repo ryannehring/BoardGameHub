@@ -197,7 +197,7 @@ export const PendingDecisionPanel: React.FC<{
 
   // All other interactive choices appear in a centered Steam Folio Decision Dialog
   return (
-    <div className="arnak-modal-backdrop">
+    <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Choice">
       <div className="arnak-modal arnak-folio" style={{ maxWidth: 660 }}>
         <div
           className="arnak-title"
@@ -527,7 +527,7 @@ export const JournalDrawer: React.FC<{
   state: ArnakState;
   onClose: () => void;
 }> = ({ state, onClose }) => (
-  <div className="arnak-drawer">
+  <div className="arnak-drawer" role="dialog" aria-modal="false" aria-label="Expedition Journal">
     <div className="arnak-drawer-head">
       <h3>Expedition Journal</h3>
       <button type="button" className="arnak-icon-btn" onClick={onClose} aria-label="Close journal">
@@ -562,7 +562,7 @@ export const PilesDrawer: React.FC<{
   onHover: (img: string | null, caption?: string) => void;
   onClose: () => void;
 }> = ({ state, player, onHover, onClose }) => (
-  <div className="arnak-drawer">
+  <div className="arnak-drawer" role="dialog" aria-modal="false" aria-label="Expedition Cards and Piles">
     <div className="arnak-drawer-head">
       <h3>Expedition Cards &amp; Piles</h3>
       <button type="button" className="arnak-icon-btn" onClick={onClose} aria-label="Close piles">
@@ -646,7 +646,7 @@ export const ScoreModal: React.FC<{
   const soloTie = rivalSc ? scores[0].total === rivalSc.total : false;
 
   return (
-    <div className="arnak-modal-backdrop">
+    <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Complete — Final Scoring">
       <div className="arnak-modal arnak-parchment">
         <h2>Expedition Complete — Final Scoring</h2>
         <p style={{ margin: '0 0 14px', fontSize: 14.5, fontWeight: 600 }}>
@@ -741,7 +741,13 @@ export const ScoreModal: React.FC<{
 // ---------------------------------------------------------------- Rules & Reference Modal
 
 export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <div className="arnak-modal-backdrop" onClick={onClose}>
+  <div
+    className="arnak-modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Lost Ruins of Arnak — Expedition Guide"
+    onClick={onClose}
+  >
     <div className="arnak-modal arnak-parchment" onClick={(e) => e.stopPropagation()}>
       <div
         style={{

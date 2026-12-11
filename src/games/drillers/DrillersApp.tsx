@@ -292,14 +292,15 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     if (!isBarrier && !isMilestone && !isCorridor) return;
 
     const actorP = getActivePlayer(gameState);
+    const isYou = actorP.name === 'You';
     clashSeqRef.current += 1;
     setClashEvent({
       id: clashSeqRef.current,
       title: isBarrier
-        ? `${actorP.name} Smashes Deep Barrier!`
+        ? `${actorP.name} ${isYou ? 'Smash' : 'Smashes'} Deep Barrier!`
         : isMilestone
-        ? `${actorP.name} Claims Expedition Milestone!`
-        : `${actorP.name} Excavates New Corridor!`,
+        ? `${actorP.name} ${isYou ? 'Claim' : 'Claims'} Expedition Milestone!`
+        : `${actorP.name} ${isYou ? 'Excavate' : 'Excavates'} New Corridor!`,
       subtitle: text,
       playerName: actorP.name,
       mechId: actorP.mechId,
@@ -318,8 +319,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => drHotkeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   // AI / MAYDAY step timer (paused while setup choreography or drill cutscene is running)
@@ -1333,7 +1334,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             <div className="dr-track-head">
               <span>PROGRESS TRACK</span>
               <span className="dr-track-meta">
-                {viewerPlayer.progressTiles.length} Tiles
+                {viewerPlayer.progressTiles.length} {viewerPlayer.progressTiles.length === 1 ? 'Tile' : 'Tiles'}
                 {viewerPlayer.overflow.length > 0 && ` + ${viewerPlayer.overflow.length} Ov`} /{' '}
                 {gameState.settings.progressTrackLength}
                 <em className="dr-bat-count-pill" title="Charged Battery Progress Tiles ready to flip for Advanced Shop">
@@ -1628,7 +1629,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     {' '}· Discard cards for +{CGE_RULES.surfaceDiscardCardCredits} Cr each
                   </span>
                 ) : isOps && viewerPlayer.hand.length > 0 ? (
-                  <span className="dr-shelf-hint"> · Hover to raise · Burn for Fuel or Play Action</span>
+                  <span className="dr-shelf-hint"> · Burn for Fuel or Play Action</span>
                 ) : null}
               </span>
               <span className="dr-shelf-piles">
@@ -1696,9 +1697,9 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     ariaLabel="Hand"
                     items={viewerPlayer.hand}
                     getKey={(card) => card.uid}
-                    maxStepDeg={3.6}
-                    arcDepth={2.2}
-                    overlapPx={total > 5 ? -24 : total > 3 ? -12 : undefined}
+                    maxStepDeg={2.4}
+                    arcDepth={1.4}
+                    overlapPx={total > 4 ? -28 : total === 4 ? -22 : total === 3 ? -16 : undefined}
                     isSelected={(card) => isUpkeep && gameState.holdUids.includes(card.uid)}
                     isPlayable={isCardPlayable}
                     isDim={(card) => !isCardPlayable(card)}
@@ -1711,7 +1712,9 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     }}
                     empty={
                       <div className="dr-empty-shelf">
-                        All cards played — finish actions above or advance to the next phase.
+                        {isUpkeep
+                          ? 'No cards left in Hand — click Confirm Upkeep above to draw 3 cards.'
+                          : 'All cards played — finish actions above or advance to the next phase.'}
                       </div>
                     }
                     renderItem={(card) => {
@@ -1820,7 +1823,13 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === CARD ZOOM INSPECTOR MODAL (Spirit Island CardReader style) === */}
       {zoomedCard && (
-        <div className="modal-backdrop" onClick={() => setZoomedCard(null)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspect ${zoomedCard.name}`}
+          onClick={() => setZoomedCard(null)}
+        >
           <div className="modal-card dr-zoom-modal" onClick={(e) => e.stopPropagation()}>
             <div className="dr-modal-head">
               <div>
@@ -1837,7 +1846,12 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     : 'Starter Mech Card'}
                 </p>
               </div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setZoomedCard(null)}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close card inspector"
+                onClick={() => setZoomedCard(null)}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -1864,17 +1878,30 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === DISCARD & PLAYED PILES MODAL === */}
       {showPilesModal && (
-        <div className="modal-backdrop" onClick={() => setShowPilesModal(false)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Deck and Discard Piles"
+          onClick={() => setShowPilesModal(false)}
+        >
           <div className="modal-card" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
             <div className="dr-modal-head">
               <div>
-                <h2 className="modal-title">{viewerPlayer.name}&apos;s Deck &amp; Discard Piles</h2>
+                <h2 className="modal-title">
+                  {viewerPlayer.name === 'You' ? 'Your' : `${viewerPlayer.name}'s`} Deck &amp; Discard Piles
+                </h2>
                 <p className="modal-subtitle">
                   Draw Deck: {viewerPlayer.deck.length} cards (top card visible on Future Sight stand) · Played:{' '}
                   {viewerPlayer.played.length} · Discard: {viewerPlayer.discard.length}
                 </p>
               </div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowPilesModal(false)}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close deck and discard piles"
+                onClick={() => setShowPilesModal(false)}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -1937,7 +1964,13 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === BATTERY TILE PICKER MODAL (Advanced Shop) === */}
       {pendingBatteryBuy && (
-        <div className="modal-backdrop" onClick={() => setPendingBatteryBuy(null)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Flip Battery Progress Tile"
+          onClick={() => setPendingBatteryBuy(null)}
+        >
           <div className="modal-card dr-picker-modal" onClick={(e) => e.stopPropagation()}>
             <div className="dr-modal-head">
               <div>
@@ -1949,6 +1982,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
+                aria-label="Close battery picker"
                 onClick={() => setPendingBatteryBuy(null)}
               >
                 <X size={16} />
@@ -1990,7 +2024,13 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === SLAG REACTOR OVERFLOW MINERAL PICKER MODAL === */}
       {pendingOverflowCard && (
-        <div className="modal-backdrop" onClick={() => setPendingOverflowCard(null)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${pendingOverflowCard.cardName} — Select Storage Mineral`}
+          onClick={() => setPendingOverflowCard(null)}
+        >
           <div className="modal-card dr-picker-modal" onClick={(e) => e.stopPropagation()}>
             <div className="dr-modal-head">
               <div>
@@ -2002,6 +2042,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
+                aria-label="Close mineral picker"
                 onClick={() => setPendingOverflowCard(null)}
               >
                 <X size={16} />
@@ -2055,6 +2096,11 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             setShowRulesModal((v) => !v);
             return;
           }
+          if (k === 'l') {
+            e.preventDefault();
+            setRailTab((t) => (t === 'log' ? 'shop' : 'log'));
+            return;
+          }
           if (showRulesModal || zoomedCard || showRepairModal || !isMyTurn) return;
           if (k === 'e') {
             if (isOps) {
@@ -2090,7 +2136,8 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             name: clashEvent.playerName,
             sublabel: MECH_BY_ID[clashEvent.mechId]?.name ?? clashEvent.mechId,
             accentColor: '#f59e0b',
-            imageUrl: DRILLERS_ASSETS.tokens.credit,
+            imageUrl:
+              DRILLERS_ASSETS.mechs[MECH_BY_ID[clashEvent.mechId]?.mechColor ?? 'yellow'],
             imageFit: 'contain',
             badgeText: `Floor ${clashEvent.floor}`,
           }}
@@ -2125,7 +2172,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === FINAL SCOREBOARD === */}
       {gameState.finished && (
-        <div className="modal-backdrop">
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Final Scoreboard">
           <div className="modal-card" style={{ maxWidth: 860 }}>
             <div style={{ textAlign: 'center', marginBottom: 14 }}>
               <Trophy size={44} color="#fbbf24" />
@@ -2216,16 +2263,27 @@ const RepairPickerModal: React.FC<{
   ];
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Repair and Remove Card"
+      onClick={onClose}
+    >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="dr-modal-head">
           <div>
             <h2 className="modal-title">Repair &amp; Remove Card</h2>
             <p className="modal-subtitle">
-              {modeLabel}: Click any card from Hand, Played, Discard, or Top of Deck to permanently remove it (Damage returns to the 14-card Damage Supply; repairing from Hand draws 1 replacement!).
+              {modeLabel}: Click any card from Hand, Played, Discard, or Top of Deck to permanently remove it (Damage returns to the 14-card Damage Supply; repairing from Hand draws 1 replacement!)
             </p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-label="Close repair modal"
+            onClick={onClose}
+          >
             <X size={16} />
           </button>
         </div>
@@ -2255,11 +2313,22 @@ const RepairPickerModal: React.FC<{
 
 /* === RULES MODAL === */
 const DrillersRulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <div className="modal-backdrop" onClick={onClose}>
+  <div
+    className="modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Drillers Rules and Mechanics Guide"
+    onClick={onClose}
+  >
     <div className="modal-card" style={{ maxWidth: 880 }} onClick={(e) => e.stopPropagation()}>
       <div className="dr-modal-head">
         <h2 className="modal-title">Drillers — Rules &amp; Mechanics Guide</h2>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          aria-label="Close rules guide"
+          onClick={onClose}
+        >
           <X size={16} />
         </button>
       </div>

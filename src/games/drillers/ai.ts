@@ -419,14 +419,30 @@ export function takeAiDrillerStep(state: DrillersState): DrillersState {
     if (shouldAscend && player.floor > 0) {
       return moveMech(state, 'up');
     }
-    // Move down if next floor is revealed and has corridors/minerals or a barrier below it
+    // Move down if next floor is revealed and there is actual work below (prevents Surface <-> Floor 1 ping-pong)
     if (player.floor < state.floors.length && state.floors[player.floor].revealed) {
       const currFloor = player.floor > 0 ? state.floors[player.floor - 1] : null;
       const currHasUnexcavated = currFloor?.corridors.some((c) => !c.excavated) ?? false;
       const currHasGoodMineral =
         player.cargo.length < cargoCap &&
         (currFloor?.minerals.some((m) => mineralValue(m) >= 5) ?? false);
-      if ((player.floor === 0 && !cargoFull) || (!currHasUnexcavated && !currHasGoodMineral)) {
+      const hasWorkBelow = state.floors.slice(player.floor).some((fl, relIdx) => {
+        if (!fl.revealed) return false;
+        const absIdx = player.floor + relIdx;
+        const nextSealedBelow =
+          absIdx + 1 < state.floors.length &&
+          !state.floors[absIdx + 1].revealed &&
+          Boolean(state.floors[absIdx + 1].barrier && !state.floors[absIdx + 1].barrier!.broken);
+        return (
+          fl.corridors.some((c) => !c.excavated) ||
+          (player.cargo.length < cargoCap && fl.minerals.length > 0) ||
+          nextSealedBelow
+        );
+      });
+      if (
+        hasWorkBelow &&
+        ((player.floor === 0 && !cargoFull) || (!currHasUnexcavated && !currHasGoodMineral))
+      ) {
         return moveMech(state, 'down');
       }
     }

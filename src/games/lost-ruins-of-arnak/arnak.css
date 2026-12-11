@@ -212,10 +212,10 @@
 }
 
 .arnak-setup-stage {
-  width: min(1180px, 94vw);
+  width: min(1180px, 95vw);
   margin: auto;
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: 310px 1fr;
   gap: 0;
   position: relative;
 }
@@ -296,10 +296,10 @@
 }
 
 .arnak-setup-body {
-  padding: 26px 32px 24px 30px;
+  padding: 18px 24px 18px 22px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
 }
 
 .arnak-seg-tabs {
@@ -2138,8 +2138,11 @@
   .arnak-table { grid-template-columns: 1fr; height: auto; overflow: visible; }
   .arnak-left-hud { flex-direction: row; flex-wrap: wrap; }
   .arnak-center-col { grid-template-rows: auto auto auto; }
+  .arnak-hover-preview { display: none; }
+}
+
+@media (max-width: 860px) {
   .arnak-setup-stage { grid-template-columns: 1fr; }
   .arnak-polaroid-col { padding: 16px; }
   .arnak-seg-tabs { grid-template-columns: repeat(2, 1fr); }
-  .arnak-hover-preview { display: none; }
 }

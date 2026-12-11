@@ -19,6 +19,7 @@ description: >-
 | Production build | `npm run build` |
 | Asset path & wiring audit | `node .agents/skills/boardgame-hub-assets/scripts/audit-assets.mjs` |
 | Cutscene / hotkey / playmat compliance audit | `node .agents/skills/boardgame-hub-qa/scripts/audit-wave-compliance.mjs` |
+| Physical board materiality & fidelity audit | `node .agents/skills/boardgame-hub-qa/scripts/audit-board-fidelity.mjs` |
 | Visual asset contact sheets | `python3 .agents/skills/boardgame-hub-assets/scripts/make-contact-sheets.py <output-dir>` |
 
 ## Repository Map
@@ -56,8 +57,8 @@ Always read the matching skill's `SKILL.md` before starting multi-step work:
    - Surface AI moves via non-blocking `pointer-events: none` bottom-right toasts and detailed Chronicle log entries (naming exact cards, rewards, nodes, and zones).
    - Guard AI timers so only the host executes AI turns in LAN rooms.
 6. **Clean Desktop Responsive Breakpoints**: Verify desktop layouts at both `1440×900` and `1024×768` so side-by-side boards, docks, and 7-card market rows never collapse or clip horizontally.
-7. **Organic Environment-Integrated Boards, Combat Cutscenes Toggle & Keyboard Hotkeys**:
-   - Drop boxy rectangular board frames & printed border tracks: float feathered organic landmasses/islands (`2048px+` / 4K 3D relief or clean island cutouts) over painted dark-mode environment playmats (`bg-celtic-sea.webp`, `bg-tabletop.webp`), match legal overlays to true hex/region geometry, visualize scoring via CoB/Arnak-style VP Race & supply tracks in open margins, move extra tips/rules into a toggleable **`Tips & Scoring` (`G`)** pop-up, and ship click-to-inspect Space/Region Miniatures pop-ups.
+7. **Authentic Tactile Physical Boards, Cutscenes Toggle & Keyboard Hotkeys**:
+   - **Real Physical Board Materiality (No Generic Dark CSS Boxes as Boards)**: Every game's primary board MUST resemble its real physical tabletop counterpart—embroidered cream silk-linen cloth (`cloth-map-silk.webp` in Pax Pamir 2E), 4K 3D-relief cartography (`board-hd.webp` in War of the Ring), feathered coastal islands over painted sea (`bg-celtic-sea.webp` in Rebirth), jungle parchment (Arnak), illustrated hex/battlefield maps (Spirit Island, CoB, Hoth, Toy Battle), bathymetric ocean charts, subterranean cavern strata, or illuminated parchment/cloth tables. Generate **text-free 90° flat orthographic board art**, measure exact frame bounds programmatically, snap seamless interactive SVG polygons/seams/hexes directly to the art, place **3D cutout pieces casting soft tabletop drop shadows** (`pointer-events: none` on piece clusters so clicks pass cleanly to the region), weave VP/status tracks into the border or open margins, keep extra tips in a toggleable **`Tips & Scoring` (`G`)** pop-up, and ship click-to-inspect **Space / Region Miniatures Pop-ups**.
    - Surface visual Combat / Damage / Scoring Cutscene Pop-ups with a mandatory **`Peek Board`** toggle (`P`) AND a persistent **`Cutscenes: ON / OFF`** setting in `<GameMenu />` (`useCutscenesPreference`).
    - Ship keyboard-first hotkeys (`1–9`, `Arrows`/`Tab`, `Enter`, `Esc`, `P`, `H`, `L`, `G`, `+/-`/`0`, `?` cheat sheet) guarded with `isTypingInInput(e)`.
 8. **Asset Hygiene & Clean Commits**:

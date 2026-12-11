@@ -18,7 +18,7 @@ Use this workflow whenever adding, replacing, or auditing `.webp` art under `pub
 |---|---|---|---|
 | Hub Cover | `public/assets/hub/cover-<game-id>.webp` | `960×540` (16:9) | Rich atmospheric banner, zero clipping |
 | Tabletop Playmat | `public/assets/<game-id>/bg-tabletop.webp` | `1920×1080` | Dark mode (`luma 20–50`), CSS `cover` + subtle scrim |
-| HD 3D-Relief Board | `public/assets/<game-id>/board-hd.webp` | `2048px–2560px` wide | Text-free 4K 2×2 stitched directional-light 3D relief (NW light / SE shadows, volumetric forests, snow peaks, feathered ocean cutout) so `Ctrl+Scroll` zoom (`100–300%`) stays razor-sharp |
+| HD 3D-Relief / Tactile Material Board | `public/assets/<game-id>/board-hd.webp` or `cloth-map-silk.webp` | `1344px–2560px` wide | Strictly 90° flat orthographic, **zero text/numbers/pieces baked in**; authentic physical surface (woven silk-linen + embroidered floral border, 4K directional-light 3D relief, painted cavern strata, bathymetric chart, or parchment) so SVG borders & typography align pixel-perfectly |
 | Card Back | `public/assets/<game-id>/cards/card-back-*.webp` | `360×504` (`504×360` landscape) | Match container `aspect-ratio` + `object-fit: cover` |
 | Painted Card Art | `public/assets/<game-id>/cards/<card-id>.webp` | `384px` wide (`~3:2` or `5:7`) | WebP quality `88`, zero text/numbers baked in |
 | Sculpted Miniatures / Tokens | `public/assets/<game-id>/units/*.webp` or `tokens/*.webp` | `128×128` RGBA | Transparent background (exterior + enclosed interior white pockets cleared), centered (`~84–90%` fill), zero dark shadow blobs |
@@ -36,6 +36,21 @@ When replacing placeholder SVG card art (e.g. Drillers' 26 cards):
 3. **Auto-slice along gutter minima** into `public/assets/<game-id>/cards/<card-id>.webp`:
    - Detect exact dark gutter column/row centers with Pillow, inset by `~1.1%` gutter padding so zero black border lines bleed onto any card edge, and export `384px`-wide `.webp` (`quality=88, method=6`).
 4. **Verify via contact sheet** before wiring into `assets.ts` and `<Game>Art.tsx`.
+
+---
+
+## Workflow 1B: Generate Authentic Physical Board Art & Porcelain/Ivory Cutouts (Pax Pamir Silk Cloth Pattern)
+
+When replacing dark CSS boxes or schematic layouts with an authentic physical tabletop board (woven silk cloth, parchment map, subterranean mine strata, ocean bathymetry, or storybook tablecloth):
+
+1. **Generate strictly flat 90° orthographic, text-free board art** via `image-generator`:
+   - Require **zero perspective tilt**, **zero text/letters/numbers**, **zero game pieces**, and **zero rigid grid lines** inside the play area so crisp SVG borders, curved seams, hexes, and italic calligraphy overlay cleanly at every zoom level.
+   - Keep interior surface contrast **low-to-medium** (e.g., cream silk-linen weave with soft watercolor mountains, or muted parchment/stone relief) so colorful 3D blocks, cylinders, miniatures, and tokens pop dramatically on top.
+2. **Measure exact inner-frame coordinates programmatically** with Pillow + NumPy before coding SVG coordinates (e.g., detect exact inner border pixel bounds and convert directly into your SVG `viewBox` so outer region seams snap flush to embroidered/painted borders with zero gap!).
+3. **Chroma-key green (`#00b140`) for white/ivory/porcelain tokens**:
+   - Never generate white/bone/ivory pieces (like Pax Pamir's white porcelain ruler medallion) on a white background—prompt them on a pure shadowless `#00b140` chroma-key green background, apply circular/BFS green-excess keying + 2px edge despill, crop to `128×128` WebP, and visually inspect on a checkerboard preview!
+4. **Anchor piece clusters below region labels with `pointer-events: none`**:
+   - Position region calligraphy near the top of each organic zone and anchor the horizontal piece cluster (`transform: translate(-50%, 0)`) cleanly below it with `pointer-events: none` so pieces never cover the region name or intercept region clicks.
 
 ---
 

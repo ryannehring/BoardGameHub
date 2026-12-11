@@ -15,9 +15,10 @@ Use this structured workflow to catch real visual, interactive, responsive, and 
 ## Prerequisites
 
 1. Ensure the Vite dev server is running (`npm run dev` as a background daemon) on `http://localhost:5173/`.
-2. Run the instant 17-game structural compliance check when sweeping wave upgrades:
+2. Run the instant 17-game structural compliance & physical board materiality checks:
    ```bash
    node .agents/skills/boardgame-hub-qa/scripts/audit-wave-compliance.mjs
+   node .agents/skills/boardgame-hub-qa/scripts/audit-board-fidelity.mjs
    ```
 3. Delegate live UI testing to the `browser` subagent (never scrape or probe localhost with `curl` as a substitute for visual inspection).
 4. Always attach listeners for:

@@ -24,61 +24,83 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 16px;
-  background: rgba(11, 16, 27, 0.92);
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(11, 16, 27, 0.94);
   border-bottom: 1px solid rgba(232, 194, 108, 0.28);
   backdrop-filter: blur(10px);
   position: sticky;
   top: 0;
   z-index: 40;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .okc-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .okc-title {
-  font-size: 1.05rem;
+  font-size: 0.92rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   color: #f9db8f;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .okc-phase-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
+  gap: 6px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: rgba(240, 196, 90, 0.14);
   border: 1px solid rgba(240, 196, 90, 0.42);
   color: #fde69e;
-  font-size: 0.82rem;
+  font-size: 0.74rem;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .okc-scoreboard {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-wrap: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.okc-scoreboard::-webkit-scrollbar {
+  display: none;
+}
+
+.okc-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .okc-score-chip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-radius: 10px;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: 8px;
   background: rgba(20, 29, 46, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  font-size: 0.8rem;
+  font-size: 0.73rem;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: transform 0.12s ease, border-color 0.12s ease;
 }
 
@@ -88,6 +110,16 @@
 
 .okc-score-chip.active {
   box-shadow: 0 0 0 2px #f6cd68;
+}
+
+@media (max-width: 1180px) {
+  .okc-topbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .okc-scoreboard {
+    flex-wrap: wrap;
+  }
 }
 
 .okc-main-grid {
@@ -403,7 +435,7 @@
   align-items: flex-end;
   justify-content: center;
   gap: 18px;
-  padding: 26px 8px 6px;
+  padding: 32px 8px 6px;
   overflow: visible;
 }
 
@@ -517,25 +549,24 @@
 }
 
 .okc-hand-fan {
-  --hf-lift-y: -30px;
-  --hf-hover-scale: 1.15;
-  --hf-selected-y: -32px;
-  --hf-selected-scale: 1.16;
-  --hf-selected-hover-y: -34px;
-  --hf-selected-hover-scale: 1.17;
+  --hf-lift-y: -14px;
+  --hf-hover-scale: 1.07;
+  --hf-selected-y: -16px;
+  --hf-selected-scale: 1.08;
+  --hf-selected-hover-y: -18px;
+  --hf-selected-hover-scale: 1.09;
   --hf-dim-filter: brightness(0.68) saturate(0.76);
   --hf-hover-filter: brightness(1.07) saturate(1.06);
   --hf-transition: 0.2s cubic-bezier(0.2, 0.85, 0.25, 1);
 
   flex: 1 1 auto;
-  min-height: 220px;
-  padding: 12px 24px 8px;
+  min-height: 224px;
+  padding: 26px 24px 8px;
 }
 
 .okc-hand-fan .okc-fan-card {
   width: clamp(104px, 9.1vw, 124px);
   border-radius: 10px;
-  cursor: pointer;
   background: linear-gradient(180deg, #1d1813 0%, #12151f 100%);
   border: 1.5px solid rgba(232, 194, 108, 0.36);
   box-shadow:
@@ -549,6 +580,25 @@
   position: relative;
   width: 100%;
   outline: none;
+}
+
+.okc-fan-select-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  outline: none;
+  border-radius: 8.5px;
+}
+
+.okc-fan-select-btn:focus-visible {
+  box-shadow: 0 0 0 2px #fde68a;
 }
 
 .okc-fan-card-frame {
@@ -635,17 +685,18 @@
   position: absolute;
   top: 5px;
   right: 5px;
+  z-index: 6;
   width: 22px;
   height: 22px;
   border-radius: 50%;
   border: 1px solid rgba(246, 210, 118, 0.45);
-  background: rgba(12, 10, 8, 0.76);
+  background: rgba(12, 10, 8, 0.82);
   color: #fde68a;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.74;
+  opacity: 0.8;
   transition: opacity 0.14s ease, transform 0.14s ease, background 0.14s ease;
 }
 
@@ -729,21 +780,69 @@
   }
 }
 
+.okc-board-banner-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  background: rgba(8, 12, 20, 0.88);
+  border: 1px solid rgba(232, 194, 108, 0.24);
+  font-size: 0.74rem;
+}
+
+.okc-log-drawer {
+  position: fixed;
+  top: 58px;
+  right: 14px;
+  bottom: 14px;
+  width: min(380px, calc(100vw - 28px));
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(12, 18, 30, 0.96);
+  border: 1px solid rgba(240, 196, 90, 0.45);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(10px);
+}
+
+.okc-log-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+  line-height: 1.42;
+  padding-right: 4px;
+}
+
 .okc-modal-backdrop {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
+  box-sizing: border-box;
   background: rgba(4, 7, 14, 0.82);
   backdrop-filter: blur(6px);
-  z-index: 90;
+  z-index: 9980;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 24px;
 }
 
 .okc-modal-box {
   max-width: 960px;
   width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
   max-height: 88vh;
   overflow-y: auto;
   background: #121a2a;

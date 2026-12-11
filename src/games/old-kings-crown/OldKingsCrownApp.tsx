@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
@@ -29,7 +30,7 @@ import {
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
-import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
+import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
@@ -241,10 +242,16 @@ function phaseLabel(state: OkcState): string {
   }
 }
 
+function possessiveName(name: string): string {
+  if (name === 'You') return 'Your';
+  return name.endsWith('s') ? `${name}’` : `${name}’s`;
+}
+
 const OKC_HOTKEYS: HotkeySpec[] = [
   { keys: ['1', '–', '9'], label: 'Select / deselect card in your Hand' },
   { keys: ['P'], label: 'Peek Board during Kingdom Clash cutscene' },
   { keys: ['G'], label: 'Open Rules & Card Compendium' },
+  { keys: ['L'], label: 'Toggle Royal Chronicle drawer' },
   { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
   { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
   { keys: ['Esc'], label: 'Close modals or clear selected Hand card' },
@@ -355,6 +362,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('old-kings-crown');
   const [showHotkeys, setShowHotkeys] = useState(false);
+  const [showChronicleDrawer, setShowChronicleDrawer] = useState(false);
   const [clashEvent, setClashEvent] = useState<OkcClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
   const clashSeqRef = useRef(0);
@@ -486,30 +494,42 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         : null;
     if (enteredReward && regionId) {
       const regName = REGIONS.find((r) => r.id === regionId)?.name ?? regionId;
+      const recordedStrengths =
+        gameState.lastClashSummary?.region === regionId
+          ? gameState.lastClashSummary.strengthByPlayer
+          : null;
       const ranked = [...gameState.players]
         .map((p) => ({
           player: p,
-          str: computeClashStrength(gameState, regionId, p.id),
+          str:
+            recordedStrengths?.[p.id] ??
+            computeClashStrength(gameState, regionId, p.id),
         }))
         .sort((a, b) => b.str - a.str);
+      const winnerId =
+        gameState.lastClashSummary?.region === regionId
+          ? gameState.lastClashSummary.winnerId
+          : gameState.activePlayerId;
       const winnerEntry =
-        ranked.find((r) => r.player.id === gameState.activePlayerId) ?? ranked[0];
+        ranked.find((r) => r.player.id === winnerId) ?? ranked[0];
       const runnerEntry =
         ranked.find((r) => r.player.id !== winnerEntry.player.id) ?? winnerEntry;
       if (winnerEntry) {
+        const wName = winnerEntry.player.name;
+        const winVerb = wName === 'You' ? 'win' : 'wins';
         clashSeqRef.current += 1;
         setClashEvent({
           id: clashSeqRef.current,
           regionId,
           regionName: regName,
           winnerId: winnerEntry.player.id,
-          winnerName: winnerEntry.player.name,
+          winnerName: wName,
           winnerFaction: winnerEntry.player.faction,
           winnerStrength: winnerEntry.str,
           runnerName: runnerEntry.player.name,
           runnerFaction: runnerEntry.player.faction,
           runnerStrength: runnerEntry.str,
-          summary: `${winnerEntry.player.name} (${FACTIONS[winnerEntry.player.faction].name}) wins the Summer Clash in ${regName} (${winnerEntry.str} vs ${runnerEntry.str} Strength)!`,
+          summary: `${wName} (${FACTIONS[winnerEntry.player.faction].name}) ${winVerb} the Summer Clash in ${regName} (${winnerEntry.str} vs ${runnerEntry.str} Strength)!`,
         });
         setClashPeek(false);
       }
@@ -554,6 +574,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     lan.lobby,
     lan.clientId,
     setupAnim.isAnimating,
+    clashEvent,
   ]);
 
   const startLocalOrAiMatch = useCallback(() => {
@@ -1212,7 +1233,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   ...setupAnim.itemStyle('factions', orderIdx, 70),
                 }}
                 onClick={() => setViewedPlayerId(p.id)}
-                title={`Click to inspect ${p.name}’s Player Board & Site of Power`}
+                title={`Click to inspect ${possessiveName(p.name)} Player Board & Site of Power`}
               >
                 <span
                   style={{
@@ -1256,16 +1277,16 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
           })}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <SeedBadge seed={gameState.seed} />
+        <div className="okc-topbar-actions">
           <button
             className="okc-btn"
+            style={{ padding: '4px 9px', fontSize: '0.74rem', whiteSpace: 'nowrap' }}
             onClick={() => {
               setCatalogTab('rules');
               setShowCatalogModal(true);
             }}
           >
-            <BookOpen size={14} /> Rules & Cards
+            <BookOpen size={13} /> Rules
           </button>
           <GameMenu
             theme="temple"
@@ -1289,6 +1310,13 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 onClick: toggleCutscenes,
               },
               {
+                id: 'chronicle',
+                label: 'Royal Chronicle',
+                icon: <ScrollText size={15} />,
+                badge: 'L',
+                onClick: () => setShowChronicleDrawer((v) => !v),
+              },
+              {
                 id: 'hotkeys',
                 label: 'Keyboard Hotkeys',
                 icon: <Keyboard size={15} />,
@@ -1299,6 +1327,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 id: 'catalog',
                 label: 'Rules & Card Compendium',
                 icon: <BookOpen size={15} />,
+                badge: 'G',
                 onClick: () => {
                   setCatalogTab('rules');
                   setShowCatalogModal(true);
@@ -1335,7 +1364,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 )
               }
             >
-              Reveal {me.name}’s Hand
+              Reveal {possessiveName(me.name)} Hand
             </button>
           </div>
         </div>
@@ -1369,11 +1398,27 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             {gameState.phase === 'summer_clash_tiebreak' &&
               'Tiebreaker! Select 1 Hand card to commit to the Clash or Pass.'}
             {gameState.phase === 'summer_claim_reward' &&
-              `You won the Clash! Click either Location in ${curClashRegion ? REGIONS.find((r) => r.id === curClashRegion)?.name : ''} to claim Herald & Location Rewards.`}
+              (() => {
+                const regName = curClashRegion
+                  ? REGIONS.find((r) => r.id === curClashRegion)?.name ?? ''
+                  : '';
+                if (isMyTurn) {
+                  return `You won the Clash! Click either Location in ${regName} to claim Herald & Location Rewards.`;
+                }
+                const victorName =
+                  gameState.players.find((p) => p.id === gameState.activePlayerId)
+                    ?.name ?? 'Victor';
+                return `${victorName} won the Clash in ${regName} and is claiming a Location reward…`;
+              })()}
             {gameState.phase === 'autumn_actions' &&
               'Perform in any order: Govern (1 card → Council), Journey (1 card → Lore), Buy Site of Power cards, Rally/Deploy, then End Autumn Turn.'}
             {gameState.phase === 'game_over' &&
-              `${gameState.players.find((p) => p.id === gameState.winnerId)?.name} claims the Old King’s Crown!`}
+              (() => {
+                const winnerName =
+                  gameState.players.find((p) => p.id === gameState.winnerId)
+                    ?.name ?? 'Champion';
+                return `${winnerName === 'You' ? 'You claim' : `${winnerName} claims`} the Old King’s Crown!`;
+              })()}
           </div>
         </div>
 
@@ -2638,19 +2683,13 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 height: 76,
                 background: `url('${FACTIONS[viewedPlayer.faction].playerBoard}') center/cover no-repeat`,
                 border: `1px solid ${FACTIONS[viewedPlayer.faction].color}`,
-                marginBottom: 8,
-                display: 'flex',
-                alignItems: 'flex-end',
-                justifyContent: 'space-between',
-                padding: '6px 10px',
+                marginBottom: 6,
               }}
-            >
+              aria-label={`${FACTIONS[viewedPlayer.faction].name} faction board`}
+            />
+            <div className="okc-board-banner-stats">
               <span
                 style={{
-                  background: 'rgba(8,12,20,0.85)',
-                  padding: '2px 8px',
-                  borderRadius: 5,
-                  fontSize: '0.74rem',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 4,
@@ -2660,14 +2699,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 Ready: <b>{viewedPlayer.supportersReady}</b> • Lost:{' '}
                 <b>{viewedPlayer.supportersLost}</b>
               </span>
-              <span
-                style={{
-                  background: 'rgba(8,12,20,0.85)',
-                  padding: '2px 8px',
-                  borderRadius: 5,
-                  fontSize: '0.74rem',
-                }}
-              >
+              <span>
                 Deck: <b>{viewedPlayer.deck.length}</b> • Discard:{' '}
                 <b>{viewedPlayer.discard.length}</b> • Lost:{' '}
                 <b>{viewedPlayer.lost.length}</b>
@@ -3160,7 +3192,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                     style={{ background: FACTIONS[me.faction].color }}
                   />
                   <span className="okc-panel-title">
-                    {me.name}’s Hand — {FACTIONS[me.faction].name}
+                    {possessiveName(me.name)} Hand — {FACTIONS[me.faction].name}
                   </span>
                   <span className="okc-hand-count-pill">
                     {me.hand.length}/{me.handSize} Cards
@@ -3294,7 +3326,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       me.deck.length >= 5 ? 'deep-stack' : ''
                     }`}
                     onClick={() => setPileModalTab('deck')}
-                    title={`${me.name}’s Draw Deck (${me.deck.length} cards) — click for deck & attrition info`}
+                    title={`${possessiveName(me.name)} Draw Deck (${me.deck.length} cards) — click for deck & attrition info`}
                   >
                     {me.deck.length > 0 ? (
                       <div className="okc-pile-art-clip">
@@ -3323,7 +3355,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   maxHalfSpreadDeg={11}
                   arcDepth={2.4}
                   maxDropPx={20}
-                  ariaLabel={`${me.name}’s hand`}
+                  ariaLabel={`${possessiveName(me.name)} hand`}
                   isSelected={(card) => selectedHandCardUid === card.uid}
                   isPlayable={(card) =>
                     isCardPlayable(
@@ -3364,30 +3396,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                     return (
                       <div
                         className="okc-fan-card-body"
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={isSelected}
                         onMouseEnter={() => setHoveredHandCardUid(card.uid)}
                         onMouseLeave={() =>
                           setHoveredHandCardUid((cur) =>
                             cur === card.uid ? null : cur,
                           )
-                        }
-                        onFocus={() => setHoveredHandCardUid(card.uid)}
-                        onBlur={() =>
-                          setHoveredHandCardUid((cur) =>
-                            cur === card.uid ? null : cur,
-                          )
-                        }
-                        onKeyDown={(e) => {
-                          if (e.target !== e.currentTarget) return;
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setSelectedHandCardUid(isSelected ? null : card.uid);
-                          }
-                        }}
-                        onClick={() =>
-                          setSelectedHandCardUid(isSelected ? null : card.uid)
                         }
                       >
                         {assignedRegion ? (
@@ -3402,43 +3415,60 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                           </span>
                         ) : null}
 
-                        <div className="okc-fan-card-frame">
-                          <div className="okc-fan-card-art">
-                            <FactionCardArt
-                              faction={card.originalFaction}
-                              sheetIndex={cDef.sheetIndex}
-                              fluid
-                            />
-                            <button
-                              type="button"
-                              className="okc-fan-zoom-btn"
-                              title="Inspect full card"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setInspectTarget({
-                                  kind: 'faction',
-                                  defId: card.defId,
-                                });
-                              }}
-                            >
-                              <ZoomIn size={12} />
-                            </button>
-                          </div>
-                          <div className="okc-fan-card-footer">
-                            <div
-                              className="okc-fan-card-title"
-                              title={cDef.title}
-                            >
-                              {cDef.title}
+                        <button
+                          type="button"
+                          className="okc-fan-select-btn"
+                          aria-pressed={isSelected}
+                          onFocus={() => setHoveredHandCardUid(card.uid)}
+                          onBlur={() =>
+                            setHoveredHandCardUid((cur) =>
+                              cur === card.uid ? null : cur,
+                            )
+                          }
+                          onClick={() =>
+                            setSelectedHandCardUid(isSelected ? null : card.uid)
+                          }
+                        >
+                          <div className="okc-fan-card-frame">
+                            <div className="okc-fan-card-art">
+                              <FactionCardArt
+                                faction={card.originalFaction}
+                                sheetIndex={cDef.sheetIndex}
+                                fluid
+                              />
                             </div>
-                            <div className="okc-fan-card-stats">
-                              ⚔️{strength} · 🗳️{votes} · 🔑{lore}
-                              {traits.includes('pathfinder') ? ' · 🧭' : ''}
-                              {traits.includes('invulnerable') ? ' · 🛡️' : ''}
-                              {traits.includes('resilient') ? ' · ♻️' : ''}
+                            <div className="okc-fan-card-footer">
+                              <div
+                                className="okc-fan-card-title"
+                                title={cDef.title}
+                              >
+                                {cDef.title}
+                              </div>
+                              <div className="okc-fan-card-stats">
+                                ⚔️{strength} · 🗳️{votes} · 🔑{lore}
+                                {traits.includes('pathfinder') ? ' · 🧭' : ''}
+                                {traits.includes('invulnerable') ? ' · 🛡️' : ''}
+                                {traits.includes('resilient') ? ' · ♻️' : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="okc-fan-zoom-btn"
+                          title={`Inspect ${cDef.title}`}
+                          aria-label={`Inspect ${cDef.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectTarget({
+                              kind: 'faction',
+                              defId: card.defId,
+                            });
+                          }}
+                        >
+                          <ZoomIn size={12} />
+                        </button>
                       </div>
                     );
                   }}
@@ -3454,7 +3484,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       me.discard.length >= 5 ? 'deep-stack' : ''
                     }`}
                     onClick={() => setPileModalTab('discard')}
-                    title={`${me.name}’s Discard Pile (${me.discard.length} cards) — click to inspect`}
+                    title={`${possessiveName(me.name)} Discard Pile (${me.discard.length} cards) — click to inspect`}
                   >
                     {topDiscard && topDiscardDef ? (
                       <div className="okc-pile-art-clip">
@@ -3480,7 +3510,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       me.lost.length >= 5 ? 'deep-stack' : ''
                     }`}
                     onClick={() => setPileModalTab('lost')}
-                    title={`${me.name}’s Lost Pile (${me.lost.length} cards) — click to inspect`}
+                    title={`${possessiveName(me.name)} Lost Pile (${me.lost.length} cards) — click to inspect`}
                   >
                     {topLost && topLostDef ? (
                       <div className="okc-pile-art-clip">
@@ -3522,6 +3552,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             if (inspectTarget) setInspectTarget(null);
             else if (showCatalogModal) setShowCatalogModal(false);
             else if (pileModalTab) setPileModalTab(null);
+            else if (showChronicleDrawer) setShowChronicleDrawer(false);
             else if (selectedHandCardUid) setSelectedHandCardUid(null);
             return;
           }
@@ -3541,6 +3572,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             setShowCatalogModal((v) => !v);
             return;
           }
+          if (k === 'l') {
+            e.preventDefault();
+            setShowChronicleDrawer((v) => !v);
+            return;
+          }
           if (!showCatalogModal && !inspectTarget && !pileModalTab && /^[1-9]$/.test(k)) {
             const card = me.hand[Number(k) - 1];
             if (card) {
@@ -3552,11 +3588,51 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         return null;
       })()}
 
+      {/* ROYAL CHRONICLE SLIDE-OUT DRAWER (L) */}
+      {showChronicleDrawer && (
+        <aside className="okc-log-drawer" aria-label="Royal Chronicle">
+          <div className="okc-panel-header" style={{ marginBottom: 4 }}>
+            <span className="okc-panel-title">
+              <ScrollText size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+              Royal Chronicle ({gameState.log.length})
+            </span>
+            <button
+              type="button"
+              className="okc-btn"
+              style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+              onClick={() => setShowChronicleDrawer(false)}
+              aria-label="Close Royal Chronicle"
+            >
+              <X size={13} /> Close
+            </button>
+          </div>
+          <div className="okc-log-drawer-body">
+            {[...gameState.log].reverse().map((entry) => (
+              <div
+                key={entry.id}
+                style={{
+                  color: entry.faction
+                    ? FACTIONS[entry.faction].accent
+                    : '#d5deec',
+                  paddingBottom: 4,
+                  borderBottom: '1px solid rgba(255,255,255,0.06)',
+                }}
+              >
+                <span style={{ opacity: 0.6 }}>
+                  [Y{entry.round} {entry.season}]
+                </span>{' '}
+                {entry.text}
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
+
       {/* KINGDOM CLASH CUTSCENE POP-UP */}
       {clashEvent && cutscenesEnabled && gameState.phase !== 'game_over' && (
         <CombatCutsceneModal
           kicker={`SUMMER CLASH · ${clashEvent.regionName.toUpperCase()}`}
-          title={`${clashEvent.winnerName} Claims ${clashEvent.regionName}!`}
+          title={`${clashEvent.winnerName === 'You' ? 'You Claim' : `${clashEvent.winnerName} Claims`} ${clashEvent.regionName}!`}
           subtitle={clashEvent.summary}
           accentColor="#f59e0b"
           peekBoard={clashPeek}
@@ -3626,8 +3702,21 @@ const CardInspectModal: React.FC<{
   target: InspectTarget;
   onClose: () => void;
 }> = ({ target, onClose }) => {
-  return (
-    <div className="okc-modal-backdrop" onClick={onClose}>
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div
+      className="okc-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Card Inspector"
+      onClick={onClose}
+    >
       <div
         className="okc-modal-box"
         style={{ maxWidth: 520, textAlign: 'center' }}
@@ -3642,7 +3731,7 @@ const CardInspectModal: React.FC<{
           }}
         >
           <strong style={{ color: '#f8dc94' }}>Card Inspector</strong>
-          <button className="okc-btn" onClick={onClose}>
+          <button className="okc-btn" onClick={onClose} aria-label="Close Card Inspector">
             <X size={15} /> Close
           </button>
         </div>
@@ -3676,7 +3765,8 @@ const CardInspectModal: React.FC<{
           {target.kind === 'kingdom' && ALL_KINGDOM_CARDS[target.defId]?.rulesText}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
@@ -3686,8 +3776,21 @@ const CompendiumModal: React.FC<{
   onClose: () => void;
   onInspect: (t: InspectTarget) => void;
 }> = ({ tab, setTab, onClose, onInspect }) => {
-  return (
-    <div className="okc-modal-backdrop" onClick={onClose}>
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div
+      className="okc-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Rules and Card Compendium"
+      onClick={onClose}
+    >
       <div className="okc-modal-box" onClick={(e) => e.stopPropagation()}>
         <div
           style={{
@@ -3834,7 +3937,8 @@ const CompendiumModal: React.FC<{
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
@@ -3846,8 +3950,14 @@ const HandPileModal: React.FC<{
   onInspect: (t: InspectTarget) => void;
 }> = ({ player, tab, setTab, onClose, onInspect }) => {
   const cardsToShow = tab === 'discard' ? player.discard : player.lost;
-  return (
-    <div className="okc-modal-backdrop" onClick={onClose}>
+  return createPortal(
+    <div
+      className="okc-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Hand Piles Inspector"
+      onClick={onClose}
+    >
       <div
         className="okc-modal-box"
         style={{ maxWidth: 720 }}
@@ -3906,7 +4016,7 @@ const HandPileModal: React.FC<{
             />
             <div style={{ flex: 1, minWidth: 220, fontSize: '0.86rem', lineHeight: 1.55 }}>
               <div style={{ fontWeight: 800, color: '#f8dc94', marginBottom: 4 }}>
-                {player.name}’s Draw Deck — {player.deck.length}{' '}
+                {possessiveName(player.name)} Draw Deck — {player.deck.length}{' '}
                 {player.deck.length === 1 ? 'Card' : 'Cards'} Remaining
               </div>
               <p style={{ margin: '0 0 8px', color: '#d8d0be' }}>
@@ -3971,6 +4081,7 @@ const HandPileModal: React.FC<{
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

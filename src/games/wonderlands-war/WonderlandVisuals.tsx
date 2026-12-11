@@ -270,61 +270,55 @@ export const TeaPlateCard: React.FC<{
   };
 
   return (
-    <div
-      className={[
-        'ww-plate',
-        `is-r${safeRound}`,
-        card.corrupt ? 'is-corrupt' : '',
-        poison ? 'is-poison' : '',
-        picked ? 'is-on' : '',
-        crosses ? 'is-cross' : '',
-        locked ? 'is-locked' : '',
-        legal && !locked ? 'is-legal-target' : '',
-        poisonMode && legal && !locked ? 'is-poison-target' : '',
-      ].filter(Boolean).join(' ')}
-      style={style}
-      role="button"
-      tabIndex={locked ? -1 : 0}
-      aria-disabled={locked}
-      onClick={() => !locked && onPick()}
-      onKeyDown={(e) => {
-        if (!locked && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          onPick();
-        }
-      }}
-      title={`${card.label} — ${card.fixed.map(rewardLabel).join(', ')}`}
-    >
-      <div className="ww-plate-top">
-        <span className="ww-plate-round">{safeRound === 1 ? 'I' : safeRound === 2 ? 'II' : 'III'}</span>
-        {crosses ? <span className="ww-plate-warn" title="Crosses Head of Table (Shard Roll)">Head!</span> : null}
-        <button
-          type="button"
-          className="ww-plate-zoom"
-          aria-label={`Inspect ${card.label}`}
-          title={`Expand ${card.label}`}
-          onClick={handleZoom}
-        >
-          <ZoomIn size={11} />
-        </button>
-      </div>
-      <strong className="ww-plate-title">{card.label}</strong>
-      <div className="ww-plate-pills">
-        {pills.map((p, idx) => (
-          <span key={idx} className={`ww-plate-pill ${p.tone ? `is-${p.tone}` : ''}`}>
-            {p.icon}
-            <span>{p.text}</span>
-          </span>
-        ))}
-        {hasExtra ? (
-          <span className="ww-plate-pill is-special">
-            {card.choice ? 'OR Choice' : '☠ Shard+'}
-          </span>
+    <div className="ww-plate-slot" style={style}>
+      <button
+        type="button"
+        className={[
+          'ww-plate',
+          `is-r${safeRound}`,
+          card.corrupt ? 'is-corrupt' : '',
+          poison ? 'is-poison' : '',
+          picked ? 'is-on' : '',
+          crosses ? 'is-cross' : '',
+          locked ? 'is-locked' : '',
+          legal && !locked ? 'is-legal-target' : '',
+          poisonMode && legal && !locked ? 'is-poison-target' : '',
+        ].filter(Boolean).join(' ')}
+        disabled={locked}
+        onClick={() => !locked && onPick()}
+        title={`${card.label} — ${card.fixed.map(rewardLabel).join(', ')}`}
+      >
+        <div className="ww-plate-top">
+          <span className="ww-plate-round">{safeRound === 1 ? 'I' : safeRound === 2 ? 'II' : 'III'}</span>
+          {crosses ? <span className="ww-plate-warn" title="Crosses Head of Table (Shard Roll)">Head!</span> : null}
+        </div>
+        <strong className="ww-plate-title">{card.label}</strong>
+        <div className="ww-plate-pills">
+          {pills.map((p, idx) => (
+            <span key={idx} className={`ww-plate-pill ${p.tone ? `is-${p.tone}` : ''}`}>
+              {p.icon}
+              <span>{p.text}</span>
+            </span>
+          ))}
+          {hasExtra ? (
+            <span className="ww-plate-pill is-special">
+              {card.choice ? 'OR Choice' : '☠ Shard+'}
+            </span>
+          ) : null}
+        </div>
+        {poison ? (
+          <img src={POISON_CUP_ART} alt="Poisoned" className="ww-plate-poison-chip" title="Poisoned cup!" />
         ) : null}
-      </div>
-      {poison ? (
-        <img src={POISON_CUP_ART} alt="Poisoned" className="ww-plate-poison-chip" title="Poisoned cup!" />
-      ) : null}
+      </button>
+      <button
+        type="button"
+        className="ww-plate-zoom"
+        aria-label={`Inspect ${card.label}`}
+        title={`Expand ${card.label}`}
+        onClick={handleZoom}
+      >
+        <ZoomIn size={11} />
+      </button>
     </div>
   );
 };

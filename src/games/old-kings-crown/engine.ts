@@ -1107,7 +1107,7 @@ function tallyAndConcludeClash(
     addLog(
       state,
       'Summer',
-      `${winner.name} wins the Clash in ${REGIONS.find((r) => r.id === region)!.name} (${targetStrength} Strength${ritualEyeActive ? ', Ritual of the Eye!' : ''})! Choose a Location reward.`,
+      `${winner.name} ${winner.name === 'You' ? 'win' : 'wins'} the Clash in ${REGIONS.find((r) => r.id === region)!.name} (${targetStrength} Strength${ritualEyeActive ? ', Ritual of the Eye!' : ''})! Choose a Location reward.`,
       winner.id,
     );
     return;

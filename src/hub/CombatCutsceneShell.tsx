@@ -205,7 +205,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
               type="button"
               className="bgh-cs-close"
               onClick={onClose}
-              aria-label="Close clash popup"
+              aria-label="Close cutscene"
             >
               <X size={16} />
             </button>
@@ -241,7 +241,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
               onClose();
             }}
           >
-            Prefer faster play? Turn Combat Cutscenes Off
+            Prefer faster play? Turn Cutscenes Off
           </button>
           <button type="button" className="bgh-cs-btn is-primary" onClick={onClose}>
             {continueLabel} <kbd className="bgh-cs-kbd">Enter</kbd>

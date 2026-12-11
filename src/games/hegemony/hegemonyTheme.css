@@ -378,13 +378,58 @@
   color: #fde68a;
 }
 
+.heg-hand-dock-wrap.is-tucked .heg-hand-dock-header {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
 .heg-hand-dock {
   position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 18px;
+  gap: 12px;
   overflow: visible;
+}
+
+/* Floating Right-Side Chronicle Drawer (opens immediately on L or Menu toggle) */
+.heg-log-drawer {
+  position: fixed;
+  top: 58px;
+  right: 14px;
+  bottom: 248px;
+  width: min(350px, calc(100vw - 28px));
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(14, 23, 38, 0.96) 0%, rgba(9, 15, 26, 0.98) 100%);
+  border: 1.5px solid rgba(232, 193, 112, 0.55);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.heg-log-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #dbe7f4;
+}
+
+.heg-log-entry {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  padding-bottom: 4px;
+}
+
+.heg-log-entry:first-child {
+  color: #fde68a;
+  font-weight: 600;
 }
 
 /* Flanking Deck & Discard Pile Stacks */
@@ -474,13 +519,16 @@
 
 /* Fanned Hand Arc Stage (powered by shared .hub-hand-fan) */
 .heg-hand-fan.hub-hand-fan {
-  --hf-selected-y: -20px;
-  --hf-selected-scale: 1.07;
-  --hf-selected-hover-scale: 1.16;
+  --hf-lift-y: -14px;
+  --hf-hover-scale: 1.08;
+  --hf-selected-y: -14px;
+  --hf-selected-scale: 1.05;
+  --hf-selected-hover-y: -16px;
+  --hf-selected-hover-scale: 1.09;
   --hf-dim-filter: brightness(0.72) saturate(0.72);
   --hf-hover-filter: brightness(1.08) saturate(1.06);
-  min-height: 192px;
-  padding: 24px 22px 10px;
+  min-height: 178px;
+  padding: 26px 14px 8px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -797,8 +845,8 @@
 .heg-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 120;
-  background: rgba(4, 9, 18, 0.78);
+  z-index: 9990;
+  background: rgba(4, 9, 18, 0.84);
   backdrop-filter: blur(5px);
   display: flex;
   align-items: center;

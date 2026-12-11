@@ -157,8 +157,8 @@ function freshRows(count: number, aiOthers = true): SeatRow[] {
 function spot(index: number, count: number): React.CSSProperties {
   const angle = -Math.PI / 2 + (index / count) * Math.PI * 2;
   return {
-    left: `${50 + Math.cos(angle) * 41.5}%`,
-    top: `${50 + Math.sin(angle) * 39}%`,
+    left: `${50 + Math.cos(angle) * 43.2}%`,
+    top: `${50 + Math.sin(angle) * 40.5}%`,
   };
 }
 
@@ -198,7 +198,16 @@ function contextualPrompt(game: WonderState, picked: number | null): string {
   if (pending?.kind === 'quest') return 'Errand Choice: Hover and pick 1 Secret Quest Card to keep.';
   if (pending?.kind === 'ally') return 'Supply empty for that ally — choose another Ally Chip of the same tier.';
   if (pending?.kind === 'cheshire') return 'Cheshire Cat: The Shard Die rolled 2 or 3 — hand 1 Shard to a rival, or keep them.';
-  if (pending?.kind === 'shield') return 'Madness Chip Drawn! Spend your Faction Shield to return it to your bag?';
+  const actor = actorSeat(game);
+  const actingPlayer = actor != null ? game.players[actor] : null;
+  if (actingPlayer?.ai) {
+    return `${actingPlayer.name} (${FACTION_NAME[actingPlayer.faction]}) is taking their turn…`;
+  }
+  if (pending?.kind === 'shield') {
+    return pending.chip.kind === 'poison'
+      ? 'Poison Chip Drawn! Spend your Faction Shield to return it to your bag?'
+      : 'Madness Chip Drawn! Spend your Faction Shield to return it to your bag?';
+  }
   if (pending?.kind === 'soldier') return 'Card Soldier Drawn! Double its strength, or return an exhausted chip to your bag.';
   if (pending?.kind === 'award') return `Victory in ${battleRegion}! Claim Region VP or Build a Castle.`;
   if (pending?.kind === 'forge') return 'Forge Upgrade: Select an active chip, then choose a Leader track or ★ Star Slot (+4 VP).';
@@ -214,7 +223,7 @@ function contextualPrompt(game: WonderState, picked: number | null): string {
   if (game.phase === 'tea') {
     const pickedCard = picked != null ? game.plates[picked]?.card : null;
     if (pickedCard) {
-      return `Selected "${pickedCard.label}" — confirm below, or click another glowing cup.`;
+      return `Selected "${pickedCard.label}" — click "Draft This Cup" to confirm, or pick another glowing cup.`;
     }
     const dir = active && moveDir(active.faction) === -1 ? 'counter-clockwise' : 'clockwise';
     return `Move ${active?.name ?? 'your Leader'} ${dir} around the Tea Party table & draft a glowing cup.`;
@@ -411,12 +420,21 @@ export const WonderlandApp: React.FC<{
       busted: currentBusted,
     };
 
+    // Clear stale battle toast when moving to a new battle region
+    if (prev.region !== battle.region) {
+      setBattleFx(null);
+    }
+
     if (newlyBusted != null) {
       const bustedPlayer = game.players[newlyBusted];
+      const madCount = bustedPlayer?.madnessTrack.length ?? 0;
+      const bustedByMadness = madCount >= 4;
       setBattleFx({
         chipId: newlyDrawn[0]?.chip.id ?? null,
         seat: newlyBusted,
-        label: `${bustedPlayer?.name ?? 'Leader'} BUSTED at 4 Madness!`,
+        label: bustedByMadness
+          ? `${bustedPlayer?.name ?? 'Leader'} BUSTED at 4 Madness!`
+          : `${bustedPlayer?.name ?? 'Leader'} BUSTED — All Units Eliminated!`,
         tone: 'bust',
         bustSeat: newlyBusted,
       });
@@ -429,12 +447,14 @@ export const WonderlandApp: React.FC<{
           kind: 'bust',
           region: battle.region,
           title: `${bustedPlayer?.name ?? 'Leader'} BUSTED in ${REGION_NAME[battle.region]}!`,
-          subtitle: `4 Madness reached — Battle Strength drops to 0 and Leader withdraws!`,
+          subtitle: bustedByMadness
+            ? `4 Madness reached — Battle Strength drops to 0 and Leader withdraws!`
+            : `All remaining supporters eliminated (${madCount}/4 Madness) — Battle Strength drops to 0!`,
           leftSeat: newlyBusted,
           rightSeat: rival,
           leftStrength: battle.strength[newlyBusted] ?? 0,
           rightStrength: battle.strength[rival] ?? 0,
-          leftMadness: bustedPlayer?.madnessTrack.length ?? 4,
+          leftMadness: madCount,
           rightMadness: game.players[rival]?.madnessTrack.length ?? 0,
           bustedSeat: newlyBusted,
           winnerSeat: null,
@@ -849,38 +869,33 @@ export const WonderlandApp: React.FC<{
                     key={fid}
                     className={`ww-fcard ${selected ? 'is-selected' : ''} ${taken ? 'is-taken' : ''}`}
                     style={{ '--fc': FACTION_COLOR[fid] } as React.CSSProperties}
-                    onClick={() => {
-                      if (!taken) void lan.updateMember({ meta: { faction: fid } });
-                    }}
-                    role="button"
-                    tabIndex={taken ? -1 : 0}
-                    onKeyDown={(e) => {
-                      if (!taken && (e.key === 'Enter' || e.key === ' ')) {
-                        e.preventDefault();
-                        void lan.updateMember({ meta: { faction: fid } });
-                      }
-                    }}
                   >
-                    <div className="ww-fcard-img">
-                      <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
-                      <button
-                        type="button"
-                        className="ww-zoom-fab"
-                        aria-label={`Inspect ${FACTION_NAME[fid]} guide`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setHelpTarget({ kind: 'faction', faction: fid });
-                        }}
-                      >
-                        <Info size={13} />
-                      </button>
-                      {taken ? <span className="ww-fcard-badge">Taken</span> : null}
-                      {selected ? <span className="ww-fcard-badge is-you">Yours</span> : null}
-                    </div>
-                    <div className="ww-fcard-info">
-                      <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
-                      <span className="ww-fcard-tag">{FACTION_TAG[fid]}</span>
-                    </div>
+                    <button
+                      type="button"
+                      className="ww-fcard-select-btn"
+                      disabled={taken}
+                      onClick={() => {
+                        if (!taken) void lan.updateMember({ meta: { faction: fid } });
+                      }}
+                    >
+                      <div className="ww-fcard-img">
+                        <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
+                        {taken ? <span className="ww-fcard-badge">Taken</span> : null}
+                        {selected ? <span className="ww-fcard-badge is-you">Yours</span> : null}
+                      </div>
+                      <div className="ww-fcard-info">
+                        <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
+                        <span className="ww-fcard-tag">{FACTION_TAG[fid]}</span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="ww-zoom-fab"
+                      aria-label={`Inspect ${FACTION_NAME[fid]} guide`}
+                      onClick={() => setHelpTarget({ kind: 'faction', faction: fid })}
+                    >
+                      <Info size={13} />
+                    </button>
                   </div>
                 );
               })}
@@ -1160,45 +1175,39 @@ export const WonderlandApp: React.FC<{
                           .filter(Boolean)
                           .join(' ')}
                         style={{ '--fc': FACTION_COLOR[fid] } as React.CSSProperties}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => assignFactionToSeat(setupMode === 'ai' ? 0 : safeEditSeat, fid)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            assignFactionToSeat(setupMode === 'ai' ? 0 : safeEditSeat, fid);
-                          }
-                        }}
                       >
-                        <div className="ww-leader-card-art">
-                          <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
-                          <img src={FACTION_FIG_ART[fid]} alt="" className="ww-leader-card-fig" />
-                          <button
-                            type="button"
-                            className="ww-zoom-fab"
-                            aria-label={`Inspect ${FACTION_NAME[fid]} powers and upgrades`}
-                            title={`Inspect ${FACTION_NAME[fid]}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setHelpTarget({ kind: 'faction', faction: fid });
-                            }}
-                          >
-                            <Info size={13} />
-                          </button>
-                          {isPrimarySelected ? (
-                            <span className="ww-fcard-badge is-you">
-                              {setupMode === 'ai' ? 'Your Leader' : `Seat ${safeEditSeat + 1}`}
-                            </span>
-                          ) : ownerRow ? (
-                            <span className="ww-fcard-badge">
-                              {ownerRow.ai ? 'AI Rival' : `Seat ${ownerIdx + 1}`}
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="ww-leader-card-body">
-                          <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
-                          <span className="ww-leader-power-tag">{FACTION_TAG[fid]}</span>
-                        </div>
+                        <button
+                          type="button"
+                          className="ww-leader-select-btn"
+                          onClick={() => assignFactionToSeat(setupMode === 'ai' ? 0 : safeEditSeat, fid)}
+                        >
+                          <div className="ww-leader-card-art">
+                            <img src={FACTION_CARD_ART[fid]} alt={FACTION_NAME[fid]} />
+                            <img src={FACTION_FIG_ART[fid]} alt="" className="ww-leader-card-fig" />
+                            {isPrimarySelected ? (
+                              <span className="ww-fcard-badge is-you">
+                                {setupMode === 'ai' ? 'Your Leader' : `Seat ${safeEditSeat + 1}`}
+                              </span>
+                            ) : ownerRow ? (
+                              <span className="ww-fcard-badge">
+                                {ownerRow.ai ? 'AI Rival' : `Seat ${ownerIdx + 1}`}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="ww-leader-card-body">
+                            <strong style={{ color: FACTION_COLOR[fid] }}>{FACTION_NAME[fid]}</strong>
+                            <span className="ww-leader-power-tag">{FACTION_TAG[fid]}</span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          className="ww-zoom-fab"
+                          aria-label={`Inspect ${FACTION_NAME[fid]} powers and upgrades`}
+                          title={`Inspect ${FACTION_NAME[fid]}`}
+                          onClick={() => setHelpTarget({ kind: 'faction', faction: fid })}
+                        >
+                          <Info size={13} />
+                        </button>
                       </div>
                     );
                   })}
@@ -1947,7 +1956,12 @@ export const WonderlandApp: React.FC<{
                     ],
             }}
             centerBadge={{
-              primary: clashEvent.kind === 'bust' ? '4 MADNESS' : `${clashEvent.leftStrength} vs ${clashEvent.rightStrength}`,
+              primary:
+                clashEvent.kind === 'bust'
+                  ? clashEvent.leftMadness >= 4
+                    ? '4 MADNESS'
+                    : '0 UNITS LEFT'
+                  : `${clashEvent.leftStrength} vs ${clashEvent.rightStrength}`,
               secondary: REGION_NAME[clashEvent.region],
               tone: clashEvent.kind === 'bust' ? 'danger' : 'gold',
             }}
@@ -2154,14 +2168,18 @@ function PromptRibbon({
                     onClick={() => act({ type: 'shield', use: true })}
                   >
                     <img src={SHIELD_ART.ready} alt="Shield" className="ww-btn-tok" />
-                    <span>Spend Shield (Block Madness)</span>
+                    <span>
+                      {pending.chip.kind === 'poison'
+                        ? 'Spend Shield (Block Poison)'
+                        : 'Spend Shield (Block Madness)'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     className="ww-btn"
                     onClick={() => act({ type: 'shield', use: false })}
                   >
-                    Take the Madness
+                    {pending.chip.kind === 'poison' ? 'Take the Poison' : 'Take the Madness'}
                   </button>
                 </>
               ) : null}
@@ -2452,13 +2470,13 @@ function TeaTable({
       {game.players.map((player, index) => {
         const atHead = player.pos < 0;
         const posStyle = atHead
-          ? { left: `${43 + index * 3.5}%`, top: '12%' }
+          ? { left: `${40 + index * 6.5}%`, top: '49%' }
           : spot(player.pos, game.plates.length);
-        const offsetX = atHead ? 0 : (index - 2) * 8;
+        const offsetX = atHead ? 0 : (index - 1.5) * 9;
         return (
           <div
             key={player.id}
-            className={`ww-standee ${player.id === game.active ? 'is-active' : ''}`}
+            className={`ww-standee${atHead ? ' is-at-head' : ''}${player.id === game.active ? ' is-active' : ''}`}
             style={{
               ...posStyle,
               marginLeft: `${offsetX}px`,

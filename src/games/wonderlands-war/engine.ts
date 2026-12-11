@@ -1727,14 +1727,27 @@ function bestRegion(state: WonderState, seat: number, castleBias: boolean): Regi
   const open = REGION_ORDER.filter((region) => region !== state.closed);
   let best = open[0] ?? 'pool';
   let bestScore = -999;
-  for (const region of open) {
+  for (let idx = 0; idx < open.length; idx += 1) {
+    const region = open[idx]!;
     if (!player) break;
+    const myUnits = unitsInRegion(player, region);
+    const rivalUnits = state.players.reduce(
+      (sum, other) => (other.id === seat ? sum : sum + unitsInRegion(other, region)),
+      0
+    );
     let score = state.tiles[region]?.[state.round - 1] ?? 0;
-    score += player.supporters[region] * 3;
-    if (player.leaderRegion === region) score += 2;
-    if (player.wonders.some((figure) => figure.region === region)) score += 2;
-    if (castleBias && !player.castles.includes(region) && unitsInRegion(player, region) > 0) score += 5;
+    // Encourage building a solid beachhead (up to 3 supporters) without piling 100% into one region
+    score += Math.min(player.supporters[region], 3) * 1.6;
+    if (player.supporters[region] >= 4 && !castleBias) score -= (player.supporters[region] - 3) * 1.8;
+    // Reward contesting open / lightly-defended regions so AIs fight across all Wonderland regions
+    if (myUnits === 0 && rivalUnits <= 2 && !castleBias) score += 2.2;
+    if (rivalUnits >= 5 && myUnits < rivalUnits && !castleBias) score -= (rivalUnits - 4) * 0.6;
+    if (player.leaderRegion === region) score += 1.5;
+    if (player.wonders.some((figure) => figure.region === region)) score += 1.8;
+    if (castleBias && !player.castles.includes(region) && myUnits > 0) score += 5;
     if (castleBias && player.castles.includes(region)) score -= 3;
+    // Small deterministic per-seat tie-breaker so multiple AIs spread naturally across equal regions
+    score += (((seat * 5 + idx * 3 + state.round) % 5) - 2) * 0.25;
     if (score > bestScore) {
       bestScore = score;
       best = region;

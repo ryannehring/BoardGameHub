@@ -727,7 +727,7 @@
 }
 
 .ww-tea-stage {
-  min-height: 580px;
+  min-height: 640px;
   background: #ede4d2;
   border: 2px solid rgba(196, 152, 74, 0.55);
   box-shadow: 0 22px 46px rgba(0, 0, 0, 0.62), 0 6px 14px rgba(0, 0, 0, 0.36);
@@ -755,8 +755,8 @@
 .ww-head-badge {
   position: absolute;
   left: 50%;
-  top: 12px;
-  transform: translateX(-50%);
+  top: 34%;
+  transform: translate(-50%, -50%);
   z-index: 6;
   background: linear-gradient(135deg, #f1cf7a, #c79a42);
   color: var(--ink);
@@ -767,26 +767,49 @@
   text-transform: uppercase;
   padding: 4px 12px;
   border-radius: 999px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.ww-plate-slot {
+  position: absolute;
+  width: 96px;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}
+
+.ww-plate-slot:hover,
+.ww-plate-slot:has(.is-on) {
+  z-index: 10;
+}
+
+.ww-plate-slot > .ww-plate-zoom {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 6;
 }
 
 .ww-plate {
-  position: absolute;
-  width: 108px;
-  min-height: 76px;
-  padding: 5px 6px 6px;
-  border-radius: 12px;
+  position: relative;
+  width: 100%;
+  min-height: 68px;
+  padding: 4px 6px 5px;
+  border-radius: 11px;
   border: 2px solid rgba(244, 231, 208, 0.72);
   color: var(--foam);
-  transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   text-align: left;
   cursor: pointer;
-  z-index: 3;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45);
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.ww-plate.is-empty {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
 }
 
 .ww-plate.is-r1 {
@@ -810,16 +833,14 @@
 }
 
 .ww-plate:hover:not(.is-empty):not(.is-locked) {
-  transform: translate(-50%, -54%) scale(1.06);
-  z-index: 9;
-  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.65);
+  transform: scale(1.05);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.62);
 }
 
 .ww-plate.is-on {
-  transform: translate(-50%, -55%) scale(1.09);
-  z-index: 10;
+  transform: scale(1.07);
   border-color: #fff2be;
-  box-shadow: 0 0 0 3px var(--brass), 0 14px 28px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 0 0 3px var(--brass), 0 14px 28px rgba(0, 0, 0, 0.7);
 }
 
 .ww-plate.is-cross {
@@ -852,6 +873,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 3px;
+  padding-right: 20px;
 }
 
 .ww-plate-round {
@@ -1333,15 +1355,38 @@
 .ww-region {
   text-align: left;
   border-radius: 12px;
-  border: 1.5px solid rgba(146, 102, 42, 0.68);
-  background: rgba(18, 24, 22, 0.84);
-  backdrop-filter: blur(3px);
+  border: 1.5px solid rgba(196, 152, 74, 0.72);
+  background: rgba(13, 21, 18, 0.94);
   padding: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 8px 20px rgba(20, 14, 8, 0.42);
+  box-shadow: 0 8px 20px rgba(20, 14, 8, 0.52);
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ww-fcard-select-btn,
+.ww-leader-select-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.ww-fcard,
+.ww-leader-card {
+  position: relative;
+}
+
+.ww-fcard > .ww-zoom-fab,
+.ww-leader-card > .ww-zoom-fab {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 6;
 }
 
 .ww-region:disabled {

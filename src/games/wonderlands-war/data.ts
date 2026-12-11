@@ -66,7 +66,7 @@ export const ALLY_STRENGTH: Record<AllyType, Record<Tier, number>> = {
 export const ALLY_RULE: Record<AllyType, string> = {
   soldier: 'When played, send an exhausted chip back to your bag or double this chip.',
   flamingo: 'Double the next chip you play. A red rook ignores this.',
-  rose: 'If you do not bust, take 1. Forging this chip also takes 2.',
+  rose: 'If you do not bust, gain 1 VP. Forging this chip also gains 2 VP.',
   rook: 'Your other chips cannot change it. A forge chip cannot forge it.',
   creature: 'When it exhausts, swap it for the other strength of creature.',
 };
@@ -133,8 +133,8 @@ export const QUESTS: QuestDef[] = [
 ];
 
 export const WONDERS: WonderCard[] = [
-  { id: 'walrus', name: 'Walrus', kind: 'figure', strength: 2, blurb: 'Win this battle: take 3 extra.', end: 'win3' },
-  { id: 'gryphon', name: 'Gryphon', kind: 'figure', strength: 2, blurb: 'If you do not bust: take 1.', end: 'nobust1' },
+  { id: 'walrus', name: 'Walrus', kind: 'figure', strength: 2, blurb: 'Win this battle: gain 3 extra VP.', end: 'win3' },
+  { id: 'gryphon', name: 'Gryphon', kind: 'figure', strength: 2, blurb: 'If you do not bust: gain 1 VP.', end: 'nobust1' },
   {
     id: 'hare',
     name: 'March Hare',

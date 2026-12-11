@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
@@ -190,6 +191,7 @@ function getCardEffectBadges(card: HegemonyCard): string[] {
 const HEGEMONY_HOTKEYS: HotkeySpec[] = [
   { keys: ['1', '–', '7'], label: 'Select Action Card in your Hand' },
   { keys: ['P'], label: 'Peek Board during Election / Strike cutscene' },
+  { keys: ['H'], label: 'Hide / Show Action Card Hand dock' },
   { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
   { keys: ['G'], label: 'Open Rules & Official Player Aids' },
   { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
@@ -244,13 +246,15 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [guideTab, setGuideTab] = useState<'rules' | RoleId>('rules');
   const [zoomAsset, setZoomAsset] = useState<{ title: string; url: string } | null>(null);
   const [showLog, setShowLog] = useState(false);
+  const [handTucked, setHandTucked] = useState(false);
   const [pileModal, setPileModal] = useState<'deck' | 'discard' | null>(null);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('hegemony');
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<HegClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
-  const prevHegLogRef = useRef<string | null>(null);
+  const prevHegLogLenRef = useRef<number | null>(null);
+  const prevHegRoleRef = useRef<RoleId>('working');
   const clashSeqRef = useRef(0);
   const hegHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
@@ -339,31 +343,53 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setupAnim.isAnimating, setupAnim.skip]);
 
-  // Detect Elections / Strikes / Policy Bills enacted (unshift order: gameState.log[0] is newest)
+  // Detect resolved Elections & Strikes/Unions (inspect ALL newly added log lines; ignore mere bill proposals)
   useEffect(() => {
     if (!gameState) {
-      prevHegLogRef.current = null;
+      prevHegLogLenRef.current = null;
       setClashEvent(null);
       setClashPeek(false);
       return;
     }
-    const latest = gameState.log[0] ?? null;
-    if (!latest || latest === prevHegLogRef.current) return;
-    const isInitial = prevHegLogRef.current === null;
-    prevHegLogRef.current = latest;
-    if (isInitial || !cutscenesEnabled) return;
+    const curRole = getActiveRole(gameState);
+    const prevLen = prevHegLogLenRef.current;
+    const prevRole = prevHegRoleRef.current;
+    prevHegLogLenRef.current = gameState.log.length;
+    prevHegRoleRef.current = curRole;
+    if (prevLen === null || !cutscenesEnabled) return;
 
-    const isElection = /election|passed|rejected|bill/i.test(latest);
-    const isStrike = /strike|demonstrat|union/i.test(latest);
-    if (!isElection && !isStrike) return;
+    const addedCount = gameState.log.length - prevLen;
+    if (addedCount <= 0) return;
+    const newlyAdded = gameState.log.slice(0, addedCount);
 
-    const activeRole = getActiveRole(gameState);
+    const electionLine = newlyAdded.find(
+      (line) =>
+        !/proposed\s+bill/i.test(line) &&
+        /(election|vote|bill).*(passed|rejected|enacted|failed)|\b(passed|rejected)\b\s*\(/i.test(line)
+    );
+    const strikeLine = !electionLine
+      ? newlyAdded.find((line) => /\bstrike\b|demonstrat|formed\s+.*union/i.test(line))
+      : undefined;
+    const matched = electionLine ?? strikeLine;
+    if (!matched) return;
+
+    const inferRoleFromLine = (text: string): RoleId => {
+      if (/working class|player 1/i.test(text) && gameState.players.working.name && text.includes(gameState.players.working.name)) return 'working';
+      for (const r of ['working', 'middle', 'capitalist', 'state'] as const) {
+        if (text.includes(gameState.players[r].name) || text.toLowerCase().includes(ROLE_META[r].name.toLowerCase())) {
+          return r;
+        }
+      }
+      return prevRole;
+    };
+
+    const isElection = Boolean(electionLine);
     clashSeqRef.current += 1;
     setClashEvent({
       id: clashSeqRef.current,
       title: isElection ? 'Parliamentary Vote Resolved!' : 'Civic Action & Labor Clash!',
-      subtitle: latest,
-      role: activeRole,
+      subtitle: matched,
+      role: inferRoleFromLine(matched),
       badge: isElection ? 'ELECTION RESULT' : 'CIVIC ACTION',
       round: gameState.round,
     });
@@ -802,14 +828,14 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // ============================================================================
 
   function renderGuideModal() {
-    return (
-      <div className="heg-modal-backdrop" onClick={() => setShowGuide(false)}>
+    const node = (
+      <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label="Hegemony Rules and Official Player Aids" onClick={() => setShowGuide(false)}>
         <div className="heg-modal-card" style={{ width: 'min(820px, 100%)' }} onClick={(e) => e.stopPropagation()}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <strong className="font-display" style={{ fontSize: 19, color: '#fde68a' }}>
               Hegemony — Official Rules &amp; Class Player Aids
             </strong>
-            <button type="button" className="heg-btn" onClick={() => setShowGuide(false)}>
+            <button type="button" className="heg-btn" aria-label="Close Rules and Official Player Aids" onClick={() => setShowGuide(false)}>
               <X size={15} />
             </button>
           </div>
@@ -869,27 +895,38 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         </div>
       </div>
     );
+    return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
   }
 
   function renderZoomModal() {
     if (!zoomAsset) return null;
-    return (
-      <div className="heg-modal-backdrop" onClick={() => setZoomAsset(null)}>
-        <div className="heg-modal-card" style={{ width: 'min(920px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+    const node = (
+      <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={zoomAsset.title} onClick={() => setZoomAsset(null)}>
+        <div className="heg-modal-card" style={{ width: 'min(920px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <strong style={{ color: '#fde68a' }}>{zoomAsset.title}</strong>
-            <button type="button" className="heg-btn" onClick={() => setZoomAsset(null)}>
+            <button type="button" className="heg-btn" aria-label={`Close ${zoomAsset.title}`} onClick={() => setZoomAsset(null)}>
               <X size={15} />
             </button>
           </div>
           <img
             src={zoomAsset.url}
             alt={zoomAsset.title}
-            style={{ width: '100%', maxHeight: '76vh', objectFit: 'contain', borderRadius: 8 }}
+            style={{
+              display: 'block',
+              maxWidth: '100%',
+              maxHeight: '76vh',
+              width: 'auto',
+              height: 'auto',
+              margin: '0 auto',
+              objectFit: 'contain',
+              borderRadius: 8,
+            }}
           />
         </div>
       </div>
     );
+    return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
   }
 
   // ============================================================================
@@ -1893,6 +1930,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         className="heg-btn"
                         style={{ padding: '2px 5px', fontSize: 10 }}
                         title={`Inspect ${rm.name} Player Board`}
+                        aria-label={`Inspect ${rm.name} Player Board`}
                         onClick={() => setZoomAsset({ title: `${rm.name} Official Player Board`, url: HEGEMONY_ASSETS.mats[r] })}
                       >
                         <ZoomIn size={11} />
@@ -2334,21 +2372,33 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           )}
 
-          {/* CHRONICLE LOG */}
-          {showLog && (
-            <div className="heg-panel" style={{ padding: 10 }}>
-              <div className="heg-section-title" style={{ marginBottom: 6 }}>CHRONICLE LOG</div>
-              <div style={{ maxHeight: 190, overflowY: 'auto', fontSize: 11, color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {gameState.log.map((entry, idx) => (
-                  <div key={idx} style={{ borderBottom: '1px solid rgba(148,163,184,0.12)', paddingBottom: 3 }}>
-                    {entry}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
+
+      {/* FLOATING RIGHT-SIDE CHRONICLE LOG DRAWER (Visible immediately on L or Menu toggle) */}
+      {showLog && (
+        <aside className="heg-log-drawer" role="region" aria-label="Chronicle Log">
+          <div className="heg-section-title" style={{ marginBottom: 8 }}>
+            <span>CHRONICLE LOG ({gameState.log.length})</span>
+            <button
+              type="button"
+              className="heg-btn"
+              style={{ padding: '2px 6px' }}
+              aria-label="Close Chronicle Log"
+              onClick={() => setShowLog(false)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+          <div className="heg-log-drawer-body">
+            {gameState.log.map((entry, idx) => (
+              <div key={idx} className="heg-log-entry">
+                {entry}
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
 
       {/* BOTTOM TACTILE FANNED ACTION CARD HAND DOCK */}
       {gameState.phase !== 'game_over' && (() => {
@@ -2363,7 +2413,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           : `Waiting for ${activePlayer.name}…`;
 
         return (
-          <section className="heg-hand-dock-wrap" data-role={viewedRole} aria-label="Action Card Hand">
+          <section className={`heg-hand-dock-wrap${handTucked ? ' is-tucked' : ''}`} data-role={viewedRole} aria-label="Action Card Hand">
             <div className="heg-hand-dock-tray">
               <div className="heg-hand-dock-header">
                 <div className="heg-hand-dock-ident">
@@ -2391,10 +2441,20 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       <Sparkles size={12} /> Play: {selectedCard.title}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="heg-btn"
+                    style={{ padding: '3px 8px', fontSize: 10.5 }}
+                    onClick={() => setHandTucked((v) => !v)}
+                    title="Toggle Action Card Hand dock (H)"
+                  >
+                    {handTucked ? 'Show Hand ▲ (H)' : 'Hide Hand ▼ (H)'}
+                  </button>
                 </div>
               </div>
 
-              <div className="heg-hand-dock">
+              {!handTucked && (
+                <div className="heg-hand-dock">
                 {/* Left Flanking Pile: Class Draw Deck */}
                 <button
                   type="button"
@@ -2491,6 +2551,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   <span className="heg-pile-label">Discard {viewedPlayer.discard.length}</span>
                 </button>
               </div>
+              )}
             </div>
           </section>
         );
@@ -2757,6 +2818,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           if (k === 'c') {
             e.preventDefault();
             toggleCutscenes();
+            return;
+          }
+          if (k === 'h') {
+            e.preventDefault();
+            setHandTucked((v) => !v);
             return;
           }
           if (k === 'l') {

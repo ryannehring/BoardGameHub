@@ -76,6 +76,22 @@ export interface PlayerState {
   used: string[];
 }
 
+export interface DominanceReport {
+  checkNumber: number;
+  successful: boolean;
+  dominantCoalition: Coalition | null;
+  coalitionBlocks: Record<Coalition, number>;
+  awards: {
+    seat: number;
+    name: string;
+    loyalty: Coalition;
+    vpDelta: number;
+    vpAfter: number;
+    basis: number;
+  }[];
+  triggeredBySeat: number;
+}
+
 export interface PamirState {
   seed: number;
   rng: number;
@@ -94,6 +110,7 @@ export interface PamirState {
   active: number;
   pending: { kind: 'cleanup'; pile: 'court' | 'hand' } | null;
   checks: number;
+  lastDominance?: DominanceReport | null;
   over: boolean;
   winners: number[];
   reason: string;

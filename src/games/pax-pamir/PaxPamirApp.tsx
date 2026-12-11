@@ -73,6 +73,7 @@ import type {
   Card,
   Coalition,
   CourtCard,
+  DominanceReport,
   Impact,
   PamirState,
   RegionId,
@@ -162,6 +163,33 @@ function seatCylinderSrc(seat: number): string {
   return PAX_PAMIR_CUTOUT_ASSETS.cylinders[key];
 }
 
+function coalitionInk(coalition: Coalition): string {
+  return coalition === 'russian' ? '#1c140a' : '#ffffff';
+}
+
+function InspectCardButton({
+  label,
+  onClick,
+}: {
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="pp-zoom-btn"
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <ZoomIn size={12} />
+    </button>
+  );
+}
+
 function RupeePill({ count, compact = false }: { count: number; compact?: boolean }) {
   return (
     <span className={compact ? 'pp-rupee-pill is-compact' : 'pp-rupee-pill'}>
@@ -175,13 +203,11 @@ function CourtCardVisual({
   card,
   favored,
   used,
-  onInspect,
   playerNames,
 }: {
   card: CourtCard;
   favored?: boolean;
   used?: boolean;
-  onInspect?: (card: Card) => void;
   playerNames?: string[];
 }) {
   return (
@@ -201,27 +227,6 @@ function CourtCardVisual({
           <span className="pp-rank-stars">{'★'.repeat(card.rank)}</span>
         </span>
         <span className="pp-region-chip">{REGION_NAME[card.region]}</span>
-        {onInspect ? (
-          <span
-            role="button"
-            tabIndex={0}
-            className="pp-zoom-btn"
-            title="Inspect card"
-            onClick={(e) => {
-              e.stopPropagation();
-              onInspect(card);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                onInspect(card);
-              }
-            }}
-          >
-            <ZoomIn size={12} />
-          </span>
-        ) : null}
         {card.spies.length > 0 ? (
           <div className="pp-spy-stack" title={`${card.spies.length} spy token(s)`}>
             {card.spies.map((spy, idx) => (
@@ -233,7 +238,10 @@ function CourtCardVisual({
         ) : null}
       </div>
 
-      <div className="pp-card-banner" style={{ background: COALITION_HEX[card.loyalty] }}>
+      <div
+        className="pp-card-banner"
+        style={{ background: COALITION_HEX[card.loyalty], color: coalitionInk(card.loyalty) }}
+      >
         <span className="pp-card-name">{card.name ?? REGION_NAME[card.region]}</span>
       </div>
 
@@ -241,7 +249,9 @@ function CourtCardVisual({
         <span className="pp-card-sub">
           <span style={{ color: SUIT_HEX[card.suit] }}>{SUIT_NAME[card.suit]}</span>
           {' · '}
-          <span style={{ color: COALITION_HEX[card.loyalty] }}>{COALITION_NAME[card.loyalty]}</span>
+          <span style={{ color: card.loyalty === 'russian' ? '#8a6408' : COALITION_HEX[card.loyalty] }}>
+            {COALITION_NAME[card.loyalty]}
+          </span>
         </span>
         <span className="pp-tags">
           {card.actions.map((action) => (
@@ -262,12 +272,10 @@ function MarketBody({
   card,
   rupees,
   favoredSuit,
-  onInspect,
 }: {
   card: Card | null;
   rupees: number;
   favoredSuit: Suit;
-  onInspect: (card: Card) => void;
 }) {
   if (!card) {
     return (
@@ -284,25 +292,6 @@ function MarketBody({
         <div className="pp-card-art-wrap">
           <img src={PAMIR_ASSETS.dominance} alt="Dominance Check" className="pp-card-art" />
           <span className="pp-dom-seal">IV</span>
-          <span
-            role="button"
-            tabIndex={0}
-            className="pp-zoom-btn"
-            title="Inspect Dominance Check"
-            onClick={(e) => {
-              e.stopPropagation();
-              onInspect(card);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                onInspect(card);
-              }
-            }}
-          >
-            <ZoomIn size={12} />
-          </span>
         </div>
         <div className="pp-card-banner is-dom-banner">
           <span className="pp-card-name">Dominance Check</span>
@@ -330,25 +319,6 @@ function MarketBody({
             <div className="pp-card-art-fallback" />
           )}
           <span className="pp-event-chip">EVENT</span>
-          <span
-            role="button"
-            tabIndex={0}
-            className="pp-zoom-btn"
-            title="Inspect Event"
-            onClick={(e) => {
-              e.stopPropagation();
-              onInspect(card);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                onInspect(card);
-              }
-            }}
-          >
-            <ZoomIn size={12} />
-          </span>
         </div>
         <div className="pp-card-banner is-event-banner">
           <span className="pp-card-name">{card.name}</span>
@@ -367,7 +337,7 @@ function MarketBody({
   }
   return (
     <>
-      <CourtCardVisual card={card} favored={card.suit === favoredSuit} onInspect={onInspect} />
+      <CourtCardVisual card={card} favored={card.suit === favoredSuit} />
       {rupees > 0 ? (
         <div className="pp-market-rupees">
           <RupeePill count={rupees} compact />
@@ -489,9 +459,14 @@ function AfghanistanClothMap({
             >
               {activeRoads.length > 0 ? (
                 activeRoads.map((c) => (
-                  <span key={c} className="pp-road-block" style={{ background: COALITION_HEX[c] }}>
+                  <span
+                    key={c}
+                    className="pp-road-block"
+                    style={{ background: COALITION_HEX[c], color: coalitionInk(c) }}
+                    title={`${game.roads[border]![c]} ${COALITION_NAME[c]} road(s) on ${borderLabel(border)}`}
+                  >
                     <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite is-road" />
-                    {game.roads[border]![c]}
+                    <span>×{game.roads[border]![c]}</span>
                   </span>
                 ))
               ) : (
@@ -526,10 +501,14 @@ function AfghanistanClothMap({
                 {rulerPerson ? (
                   <span
                     className="pp-ruler-seal"
-                    style={{ background: COALITION_HEX[rulerPerson.loyalty] }}
+                    style={{
+                      background: COALITION_HEX[rulerPerson.loyalty],
+                      color: coalitionInk(rulerPerson.loyalty),
+                    }}
                     title={`${rulerPerson.name} rules ${REGION_NAME[region]}`}
                   >
-                    <Crown size={10} /> {rulerPerson.name}
+                    <Crown size={10} />
+                    <span>{rulerPerson.name}</span>
                   </span>
                 ) : (
                   <span className="pp-ruler-open">Open</span>
@@ -562,7 +541,7 @@ function AfghanistanClothMap({
                       title={`${t} ${person.name} tribe(s)`}
                     >
                       <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite" />
-                      {person.name.slice(0, 6)} ×{t}
+                      {person.name.length > 10 ? `${person.name.slice(0, 9)}…` : person.name} ×{t}
                     </span>
                   );
                 })}
@@ -595,16 +574,19 @@ interface PamirClashEvent {
   kind: 'dominance' | 'battle';
   title: string;
   subtitle: string;
+  leftRole: string;
   leftName: string;
   leftSub: string;
   leftImg: string;
   leftBadge: string;
+  rightRole: string;
   rightName: string;
   rightSub: string;
   rightImg: string;
   rightBadge: string;
   centerPrimary: string;
   centerSecondary?: string;
+  dominance?: DominanceReport | null;
 }
 
 const PAMIR_SETUP_WAVES: readonly SetupWave[] = [
@@ -674,8 +656,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<PamirClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
+  const [aiToast, setAiToast] = useState<{ id: number; text: string } | null>(null);
   const prevPamirRef = useRef<PamirState | null>(null);
   const clashSeqRef = useRef(0);
+  const aiToastSeqRef = useRef(0);
   const ppHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   const handleStateSync = useCallback((synced: PamirState | null) => {
@@ -776,41 +760,71 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setBuildBorder('');
   }, [game?.active, game?.pending?.pile, game?.actionsTaken, game?.over]);
 
-  // Detect Dominance Checks & Battles for Cutscene Pop-ups
+  // Detect Dominance Checks, Battles & AI Actions for Cutscene Pop-ups + Non-blocking AI Toasts
   useEffect(() => {
     const prev = prevPamirRef.current;
     prevPamirRef.current = game;
     if (!game) {
       setClashEvent(null);
       setClashPeek(false);
+      setAiToast(null);
       return;
     }
-    if (!cutscenesEnabled || !prev) return;
+    if (!prev) return;
+
+    // Non-blocking AI Action Spotlight toast whenever an AI seat logs a new action
+    const prevActor = actorSeat(prev);
+    if (
+      prevActor != null &&
+      prev.players[prevActor]?.ai &&
+      game.log.length > prev.log.length &&
+      game.log[0]
+    ) {
+      aiToastSeqRef.current += 1;
+      const nextToastId = aiToastSeqRef.current;
+      setAiToast({ id: nextToastId, text: game.log[0] });
+    }
+
+    if (!cutscenesEnabled) return;
 
     if (game.checks > prev.checks) {
+      const report = game.lastDominance ?? null;
       const ranked = [...game.players].sort((a, b) => b.vp - a.vp);
       const leader = ranked[0]!;
-      const runner = ranked[1] ?? leader;
+      const triggerSeat = report?.triggeredBySeat;
+      const triggerPlayer = triggerSeat != null ? game.players[triggerSeat] : null;
       const latestLog =
         game.log.find((l) => /dominance/i.test(l)) ??
         game.log[0] ??
         `Dominance Check #${game.checks} resolved!`;
+      const dominant = report?.successful ? report.dominantCoalition : null;
       clashSeqRef.current += 1;
       setClashEvent({
         id: clashSeqRef.current,
         kind: 'dominance',
         title: `Dominance Check #${game.checks}${game.checks === 4 ? ' (2× Final!)' : ''}`,
         subtitle: latestLog,
-        leftName: leader.name,
-        leftSub: `${COALITION_NAME[leader.loyalty]} Loyalist`,
-        leftImg: PAX_PAMIR_CUTOUT_ASSETS.blocks[leader.loyalty],
-        leftBadge: `${leader.vp} VP`,
-        rightName: runner.name,
-        rightSub: `${COALITION_NAME[runner.loyalty]} Loyalist`,
+        leftRole: dominant ? 'DOMINANT COALITION' : 'OVERALL LEADER',
+        leftName: dominant ? COALITION_NAME[dominant] : leader.name,
+        leftSub: dominant
+          ? `${COALITION_CREST[dominant]} · Influence Scores`
+          : `${COALITION_NAME[leader.loyalty]} Loyalist · Cylinders Score`,
+        leftImg: dominant
+          ? PAX_PAMIR_CUTOUT_ASSETS.blocks[dominant]
+          : PAX_PAMIR_CUTOUT_ASSETS.blocks[leader.loyalty],
+        leftBadge: dominant
+          ? `${report!.coalitionBlocks[dominant]} Blocks`
+          : `${leader.vp} VP`,
+        rightRole: triggerPlayer ? 'TRIGGERED BY' : 'MARKET CHECK',
+        rightName: triggerPlayer ? triggerPlayer.name : 'Market Discard',
+        rightSub: report?.successful
+          ? 'Successful Check (4+ Block Lead)'
+          : 'Unsuccessful Check (No 4+ Lead)',
         rightImg: PAMIR_ASSETS.dominance,
-        rightBadge: `${runner.vp} VP`,
-        centerPrimary: `CHECK ${game.checks}/4`,
-        centerSecondary: game.checks === 4 ? 'DOUBLE VP' : undefined,
+        rightBadge: game.checks === 4 ? '2× DOUBLE VP' : `CHECK ${game.checks}/4`,
+        centerPrimary: report?.successful ? 'SUCCESSFUL' : 'UNSUCCESSFUL',
+        centerSecondary: game.checks === 4 ? '2× FINAL' : `CHECK ${game.checks}/4`,
+        dominance: report,
       });
       setClashPeek(false);
       return;
@@ -829,10 +843,12 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
         kind: 'battle',
         title: `Battle in the Great Game`,
         subtitle: newLog,
+        leftRole: 'ATTACKER',
         leftName: actingP.name,
         leftSub: COALITION_NAME[actingP.loyalty],
         leftImg: PAX_PAMIR_CUTOUT_ASSETS.blocks[actingP.loyalty],
         leftBadge: `${actingP.vp} VP`,
+        rightRole: 'OPPOSITION',
         rightName: rivalP.name,
         rightSub: COALITION_NAME[rivalP.loyalty],
         rightImg: PAX_PAMIR_CUTOUT_ASSETS.blocks[rivalP.loyalty],
@@ -843,6 +859,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       setClashPeek(false);
     }
   }, [game, cutscenesEnabled]);
+
+  useEffect(() => {
+    if (!aiToast) return;
+    const timer = window.setTimeout(() => {
+      setAiToast((cur) => (cur && cur.id === aiToast.id ? null : cur));
+    }, 2800);
+    return () => window.clearTimeout(timer);
+  }, [aiToast]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {
@@ -970,7 +994,13 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   const refModal = showRefs ? (
     <div className="pp-modal-backdrop" onClick={() => setShowRefs(false)}>
-      <div className="pp-modal is-wide" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="pp-modal is-wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pax Pamir 2nd Edition Reference Sheets"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="pp-modal-head">
           <div>
             <p className="pp-kicker">Wehrlegig Games · Official Aids</p>
@@ -1004,7 +1034,13 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   const inspectModal = inspectedCard ? (
     <div className="pp-modal-backdrop" onClick={() => setInspectedCard(null)}>
-      <div className="pp-modal is-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="pp-modal is-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Inspect Card"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="pp-modal-head">
           <div>
             <p className="pp-kicker">
@@ -1040,7 +1076,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             <div className="pp-inspect-details">
               {inspectedCard.flavor ? <p className="pp-flavor-quote">“{inspectedCard.flavor}”</p> : null}
               <div className="pp-tags">
-                <span className="pp-tag" style={{ background: COALITION_HEX[inspectedCard.loyalty], color: '#fff' }}>
+                <span
+                  className="pp-tag"
+                  style={{
+                    background: COALITION_HEX[inspectedCard.loyalty],
+                    color: coalitionInk(inspectedCard.loyalty),
+                    borderColor: 'transparent',
+                  }}
+                >
                   {COALITION_NAME[inspectedCard.loyalty]} Loyalty
                 </span>
                 {inspectedCard.actions.map((a) => (
@@ -1188,7 +1231,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   <p className="pp-fine" style={{ marginTop: 6 }}>
                     {count === 1
                       ? 'Solo seat paired against an AI rival. You can switch loyalties freely during play.'
-                      : 'Toggle Opponent on any seat to let the AI play it.'}
+                      : 'Toggle AI on any seat to let the computer play it.'}
                   </p>
                 </div>
 
@@ -1721,26 +1764,37 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       const marketSlotIdx = row * 6 + col;
                       const slotStagger = setupAnim.itemStyle('market', marketSlotIdx, 48);
                       return (
-                        <button
-                          key={row}
-                          type="button"
-                          className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''} ${setupAnim.waveClass('market', 'deal')}`}
-                          style={{
-                            ...(isCourt(card) ? { ['--ribbon' as string]: COALITION_HEX[card.loyalty] } : undefined),
-                            ...slotStagger,
-                          }}
-                          data-testid={`pp-buy-${row}-${col}`}
-                          disabled={disabled}
-                          onClick={() => act({ type: 'purchase', row, col })}
-                        >
-                          <MarketBody
-                            card={card}
-                            rupees={slot?.rupees ?? 0}
-                            favoredSuit={game.favored}
-                            onInspect={setInspectedCard}
-                          />
-                          {tainted ? <span className="pp-tainted-ribbon">Paid this turn</span> : null}
-                        </button>
+                        <div key={row} className={`pp-slot-wrap ${setupAnim.waveClass('market', 'deal')}`} style={slotStagger}>
+                          <button
+                            type="button"
+                            className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''}`}
+                            style={
+                              isCourt(card) ? { ['--ribbon' as string]: COALITION_HEX[card.loyalty] } : undefined
+                            }
+                            data-testid={`pp-buy-${row}-${col}`}
+                            disabled={disabled}
+                            onClick={() => act({ type: 'purchase', row, col })}
+                          >
+                            <MarketBody
+                              card={card}
+                              rupees={slot?.rupees ?? 0}
+                              favoredSuit={game.favored}
+                            />
+                            {tainted ? <span className="pp-tainted-ribbon">Paid this turn</span> : null}
+                          </button>
+                          {card ? (
+                            <InspectCardButton
+                              label={
+                                card.kind === 'dominance'
+                                  ? 'Inspect Dominance Check'
+                                  : card.kind === 'event'
+                                    ? `Inspect ${card.name}`
+                                    : `Inspect ${card.name ?? REGION_NAME[card.region]}`
+                              }
+                              onClick={() => setInspectedCard(card)}
+                            />
+                          ) : null}
+                        </div>
                       );
                     })}
                   </div>
@@ -1854,10 +1908,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   <button
                     type="button"
                     className="pp-btn"
-                    disabled={actorPlayer != null && actorPlayer.gifts >= 3}
+                    title="Paid onto rightmost Market cards (official 2E rules)"
+                    disabled={actorPlayer != null && (actorPlayer.gifts >= 3 || actorPlayer.rupees < (GIFT_COST[actorPlayer.gifts] ?? 6))}
                     onClick={() => act({ type: 'gift', cardId: courtCard.id })}
                   >
-                    Gift · {GIFT_COST[actorPlayer?.gifts ?? 0] ?? 6} ₹
+                    Gift · {GIFT_COST[actorPlayer?.gifts ?? 0] ?? 6} ₹ (to Market)
                   </button>
                 ) : null}
 
@@ -1894,6 +1949,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         <button
                           type="button"
                           className="pp-btn is-gold"
+                          title="2 ₹ per piece placed onto rightmost Market cards (official 2E rules)"
                           onClick={() => {
                             const pieces = buildArmies + (buildBorder ? 1 : 0);
                             if (pieces > 3) {
@@ -1909,41 +1965,68 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             });
                           }}
                         >
-                          Place Pieces
+                          Place Pieces · {(buildArmies + (buildBorder ? 1 : 0)) * 2} ₹ (to Market)
                         </button>
                       </>
                     ) : (
-                      <span className="pp-fine">Rule a region before building there.</span>
+                      <span className="pp-fine">
+                        {REGIONS.some((r) => rulerOf(game, r) === actor)
+                          ? 'Choose a ruled region above (2 ₹ per piece, paid to Market).'
+                          : 'Rule a region before building there.'}
+                      </span>
                     )}
                   </>
                 ) : null}
 
-                {courtCard.actions.includes('battle') && actorPlayer ? (
-                  <>
-                    {REGIONS.filter(
-                      (region) =>
-                        game.armies[region][actorPlayer.loyalty] + tribesIn(game, region, actorPlayer.id) > 0
-                    ).map((region) => (
-                      <button
-                        key={region}
-                        type="button"
-                        className={battleRegion === region ? 'pp-btn is-gold' : 'pp-btn'}
-                        onClick={() => {
-                          setBattleRegion(region);
-                          setBattleOwner(null);
-                          setBattleIndex(null);
-                          setPicks([]);
-                        }}
-                      >
-                        <Swords size={13} /> Battle in {REGION_NAME[region]}
-                      </button>
-                    ))}
-                    {game.players.flatMap((person, owner) =>
-                      person.court.flatMap((card, index) => {
-                        const mine = card.spies.filter((spy) => spy.seat === actor).length;
-                        if (!mine) return [];
+                {courtCard.actions.includes('battle') && actorPlayer ? (() => {
+                  const battleRegions = REGIONS.filter(
+                    (region) =>
+                      game.armies[region][actorPlayer.loyalty] + tribesIn(game, region, actorPlayer.id) > 0
+                  );
+                  const spySites = game.players.flatMap((person, owner) =>
+                    person.court.flatMap((card, index) => {
+                      const mine = card.spies.filter((spy) => spy.seat === actor).length;
+                      if (!mine) return [];
+                      return [{ person, owner, card, index }];
+                    })
+                  );
+                  const regionEnemyArmies = battleRegion
+                    ? COALITIONS.filter(
+                        (coalition) => coalition !== actorPlayer.loyalty && game.armies[battleRegion][coalition] > 0
+                      )
+                    : [];
+                  const regionEnemyTribes = battleRegion
+                    ? game.players
+                        .map((person, seat) => ({ person, seat, tribes: game.tribes[battleRegion][seat] ?? 0 }))
+                        .filter((entry) => entry.person.loyalty !== actorPlayer.loyalty && entry.tribes > 0)
+                    : [];
+                  const cardEnemySpies =
+                    battleOwner != null && battleIndex != null
+                      ? (game.players[battleOwner]?.court[battleIndex]?.spies ?? [])
+                          .map((spy, spyIndex) => ({ spy, spyIndex }))
+                          .filter((entry) => entry.spy.seat !== actor)
+                      : [];
+
+                  return (
+                    <>
+                      {battleRegions.map((region) => (
+                        <button
+                          key={region}
+                          type="button"
+                          className={battleRegion === region ? 'pp-btn is-gold' : 'pp-btn'}
+                          onClick={() => {
+                            setBattleRegion(region);
+                            setBattleOwner(null);
+                            setBattleIndex(null);
+                            setPicks([]);
+                          }}
+                        >
+                          <Swords size={13} /> Battle in {REGION_NAME[region]}
+                        </button>
+                      ))}
+                      {spySites.map(({ person, owner, card, index }) => {
                         const selected = battleOwner === owner && battleIndex === index;
-                        return [
+                        return (
                           <button
                             key={`${owner}-${card.id}`}
                             type="button"
@@ -1956,85 +2039,78 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             }}
                           >
                             Spy Battle on {person.name}’s {card.name ?? REGION_NAME[card.region]}
-                          </button>,
-                        ];
-                      })
-                    )}
-                    {battleRegion
-                      ? COALITIONS.filter(
-                          (coalition) => coalition !== actorPlayer.loyalty && game.armies[battleRegion][coalition] > 0
-                        ).map((coalition) => (
-                          <button
-                            key={coalition}
-                            type="button"
-                            className="pp-btn"
-                            onClick={() =>
-                              addPick({ kind: 'army', region: battleRegion, coalition }, game.armies[battleRegion][coalition], battleCap)
-                            }
-                          >
-                            Remove {COALITION_NAME[coalition]} Army
                           </button>
-                        ))
-                      : null}
-                    {battleRegion
-                      ? game.players.map((person, seat) => {
-                          if (person.loyalty === actorPlayer.loyalty) return null;
-                          const tribes = game.tribes[battleRegion][seat] ?? 0;
-                          if (!tribes) return null;
-                          return (
-                            <button
-                              key={person.id}
-                              type="button"
-                              className="pp-btn"
-                              onClick={() => addPick({ kind: 'tribe', seat, region: battleRegion }, tribes, battleCap)}
-                            >
-                              Remove {person.name}’s Tribe
-                            </button>
-                          );
-                        })
-                      : null}
-                    {battleOwner != null && battleIndex != null
-                      ? game.players[battleOwner]?.court[battleIndex]?.spies.map((spy, spyIndex) => {
-                          if (spy.seat === actor) return null;
-                          return (
-                            <button
-                              key={`${spy.seat}-${spyIndex}`}
-                              type="button"
-                              className="pp-btn"
-                              onClick={() =>
-                                addPick({ kind: 'spy', owner: battleOwner, index: battleIndex, spy: spyIndex }, 1, battleCap)
-                              }
-                            >
-                              Remove {game.players[spy.seat]?.name}’s Spy
-                            </button>
-                          );
-                        })
-                      : null}
-                    {picks.length > 0 ? (
-                      <button
-                        type="button"
-                        className="pp-btn is-gold"
-                        onClick={() => {
-                          const ordered = [...picks].sort((left, right) =>
-                            left.kind === 'spy' && right.kind === 'spy' ? right.spy - left.spy : 0
-                          );
-                          if (battleRegion) {
-                            act({ type: 'battle', cardId: courtCard.id, site: { kind: 'region', region: battleRegion }, picks: ordered });
-                          } else if (battleOwner != null && battleIndex != null) {
-                            act({
-                              type: 'battle',
-                              cardId: courtCard.id,
-                              site: { kind: 'card', owner: battleOwner, index: battleIndex },
-                              picks: ordered,
-                            });
+                        );
+                      })}
+                      {battleRegions.length === 0 && spySites.length === 0 ? (
+                        <span className="pp-fine">No armies, tribes, or spies on the board to battle with.</span>
+                      ) : null}
+                      {regionEnemyArmies.map((coalition) => (
+                        <button
+                          key={coalition}
+                          type="button"
+                          className="pp-btn"
+                          onClick={() =>
+                            addPick({ kind: 'army', region: battleRegion!, coalition }, game.armies[battleRegion!][coalition], battleCap)
                           }
-                        }}
-                      >
-                        Resolve Battle · {picks.length}/{battleCap}
-                      </button>
-                    ) : null}
-                  </>
-                ) : null}
+                        >
+                          Remove {COALITION_NAME[coalition]} Army
+                        </button>
+                      ))}
+                      {regionEnemyTribes.map(({ person, seat, tribes }) => (
+                        <button
+                          key={person.id}
+                          type="button"
+                          className="pp-btn"
+                          onClick={() => addPick({ kind: 'tribe', seat, region: battleRegion! }, tribes, battleCap)}
+                        >
+                          Remove {person.name}’s Tribe
+                        </button>
+                      ))}
+                      {battleRegion && regionEnemyArmies.length === 0 && regionEnemyTribes.length === 0 ? (
+                        <span className="pp-fine">No opposing armies or tribes in {REGION_NAME[battleRegion]}.</span>
+                      ) : null}
+                      {cardEnemySpies.map(({ spy, spyIndex }) => (
+                        <button
+                          key={`${spy.seat}-${spyIndex}`}
+                          type="button"
+                          className="pp-btn"
+                          onClick={() =>
+                            addPick({ kind: 'spy', owner: battleOwner!, index: battleIndex!, spy: spyIndex }, 1, battleCap)
+                          }
+                        >
+                          Remove {game.players[spy.seat]?.name}’s Spy
+                        </button>
+                      ))}
+                      {battleOwner != null && battleIndex != null && cardEnemySpies.length === 0 ? (
+                        <span className="pp-fine">No opposing spies on this firman.</span>
+                      ) : null}
+                      {picks.length > 0 ? (
+                        <button
+                          type="button"
+                          className="pp-btn is-gold"
+                          onClick={() => {
+                            const ordered = [...picks].sort((left, right) =>
+                              left.kind === 'spy' && right.kind === 'spy' ? right.spy - left.spy : 0
+                            );
+                            if (battleRegion) {
+                              act({ type: 'battle', cardId: courtCard.id, site: { kind: 'region', region: battleRegion }, picks: ordered });
+                            } else if (battleOwner != null && battleIndex != null) {
+                              act({
+                                type: 'battle',
+                                cardId: courtCard.id,
+                                site: { kind: 'card', owner: battleOwner, index: battleIndex },
+                                picks: ordered,
+                              });
+                            }
+                          }}
+                        >
+                          Resolve Battle · {picks.length}/{battleCap}
+                        </button>
+                      ) : null}
+                    </>
+                  );
+                })() : null}
 
                 {courtCard.actions.includes('move') && actorPlayer && actor != null ? (
                   <>
@@ -2099,35 +2175,45 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   </>
                 ) : null}
 
-                {courtCard.actions.includes('betray') && actor != null ? (
-                  <>
-                    {game.players.flatMap((person, owner) =>
-                      person.court.flatMap((card, index) => {
-                        if (!card.spies.some((spy) => spy.seat === actor)) return [];
-                        return [
-                          <span key={card.id} className="pp-row">
+                {courtCard.actions.includes('betray') && actor != null ? (() => {
+                  const betrayTargets = game.players.flatMap((person, owner) =>
+                    person.court.flatMap((card, index) => {
+                      if (!card.spies.some((spy) => spy.seat === actor)) return [];
+                      return [{ person, owner, card, index }];
+                    })
+                  );
+                  if (betrayTargets.length === 0) {
+                    return <span className="pp-fine">Place a spy on a firman first to betray it (2 ₹, paid to Market).</span>;
+                  }
+                  return (
+                    <>
+                      {betrayTargets.map(({ person, owner, card, index }) => (
+                        <span key={card.id} className="pp-row">
+                          <button
+                            type="button"
+                            className="pp-btn"
+                            title="2 ₹ paid onto rightmost Market cards (official 2E rules)"
+                            disabled={(actorPlayer?.rupees ?? 0) < 2}
+                            onClick={() => act({ type: 'betray', cardId: courtCard.id, owner, index, takePrize: false })}
+                          >
+                            Betray {person.name}’s {card.name ?? REGION_NAME[card.region]} · 2 ₹
+                          </button>
+                          {card.prize ? (
                             <button
                               type="button"
-                              className="pp-btn"
-                              onClick={() => act({ type: 'betray', cardId: courtCard.id, owner, index, takePrize: false })}
+                              className="pp-btn is-gold"
+                              title="2 ₹ paid onto rightmost Market cards (official 2E rules)"
+                              disabled={(actorPlayer?.rupees ?? 0) < 2}
+                              onClick={() => act({ type: 'betray', cardId: courtCard.id, owner, index, takePrize: true })}
                             >
-                              Betray {person.name}’s {card.name ?? REGION_NAME[card.region]}
+                              Betray &amp; Claim Prize · 2 ₹
                             </button>
-                            {card.prize ? (
-                              <button
-                                type="button"
-                                className="pp-btn is-gold"
-                                onClick={() => act({ type: 'betray', cardId: courtCard.id, owner, index, takePrize: true })}
-                              >
-                                Betray &amp; Claim Prize
-                              </button>
-                            ) : null}
-                          </span>,
-                        ];
-                      })
-                    )}
-                  </>
-                ) : null}
+                          ) : null}
+                        </span>
+                      ))}
+                    </>
+                  );
+                })() : null}
               </div>
             ) : null}
           </footer>
@@ -2221,43 +2307,48 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       const isSelected = selectedHand === card.id;
 
                       return (
-                        <button
-                          type="button"
-                          aria-pressed={isSelected}
-                          className={`pp-firman pp-hand-btn${isSelected ? ' is-selected' : ''}`}
-                          style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
-                          onClick={() => {
-                            if (discardingHand) {
-                              act({ type: 'discard', pile: 'hand', index });
-                              return;
-                            }
-                            if (selectedHand === card.id) {
-                              setSelectedHand(null);
-                              return;
-                            }
-                            setSelectedHand(card.id);
-                            setSelectedCourt(null);
-                            setRoadChoice(bordersOf(card.region)[0] ?? '');
-                            setSpyChoice(card.id);
-                          }}
-                        >
-                          <CourtCardVisual
-                            card={card}
-                            favored={card.suit === game.favored}
-                            onInspect={setInspectedCard}
-                            playerNames={playerNames}
+                        <div className="pp-firman-wrap">
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            className={`pp-firman pp-hand-btn${isSelected ? ' is-selected' : ''}`}
+                            style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
+                            onClick={() => {
+                              if (discardingHand) {
+                                act({ type: 'discard', pile: 'hand', index });
+                                return;
+                              }
+                              if (selectedHand === card.id) {
+                                setSelectedHand(null);
+                                return;
+                              }
+                              setSelectedHand(card.id);
+                              setSelectedCourt(null);
+                              setRoadChoice(bordersOf(card.region)[0] ?? '');
+                              setSpyChoice(card.id);
+                            }}
+                          >
+                            <CourtCardVisual
+                              card={card}
+                              favored={card.suit === game.favored}
+                              playerNames={playerNames}
+                            />
+                            {discardingHand ? (
+                              <span className="pp-discard-ribbon">Click to Discard</span>
+                            ) : cardBribe > 0 ? (
+                              <span
+                                className={`pp-hand-bribe-ribbon${canAfford ? '' : ' is-unaffordable'}`}
+                                title={`Must pay ${cardBribe} rupee${cardBribe === 1 ? '' : 's'} to ${game.players[cardRuler!]?.name ?? 'ruler'} of ${REGION_NAME[card.region]}`}
+                              >
+                                {canAfford ? `Bribe ${cardBribe} ₹` : `Need ${cardBribe} ₹ bribe`}
+                              </span>
+                            ) : null}
+                          </button>
+                          <InspectCardButton
+                            label={`Inspect ${card.name ?? REGION_NAME[card.region]}`}
+                            onClick={() => setInspectedCard(card)}
                           />
-                          {discardingHand ? (
-                            <span className="pp-discard-ribbon">Click to Discard</span>
-                          ) : cardBribe > 0 ? (
-                            <span
-                              className={`pp-hand-bribe-ribbon${canAfford ? '' : ' is-unaffordable'}`}
-                              title={`Must pay ${cardBribe} rupee${cardBribe === 1 ? '' : 's'} to ${game.players[cardRuler!]?.name ?? 'ruler'} of ${REGION_NAME[card.region]}`}
-                            >
-                              {canAfford ? `Bribe ${cardBribe} ₹` : `Need ${cardBribe} ₹ bribe`}
-                            </span>
-                          ) : null}
-                        </button>
+                        </div>
                       );
                     }}
                   />
@@ -2323,37 +2414,41 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     {person.court.map((card, index) => {
                       const isUsed = person.used.includes(card.id);
                       return (
-                        <button
-                          key={card.id}
-                          type="button"
-                          className={selectedCourt === card.id ? 'pp-firman is-selected' : 'pp-firman'}
-                          style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
-                          onClick={() => {
-                            if (discarding) {
-                              act({ type: 'discard', pile: 'court', index });
-                              return;
-                            }
-                            if (!canAct || seat !== actor) {
-                              setInspectedCard(card);
-                              return;
-                            }
-                            setSelectedCourt(card.id);
-                            setSelectedHand(null);
-                            setPicks([]);
-                            setBattleRegion(null);
-                            setBattleOwner(null);
-                            setBattleIndex(null);
-                          }}
-                        >
-                          <CourtCardVisual
-                            card={card}
-                            favored={card.suit === game.favored}
-                            used={isUsed}
-                            onInspect={setInspectedCard}
-                            playerNames={playerNames}
+                        <div key={card.id} className="pp-firman-wrap is-court-wrap">
+                          <button
+                            type="button"
+                            className={selectedCourt === card.id ? 'pp-firman is-selected' : 'pp-firman'}
+                            style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
+                            onClick={() => {
+                              if (discarding) {
+                                act({ type: 'discard', pile: 'court', index });
+                                return;
+                              }
+                              if (!canAct || seat !== actor) {
+                                setInspectedCard(card);
+                                return;
+                              }
+                              setSelectedCourt(card.id);
+                              setSelectedHand(null);
+                              setPicks([]);
+                              setBattleRegion(null);
+                              setBattleOwner(null);
+                              setBattleIndex(null);
+                            }}
+                          >
+                            <CourtCardVisual
+                              card={card}
+                              favored={card.suit === game.favored}
+                              used={isUsed}
+                              playerNames={playerNames}
+                            />
+                            {discarding ? <span className="pp-discard-ribbon">Click to Discard</span> : null}
+                          </button>
+                          <InspectCardButton
+                            label={`Inspect ${card.name ?? REGION_NAME[card.region]}`}
+                            onClick={() => setInspectedCard(card)}
                           />
-                          {discarding ? <span className="pp-discard-ribbon">Click to Discard</span> : null}
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -2444,8 +2539,16 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
         return null;
       })()}
 
+      {/* NON-BLOCKING AI ACTION SPOTLIGHT TOAST */}
+      {aiToast && !clashEvent ? (
+        <div className="pp-ai-toast" role="status" aria-live="polite" data-testid="pp-ai-toast">
+          <Bot size={15} />
+          <span>{aiToast.text}</span>
+        </div>
+      ) : null}
+
       {/* DOMINANCE CHECK / BATTLE CUTSCENE POP-UP */}
-      {clashEvent && cutscenesEnabled && !game.over && (
+      {clashEvent && cutscenesEnabled && (
         <CombatCutsceneModal
           kicker={
             clashEvent.kind === 'dominance'
@@ -2462,8 +2565,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             setClashEvent(null);
             setClashPeek(false);
           }}
+          continueLabel={game.over ? 'View Final Verdict' : 'Continue'}
           leftSide={{
-            roleLabel: clashEvent.kind === 'dominance' ? 'LEADING PLAYER' : 'ATTACKER',
+            roleLabel: clashEvent.leftRole,
             name: clashEvent.leftName,
             sublabel: clashEvent.leftSub,
             imageUrl: clashEvent.leftImg,
@@ -2471,7 +2575,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             badgeText: clashEvent.leftBadge,
           }}
           rightSide={{
-            roleLabel: clashEvent.kind === 'dominance' ? 'DOMINANCE CARD' : 'OPPOSITION',
+            roleLabel: clashEvent.rightRole,
             name: clashEvent.rightName,
             sublabel: clashEvent.rightSub,
             imageUrl: clashEvent.rightImg,
@@ -2483,7 +2587,53 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             secondary: clashEvent.centerSecondary,
             tone: clashEvent.kind === 'dominance' ? 'gold' : 'danger',
           }}
-        />
+        >
+          {clashEvent.kind === 'dominance' && clashEvent.dominance ? (
+            <div className="pp-dom-breakdown">
+              <div className="pp-dom-blocks">
+                {COALITIONS.map((c) => {
+                  const blocks = clashEvent.dominance!.coalitionBlocks[c];
+                  const isDom = clashEvent.dominance!.dominantCoalition === c;
+                  return (
+                    <span
+                      key={c}
+                      className={`pp-dom-coalition-chip${isDom ? ' is-dominant' : ''}`}
+                      style={{ borderColor: COALITION_HEX[c] }}
+                    >
+                      <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite" />
+                      <span>{COALITION_NAME[c]}</span>
+                      <strong>{blocks}</strong>
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="pp-dom-awards">
+                {clashEvent.dominance.awards.map((award) => {
+                  const p = game.players[award.seat];
+                  return (
+                    <div key={award.seat} className={`pp-dom-award-row${award.vpDelta > 0 ? ' is-scored' : ''}`}>
+                      <span className="pp-dom-award-player">
+                        <img src={seatCylinderSrc(award.seat)} alt="" className="pp-cylinder-sprite" />
+                        <strong>{award.name}</strong>
+                        {p ? (
+                          <span className="pp-dom-award-coalition">
+                            ({COALITION_NAME[p.loyalty]} · {clashEvent.dominance!.successful ? `${award.basis} Inf` : `${award.basis} Cyl`})
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="pp-dom-award-vp">
+                        <em className={award.vpDelta > 0 ? 'is-gain' : ''}>
+                          {award.vpDelta > 0 ? `+${award.vpDelta} VP` : '+0 VP'}
+                        </em>
+                        <strong>{award.vpAfter} VP</strong>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </CombatCutsceneModal>
       )}
 
       {showHotkeys && (

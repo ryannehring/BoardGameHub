@@ -201,4 +201,74 @@ describe('Pax Pamir table', () => {
     const held = next.players[1]!;
     expect(held.hand.length + held.court.length).toBeGreaterThan(0);
   });
+
+  it('plays a full 4-player all-AI match where AIs build Courts, place pieces, and finish cleanly', () => {
+    for (const seed of [11, 27]) {
+      let state = createGame({
+        seed,
+        players: [
+          { name: 'AI Brit', ai: true, loyalty: 'british' },
+          { name: 'AI Russ', ai: true, loyalty: 'russian' },
+          { name: 'AI Afgh', ai: true, loyalty: 'afghan' },
+          { name: 'AI Envoy', ai: true, loyalty: 'british' },
+        ],
+      });
+      let maxCourtSize = 0;
+      let totalCourtsSeen = new Set<number>();
+      let turns = 0;
+      while (!state.over && turns < 240) {
+        state = takeAiTurn(state);
+        turns += 1;
+        state.players.forEach((p, idx) => {
+          if (p.court.length > maxCourtSize) maxCourtSize = p.court.length;
+          if (p.court.length > 0) totalCourtsSeen.add(idx);
+        });
+      }
+      expect(state.over).toBe(true);
+      expect(state.winners.length).toBeGreaterThan(0);
+      expect(maxCourtSize).toBeGreaterThanOrEqual(2);
+      expect(totalCourtsSeen.size).toBe(4);
+      expect(state.checks).toBeGreaterThanOrEqual(1);
+      expect(state.lastDominance).not.toBeNull();
+      expect(state.lastDominance?.checkNumber).toBe(state.checks);
+      expect(state.lastDominance?.awards).toHaveLength(4);
+    }
+  });
+
+  it('prevents AI from buying a Dominance Check when it would not score', () => {
+    let state = open();
+    state.players[1]!.ai = true;
+    state.active = 1;
+    // British has 5 blocks (dominant), AI is Russian loyalist — AI must NOT buy Dominance!
+    state.armies.kabul.british = 5;
+    state.pool.british = 7;
+    // Put Dominance Check in Col 1 (affordable at 1 ₹, won't be auto-discarded at cleanup)
+    state.market[0]![1] = { card: { id: 'dom-trap', kind: 'dominance' }, rupees: 0 };
+    const next = takeAiTurn(state);
+    expect(next.checks).toBe(0);
+    expect(next.players[0]?.vp).toBe(0);
+  });
+
+  it('logs favored-suit events once with proper capitalization', () => {
+    let state = open();
+    state.active = 0;
+    state.market[0]![0] = {
+      card: {
+        id: 'evt-suit-test',
+        kind: 'event',
+        name: 'Conflict Looms',
+        buy: { kind: 'suit', suit: 'military' },
+        discard: { kind: 'suit', suit: 'economic' },
+        buyLine: 'Military becomes the favored suit.',
+        discardLine: 'Economic becomes the favored suit.',
+      },
+      rupees: 0,
+    };
+    const beforeLen = state.log.length;
+    state = apply(state, { type: 'purchase', row: 0, col: 0 });
+    const added = state.log.slice(0, state.log.length - beforeLen);
+    const suitLines = added.filter((line) => /favored/i.test(line));
+    expect(suitLines).toHaveLength(1);
+    expect(suitLines[0]).toContain('Military');
+  });
 });

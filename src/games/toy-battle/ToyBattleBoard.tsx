@@ -337,16 +337,31 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
                     className="tb-target-ring"
                   />
 
-                  {/* Secondary crisp inner ring for attack/override targets */}
-                  {(targetMode === 'attack' || targetMode === 'jumbo') && (
+                  {/* Secondary crisp outer ring & halo for occupied targets (attack, jumbo, retreat, volcano) */}
+                  {(targetMode === 'attack' ||
+                    targetMode === 'jumbo' ||
+                    targetMode === 'retreat' ||
+                    targetMode === 'volcano_enemy') && (
                     <>
+                      <rect
+                        x="-40"
+                        y="-52"
+                        width="80"
+                        height="104"
+                        rx="13"
+                        fill={ringColor}
+                        fillOpacity="0.18"
+                        stroke={ringColor}
+                        strokeWidth="4.5"
+                        className="tb-target-ring"
+                      />
                       <circle
                         cx="0"
                         cy="0"
-                        r="44"
+                        r="48"
                         fill="none"
-                        stroke="#fef08a"
-                        strokeWidth="2"
+                        stroke={targetMode === 'retreat' ? '#7dd3fc' : '#fef08a'}
+                        strokeWidth="2.4"
                         strokeDasharray="8 6"
                         className="tb-reticle-spin"
                       />

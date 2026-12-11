@@ -1561,13 +1561,19 @@
 
 /* CardHandFan customization for Toy Battle Tiles */
 .tb-hand-fan {
-  --hf-lift-y: -26px;
-  --hf-hover-scale: 1.14;
-  --hf-selected-y: -22px;
-  --hf-selected-scale: 1.1;
-  --hf-selected-hover-y: -30px;
-  --hf-selected-hover-scale: 1.16;
-  padding: 4px 12px 2px;
+  --hf-lift-y: -10px;
+  --hf-hover-scale: 1.05;
+  --hf-selected-y: -11px;
+  --hf-selected-scale: 1.06;
+  --hf-selected-hover-y: -13px;
+  --hf-selected-hover-scale: 1.07;
+  gap: 6px;
+  padding: 14px 12px 4px;
+}
+
+.tb-hand-fan .hub-hand-slot {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
 }
 
 .tb-fan-tile-wrap {
@@ -1617,7 +1623,8 @@
 .tb-tile-info-btn {
   position: absolute;
   top: 2px;
-  right: 2px;
+  left: 2px;
+  z-index: 6;
   width: 19px;
   height: 19px;
   border-radius: 50%;

@@ -322,7 +322,7 @@ function checkRegionMedals(state: ToyBattleState): void {
         addToyLog(
           state,
           'medal',
-          `${state.players[pidx].name} surrounded ${region.name} and claimed ${region.medals} Medal(s)! (${state.players[pidx].medals}/${state.medalGoal})`
+          `${state.players[pidx].name} surrounded ${region.name} and claimed ${region.medals} ${region.medals === 1 ? 'Medal' : 'Medals'}! (${state.players[pidx].medals}/${state.medalGoal})`
         );
         if (state.players[pidx].medals >= state.medalGoal) {
           state.winnerIndex = pidx;
@@ -516,7 +516,7 @@ export function drawTwoTroops(state: ToyBattleState): ToyBattleState {
   addToyLog(
     next,
     'draw',
-    `${next.players[pidx].name} drew ${drawn} Troop(s) from Reserve (Rack: ${next.players[pidx].rack.length}/${MAX_RACK_SIZE}).`
+    `${next.players[pidx].name} drew ${drawn} ${drawn === 1 ? 'Troop' : 'Troops'} from Reserve (Rack: ${next.players[pidx].rack.length}/${MAX_RACK_SIZE}).`
   );
   finishTurnAndAdvance(next);
   return next;
@@ -612,7 +612,7 @@ export function deployTroop(
           addToyLog(
             next,
             'ability',
-            `Skully (1) effect: ${nextPlayer.name} drew ${drawn} Troop(s)!`
+            `Skully (1) effect: ${nextPlayer.name} drew ${drawn} ${drawn === 1 ? 'Troop' : 'Troops'}!`
           );
         }
         break;

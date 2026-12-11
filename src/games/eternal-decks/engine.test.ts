@@ -195,4 +195,23 @@ describe('Eternal Decks stage A', () => {
     expect(canPlace(state, { id: 'c6', kind: 'number', suit: 'blue', n: 6 }, 'mid')).toBe(false);
     expect(canPlace(state, { id: 'c5', kind: 'number', suit: 'blue', n: 5 }, 'mid')).toBe(true);
   });
+
+  it('prevents AI from crafting a fatal non-winning Jewel that leaves it with 0 hand and 0 deck', () => {
+    const state = fresh();
+    state.players[0].ai = true;
+    state.players[0].deck = [];
+    // Two matching cards that COULD craft an 'any2' Jewel (leaving 0 cards!) OR play 1 card legally onto Mountain
+    state.players[0].hand = [
+      { id: 'c1', kind: 'number', suit: 'red', n: 3 },
+      { id: 'c2', kind: 'number', suit: 'blue', n: 7 },
+    ];
+    state.revival.push({ eternal: 'medusa', jewel: false });
+    state.recipes = ['any2'];
+    state.active = 0;
+
+    const after = takeAiTurn(state);
+    // AI must NOT empty its hand+deck by spending both cards on a Jewel
+    expect(after.players[0].hand.length + after.players[0].deck.length).toBeGreaterThan(0);
+    expect(after.outcome).toBeNull();
+  });
 });

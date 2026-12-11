@@ -343,7 +343,7 @@ export const PuertoRicoHelpCard: React.FC<PuertoRicoHelpCardProps> = ({
                       <span className="pr-help-stat-label">Trading House Price</span>
                       <strong className="pr-help-stat-val">
                         <img src={PR_ASSETS.coin1} alt="" className="pr-mini-token" />
-                        {info.tradeValue} Doubloons
+                        {info.tradeValue} {info.tradeValue === 1 ? 'Doubloon' : 'Doubloons'}
                       </strong>
                     </div>
                     <div className="pr-help-stat">

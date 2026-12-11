@@ -146,22 +146,26 @@ interface BoardSnap {
   lastPlayedBaseId: string | null;
   topOwners: Record<string, 0 | 1 | null>;
   topTiles: Record<string, TroopTile | null>;
+  stackSizes: Record<string, number>;
   claimedKeys: string[];
 }
 
 function snapshotBoard(state: ToyBattleState): BoardSnap {
   const topOwners: Record<string, 0 | 1 | null> = {};
   const topTiles: Record<string, TroopTile | null> = {};
+  const stackSizes: Record<string, number> = {};
   for (const [bid, stack] of Object.entries(state.baseStacks)) {
     const top = stack.length > 0 ? stack[stack.length - 1] : null;
     topOwners[bid] = top ? top.ownerIndex : null;
     topTiles[bid] = top;
+    stackSizes[bid] = stack.length;
   }
   return {
     turn: state.turn,
     lastPlayedBaseId: state.lastPlayedBaseId ?? null,
     topOwners,
     topTiles,
+    stackSizes,
     claimedKeys: Object.keys(state.claimedRegions),
   };
 }
@@ -406,8 +410,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [
     state,
     helpContext,
@@ -509,8 +513,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     if (!prev) return;
 
     const playedId = state.lastPlayedBaseId ?? null;
+    const prevStackSize = playedId ? (prev.stackSizes[playedId] ?? 0) : 0;
+    const nextStackSize = playedId ? (next.stackSizes[playedId] ?? 0) : 0;
+    const stackGrewAtPlayed = playedId !== null && nextStackSize > prevStackSize;
     const deployedChanged =
       playedId !== null &&
+      stackGrewAtPlayed &&
       (playedId !== prev.lastPlayedBaseId ||
         next.turn !== prev.turn ||
         next.topOwners[playedId] !== prev.topOwners[playedId]);
@@ -524,6 +532,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
     const wasCapture =
       deployedChanged &&
+      stackGrewAtPlayed &&
       playedId !== null &&
       newOwnerAtPlayed !== null &&
       ((prevOwnerAtPlayed !== null && prevOwnerAtPlayed !== newOwnerAtPlayed) ||
@@ -1072,9 +1081,9 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
             <h1 className="font-display tb-hero-title">TOY BATTLE</h1>
             <div className="tb-hero-badges">
               <span>8 Illustrated Terrains</span>
-              <span>·</span>
+              <span> · </span>
               <span>Supply-Line Tactics</span>
-              <span>·</span>
+              <span> · </span>
               <span>Capture HQ or Medal Goal</span>
             </div>
           </div>
@@ -2189,7 +2198,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
         {/* COLLAPSIBLE BATTLE CHRONICLE DRAWER */}
         {showLogDrawer && (
-          <aside className="tb-log-drawer" aria-label="Battle Chronicle">
+          <aside
+            className="tb-log-drawer"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Battle Chronicle"
+          >
             <div className="tb-drawer-head">
               <div className="tb-drawer-title">
                 <ScrollText size={15} color="#fde047" />
@@ -2223,6 +2237,9 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       {discardViewerPlayer !== null && (
         <div
           className="tb-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Face-Up Discard Pile"
           onClick={() => setDiscardViewerPlayer(null)}
         >
           <div
@@ -2300,7 +2317,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
       {/* HOT-SEAT PASS & PLAY PRIVACY SHIELD */}
       {showHotSeatShield && (
-        <div className="tb-modal-backdrop">
+        <div
+          className="tb-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pass Device Privacy Shield"
+        >
           <div className="tb-help-card tb-center-modal">
             <EyeOff size={34} color="#fde047" />
             <h2 className="font-display tb-help-h2">
@@ -2322,7 +2344,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
       {/* LAN SEAT CLAIM MODAL */}
       {needsSeatClaim && (
-        <div className="tb-modal-backdrop">
+        <div
+          className="tb-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Claim Your Squad Seat"
+        >
           <div className="tb-help-card tb-center-modal">
             <h2 className="font-display tb-help-h2">Claim Your Squad Seat</h2>
             <div className="tb-seat-buttons">
@@ -2352,7 +2379,12 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
       {/* VICTORY MODAL */}
       {state.winnerIndex !== null && (
-        <div className="tb-modal-backdrop">
+        <div
+          className="tb-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Match Victory"
+        >
           <div className="tb-help-card tb-center-modal tb-victory-modal">
             <img
               src={MEDAL_IMAGE_URL}

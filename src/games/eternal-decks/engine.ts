@@ -420,6 +420,10 @@ function closeRow(state: EternalState, rowId: RowId) {
   }
 }
 
+function playerVerb(name: string, thirdPerson: string, secondPerson: string): string {
+  return name === 'You' ? secondPerson : thirdPerson;
+}
+
 function wake(state: EternalState, eternalId: EternalId) {
   const pending = state.pending;
   if (pending?.kind !== 'revive' || !pending.options.includes(eternalId)) {
@@ -440,7 +444,7 @@ function wake(state: EternalState, eternalId: EternalId) {
   state.discard.push(...row.cards.flatMap((slot) => (slot.kind === 'card' ? [slot.card] : [])));
   row.cards = [];
   state.pending = null;
-  pushLog(state, `${player.name} wakes ${ETERNAL_BY_ID[eternalId].name}. ${ETERNAL_BY_ID[eternalId].curse}.`);
+  pushLog(state, `${player.name} ${playerVerb(player.name, 'wakes', 'wake')} ${ETERNAL_BY_ID[eternalId].name}. ${ETERNAL_BY_ID[eternalId].curse}.`);
   if (state.revival.length === 9) grantStar(state, 'nine');
   markWin(state);
 }
@@ -453,7 +457,8 @@ function offerJewel(state: EternalState, recipe: RecipeId, cards: Card[], target
   if (!slot || slot.jewel) throw new Error('Choose an eternal that still bears a curse.');
   slot.jewel = true;
   state.recipes = state.recipes.filter((id) => id !== recipe);
-  pushLog(state, `${activePlayer(state).name} sets a jewel on ${ETERNAL_BY_ID[slot.eternal].name}.`);
+  const jewelActor = activePlayer(state);
+  pushLog(state, `${jewelActor.name} ${playerVerb(jewelActor.name, 'sets', 'set')} a jewel on ${ETERNAL_BY_ID[slot.eternal].name}.`);
   if (recipe === 'one-five-nine') grantStar(state, 'one-five-nine');
   checkJewelStars(state);
   if (!free && cards.length) {
@@ -481,7 +486,7 @@ function playField(state: EternalState, cardId: string, rowId: RowId, face?: Fac
     wild: card.kind === 'rare',
   };
   const label = card.kind === 'rare' ? 'Rare' : card.kind === 'number' ? `${COLOR_NAME[leftOf(card, chosen) ?? 'red']} ${card.n}` : 'Card';
-  pushLog(state, `${player.name} plays ${label} on ${FIELD_NAME[state.rows[rowId].rule]}.`);
+  pushLog(state, `${player.name} ${playerVerb(player.name, 'plays', 'play')} ${label} on ${FIELD_NAME[state.rows[rowId].rule]}.`);
   placeOnRow(state, rowId, placed);
   markWin(state);
 }
@@ -524,7 +529,7 @@ function reduce(state: EternalState, action: Action) {
     player.hand.push(slot.card);
     row.cards[action.index] = { kind: 'card', card: ability, left: null, right: null, wild: true };
     state.pending = null;
-    pushLog(state, `${player.name} sets the minotaur in place of a field card.`);
+    pushLog(state, `${player.name} ${playerVerb(player.name, 'sets', 'set')} the minotaur in place of a field card.`);
     finishTurn(state);
     return;
   }
@@ -552,7 +557,7 @@ function reduce(state: EternalState, action: Action) {
   }
   if (action.type === 'river') {
     const card = takeCard(player, action.cardId);
-    pushLog(state, `${player.name} plays a card to the river.`);
+    pushLog(state, `${player.name} ${playerVerb(player.name, 'plays', 'play')} a card to the river.`);
     const spilled = spillRiver(state, [card]);
     resolveRiverEnd(state, spilled);
     finishTurn(state);
@@ -564,7 +569,7 @@ function reduce(state: EternalState, action: Action) {
     const card = takeCard(player, action.cardId);
     state.players[action.to]!.hand.push(card);
     state.hearts -= 1;
-    pushLog(state, `${player.name} passes a card to ${state.players[action.to]!.name}.`);
+    pushLog(state, `${player.name} ${playerVerb(player.name, 'passes', 'pass')} a card to ${state.players[action.to]!.name}.`);
     finishTurn(state);
     return;
   }
@@ -709,6 +714,7 @@ export function createGame(options: CreateOptions): EternalState {
 
 function scoreAction(state: EternalState, action: Action): number {
   const player = activePlayer(state);
+  let base = 0;
   if (action.type === 'field') {
     const row = state.rows[action.row];
     const fills = row.cards.length === 3;
@@ -716,17 +722,42 @@ function scoreAction(state: EternalState, action: Action): number {
       (p, idx) => idx !== state.active && p.discs.includes(action.row)
     );
     const signalAdjust = teammateSignaled && !fills ? -6 : 0;
-    return 14 + row.cards.length * 2 + (fills ? 28 + (player.deck.length <= 2 ? 18 : 0) : 0) + signalAdjust;
+    base = 14 + row.cards.length * 2 + (fills ? 28 + (player.deck.length <= 2 ? 18 : 0) : 0) + signalAdjust;
+  } else if (action.type === 'river') {
+    if (state.rarePile <= 0 && state.river.length >= 4) base = -80;
+    else if (state.river.length === 4 && state.rarePile > 0) base = 16;
+    else base = 3;
+  } else if (action.type === 'jewel') {
+    base = action.recipe === 'one-five-nine' ? 52 : 28;
+  } else if (action.type === 'give') {
+    base = 5;
+  } else if (action.type === 'ability') {
+    base = 18;
   }
-  if (action.type === 'river') {
-    if (state.rarePile <= 0 && state.river.length >= 4) return -80;
-    if (state.river.length === 4 && state.rarePile > 0) return 16;
-    return 3;
+
+  // Simulate outcome to prevent fatal self-starvation (e.g., spending last 2 cards on a Jewel with 0 deck)
+  try {
+    const next = apply(state, action);
+    if (next.outcome === 'win') return base + 1000;
+    if (next.outcome === 'loss') return base - 1000;
+    const afterSelf = next.players[state.active];
+    if (afterSelf) {
+      const remainingCards = afterSelf.hand.length + afterSelf.deck.length;
+      if (remainingCards === 0 && !next.pending) {
+        return base - 500;
+      }
+      if (action.type === 'jewel' && remainingCards === 1 && afterSelf.deck.length === 0) {
+        return base - 60;
+      }
+      if (afterSelf.deck.length > player.deck.length) {
+        base += 20;
+      }
+    }
+  } catch {
+    return -1000;
   }
-  if (action.type === 'jewel') return action.recipe === 'one-five-nine' ? 52 : 28;
-  if (action.type === 'give') return 5;
-  if (action.type === 'ability') return 18;
-  return 0;
+
+  return base;
 }
 
 function chooseAi(state: EternalState): Action {

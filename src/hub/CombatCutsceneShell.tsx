@@ -34,6 +34,7 @@ export interface CombatCutsceneModalProps {
   onDisableCutscenes: () => void;
   onClose: () => void;
   continueLabel?: string;
+  returnLabel?: string;
   leftSide?: CombatantPanelData;
   rightSide?: CombatantPanelData;
   centerBadge?: { primary: string; secondary?: string; tone?: 'danger' | 'gold' | 'info' };
@@ -54,6 +55,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
   onDisableCutscenes,
   onClose,
   continueLabel = 'Continue',
+  returnLabel = 'Return to Cutscene',
   leftSide,
   rightSide,
   centerBadge,
@@ -98,7 +100,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
           <strong>{title}</strong>
         </span>
         <button type="button" className="bgh-cs-btn is-primary" onClick={onTogglePeek}>
-          <Eye size={13} /> Return to Clash <kbd className="bgh-cs-kbd">P</kbd>
+          <Eye size={13} /> {returnLabel} <kbd className="bgh-cs-kbd">P</kbd>
         </button>
         <button type="button" className="bgh-cs-btn" onClick={onClose}>
           {continueLabel} <kbd className="bgh-cs-kbd">Enter</kbd>

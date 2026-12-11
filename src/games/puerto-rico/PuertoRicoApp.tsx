@@ -116,7 +116,7 @@ import { PR_CUTOUT_ASSETS } from './prCutoutAssets';
 import './puertoRico.css';
 
 const PR_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '–', '8'], label: 'Choose available Role card (during Role Selection)' },
+  { keys: ['1', '–', '7'], label: 'Choose available Role card (during Role Selection)' },
   { keys: ['P'], label: 'Peek Board during Shipping / Building cutscene' },
   { keys: ['L'], label: 'Toggle Action Chronicle drawer' },
   { keys: ['G'], label: 'Open Building & Role Guide' },
@@ -133,6 +133,8 @@ interface PrClashEvent {
   vp: number;
   doubloons: number;
   badge: string;
+  targetName: string;
+  centerSecondary: string;
   imgUrl: string;
 }
 
@@ -388,33 +390,48 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     if (isInitial || !cutscenesEnabled) return;
 
     const msg = latest.message;
-    const isShip = /shipped|cargo|captain/i.test(msg);
-    const isTrade = /sold\b|trading house/i.test(msg);
-    const isBuild = /built\b|constructed/i.test(msg);
+    // Skip role-selection announcements ("chose Captain") and generic ship departures ("sailed with")
+    if (/\bchose\b/i.test(msg) || /sailed with/i.test(msg)) return;
+    const isShip = /\bshipped\b/i.test(msg);
+    const isTrade = /\bsold\b/i.test(msg);
+    const isBuild = /\bbuilt\b|\bconstructed\b/i.test(msg);
     if (!isShip && !isTrade && !isBuild) return;
 
     const p =
       state.players.find((pl) => msg.startsWith(pl.name)) ??
       state.players[state.activePlayerIndex] ??
       state.players[0];
+    const matchedGood = GOODS_ORDER.find((g) =>
+      msg.toLowerCase().includes(GOOD_INFO[g].name.toLowerCase())
+    );
+    const matchedBuilding = isBuild
+      ? Object.values(BUILDINGS).find((b) => msg.includes(b.name))
+      : undefined;
+
     clashSeqRef.current += 1;
     setClashEvent({
       id: clashSeqRef.current,
       title: isShip
-        ? `${p.name} Ships Cargo for VP!`
+        ? `${p.name} Ships ${matchedGood ? GOOD_INFO[matchedGood].name : 'Cargo'} for VP!`
         : isTrade
-        ? `${p.name} Trades at the Market!`
-        : `${p.name} Constructs City Building!`,
+        ? `${p.name} Trades ${matchedGood ? GOOD_INFO[matchedGood].name : 'Goods'} at the Market!`
+        : `${p.name} Constructs ${matchedBuilding?.name ?? 'a City Building'}!`,
       subtitle: msg,
       playerName: p.name,
       vp: p.vpChips,
       doubloons: p.doubloons,
-      badge: isShip ? 'CARGO SHIPPED' : isTrade ? 'TRADED GOODS' : 'BUILT IN SAN JUAN',
-      imgUrl: isShip
-        ? PR_CUTOUT_ASSETS.barrels.coffee
-        : isTrade
-        ? PR_CUTOUT_ASSETS.barrels.tobacco
-        : PR_CUTOUT_ASSETS.colonist,
+      badge: isShip ? 'CARGO SHIPPED' : isTrade ? 'TRADED GOODS' : 'SAN JUAN CONSTRUCTION',
+      targetName: isBuild
+        ? matchedBuilding?.name ?? 'City Building'
+        : matchedGood
+        ? GOOD_INFO[matchedGood].name
+        : 'San Juan Cargo',
+      centerSecondary: isShip ? 'CAPTAIN' : isTrade ? 'TRADER' : 'BUILDER',
+      imgUrl: isBuild
+        ? matchedBuilding?.imageUrl ?? PR_CUTOUT_ASSETS.colonist
+        : matchedGood
+        ? PR_CUTOUT_ASSETS.barrels[matchedGood]
+        : PR_CUTOUT_ASSETS.barrels.coffee,
     });
     setClashPeek(false);
   }, [state, cutscenesEnabled]);
@@ -692,7 +709,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                   type="button"
                   className="pr-good-pill"
                   onClick={() => setHelpTarget({ kind: 'good', good: g })}
-                  title={`Inspect ${info.name} (Trade value: ${info.tradeValue} Doubloons)`}
+                  title={`Inspect ${info.name} (Trade value: ${info.tradeValue} ${info.tradeValue === 1 ? 'Doubloon' : 'Doubloons'})`}
                   style={{
                     background: count > 0 ? info.bg : 'rgba(11, 19, 30, 0.68)',
                     border: `1px solid ${count > 0 ? info.border : 'rgba(148,163,184,0.22)'}`,
@@ -863,59 +880,61 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                 return (
                   <div
                     key={t.uid}
-                    role={editable ? 'button' : undefined}
-                    tabIndex={editable ? 0 : undefined}
                     className={`pr-island-tile${editable ? ' is-mayor-target' : ''}`}
-                    onClick={() => {
-                      if (!editable) return;
-                      mutateShared((s) => toggleIslandColonist(s, playerIdx, t.uid));
-                    }}
-                    onKeyDown={(e) => {
-                      if (!editable) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        mutateShared((s) => toggleIslandColonist(s, playerIdx, t.uid));
-                      }
-                    }}
                     title={
                       t.kind === 'quarry'
                         ? 'Quarry: -1 Doubloon when building (if staffed!)'
                         : `${label} Plantation (${t.colonists ? 'Staffed' : 'Unstaffed'})`
                     }
                   >
-                    <img
-                      src={tileImg}
-                      alt={label}
-                      style={{ width: '100%', height: 78, objectFit: 'cover', display: 'block' }}
-                    />
-                    <div className="pr-island-scrim">
-                      <span
-                        style={{
-                          fontSize: 10.5,
-                          fontWeight: 800,
-                          color: '#fff',
-                          textShadow: '0 1px 4px #000',
-                        }}
-                      >
-                        {label}
-                      </span>
-                      <span
-                        className={`pr-colonist-peg ${
-                          t.colonists > 0 ? 'is-filled' : 'is-empty'
-                        }${editable ? ' is-interactive' : ''}`}
-                      >
-                        {t.colonists > 0 ? (
-                          <img
-                            src={PR_CUTOUT_ASSETS.colonist}
-                            alt="Colonist"
-                            className="pr-colonist-sprite"
-                            draggable={false}
-                          />
-                        ) : (
-                          '●'
-                        )}
-                      </span>
-                    </div>
+                    <button
+                      type="button"
+                      className="pr-card-hit-btn"
+                      disabled={!editable}
+                      onClick={() => {
+                        if (!editable) return;
+                        mutateShared((s) => toggleIslandColonist(s, playerIdx, t.uid));
+                      }}
+                      aria-label={
+                        editable
+                          ? `Toggle colonist on ${label}`
+                          : `${label} (${t.colonists ? 'Staffed' : 'Unstaffed'})`
+                      }
+                    >
+                      <img
+                        src={tileImg}
+                        alt={label}
+                        style={{ width: '100%', height: 78, objectFit: 'cover', display: 'block' }}
+                      />
+                      <div className="pr-island-scrim">
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            color: '#fff',
+                            textShadow: '0 1px 4px #000',
+                          }}
+                        >
+                          {label}
+                        </span>
+                        <span
+                          className={`pr-colonist-peg ${
+                            t.colonists > 0 ? 'is-filled' : 'is-empty'
+                          }${editable ? ' is-interactive' : ''}`}
+                        >
+                          {t.colonists > 0 ? (
+                            <img
+                              src={PR_CUTOUT_ASSETS.colonist}
+                              alt="Colonist"
+                              className="pr-colonist-sprite"
+                              draggable={false}
+                            />
+                          ) : (
+                            '●'
+                          )}
+                        </span>
+                      </div>
+                    </button>
                     <button
                       type="button"
                       className="pr-inspect-dot"
@@ -1462,7 +1481,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           canTakeQuarry ? ' or Stone Quarry' : ''
         } in the Harbor Market (or Pass).`;
       case 'mayor':
-        return `${activePlayer.name}: Click City Buildings or Island Tiles to staff your ${activePlayer.sanJuanColonists} San Juan Colonist(s), then Confirm Mayor.`;
+        return `${activePlayer.name}: Click City Buildings or Island Tiles to staff your ${activePlayer.sanJuanColonists} San Juan ${activePlayer.sanJuanColonists === 1 ? 'Colonist' : 'Colonists'}, then Confirm Mayor.`;
       case 'builder':
         return `${activePlayer.name}: Buy any glowing Building in the San Juan Market (or Pass).`;
       case 'craftsman':
@@ -1872,7 +1891,8 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
         <section className="pr-panel pr-role-strip-panel" aria-label="Role Cards">
           <div className="pr-section-head">
             <span className="pr-section-title">
-              <Crown size={12} /> Role Cards — Round {state.round} ({state.rolesChosenThisRound}/
+              <Crown size={12} /> Role Cards — Round {state.round} (
+              {state.rolesChosenThisRound + (state.activeRole ? 1 : 0)}/
               {SETUP_BY_PLAYERS[state.players.length].rolesPerRound} Drafted)
             </span>
             <span className="pr-section-meta">
@@ -1904,58 +1924,53 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     activeBadge={isActiveRole ? 'ACTIVE' : null}
                   >
                   <div
-                    role={canPick ? 'button' : undefined}
-                    tabIndex={canPick ? 0 : undefined}
-                    onClick={() => {
-                      if (!canPick) return;
-                      mutateShared((s) => selectRole(s, currentActorIndex, rid));
-                    }}
-                    onKeyDown={(e) => {
-                      if (!canPick) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        mutateShared((s) => selectRole(s, currentActorIndex, rid));
-                      }
-                    }}
                     className={`pr-role-card${canPick ? ' is-pickable' : ''}${
                       isActiveRole ? ' is-active' : !isAvailable ? ' is-used' : ''
                     }`}
                     title={`${def.name}: ${def.actionSummary} | Privilege: ${def.privilegeSummary}`}
                   >
-                    <div className="pr-role-art">
-                      <img src={def.imageUrl} alt={def.name} />
-                      {coins > 0 && (
-                        <span
-                          className="pr-role-coin-stack"
-                          title={`+${coins} Doubloon bonus when drafted`}
-                        >
-                          <img src={PR_ASSETS.coin1} alt="Doubloon" />+{coins}
-                        </span>
-                      )}
-                      {!isAvailable && !isActiveRole && (
-                        <span className="pr-role-used-stamp">Drafted</span>
-                      )}
-                      <button
-                        type="button"
-                        className="pr-inspect-dot"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setHelpTarget({ kind: 'role', def });
-                        }}
-                        aria-label={`Inspect ${def.name}`}
-                        title={`Inspect ${def.name}`}
-                      >
-                        <ZoomIn size={11} />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="pr-card-hit-btn"
+                      disabled={!canPick}
+                      onClick={() => {
+                        if (!canPick) return;
+                        mutateShared((s) => selectRole(s, currentActorIndex, rid));
+                      }}
+                    >
+                      <div className="pr-role-art">
+                        <img src={def.imageUrl} alt={def.name} />
+                        {coins > 0 && (
+                          <span
+                            className="pr-role-coin-stack"
+                            title={`+${coins} Doubloon bonus when drafted`}
+                          >
+                            <img src={PR_ASSETS.coin1} alt="Doubloon" />+{coins}
+                          </span>
+                        )}
+                        {!isAvailable && !isActiveRole && (
+                          <span className="pr-role-used-stamp">Drafted</span>
+                        )}
+                      </div>
                       <div className="pr-role-foot">
                         <div className="pr-role-name">{def.name}</div>
-                        <div className="pr-role-priv">
-                          {def.privilegeSummary.slice(0, 48)}
-                          {def.privilegeSummary.length > 48 ? '…' : ''}
-                        </div>
+                        <div className="pr-role-priv">{def.privilegeSummary}</div>
                       </div>
-                    </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="pr-inspect-dot"
+                      style={{ top: 66, bottom: 'auto', right: 5 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setHelpTarget({ kind: 'role', def });
+                      }}
+                      aria-label={`Inspect ${def.name}`}
+                      title={`Inspect ${def.name}`}
+                    >
+                      <ZoomIn size={11} />
+                    </button>
+                  </div>
                   </AnimatedActionCard>
                 </div>
               );
@@ -2125,115 +2140,110 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                       return (
                         <div
                           key={bid}
-                          role={buyable ? 'button' : undefined}
-                          tabIndex={buyable ? 0 : undefined}
-                          onClick={() => {
-                            if (!buyable) return;
-                            mutateShared((s) =>
-                              buildCityBuilding(s, currentActorIndex, bid)
-                            );
-                          }}
-                          onKeyDown={(e) => {
-                            if (!buyable) return;
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              mutateShared((s) =>
-                                buildCityBuilding(s, currentActorIndex, bid)
-                              );
-                            }
-                          }}
                           className={`pr-market-card${
                             buyable ? ' is-buyable' : stock <= 0 ? ' is-soldout' : ''
                           }`}
                           title={`${def.name} (Cost ${def.cost}, ${def.vp} VP): ${def.effect}`}
                         >
-                          <div className="pr-market-art">
-                            <img src={def.imageUrl} alt={def.name} loading="lazy" decoding="async" />
-                            <div className="pr-market-art-scrim">
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                }}
-                              >
-                                <span
-                                  className={`pr-price-pill${
-                                    isDiscounted ? ' is-discounted' : ''
-                                  }`}
-                                >
-                                  <img src={PR_ASSETS.coin1} alt="" className="pr-mini-token" />
-                                  {isDiscounted ? (
-                                    <>
-                                      <s className="pr-strike">{def.cost}</s>
-                                      {liveCost}
-                                    </>
-                                  ) : (
-                                    def.cost
-                                  )}
-                                </span>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                                  <span className="pr-vp-pill">{def.vp} VP</span>
-                                  <button
-                                    type="button"
-                                    className="pr-inspect-dot"
-                                    style={{ position: 'static', width: 19, height: 19 }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setHelpTarget({ kind: 'building', def });
-                                    }}
-                                    aria-label={`Inspect ${def.name}`}
-                                    title={`Inspect ${def.name}`}
-                                  >
-                                    <ZoomIn size={10} />
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                }}
-                              >
-                                <strong
+                          <button
+                            type="button"
+                            className="pr-card-hit-btn"
+                            disabled={!buyable}
+                            onClick={() => {
+                              if (!buyable) return;
+                              mutateShared((s) =>
+                                buildCityBuilding(s, currentActorIndex, bid)
+                              );
+                            }}
+                          >
+                            <div className="pr-market-art">
+                              <img src={def.imageUrl} alt={def.name} loading="lazy" decoding="async" />
+                              <div className="pr-market-art-scrim">
+                                <div
                                   style={{
-                                    fontSize: 11,
-                                    color: ownedByViewed ? '#86efac' : '#fff',
-                                    textShadow: '0 1px 4px #000',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    paddingRight: 23,
                                   }}
                                 >
-                                  {def.name}
-                                  {ownedByViewed ? ' ✓' : ''}
-                                </strong>
-                                <span
-                                  className="pr-stock-pips"
-                                  title={`${stock} of ${maxStock} remaining`}
+                                  <span
+                                    className={`pr-price-pill${
+                                      isDiscounted ? ' is-discounted' : ''
+                                    }`}
+                                  >
+                                    <img src={PR_ASSETS.coin1} alt="" className="pr-mini-token" />
+                                    {isDiscounted ? (
+                                      <>
+                                        <s className="pr-strike">{def.cost}</s>
+                                        {liveCost}
+                                      </>
+                                    ) : (
+                                      def.cost
+                                    )}
+                                  </span>
+                                  <span className="pr-vp-pill">{def.vp} VP</span>
+                                </div>
+
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                  }}
                                 >
-                                  {Array.from({ length: maxStock }).map((_, pi) => (
-                                    <span
-                                      key={pi}
-                                      className={`pr-stock-pip${
-                                        pi < stock ? ' is-present' : ''
-                                      }`}
-                                    />
-                                  ))}
-                                </span>
+                                  <strong
+                                    style={{
+                                      fontSize: 11,
+                                      color: ownedByViewed ? '#86efac' : '#fff',
+                                      textShadow: '0 1px 4px #000',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    {def.name}
+                                    {ownedByViewed ? ' ✓' : ''}
+                                  </strong>
+                                  <span
+                                    className="pr-stock-pips"
+                                    title={`${stock} of ${maxStock} remaining`}
+                                  >
+                                    {Array.from({ length: maxStock }).map((_, pi) => (
+                                      <span
+                                        key={pi}
+                                        className={`pr-stock-pip${
+                                          pi < stock ? ' is-present' : ''
+                                        }`}
+                                      />
+                                    ))}
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          <div className="pr-market-body">
-                            <div style={{ fontSize: 9.8, color: '#cbd5e1', lineHeight: 1.28 }}>
-                              {def.effect}
+                            <div className="pr-market-body">
+                              <div style={{ fontSize: 9.8, color: '#cbd5e1', lineHeight: 1.28 }}>
+                                {def.effect}
+                              </div>
                             </div>
-                          </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="pr-inspect-dot"
+                            style={{ top: 4, bottom: 'auto', right: 4, width: 19, height: 19 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setHelpTarget({ kind: 'building', def });
+                            }}
+                            aria-label={`Inspect ${def.name}`}
+                            title={`Inspect ${def.name}`}
+                          >
+                            <ZoomIn size={10} />
+                          </button>
                         </div>
                       );
                     })}
@@ -2260,41 +2270,11 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {state.cargoShips.map((ship) => {
                   const shipOpts = legalShipments.filter((o) => o.target === ship.id);
-                  const singleDirectOpt = shipOpts.length === 1 ? shipOpts[0] : null;
                   const goodInfo = ship.good ? GOOD_INFO[ship.good] : null;
                   return (
                     <div
                       key={ship.id}
-                      role={singleDirectOpt ? 'button' : undefined}
-                      tabIndex={singleDirectOpt ? 0 : undefined}
-                      onClick={() => {
-                        if (!singleDirectOpt) return;
-                        mutateShared((s) =>
-                          shipGoodsInCaptain(
-                            s,
-                            currentActorIndex,
-                            singleDirectOpt.good,
-                            singleDirectOpt.target
-                          )
-                        );
-                      }}
-                      onKeyDown={(e) => {
-                        if (!singleDirectOpt) return;
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          mutateShared((s) =>
-                            shipGoodsInCaptain(
-                              s,
-                              currentActorIndex,
-                              singleDirectOpt.good,
-                              singleDirectOpt.target
-                            )
-                          );
-                        }
-                      }}
-                      className={`pr-ship-card${shipOpts.length > 0 ? ' is-shippable' : ''}${
-                        singleDirectOpt ? ' is-direct-click' : ''
-                      }`}
+                      className={`pr-ship-card${shipOpts.length > 0 ? ' is-shippable' : ''}`}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <img
@@ -2589,29 +2569,6 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                   return (
                     <div
                       key={`${crop}_${idx}`}
-                      role={canPick ? 'button' : undefined}
-                      tabIndex={canPick ? 0 : undefined}
-                      onClick={() => {
-                        if (!canPick) return;
-                        mutateShared((s) =>
-                          takeSettlerTile(s, currentActorIndex, {
-                            kind: 'plantation',
-                            displayIndex: idx,
-                          })
-                        );
-                      }}
-                      onKeyDown={(e) => {
-                        if (!canPick) return;
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          mutateShared((s) =>
-                            takeSettlerTile(s, currentActorIndex, {
-                              kind: 'plantation',
-                              displayIndex: idx,
-                            })
-                          );
-                        }
-                      }}
                       className={`pr-island-tile${canPick ? ' is-clickable' : ''}`}
                       style={{ minHeight: 64 }}
                       title={
@@ -2620,24 +2577,40 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                           : `${GOOD_INFO[crop].name} Plantation`
                       }
                     >
-                      <img
-                        src={PR_ASSETS.tiles[crop]}
-                        alt={GOOD_INFO[crop].name}
-                        style={{ width: '100%', height: 64, objectFit: 'cover', display: 'block' }}
-                      />
-                      <span
-                        style={{
-                          position: 'absolute',
-                          bottom: 4,
-                          left: 6,
-                          fontSize: 10.5,
-                          fontWeight: 800,
-                          color: '#fff',
-                          textShadow: '0 1px 4px #000',
+                      <button
+                        type="button"
+                        className="pr-card-hit-btn"
+                        disabled={!canPick}
+                        onClick={() => {
+                          if (!canPick) return;
+                          mutateShared((s) =>
+                            takeSettlerTile(s, currentActorIndex, {
+                              kind: 'plantation',
+                              displayIndex: idx,
+                            })
+                          );
                         }}
                       >
-                        {GOOD_INFO[crop].name}
-                      </span>
+                        <img
+                          src={PR_ASSETS.tiles[crop]}
+                          alt={GOOD_INFO[crop].name}
+                          style={{ width: '100%', height: 64, objectFit: 'cover', display: 'block' }}
+                        />
+                        <div className="pr-market-tile-scrim" />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            bottom: 4,
+                            left: 6,
+                            fontSize: 10.5,
+                            fontWeight: 800,
+                            color: '#fff',
+                            textShadow: '0 1px 4px #000',
+                          }}
+                        >
+                          {GOOD_INFO[crop].name}
+                        </span>
+                      </button>
                       <button
                         type="button"
                         className="pr-inspect-dot"
@@ -2656,23 +2629,6 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
 
                 {/* Quarry Pile Tile right in the Settler Market */}
                 <div
-                  role={canTakeQuarry ? 'button' : undefined}
-                  tabIndex={canTakeQuarry ? 0 : undefined}
-                  onClick={() => {
-                    if (!canTakeQuarry) return;
-                    mutateShared((s) =>
-                      takeSettlerTile(s, currentActorIndex, { kind: 'quarry' })
-                    );
-                  }}
-                  onKeyDown={(e) => {
-                    if (!canTakeQuarry) return;
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      mutateShared((s) =>
-                        takeSettlerTile(s, currentActorIndex, { kind: 'quarry' })
-                      );
-                    }
-                  }}
                   className={`pr-quarry-card${canTakeQuarry ? ' is-clickable' : ''}`}
                   title={
                     canTakeQuarry
@@ -2680,30 +2636,43 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                       : `Stone Quarry Pile (${state.quarriesRemaining} left)`
                   }
                 >
-                  <img
-                    src={PR_ASSETS.tiles.quarry}
-                    alt="Stone Quarry"
-                    style={{
-                      width: '100%',
-                      height: 64,
-                      objectFit: 'cover',
-                      display: 'block',
-                      opacity: state.quarriesRemaining > 0 ? 1 : 0.35,
-                    }}
-                  />
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: 4,
-                      left: 6,
-                      fontSize: 10.5,
-                      fontWeight: 800,
-                      color: '#fef08a',
-                      textShadow: '0 1px 4px #000',
+                  <button
+                    type="button"
+                    className="pr-card-hit-btn"
+                    disabled={!canTakeQuarry}
+                    onClick={() => {
+                      if (!canTakeQuarry) return;
+                      mutateShared((s) =>
+                        takeSettlerTile(s, currentActorIndex, { kind: 'quarry' })
+                      );
                     }}
                   >
-                    Quarry ×{state.quarriesRemaining}
-                  </span>
+                    <img
+                      src={PR_ASSETS.tiles.quarry}
+                      alt="Stone Quarry"
+                      style={{
+                        width: '100%',
+                        height: 64,
+                        objectFit: 'cover',
+                        display: 'block',
+                        opacity: state.quarriesRemaining > 0 ? 1 : 0.35,
+                      }}
+                    />
+                    <div className="pr-market-tile-scrim" />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: 4,
+                        left: 6,
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        color: '#fef08a',
+                        textShadow: '0 1px 4px #000',
+                      }}
+                    >
+                      Quarry ×{state.quarriesRemaining}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     className="pr-inspect-dot"
@@ -2966,7 +2935,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             return;
           }
           if (helpTarget || showChronicle) return;
-          if (/^[1-8]$/.test(k) && state.phase === 'select_role' && canControlCurrent) {
+          if (/^[1-7]$/.test(k) && state.phase === 'select_role' && canControlCurrent) {
             const role = state.availableRoles[Number(k) - 1];
             if (role) {
               e.preventDefault();
@@ -3000,15 +2969,14 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           }}
           rightSide={{
             roleLabel: 'SAN JUAN HARBOR',
-            name: clashEvent.badge,
+            name: clashEvent.targetName,
             accentColor: '#f59e0b',
             imageUrl: clashEvent.imgUrl,
             imageFit: 'contain',
-            stamp: { text: clashEvent.badge, tone: 'gold' },
           }}
           centerBadge={{
             primary: `ROUND ${state.round}`,
-            secondary: clashEvent.badge,
+            secondary: clashEvent.centerSecondary,
             tone: 'gold',
           }}
         />

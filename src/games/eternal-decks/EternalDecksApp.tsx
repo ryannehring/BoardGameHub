@@ -109,6 +109,10 @@ interface EternalClashEvent {
   seekerName: string;
   seekerColor: Color;
   badge: string;
+  targetName: string;
+  targetImageUrl: string;
+  centerPrimary: string;
+  stampText?: string;
 }
 
 const ETERNAL_DECKS_SETUP_WAVES: readonly SetupWave[] = [
@@ -374,44 +378,17 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     settleDurationMs: 560,
   });
 
-  // Global Escape/Space: skip setup animation; Escape closes modals/drawers or clears selection / Jewel Forge
+  // Setup-screen Escape fallback (when live game is active, edHotkeyRef handles Escape cleanly in capture phase)
   useEffect(() => {
+    if (game) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
-        const target = e.target as HTMLElement | null;
-        if (
-          target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable)
-        ) {
-          return;
-        }
-        e.preventDefault();
-        setupAnim.skip();
-        return;
-      }
       if (e.key !== 'Escape') return;
-      if (helpTarget) {
-        setHelpTarget(null);
-      } else if (showDiscard) {
-        setShowDiscard(false);
-      } else if (zoomBoard) {
-        setZoomBoard(false);
-      } else if (showLog) {
-        setShowLog(false);
-      } else if (jewelOn) {
-        setJewelOn(false);
-        setJewelIds([]);
-        setJewelRecipe(null);
-      } else if (selectedId) {
-        setSelectedId(null);
-      }
+      if (helpTarget) setHelpTarget(null);
+      else if (zoomBoard) setZoomBoard(false);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [helpTarget, showDiscard, zoomBoard, showLog, jewelOn, selectedId, setupAnim.isAnimating, setupAnim.skip]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [game, helpTarget, zoomBoard]);
 
   const myLanSeat =
     lan.roomId && lan.controlledPlayerId != null ? Number(lan.controlledPlayerId) : null;
@@ -469,9 +446,11 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     prevEdLogRef.current = latest;
     if (isInitial || !cutscenesEnabled) return;
 
-    const isAwake = /awoke|awakened|eternal/i.test(latest);
-    const isGem = /jewel|gem|crafted/i.test(latest);
-    const isField = /closed|completed|reviv/i.test(latest);
+    // Ignore pending choice prompts (e.g. "Choose which Eternal wakes!") — fire only on actual resolution
+    if (/\bchoose\b/i.test(latest)) return;
+    const isAwake = /\b(wakes?|awoke|awakened)\b/i.test(latest);
+    const isGem = /\b(sets? a jewel|crafted)\b/i.test(latest);
+    const isField = /\bclosed\b/i.test(latest);
     if (!isAwake && !isGem && !isField) return;
 
     const p =
@@ -479,18 +458,30 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       game.players[game.active] ??
       game.players[0];
     if (!p) return;
+
+    const matchedEternal = Object.values(ETERNAL_BY_ID).find((et) => latest.includes(et.name));
+    const isYou = p.name === 'You';
+
     clashSeqRef.current += 1;
     setClashEvent({
       id: clashSeqRef.current,
       title: isAwake
-        ? `${p.name} Awakens an Eternal!`
+        ? `${p.name} ${isYou ? 'Awaken' : 'Awakens'} ${matchedEternal?.name ?? 'an Eternal'}!`
         : isGem
-        ? `${p.name} Crafts a Sacred Jewel!`
-        : `${p.name} Completes a Field Lane!`,
+        ? `${p.name} ${isYou ? 'Craft' : 'Crafts'} a Sacred Jewel!`
+        : `${p.name} ${isYou ? 'Seal' : 'Seals'} a Field Lane!`,
       subtitle: latest,
       seekerName: p.name,
       seekerColor: p.color,
       badge: isAwake ? 'ETERNAL AWAKENED' : isGem ? 'JEWEL CRAFTED' : 'FIELD SEALED',
+      targetName: matchedEternal?.name ?? (isGem ? 'Sacred Jewel' : 'Ouroboros Altar'),
+      targetImageUrl: isAwake && matchedEternal
+        ? ED_ASSETS.eternal(matchedEternal.id)
+        : isGem
+        ? ED_ASSETS.tokens.jewel
+        : ED_ASSETS.rare,
+      centerPrimary: isAwake ? 'AWAKENED' : isGem ? 'SEALED' : 'COMPLETED',
+      stampText: isGem ? 'CURSE SEALED' : undefined,
     });
     setClashPeek(false);
   }, [game, cutscenesEnabled]);
@@ -504,8 +495,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => edHotkeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   // Smooth AI partner turns (local/solo mode; paused while setup or awakening cutscene animates)
@@ -696,7 +687,13 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       )}
 
       {zoomBoard && (
-        <div className="ed-modal-backdrop" onClick={() => setZoomBoard(false)}>
+        <div
+          className="ed-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Official Eternal Decks Ouroboros Board"
+          onClick={() => setZoomBoard(false)}
+        >
           <div className="ed-modal-card" style={{ width: 'min(860px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>
@@ -1256,8 +1253,11 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 style={{ width: 15, height: 15 }}
               />
               <span>
-                {actorPlayer.name}
-                {actorPlayer.ai ? ' (AI…)' : "'s Turn"}
+                {actorPlayer.ai
+                  ? `${actorPlayer.name} (AI)`
+                  : actorPlayer.name === 'You'
+                  ? 'Your Turn'
+                  : `${actorPlayer.name}'s Turn`}
               </span>
             </span>
           )}
@@ -1709,7 +1709,11 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <Trophy size={30} color={game.outcome === 'win' ? '#fde047' : '#fca5a5'} />
+                  {game.outcome === 'win' ? (
+                    <Trophy size={30} color="#fde047" />
+                  ) : (
+                    <AlertTriangle size={30} color="#fca5a5" />
+                  )}
                   <div>
                     <strong className="font-display" style={{ fontSize: 22, color: game.outcome === 'win' ? '#fde68a' : '#fecaca' }}>
                       {game.outcome === 'win' ? 'Victory! Four Stars Lit!' : 'The Eternal Cycle Stops'}
@@ -2205,7 +2209,10 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             ))}
                           </div>
                         ) : p.id !== viewer && p.hand.length > 0 ? (
-                          <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }} aria-label={`${p.name} has ${p.hand.length} face-down cards`}>
+                          <div
+                            style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}
+                            aria-label={`${p.name} has ${p.hand.length} face-down ${p.hand.length === 1 ? 'card' : 'cards'}`}
+                          >
                             {p.hand.map((c) => (
                               <img
                                 key={c.id}
@@ -2295,7 +2302,11 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             style={{ width: 16, height: 16 }}
                           />
                         )}
-                        {viewerPlayer ? `${viewerPlayer.name}'S HAND (${handTotal})` : 'HAND'}
+                        {viewerPlayer
+                          ? viewerPlayer.name === 'You'
+                            ? `YOUR HAND (${handTotal})`
+                            : `${viewerPlayer.name.toUpperCase()}'S HAND (${handTotal})`
+                          : 'HAND'}
                       </span>
                     </div>
                     <span
@@ -2314,7 +2325,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         className={`ed-pile-stack is-deck${
                           viewerPlayer.deck.length > 0 ? ' has-cards' : ' is-empty'
                         } ${setupAnim.waveClass('hand', 'slide')}`}
-                        title={`${viewerPlayer.name}'s Draw Deck (${viewerPlayer.deck.length} cards remaining)`}
+                        title={`${viewerPlayer.name === 'You' ? 'Your' : `${viewerPlayer.name}'s`} Draw Deck (${viewerPlayer.deck.length} cards remaining)`}
                       >
                         {viewerPlayer.deck.length > 0 ? (
                           <div className="ed-pile-cardback">
@@ -2367,12 +2378,19 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       }
                       renderItem={(card) => {
                         const marked = isCardMarked(card);
+                        const cardAriaLabel =
+                          card.kind === 'ability'
+                            ? `${ETERNAL_BY_ID[card.eternal].name} Ability`
+                            : card.kind === 'rare'
+                            ? 'Wild Rare Card'
+                            : `${suitLabel(card.suit)} ${card.n}`;
                         return (
                           <>
                             <button
                               type="button"
                               className="ed-fan-card-btn"
                               data-testid="ed-card"
+                              aria-label={cardAriaLabel}
                               aria-disabled={!canAct || choosing}
                               aria-pressed={marked}
                               tabIndex={canAct && !choosing ? 0 : -1}
@@ -2445,15 +2463,40 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
         edHotkeyRef.current = (e: KeyboardEvent) => {
           if (isTypingInInput(e)) return;
           if (e.ctrlKey || e.metaKey || e.altKey) return;
-          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
-          if (e.key === 'Escape') {
-            if (helpTarget) setHelpTarget(null);
-            else if (zoomBoard) setZoomBoard(false);
-            else if (showDiscard) setShowDiscard(false);
-            else if (showLog) setShowLog(false);
-            else if (selectedId) setSelectedId(null);
+          if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
+            e.preventDefault();
+            setupAnim.skip();
             return;
           }
+          if (clashEvent) return;
+          if (e.key === 'Escape') {
+            if (showHotkeys) {
+              e.preventDefault();
+              setShowHotkeys(false);
+            } else if (helpTarget) {
+              e.preventDefault();
+              setHelpTarget(null);
+            } else if (zoomBoard) {
+              e.preventDefault();
+              setZoomBoard(false);
+            } else if (showDiscard) {
+              e.preventDefault();
+              setShowDiscard(false);
+            } else if (showLog) {
+              e.preventDefault();
+              setShowLog(false);
+            } else if (jewelOn) {
+              e.preventDefault();
+              setJewelOn(false);
+              setJewelIds([]);
+              setJewelRecipe(null);
+            } else if (selectedId) {
+              e.preventDefault();
+              setSelectedId(null);
+            }
+            return;
+          }
+          if (showHotkeys) return;
           const k = e.key.toLowerCase();
           if (e.key === '?' || k === '/') {
             e.preventDefault();
@@ -2510,14 +2553,14 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           }}
           rightSide={{
             roleLabel: 'OUROBOROS ALTAR',
-            name: clashEvent.badge,
+            name: clashEvent.targetName,
             accentColor: '#f59e0b',
-            imageUrl: ED_ASSETS.rare,
+            imageUrl: clashEvent.targetImageUrl,
             imageFit: 'contain',
-            stamp: { text: clashEvent.badge, tone: 'gold' },
+            stamp: clashEvent.stampText ? { text: clashEvent.stampText, tone: 'gold' } : undefined,
           }}
           centerBadge={{
-            primary: clashEvent.badge,
+            primary: clashEvent.centerPrimary,
             secondary: activePreset.name,
             tone: 'gold',
           }}

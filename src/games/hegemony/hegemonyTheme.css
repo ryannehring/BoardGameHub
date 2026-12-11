@@ -45,10 +45,11 @@
 }
 
 .heg-panel {
-  background: linear-gradient(180deg, rgba(18, 29, 46, 0.92) 0%, rgba(12, 20, 33, 0.95) 100%);
-  border: 1px solid rgba(148, 179, 209, 0.22);
+  background: linear-gradient(180deg, rgba(16, 26, 42, 0.86) 0%, rgba(11, 19, 32, 0.9) 100%);
+  border: 1.5px solid rgba(206, 174, 106, 0.44);
   border-radius: 10px;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 10px 26px rgba(10, 16, 26, 0.42);
+  backdrop-filter: blur(3px);
 }
 
 .heg-section-title {
@@ -63,13 +64,18 @@
   gap: 6px;
 }
 
-/* Main 3-Column Tabletop Grid */
+/* Main 3-Column Tabletop Grid — Neoclassical Engraved Linen-Parchment Board */
 .heg-workspace {
   flex: 1;
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr) 360px;
-  gap: 10px;
-  padding: 10px 12px 26px;
+  gap: 12px;
+  margin: 10px 12px 24px;
+  padding: 26px 28px 28px;
+  border-radius: 12px;
+  border: 2px solid rgba(196, 162, 92, 0.58);
+  background: url('/assets/hegemony/economy-board-linen.webp') center / 100% 100% no-repeat;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 248, 232, 0.35);
   align-items: start;
 }
 

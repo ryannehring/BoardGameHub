@@ -51,9 +51,11 @@ import {
   REGION_ART,
   SHIELD_ART,
   STARTING_BATTLE_ART,
+  TEA_CLOTH_BOARD_ART,
   TEA_TABLE_ART,
   WONDER_ART,
   WONDER_FIG_ART,
+  WONDERLAND_MAP_CANVAS_ART,
   allyChipArt,
 } from './assets';
 import {
@@ -2400,7 +2402,7 @@ function TeaTable({
   return (
     <div className={`ww-table ww-tea-stage ${setupAnim ? setupAnim.waveClass('tea', 'slide') : ''}`}>
       <div className="ww-tea-backdrop" aria-hidden="true">
-        <img src={TEA_TABLE_ART} alt="" />
+        <img src={TEA_CLOTH_BOARD_ART} alt="" />
         <div className="ww-tea-scrim" />
       </div>
 
@@ -2670,7 +2672,10 @@ function RegionStrip({
             : null;
 
   return (
-    <div className="ww-regions">
+    <div
+      className="ww-regions ww-map-cloth-frame"
+      style={{ backgroundImage: `url(${WONDERLAND_MAP_CANVAS_ART})` }}
+    >
       {REGION_ORDER.map((region, regionIdx) => {
         const quiet = game.closed === region;
         const tile = game.tiles[region];

@@ -10,6 +10,8 @@ export const POISON_CUP_ART = WW_CUTOUT_ASSETS.tokens.poisonCup;
 
 export const BOARD_ART = `${BASE}/board/main-board.webp`;
 export const TEA_TABLE_ART = `${BASE}/board/tea-table.webp`;
+export const TEA_CLOTH_BOARD_ART = `${BASE}/board/tea-cloth-board.webp`;
+export const WONDERLAND_MAP_CANVAS_ART = `${BASE}/board/wonderland-map-canvas.webp`;
 
 export const REGION_ART: Record<RegionId, string> = {
   'red-keep': `${BASE}/regions/red-keep.webp`,

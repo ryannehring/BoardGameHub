@@ -627,13 +627,18 @@
   background-position: center;
 }
 
-/* === CUTAWAY MINE BOARD === */
+/* === PAINTED SUBTERRANEAN GEOLOGICAL STRATA MINE BOARD === */
 .dr-mine-board {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: 1120px;
+  max-width: 1140px;
   margin: 0 auto;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 2px solid rgba(196, 152, 86, 0.58);
+  background: url('/assets/drillers/mine-board-hd.webp') center / 100% 100% no-repeat;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.68), inset 0 0 0 1px rgba(255, 232, 184, 0.22);
 }
 
 .dr-strata-row {
@@ -641,38 +646,47 @@
   grid-template-columns: 124px minmax(0, 1fr);
   border-radius: 10px;
   overflow: hidden;
-  border: 1.5px solid #4d4032;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+  border: 1.5px solid rgba(212, 174, 112, 0.36);
+  background: rgba(14, 11, 9, 0.34);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .dr-strata-row.is-active-floor {
   border-color: #f5c969;
-  box-shadow: 0 0 0 1px rgba(245, 201, 105, 0.4), 0 6px 20px rgba(245, 158, 11, 0.22);
+  box-shadow: 0 0 0 1.5px rgba(245, 201, 105, 0.52), 0 6px 20px rgba(245, 158, 11, 0.28);
 }
 
-/* Geological Strata Backgrounds */
+/* Translucent Cavern Chambers letting the Painted Strata Rock Art Shine Through */
 .dr-strata-level-1 .dr-cavern-chamber {
-  background: linear-gradient(135deg, #4b3928 0%, #2f2318 100%);
+  background: linear-gradient(135deg, rgba(44, 30, 18, 0.52) 0%, rgba(28, 19, 12, 0.62) 100%);
 }
 .dr-strata-level-2 .dr-cavern-chamber {
-  background: linear-gradient(135deg, #3e3531 0%, #27201e 100%);
+  background: linear-gradient(135deg, rgba(40, 31, 24, 0.52) 0%, rgba(24, 18, 15, 0.62) 100%);
 }
 .dr-strata-level-3 .dr-cavern-chamber,
 .dr-strata-level-3 .dr-barrier-chamber {
-  background: linear-gradient(135deg, #1e354a 0%, #152130 100%);
+  background: linear-gradient(135deg, rgba(18, 34, 48, 0.52) 0%, rgba(12, 22, 34, 0.64) 100%);
 }
 .dr-strata-level-4 .dr-cavern-chamber,
 .dr-strata-level-4 .dr-barrier-chamber {
-  background: linear-gradient(135deg, #183d39 0%, #112625 100%);
+  background: linear-gradient(135deg, rgba(36, 22, 52, 0.52) 0%, rgba(20, 13, 34, 0.64) 100%);
 }
 .dr-strata-level-5 .dr-cavern-chamber,
 .dr-strata-level-5 .dr-barrier-chamber {
-  background: linear-gradient(135deg, #4a1e22 0%, #2a1216 100%);
+  background: linear-gradient(135deg, rgba(12, 38, 38, 0.52) 0%, rgba(8, 22, 24, 0.64) 100%);
 }
 .dr-strata-level-6 .dr-cavern-chamber,
 .dr-strata-level-6 .dr-barrier-chamber {
-  background: linear-gradient(135deg, #381847 0%, #1c0f26 100%);
+  background: linear-gradient(135deg, rgba(46, 20, 16, 0.54) 0%, rgba(24, 10, 10, 0.66) 100%);
+}
+
+.dr-surface-sky-svg {
+  opacity: 0.22;
+}
+
+.dr-surface-deck {
+  background: rgba(18, 16, 14, 0.42);
 }
 
 /* Elevator Shaft Cell */
@@ -684,8 +698,8 @@
   justify-content: space-between;
   padding: 6px;
   min-height: 92px;
-  background: linear-gradient(90deg, #171513 0%, #24201c 50%, #171513 100%);
-  border-right: 2px solid #7d623c;
+  background: linear-gradient(90deg, rgba(20, 17, 14, 0.78) 0%, rgba(34, 28, 22, 0.74) 50%, rgba(20, 17, 14, 0.78) 100%);
+  border-right: 2px solid #9a7b4c;
 }
 
 .dr-shaft-rails {

@@ -684,10 +684,13 @@
 }
 
 .pr-estate-body {
-  padding: 12px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   gap: 11px;
+  background: url('/assets/puerto-rico/island-mat-wood.webp') center / 100% 100% no-repeat;
+  border-radius: 0 0 12px 12px;
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 218, 0.22);
 }
 
 .pr-city-grid {
@@ -695,9 +698,10 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   padding: 10px;
-  background: rgba(10, 18, 28, 0.72);
+  background: rgba(14, 20, 28, 0.78);
   border-radius: 11px;
-  border: 1px solid rgba(212, 166, 74, 0.28);
+  border: 1.5px solid rgba(196, 148, 66, 0.52);
+  box-shadow: 0 6px 18px rgba(22, 14, 6, 0.36);
 }
 
 .pr-island-grid {
@@ -706,12 +710,13 @@
   gap: 8px;
   padding: 10px;
   border-radius: 11px;
-  border: 1.5px solid rgba(110, 178, 108, 0.42);
+  border: 1.5px solid rgba(110, 178, 108, 0.56);
   background-image:
-    linear-gradient(180deg, rgba(10, 26, 20, 0.66) 0%, rgba(10, 22, 17, 0.78) 100%),
+    linear-gradient(180deg, rgba(10, 26, 20, 0.48) 0%, rgba(10, 22, 17, 0.62) 100%),
     url('/assets/puerto-rico/se_island_terrain.webp');
   background-size: cover;
   background-position: center;
+  box-shadow: 0 6px 18px rgba(22, 14, 6, 0.36);
 }
 
 @media (max-width: 680px) {

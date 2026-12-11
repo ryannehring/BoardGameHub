@@ -675,16 +675,11 @@
   min-width: 0;
 }
 
-/* ===================== WOVEN CLOTH MAP ===================== */
-.pp-cloth-map {
-  border-radius: 18px;
-  border: 2px solid rgba(215, 181, 106, 0.45);
-  background:
-    radial-gradient(ellipse at 50% 45%, rgba(164, 134, 88, 0.22), rgba(20, 26, 44, 0.92)),
-    repeating-linear-gradient(45deg, rgba(239, 230, 210, 0.02) 0 4px, transparent 4px 8px),
-    #1c2033;
-  box-shadow: inset 0 0 48px rgba(0, 0, 0, 0.45), 0 12px 26px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
+/* ===================== EMBROIDERED SILK-LINEN CLOTH MAP ===================== */
+.pp-cloth-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .pp-cloth-header {
@@ -693,24 +688,34 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 14px;
-  background: rgba(12, 14, 26, 0.65);
-  border-bottom: 1px solid rgba(215, 181, 106, 0.25);
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(14, 15, 28, 0.72);
+  border: 1px solid rgba(215, 181, 106, 0.28);
+  backdrop-filter: blur(6px);
 }
 
 .pp-cloth-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-family: Literata, Georgia, serif;
   font-size: 14px;
   color: var(--wheat);
 }
 
+.pp-cloth-subhint {
+  font-family: 'Nunito Sans', sans-serif;
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 4px;
+  opacity: 0.85;
+}
+
 .pp-coalition-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .pp-legend-chip {
@@ -721,7 +726,8 @@
   color: var(--muted);
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(215, 181, 106, 0.22);
 }
 
 .pp-legend-chip strong {
@@ -729,26 +735,23 @@
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
 }
 
-.pp-block-pip {
-  width: 11px;
-  height: 7px;
-  border-radius: 2px;
-  display: inline-block;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
-}
-
-.pp-cyl-pip {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-}
-
-.pp-map-stage {
+/* Tactile Embroidered Silk Cloth floating directly on the tabletop */
+.pp-silk-cloth {
   position: relative;
   width: 100%;
-  height: 256px;
+  max-width: 840px;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+  border-radius: 8px;
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow:
+    0 22px 48px rgba(0, 0, 0, 0.68),
+    0 6px 14px rgba(0, 0, 0, 0.42),
+    inset 0 0 0 1px rgba(120, 96, 62, 0.35);
+  overflow: visible;
+  user-select: none;
 }
 
 .pp-map-svg {
@@ -756,141 +759,365 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  z-index: 2;
+}
+
+.pp-silk-region-path {
+  fill: rgba(242, 236, 222, 0.001);
+  stroke: transparent;
+  stroke-width: 2;
+  cursor: pointer;
+  transition: fill 160ms ease, stroke 160ms ease, stroke-width 160ms ease;
+}
+
+.pp-silk-region-path.is-hovered {
+  fill: rgba(186, 138, 48, 0.14);
+}
+
+.pp-silk-region-path.is-target {
+  fill: rgba(212, 156, 38, 0.18);
+  stroke: rgba(168, 106, 12, 0.85);
+  stroke-width: 3.5;
+  stroke-dasharray: 8 5;
+}
+
+.pp-silk-region-path.is-selected {
+  fill: rgba(212, 156, 38, 0.28);
+  stroke: #9c5b08;
+  stroke-width: 4.5;
+  stroke-dasharray: none;
+}
+
+.pp-silk-region-path:focus-visible {
+  outline: none;
+  stroke: #7a4504;
+  stroke-width: 4;
+}
+
+.pp-silk-region-name {
+  font-family: Literata, Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 20px;
+  fill: #232436;
+  letter-spacing: 0.02em;
+  paint-order: stroke;
+  stroke: rgba(246, 242, 232, 0.88);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* Left Border: 4 Favored Suit Embroidered Medallions + Sculpted Ivory Tower */
+.pp-border-suits {
+  position: absolute;
+  left: 4.4%;
+  top: 18%;
+  bottom: 18%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.pp-border-suit-ring {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(247, 242, 232, 0.94);
+  border: 2.5px solid var(--suit-hex, #3b5280);
+  box-shadow: 0 2px 6px rgba(18, 20, 32, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+  display: grid;
+  place-items: center;
+  color: var(--suit-hex, #262938);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.pp-border-suit-ring.is-favored {
+  box-shadow:
+    0 0 0 2.5px rgba(212, 165, 58, 0.9),
+    0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.pp-favored-tower-piece {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -58%);
+  filter: drop-shadow(1px 4px 4px rgba(15, 12, 8, 0.62));
   pointer-events: none;
 }
 
-.pp-map-region {
+/* Woven Border VP Score Track (0..16) with Live Player Cylinder Pips */
+.pp-vp-track-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.pp-vp-stop {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 214px;
-  max-width: 30%;
-  min-height: 82px;
-  padding: 7px 9px;
-  border-radius: 13px;
-  border: 1.5px solid var(--ruler-hex, rgba(215, 181, 106, 0.4));
-  background:
-    linear-gradient(150deg, color-mix(in srgb, var(--reg-tint) 68%, #101322), rgba(14, 17, 30, 0.92));
-  color: var(--wheat);
-  text-align: left;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42);
-  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(246, 240, 227, 0.92);
+  border: 1.5px solid rgba(40, 62, 108, 0.78);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px rgba(15, 18, 30, 0.32);
 }
 
-.pp-map-region:hover {
-  transform: translate(-50%, -52%);
+.pp-vp-stop.has-players {
+  border-color: #9e6c14;
+  background: #fff9ec;
+  box-shadow: 0 0 0 2px rgba(214, 166, 62, 0.7), 0 2px 6px rgba(0, 0, 0, 0.38);
 }
 
-.pp-map-region.is-target {
-  box-shadow: 0 0 0 2px var(--brass-2), 0 0 20px rgba(227, 193, 120, 0.45);
+.pp-vp-num {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: #1f2b48;
+  line-height: 1;
 }
 
-.pp-map-region.is-selected {
-  border-color: #fff3cc;
-  box-shadow: 0 0 0 3px var(--brass-2), 0 10px 24px rgba(0, 0, 0, 0.55);
-}
-
-.pp-reg-top {
+.pp-vp-cyls {
+  position: absolute;
+  inset: -4px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 5px;
+  justify-content: center;
+  gap: 1px;
 }
 
-.pp-reg-name {
-  font-family: Literata, Georgia, serif;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--wheat-2);
-  white-space: nowrap;
+.pp-vp-cyl-img {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.6));
 }
 
-.pp-ruler-seal {
-  display: inline-flex;
+/* Tactile 3D Pieces Cluster Resting Directly on the Silk Regions */
+.pp-silk-pieces-cluster {
+  position: absolute;
+  transform: translate(-50%, 0);
+  z-index: 4;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
+  gap: 4px 8px;
+  max-width: 26%;
+  pointer-events: none;
+}
+
+.pp-porcelain-ruler {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  pointer-events: none;
+}
+
+.pp-porcelain-disc {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  filter: drop-shadow(1px 3px 4px rgba(24, 18, 12, 0.48));
+}
+
+.pp-porcelain-banner {
+  margin-top: -5px;
+  padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
-  color: #fff;
-  flex-shrink: 0;
-  max-width: 112px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  letter-spacing: 0.02em;
   white-space: nowrap;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.45);
 }
 
-.pp-ruler-seal span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pp-ruler-open {
-  font-size: 10px;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.pp-reg-pieces {
+.pp-silk-armies-row,
+.pp-silk-tribes-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
 }
 
-.pp-army-chip,
-.pp-tribe-chip {
+.pp-silk-army-group {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(8, 10, 20, 0.65);
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px;
-  font-weight: 600;
+  pointer-events: none;
 }
 
-.pp-tribe-chip {
+.pp-silk-block-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pp-silk-army-block {
+  width: 27px;
+  height: 22px;
+  object-fit: contain;
+  margin-left: -9px;
+  filter: drop-shadow(1px 3px 3px rgba(26, 18, 10, 0.56));
+}
+
+.pp-silk-army-block:first-child {
+  margin-left: 0;
+}
+
+.pp-piece-count-pip {
+  margin-left: -4px;
+  margin-top: -12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: 999px;
-  font-family: 'Nunito Sans', sans-serif;
-  font-size: 11px;
+  display: inline-grid;
+  place-items: center;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.55);
 }
 
-.pp-reg-quiet {
-  font-size: 11px;
-  font-style: italic;
-  color: rgba(235, 238, 245, 0.52);
+.pp-silk-tribe-group {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  pointer-events: none;
 }
 
+.pp-silk-cyl-stack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.pp-silk-tribe-cyl {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  margin-left: -6px;
+  filter: drop-shadow(1px 3px 3px rgba(24, 18, 10, 0.56));
+}
+
+.pp-silk-tribe-cyl:first-child {
+  margin-left: 0;
+}
+
+.pp-silk-tribe-label {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(247, 241, 229, 0.9);
+  border: 1px solid rgba(45, 42, 36, 0.28);
+  color: #1e1c24;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.pp-silk-empty-star {
+  font-size: 13px;
+  color: rgba(45, 52, 74, 0.34);
+  margin-top: 4px;
+}
+
+/* Laying-Flat Coalition Road Blocks Directly on Dotted Border Seams */
 .pp-road-node {
   position: absolute;
   transform: translate(-50%, -50%);
-  z-index: 3;
+  z-index: 6;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 6px;
+  padding: 3px 7px;
   border-radius: 999px;
-  border: 1px solid rgba(215, 181, 106, 0.55);
-  background: rgba(14, 16, 28, 0.9);
-  color: var(--wheat);
+  border: 1.5px solid rgba(138, 92, 24, 0.72);
+  background: rgba(250, 245, 233, 0.95);
+  color: #2b1d0c;
   font-size: 10px;
   font-weight: 800;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.34);
+  transition: transform 130ms ease, box-shadow 130ms ease;
+}
+
+.pp-road-node.has-roads {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 2px;
+}
+
+.pp-road-node:hover {
+  transform: translate(-50%, -50%) scale(1.08);
 }
 
 .pp-road-node.is-target {
-  border-color: var(--brass-2);
-  box-shadow: 0 0 12px rgba(227, 193, 120, 0.55);
+  border-color: #b57a1a;
+  background: rgba(255, 244, 212, 0.96);
+  box-shadow: 0 0 0 2px rgba(212, 162, 54, 0.55), 0 4px 12px rgba(0, 0, 0, 0.38);
 }
 
 .pp-road-node.is-chosen {
-  background: var(--brass-2);
-  color: var(--ink);
+  background: #e3b95c;
+  border-color: #5b3405;
+  color: #1c140a;
+  box-shadow: 0 0 0 3px rgba(227, 185, 92, 0.65), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.pp-silk-road-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pp-silk-road-piece {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  transform: rotate(var(--road-rot, 0deg));
+}
+
+.pp-silk-road-block-img {
+  width: 32px;
+  height: 22px;
+  object-fit: contain;
+  filter: drop-shadow(1px 3px 4px rgba(24, 16, 8, 0.62));
+}
+
+.pp-silk-road-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.3;
+  border: 1px solid rgba(0, 0, 0, 0.38);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transform: rotate(calc(var(--road-rot, 0deg) * -1));
 }
 
 .pp-road-block {
@@ -908,7 +1135,99 @@
 }
 
 .pp-road-empty {
-  color: var(--brass-2);
+  color: #5a3808;
+  font-weight: 800;
+}
+
+/* Region Inspector Pop-up */
+.pp-region-inspect-body {
+  display: grid;
+  gap: 14px;
+}
+
+.pp-region-inspect-ruler {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(215, 181, 106, 0.3);
+}
+
+.pp-inspect-ruler-disc {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
+}
+
+.pp-region-inspect-ruler-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+  font-size: 16px;
+  color: var(--wheat);
+}
+
+.pp-region-inspect-section {
+  display: grid;
+  gap: 6px;
+}
+
+.pp-region-inspect-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.pp-region-inspect-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(10, 12, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.pp-region-inspect-pill.is-present {
+  border-color: rgba(227, 193, 120, 0.45);
+  color: var(--wheat);
+}
+
+.pp-region-inspect-pill strong {
+  margin-left: auto;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  color: var(--wheat);
+  font-size: 14px;
+}
+
+.pp-region-inspect-roads {
+  display: grid;
+  gap: 6px;
+}
+
+.pp-region-inspect-road-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(10, 12, 24, 0.6);
+  color: var(--paper);
+  font-size: 12.5px;
+}
+
+.pp-region-inspect-road-blocks {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* ===================== BAZAAR MARKET BOARD ===================== */
@@ -2086,13 +2405,29 @@
     max-height: 320px;
   }
 
-  .pp-map-stage {
-    height: 340px;
+  .pp-silk-cloth {
+    max-width: 100%;
   }
 
-  .pp-map-region {
-    width: 156px;
-    padding: 6px 8px;
+  .pp-vp-stop {
+    width: 20px;
+    height: 20px;
+  }
+
+  .pp-border-suit-ring {
+    width: 22px;
+    height: 22px;
+    font-size: 11px;
+  }
+
+  .pp-favored-tower-piece {
+    width: 26px;
+    height: 26px;
+  }
+
+  .pp-porcelain-disc {
+    width: 26px;
+    height: 26px;
   }
 }
 

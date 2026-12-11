@@ -116,15 +116,92 @@ const HELP = [
   'A 4+ VP lead immediately after any Dominance Check ends the game in triumph.',
 ];
 
-/** Geographic coordinates (0..1000 x 0..500 SVG viewBox) matching the 19th-century cloth map of Afghanistan */
-const REGION_POS: Record<RegionId, { x: number; y: number; tint: string; subtitle: string }> = {
-  persia: { x: 118, y: 270, tint: '#63415f', subtitle: 'Qajar Frontier' },
-  transcaspia: { x: 345, y: 108, tint: '#7d6338', subtitle: 'Bukhara & Steppe' },
-  herat: { x: 350, y: 346, tint: '#7a523e', subtitle: 'Western Citadel' },
-  kabul: { x: 642, y: 132, tint: '#385278', subtitle: 'Durrani Seat' },
-  kandahar: { x: 622, y: 368, tint: '#84653f', subtitle: 'Southern Passes' },
-  punjab: { x: 878, y: 248, tint: '#386954', subtitle: 'Indus & Lahore' },
+/**
+ * Geographic SVG geometry (0..1000 x 0..562.5 viewBox matching 16:9 silk cloth map)
+ * Inner indigo embroidered frame: x ∈ [88, 912], y ∈ [79, 484].
+ * Every adjacent pair shares an exact quadratic Bezier seam matching data.ts NEIGHBORS.
+ */
+const REGION_GEO: Record<
+  RegionId,
+  {
+    x: number;
+    y: number;
+    labelX?: number;
+    labelY: number;
+    subtitle: string;
+    path: string;
+  }
+> = {
+  transcaspia: {
+    x: 256,
+    y: 146,
+    labelY: 105,
+    subtitle: 'Bukhara & Steppe',
+    path: 'M 88 79 L 452 79 Q 446 148 420 212 Q 255 204 88 224 Z',
+  },
+  kabul: {
+    x: 590,
+    y: 170,
+    labelY: 114,
+    subtitle: 'Durrani Seat',
+    path: 'M 452 79 L 756 79 Q 742 174 714 266 Q 610 258 504 276 Q 466 238 420 212 Q 446 148 452 79 Z',
+  },
+  punjab: {
+    x: 824,
+    y: 276,
+    labelY: 186,
+    subtitle: 'Indus & Lahore',
+    path: 'M 756 79 L 912 79 L 912 484 L 766 484 Q 746 374 714 266 Q 742 174 756 79 Z',
+  },
+  herat: {
+    x: 280,
+    y: 292,
+    labelY: 244,
+    subtitle: 'Western Citadel',
+    path: 'M 88 224 Q 255 204 420 212 Q 466 238 504 276 Q 480 336 446 390 Q 268 358 88 356 Z',
+  },
+  persia: {
+    x: 248,
+    y: 426,
+    labelX: 224,
+    labelY: 390,
+    subtitle: 'Qajar Frontier',
+    path: 'M 88 356 Q 268 358 446 390 Q 476 436 496 484 L 88 484 Z',
+  },
+  kandahar: {
+    x: 604,
+    y: 374,
+    labelY: 318,
+    subtitle: 'Southern Passes',
+    path: 'M 504 276 Q 610 258 714 266 Q 746 374 766 484 L 496 484 Q 476 436 446 390 Q 480 336 504 276 Z',
+  },
 };
+
+const BORDER_SEAMS: Record<string, { d: string; mx: number; my: number; angle: number }> = {
+  'kabul|transcaspia': { d: 'M 452 79 Q 446 148 420 212', mx: 441, my: 147, angle: -77 },
+  'herat|transcaspia': { d: 'M 88 224 Q 255 204 420 212', mx: 332, my: 210, angle: -2 },
+  'herat|kabul': { d: 'M 420 212 Q 466 238 504 276', mx: 464, my: 241, angle: 37 },
+  'herat|kandahar': { d: 'M 504 276 Q 480 336 446 390', mx: 478, my: 335, angle: -63 },
+  'herat|persia': { d: 'M 88 356 Q 268 358 446 390', mx: 348, my: 372, angle: 7 },
+  'kandahar|persia': { d: 'M 446 390 Q 476 436 496 484', mx: 474, my: 437, angle: 62 },
+  'kabul|kandahar': { d: 'M 504 276 Q 610 258 714 266', mx: 610, my: 265, angle: -3 },
+  'kabul|punjab': { d: 'M 756 79 Q 742 174 714 266', mx: 739, my: 173, angle: -77 },
+  'kandahar|punjab': { d: 'M 714 266 Q 746 374 766 484', mx: 743, my: 375, angle: 77 },
+};
+
+const BORDER_SUITS: readonly Suit[] = ['political', 'intelligence', 'economic', 'military'];
+const VP_TRACK_STOPS = Array.from({ length: 17 }, (_, i) => i);
+
+function vpTrackCoord(vp: number): { leftPct: number; topPct: number } {
+  const clamped = Math.max(0, Math.min(16, vp));
+  // 0..10 run left-to-right across the top embroidered floral border;
+  // 11..16 run right-to-left along the bottom-right floral border (compact, symmetrical).
+  if (clamped <= 10) {
+    return { leftPct: 12 + clamped * 7.6, topPct: 6.4 };
+  }
+  const idx = clamped - 11; // 0..5
+  return { leftPct: 88 - idx * 7.6, topPct: 93.4 };
+}
 
 const HERO_PREVIEW_CARDS = [
   { img: '/assets/pax-pamir/cards/court-18.webp', title: 'Shah Shujah', loyalty: 'british' as Coalition },
@@ -347,7 +424,7 @@ function MarketBody({
   );
 }
 
-/** Interactive 19th-Century Woven Cloth Map of Afghanistan & Borderlands */
+/** Interactive 19th-Century Embroidered Silk-Linen Cloth Map of Afghanistan & Borderlands */
 function AfghanistanClothMap({
   game,
   highlightRegions,
@@ -367,11 +444,14 @@ function AfghanistanClothMap({
   onSelectBorder?: (border: string) => void;
   className?: string;
 }) {
+  const [hoveredRegion, setHoveredRegion] = useState<RegionId | null>(null);
+
   return (
-    <div className={`pp-cloth-map${className ? ` ${className}` : ''}`} data-testid="pp-cloth-map">
+    <div className={`pp-cloth-shell${className ? ` ${className}` : ''}`} data-testid="pp-cloth-map">
       <div className="pp-cloth-header">
         <span className="pp-cloth-title">
-          <MapPin size={14} /> Political Map of 19th-Century Afghanistan
+          <MapPin size={14} /> Woven Silk Map of 19th-Century Afghanistan
+          <span className="pp-cloth-subhint">Click any region to inspect pieces &amp; roads</span>
         </span>
         <div className="pp-coalition-legend">
           {COALITIONS.map((c) => {
@@ -379,7 +459,7 @@ function AfghanistanClothMap({
               REGIONS.reduce((s, r) => s + game.armies[r][c], 0) +
               ALL_BORDERS.reduce((s, b) => s + (game.roads[b]?.[c] ?? 0), 0);
             return (
-              <span key={c} className="pp-legend-chip">
+              <span key={c} className="pp-legend-chip" title={`${totalBlocks} ${COALITION_NAME[c]} blocks in play (pool: ${game.pool[c]})`}>
                 <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite" />
                 <span>{COALITION_NAME[c]}</span>
                 <strong>{totalBlocks}</strong>
@@ -389,61 +469,284 @@ function AfghanistanClothMap({
         </div>
       </div>
 
-      <div className="pp-map-stage">
-        {/* SVG stitched caravan borders & road tokens */}
-        <svg className="pp-map-svg" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <pattern id="pp-weave" width="12" height="12" patternUnits="userSpaceOnUse">
-              <path d="M0 6 H12 M6 0 V12" stroke="rgba(239,230,210,0.06)" strokeWidth="1" />
-            </pattern>
-          </defs>
-          <rect width="1000" height="500" fill="url(#pp-weave)" />
-          {/* Decorative compass & Hindu Kush ridge hints */}
-          <path
-            d="M 240 245 Q 480 215 745 245"
-            fill="none"
-            stroke="rgba(215,181,106,0.16)"
-            strokeWidth="2"
-            strokeDasharray="4 6"
-          />
+      {/* Tactile Embroidered Cream Silk-Linen Cloth floating over the tabletop */}
+      <div
+        className="pp-silk-cloth"
+        style={{ backgroundImage: `url(${PAX_PAMIR_CUTOUT_ASSETS.clothMapSilk})` }}
+      >
+        {/* Interactive SVG Region Polygons & Stitched Charcoal Dotted Seams */}
+        <svg className="pp-map-svg" viewBox="0 0 1000 562.5" preserveAspectRatio="none">
+          {/* Interactive Organic Region Hit-Areas */}
+          {REGIONS.map((region) => {
+            const geo = REGION_GEO[region];
+            const isTarget = highlightRegions.has(region);
+            const isSelected = selectedRegion === region;
+            const isHovered = hoveredRegion === region;
+            const ruler = rulerOf(game, region);
+            const rulerPerson = ruler != null ? game.players[ruler] : undefined;
+            return (
+              <path
+                key={region}
+                d={geo.path}
+                className={`pp-silk-region-path${isTarget ? ' is-target' : ''}${isSelected ? ' is-selected' : ''}${isHovered ? ' is-hovered' : ''}`}
+                style={
+                  rulerPerson
+                    ? { ['--ruler-tint' as string]: COALITION_HEX[rulerPerson.loyalty] }
+                    : undefined
+                }
+                role="button"
+                tabIndex={0}
+                aria-label={`${REGION_NAME[region]}${rulerPerson ? ` — ruled by ${rulerPerson.name}` : ' — open'}`}
+                onMouseEnter={() => setHoveredRegion(region)}
+                onMouseLeave={() => setHoveredRegion((cur) => (cur === region ? null : cur))}
+                onClick={() => onSelectRegion?.(region)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectRegion?.(region);
+                  }
+                }}
+              />
+            );
+          })}
+
+          {/* Subtle Ink Stitched Dotted Border Seams between all 9 adjacent region pairs */}
           {ALL_BORDERS.map((border) => {
-            const [a, b] = borderEnds(border);
-            const pa = REGION_POS[a];
-            const pb = REGION_POS[b];
+            const seam = BORDER_SEAMS[border];
+            if (!seam) return null;
             const isHighlighted = highlightBorders.has(border);
             const isChosen = selectedBorder === border;
             const totalRoads = COALITIONS.reduce((sum, c) => sum + (game.roads[border]?.[c] ?? 0), 0);
             return (
-              <g key={border}>
-                <line
-                  x1={pa.x}
-                  y1={pa.y}
-                  x2={pb.x}
-                  y2={pb.y}
+              <g key={border} pointerEvents="none">
+                {(isHighlighted || isChosen) && (
+                  <path
+                    d={seam.d}
+                    fill="none"
+                    stroke={isChosen ? 'rgba(186, 120, 18, 0.78)' : 'rgba(186, 120, 18, 0.42)'}
+                    strokeWidth={isChosen ? 9 : 7}
+                    strokeLinecap="round"
+                  />
+                )}
+                <path
+                  d={seam.d}
+                  fill="none"
                   stroke={
                     isChosen
-                      ? '#f6d887'
-                      : isHighlighted
-                        ? 'rgba(246, 216, 135, 0.72)'
-                        : totalRoads > 0
-                          ? 'rgba(239, 230, 210, 0.45)'
-                          : 'rgba(215, 181, 106, 0.22)'
+                      ? '#5b3405'
+                      : totalRoads > 0
+                        ? 'rgba(34, 38, 56, 0.82)'
+                        : 'rgba(46, 52, 72, 0.64)'
                   }
-                  strokeWidth={isChosen ? 5 : isHighlighted ? 3.5 : totalRoads > 0 ? 3 : 2}
-                  strokeDasharray={totalRoads > 0 ? undefined : '7 6'}
+                  strokeWidth={isChosen ? 2.8 : totalRoads > 0 ? 2.2 : 1.75}
+                  strokeDasharray={totalRoads > 0 ? '6 4' : '3.5 5.5'}
+                  strokeLinecap="round"
                 />
+              </g>
+            );
+          })}
+
+          {/* Subtle Cartographic 8-Point Star Ink Marks & Italic Region Calligraphy */}
+          {REGIONS.map((region) => {
+            const geo = REGION_GEO[region];
+            return (
+              <g key={`label-${region}`} pointerEvents="none">
+                <text
+                  x={geo.labelX ?? geo.x}
+                  y={geo.labelY}
+                  textAnchor="middle"
+                  className="pp-silk-region-name"
+                >
+                  {REGION_NAME[region]}
+                </text>
               </g>
             );
           })}
         </svg>
 
-        {/* Border Road Pills positioned on border midpoints */}
+        {/* Left Embroidered Border: 4 Favored Suit Medallions + Sculpted Ivory Favored Suit Tower */}
+        <div className="pp-border-suits" aria-label={`Favored Suit: ${SUIT_NAME[game.favored]}`}>
+          {BORDER_SUITS.map((suit) => {
+            const isFavored = game.favored === suit;
+            return (
+              <div
+                key={suit}
+                className={`pp-border-suit-ring${isFavored ? ' is-favored' : ''}`}
+                style={{ ['--suit-hex' as string]: SUIT_HEX[suit] }}
+                title={`${SUIT_NAME[suit]} suit${isFavored ? ' (Currently Favored!)' : ''}`}
+              >
+                <span className="pp-border-suit-glyph">{SUIT_SYMBOL[suit]}</span>
+                {isFavored ? (
+                  <img
+                    src={PAX_PAMIR_CUTOUT_ASSETS.tokens.favoredSuitMarker}
+                    alt={`${SUIT_NAME[suit]} favored`}
+                    className="pp-favored-tower-piece"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Top & Bottom Embroidered Border: Woven VP Score Track (0..16) with Live Player Cylinders */}
+        <div className="pp-vp-track-layer" aria-hidden="true">
+          {VP_TRACK_STOPS.map((stop) => {
+            const pos = vpTrackCoord(stop);
+            const seatedHere = game.players
+              .map((p, seat) => ({ p, seat }))
+              .filter(({ p }) => Math.min(16, Math.max(0, p.vp)) === stop);
+            return (
+              <span
+                key={stop}
+                className={`pp-vp-stop${seatedHere.length > 0 ? ' has-players' : ''}`}
+                style={{ left: `${pos.leftPct}%`, top: `${pos.topPct}%` }}
+                title={
+                  seatedHere.length > 0
+                    ? `${stop} VP: ${seatedHere.map((s) => `${s.p.name} (${s.p.vp} VP)`).join(', ')}`
+                    : `${stop} VP`
+                }
+              >
+                <span className="pp-vp-num">{stop === 16 ? '16+' : stop}</span>
+                {seatedHere.length > 0 ? (
+                  <span className="pp-vp-cyls">
+                    {seatedHere.map(({ p, seat }) => (
+                      <img
+                        key={p.id}
+                        src={seatCylinderSrc(seat)}
+                        alt={p.name}
+                        className="pp-vp-cyl-img"
+                      />
+                    ))}
+                  </span>
+                ) : null}
+              </span>
+            );
+          })}
+        </div>
+
+        {/* Tactile 3D Pieces (Porcelain Ruler Medallion, Standing Army Blocks, Wooden Tribe Cylinders) Resting Directly on the Silk */}
+        {REGIONS.map((region) => {
+          const geo = REGION_GEO[region];
+          const ruler = rulerOf(game, region);
+          const rulerPerson = ruler != null ? game.players[ruler] : undefined;
+          const armiesList = COALITIONS.filter((c) => game.armies[region][c] > 0).map((c) => ({
+            coalition: c,
+            count: game.armies[region][c],
+          }));
+          const tribesList = game.players
+            .map((person, seat) => ({ person, seat, count: game.tribes[region][seat] ?? 0 }))
+            .filter((entry) => entry.count > 0);
+          const hasAnyPiece = Boolean(rulerPerson || armiesList.length > 0 || tribesList.length > 0);
+
+          return (
+            <div
+              key={`pieces-${region}`}
+              className="pp-silk-pieces-cluster"
+              style={{
+                left: `${(geo.labelX ?? geo.x) / 10}%`,
+                top: `${(geo.labelY + 12) / 5.625}%`,
+              }}
+            >
+              {rulerPerson ? (
+                <div
+                  className="pp-porcelain-ruler"
+                  title={`${rulerPerson.name} (${COALITION_NAME[rulerPerson.loyalty]}) rules ${REGION_NAME[region]}`}
+                >
+                  <img
+                    src={PAX_PAMIR_CUTOUT_ASSETS.tokens.rulerToken}
+                    alt=""
+                    className="pp-porcelain-disc"
+                  />
+                  <span
+                    className="pp-porcelain-banner"
+                    style={{
+                      background: COALITION_HEX[rulerPerson.loyalty],
+                      color: coalitionInk(rulerPerson.loyalty),
+                    }}
+                  >
+                    {rulerPerson.name}
+                  </span>
+                </div>
+              ) : null}
+
+              {armiesList.length > 0 ? (
+                <div className="pp-silk-armies-row">
+                  {armiesList.map(({ coalition, count }) => {
+                    const shown = Math.min(count, 3);
+                    return (
+                      <span
+                        key={coalition}
+                        className="pp-silk-army-group"
+                        title={`${count} ${COALITION_NAME[coalition]} Arm${count === 1 ? 'y' : 'ies'} in ${REGION_NAME[region]}`}
+                      >
+                        <span className="pp-silk-block-stack">
+                          {Array.from({ length: shown }, (_, i) => (
+                            <img
+                              key={i}
+                              src={PAX_PAMIR_CUTOUT_ASSETS.blocks[coalition]}
+                              alt=""
+                              className="pp-silk-army-block"
+                            />
+                          ))}
+                        </span>
+                        <span
+                          className="pp-piece-count-pip"
+                          style={{
+                            background: COALITION_HEX[coalition],
+                            color: coalitionInk(coalition),
+                          }}
+                        >
+                          {count}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {tribesList.length > 0 ? (
+                <div className="pp-silk-tribes-row">
+                  {tribesList.map(({ person, seat, count }) => {
+                    const shown = Math.min(count, 3);
+                    return (
+                      <span
+                        key={person.id}
+                        className="pp-silk-tribe-group"
+                        title={`${count} ${person.name} Tribe${count === 1 ? '' : 's'} in ${REGION_NAME[region]}`}
+                      >
+                        <span className="pp-silk-cyl-stack">
+                          {Array.from({ length: shown }, (_, i) => (
+                            <img
+                              key={i}
+                              src={seatCylinderSrc(seat)}
+                              alt=""
+                              className="pp-silk-tribe-cyl"
+                            />
+                          ))}
+                        </span>
+                        <span className="pp-silk-tribe-label">
+                          {person.name.length > 8 ? `${person.name.slice(0, 7)}…` : person.name}
+                          {count > 1 ? ` ×${count}` : ''}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {!hasAnyPiece ? (
+                <span className="pp-silk-empty-star" aria-hidden="true">
+                  ✦
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+
+        {/* Laying-Flat Coalition Road Blocks Positioned Directly Across the 9 Dotted Border Seams */}
         {ALL_BORDERS.map((border) => {
-          const [a, b] = borderEnds(border);
-          const pa = REGION_POS[a];
-          const pb = REGION_POS[b];
-          const mx = (pa.x + pb.x) / 20; // % of 1000
-          const my = (pa.y + pb.y) / 10; // % of 500
+          const seam = BORDER_SEAMS[border];
+          if (!seam) return null;
           const activeRoads = COALITIONS.filter((c) => (game.roads[border]?.[c] ?? 0) > 0);
           const isHighlighted = highlightBorders.has(border);
           const isChosen = selectedBorder === border;
@@ -452,104 +755,48 @@ function AfghanistanClothMap({
             <button
               key={border}
               type="button"
-              className={`pp-road-node${isHighlighted ? ' is-target' : ''}${isChosen ? ' is-chosen' : ''}`}
-              style={{ left: `${mx}%`, top: `${my}%` }}
-              title={borderLabel(border)}
+              className={`pp-road-node${activeRoads.length > 0 ? ' has-roads' : ''}${isHighlighted ? ' is-target' : ''}${isChosen ? ' is-chosen' : ''}`}
+              style={{
+                left: `${seam.mx / 10}%`,
+                top: `${seam.my / 5.625}%`,
+              }}
+              title={
+                activeRoads.length > 0
+                  ? `${borderLabel(border)}: ${activeRoads.map((c) => `${game.roads[border]![c]} ${COALITION_NAME[c]} road(s)`).join(', ')}`
+                  : `Place road on ${borderLabel(border)}`
+              }
               onClick={() => onSelectBorder?.(border)}
             >
               {activeRoads.length > 0 ? (
-                activeRoads.map((c) => (
-                  <span
-                    key={c}
-                    className="pp-road-block"
-                    style={{ background: COALITION_HEX[c], color: coalitionInk(c) }}
-                    title={`${game.roads[border]![c]} ${COALITION_NAME[c]} road(s) on ${borderLabel(border)}`}
-                  >
-                    <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite is-road" />
-                    <span>×{game.roads[border]![c]}</span>
-                  </span>
-                ))
+                <span className="pp-silk-road-cluster">
+                  {activeRoads.map((c) => {
+                    const count = game.roads[border]![c] ?? 0;
+                    return (
+                      <span
+                        key={c}
+                        className="pp-silk-road-piece"
+                        style={{
+                          ['--road-rot' as string]: `${Math.max(-38, Math.min(38, seam.angle * 0.45))}deg`,
+                        }}
+                      >
+                        <img
+                          src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]}
+                          alt={`${COALITION_NAME[c]} road`}
+                          className="pp-silk-road-block-img"
+                        />
+                        <span
+                          className="pp-silk-road-badge"
+                          style={{ background: COALITION_HEX[c], color: coalitionInk(c) }}
+                        >
+                          ×{count}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </span>
               ) : (
                 <span className="pp-road-empty">+ Road</span>
               )}
-            </button>
-          );
-        })}
-
-        {/* 6 Interactive Regions */}
-        {REGIONS.map((region) => {
-          const pos = REGION_POS[region];
-          const ruler = rulerOf(game, region);
-          const rulerPerson = ruler != null ? game.players[ruler] : undefined;
-          const isTarget = highlightRegions.has(region);
-          const isSelected = selectedRegion === region;
-          return (
-            <button
-              key={region}
-              type="button"
-              className={`pp-map-region${isTarget ? ' is-target' : ''}${isSelected ? ' is-selected' : ''}`}
-              style={{
-                left: `${pos.x / 10}%`,
-                top: `${pos.y / 5}%`,
-                ['--reg-tint' as string]: pos.tint,
-                ['--ruler-hex' as string]: rulerPerson ? COALITION_HEX[rulerPerson.loyalty] : 'rgba(215,181,106,0.35)',
-              }}
-              onClick={() => onSelectRegion?.(region)}
-            >
-              <div className="pp-reg-top">
-                <span className="pp-reg-name">{REGION_NAME[region]}</span>
-                {rulerPerson ? (
-                  <span
-                    className="pp-ruler-seal"
-                    style={{
-                      background: COALITION_HEX[rulerPerson.loyalty],
-                      color: coalitionInk(rulerPerson.loyalty),
-                    }}
-                    title={`${rulerPerson.name} rules ${REGION_NAME[region]}`}
-                  >
-                    <Crown size={10} />
-                    <span>{rulerPerson.name}</span>
-                  </span>
-                ) : (
-                  <span className="pp-ruler-open">Open</span>
-                )}
-              </div>
-              <div className="pp-reg-pieces">
-                {COALITIONS.map((c) => {
-                  const n = game.armies[region][c];
-                  if (!n) return null;
-                  return (
-                    <span
-                      key={c}
-                      className="pp-army-chip"
-                      style={{ borderColor: COALITION_HEX[c], color: '#fff' }}
-                      title={`${n} ${COALITION_NAME[c]} arm${n === 1 ? 'y' : 'ies'}`}
-                    >
-                      <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite" />
-                      {n}
-                    </span>
-                  );
-                })}
-                {game.players.map((person, seat) => {
-                  const t = game.tribes[region][seat] ?? 0;
-                  if (!t) return null;
-                  return (
-                    <span
-                      key={person.id}
-                      className="pp-tribe-chip"
-                      style={{ borderColor: COALITION_HEX[person.loyalty] }}
-                      title={`${t} ${person.name} tribe(s)`}
-                    >
-                      <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite" />
-                      {person.name.length > 10 ? `${person.name.slice(0, 9)}…` : person.name} ×{t}
-                    </span>
-                  );
-                })}
-                {COALITIONS.every((c) => game.armies[region][c] === 0) &&
-                game.players.every((_, seat) => (game.tribes[region][seat] ?? 0) === 0) ? (
-                  <span className="pp-reg-quiet">{pos.subtitle}</span>
-                ) : null}
-              </div>
             </button>
           );
         })}
@@ -636,6 +883,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [showRefs, setShowRefs] = useState(false);
   const [showLog, setShowLog] = useState(true);
   const [inspectedCard, setInspectedCard] = useState<Card | null>(null);
+  const [inspectedRegion, setInspectedRegion] = useState<RegionId | null>(null);
 
   const [selectedHand, setSelectedHand] = useState<string | null>(null);
   const [selectedCourt, setSelectedCourt] = useState<string | null>(null);
@@ -749,6 +997,8 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   useEffect(() => {
     setSelectedHand(null);
     setSelectedCourt(null);
+    setRoadChoice('');
+    setSpyChoice('');
     setPicks([]);
     setBattleRegion(null);
     setBattleOwner(null);
@@ -1495,30 +1745,36 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   function handleMapRegionClick(region: RegionId) {
-    if (!game || !canAct || !courtCard || !actorPlayer || actorPlayer.used.includes(courtCard.id)) return;
-    if (courtCard.actions.includes('build') && rulerOf(game, region) === actor) {
-      setBuildRegion(region);
-      setBuildBorder('');
-      return;
-    }
-    if (
-      courtCard.actions.includes('battle') &&
-      game.armies[region][actorPlayer.loyalty] + tribesIn(game, region, actorPlayer.id) > 0
-    ) {
-      setBattleRegion(region);
-      setBattleOwner(null);
-      setBattleIndex(null);
-      setPicks([]);
-      return;
-    }
-    if (courtCard.actions.includes('move')) {
-      if (moveFrom && moveTargets.includes(region)) {
-        setMoveTo(region);
-      } else if (game.armies[region][actorPlayer.loyalty] > 0) {
-        setMoveFrom(region);
-        setMoveTo(null);
+    if (!game) return;
+    if (canAct && courtCard && actorPlayer && !actorPlayer.used.includes(courtCard.id)) {
+      if (courtCard.actions.includes('build') && rulerOf(game, region) === actor) {
+        setBuildRegion(region);
+        setBuildBorder('');
+        return;
+      }
+      if (
+        courtCard.actions.includes('battle') &&
+        game.armies[region][actorPlayer.loyalty] + tribesIn(game, region, actorPlayer.id) > 0
+      ) {
+        setBattleRegion(region);
+        setBattleOwner(null);
+        setBattleIndex(null);
+        setPicks([]);
+        return;
+      }
+      if (courtCard.actions.includes('move')) {
+        if (moveFrom && moveTargets.includes(region)) {
+          setMoveTo(region);
+          return;
+        }
+        if (game.armies[region][actorPlayer.loyalty] > 0) {
+          setMoveFrom(region);
+          setMoveTo(null);
+          return;
+        }
       }
     }
+    setInspectedRegion(region);
   }
 
   function handleMapBorderClick(border: string) {
@@ -2498,7 +2754,8 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           if (e.ctrlKey || e.metaKey || e.altKey) return;
           if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
           if (e.key === 'Escape') {
-            if (inspectedCard) setInspectedCard(null);
+            if (inspectedRegion) setInspectedRegion(null);
+            else if (inspectedCard) setInspectedCard(null);
             else if (showRefs) setShowRefs(false);
             else if (help) setHelp(false);
             else if (selectedHand) setSelectedHand(null);
@@ -2645,6 +2902,131 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           onClose={() => setShowHotkeys(false)}
         />
       )}
+
+      {inspectedRegion ? (() => {
+        const regRuler = rulerOf(game, inspectedRegion);
+        const regRulerPerson = regRuler != null ? game.players[regRuler] : undefined;
+        const regBorders = bordersOf(inspectedRegion);
+        return (
+          <div className="pp-modal-backdrop" onClick={() => setInspectedRegion(null)}>
+            <div
+              className="pp-modal is-card"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Inspect ${REGION_NAME[inspectedRegion]}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="pp-modal-head">
+                <div>
+                  <p className="pp-kicker">{REGION_GEO[inspectedRegion].subtitle} · Region Inspector</p>
+                  <h2>{REGION_NAME[inspectedRegion]}</h2>
+                </div>
+                <button
+                  type="button"
+                  className="pp-icon-btn"
+                  onClick={() => setInspectedRegion(null)}
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="pp-region-inspect-body">
+                <div className="pp-region-inspect-ruler">
+                  {regRulerPerson ? (
+                    <>
+                      <img src={PAX_PAMIR_CUTOUT_ASSETS.tokens.rulerToken} alt="" className="pp-inspect-ruler-disc" />
+                      <div>
+                        <span className="pp-kicker">Current Ruler</span>
+                        <div className="pp-region-inspect-ruler-name">
+                          <strong>{regRulerPerson.name}</strong>
+                          <span
+                            className="pp-tag"
+                            style={{
+                              background: COALITION_HEX[regRulerPerson.loyalty],
+                              color: coalitionInk(regRulerPerson.loyalty),
+                            }}
+                          >
+                            {COALITION_NAME[regRulerPerson.loyalty]}
+                          </span>
+                        </div>
+                        <p className="pp-fine">
+                          Playing a card in {REGION_NAME[inspectedRegion]} requires a {tribesIn(game, inspectedRegion, regRulerPerson.id)} ₹ bribe to {regRulerPerson.name}.
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <span className="pp-kicker">Rule Status</span>
+                      <p className="pp-fine" style={{ marginTop: 4 }}>
+                        Open region — hold at least 1 tribe and the strictly greatest combined tribes + loyal armies to rule here.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="pp-region-inspect-section">
+                  <span className="pp-section-label">Coalition Armies</span>
+                  <div className="pp-region-inspect-grid">
+                    {COALITIONS.map((c) => (
+                      <div key={c} className="pp-region-inspect-pill">
+                        <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite is-lg" />
+                        <span>{COALITION_NAME[c]}</span>
+                        <strong>{game.armies[inspectedRegion][c]}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pp-region-inspect-section">
+                  <span className="pp-section-label">Tribes in {REGION_NAME[inspectedRegion]}</span>
+                  <div className="pp-region-inspect-grid">
+                    {game.players.map((p, seat) => {
+                      const t = game.tribes[inspectedRegion][seat] ?? 0;
+                      return (
+                        <div key={p.id} className={`pp-region-inspect-pill${t > 0 ? ' is-present' : ''}`}>
+                          <img src={seatCylinderSrc(seat)} alt="" className="pp-cylinder-sprite is-md" />
+                          <span>{p.name}</span>
+                          <strong>{t}</strong>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pp-region-inspect-section">
+                  <span className="pp-section-label">Connected Caravan Borders &amp; Roads</span>
+                  <div className="pp-region-inspect-roads">
+                    {regBorders.map((b) => {
+                      const built = COALITIONS.filter((c) => (game.roads[b]?.[c] ?? 0) > 0);
+                      return (
+                        <div key={b} className="pp-region-inspect-road-row">
+                          <span>{borderLabel(b)}</span>
+                          <span className="pp-region-inspect-road-blocks">
+                            {built.length > 0 ? (
+                              built.map((c) => (
+                                <span
+                                  key={c}
+                                  className="pp-road-block"
+                                  style={{ background: COALITION_HEX[c], color: coalitionInk(c) }}
+                                >
+                                  <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite is-road" />
+                                  ×{game.roads[b]![c]}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="pp-fine">No roads</span>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
 
       {refModal}
       {inspectModal}

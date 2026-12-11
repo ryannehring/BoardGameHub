@@ -1,5 +1,6 @@
 export const PAX_PAMIR_CUTOUT_ASSETS = {
   tabletopBg: '/assets/pax-pamir/bg-tabletop.webp',
+  clothMapSilk: '/assets/pax-pamir/cloth-map-silk.webp',
   blocks: {
     british: '/assets/pax-pamir/tokens/block-british.webp',
     russian: '/assets/pax-pamir/tokens/block-russian.webp',
@@ -8,6 +9,7 @@ export const PAX_PAMIR_CUTOUT_ASSETS = {
   tokens: {
     rupeeCoin: '/assets/pax-pamir/tokens/token-rupee-coin.webp',
     favoredSuitMarker: '/assets/pax-pamir/tokens/marker-favored-suit.webp',
+    rulerToken: '/assets/pax-pamir/tokens/token-ruler.webp',
   },
   cylinders: {
     blue: '/assets/pax-pamir/tokens/cylinder-blue.webp',

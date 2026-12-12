@@ -1743,7 +1743,11 @@ export function runPostCallback(
         }
       }
       if (killed > 0) {
-        addLog(state, 'power', `Sudden Ambush: Dahan destroyed ${killed} Explorer(s) in ${landId}!`);
+        addLog(
+          state,
+          'power',
+          `Sudden Ambush: Dahan destroyed ${killed} ${killed === 1 ? 'Explorer' : 'Explorers'} in ${landId}!`
+        );
       }
       break;
     }
@@ -1786,7 +1790,7 @@ export function runPostCallback(
         addLog(
           state,
           'power',
-          `Darkness Swallows the Unwary destroyed ${destroyedExp} Explorer(s) (+${destroyedExp} Fear)!`
+          `Darkness Swallows the Unwary destroyed ${destroyedExp} ${destroyedExp === 1 ? 'Explorer' : 'Explorers'} (+${destroyedExp} Fear)!`
         );
       }
       if (tag === 'darkness_tier2') {

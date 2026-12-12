@@ -28,7 +28,7 @@
   z-index: 40;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1080px) {
   .hoth-topbar {
     flex-wrap: wrap;
   }
@@ -43,14 +43,15 @@
 }
 
 .hoth-phase-pill {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 0.05em;
-  padding: 3px 10px;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(15, 29, 46, 0.8);
   border: 1px solid rgba(148, 179, 209, 0.25);
   color: #94a3b8;
+  white-space: nowrap;
 }
 
 .hoth-phase-pill.is-active {
@@ -1015,21 +1016,27 @@
   z-index: 4;
 }
 
-/* Fanned Command Card Hand (uses shared src/hub/CardHandFan) */
+/* Fanned Command Card Hand (uses shared src/hub/CardHandFan — rock-steady click targets, 0px shift) */
 .hoth-hand-fan {
-  --hf-lift-y: -36px;
-  --hf-hover-scale: 1.18;
-  --hf-selected-y: -30px;
-  --hf-selected-scale: 1.14;
-  --hf-selected-hover-y: -36px;
-  --hf-selected-hover-scale: 1.19;
+  --hf-lift-y: 0px;
+  --hf-hover-scale: 1;
+  --hf-selected-y: -4px;
+  --hf-selected-scale: 1.02;
+  --hf-selected-hover-y: -4px;
+  --hf-selected-hover-scale: 1.02;
   --hf-dim-filter: brightness(0.72) saturate(0.76);
   --hf-hover-filter: brightness(1.06) saturate(1.06);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 158px;
-  padding: 16px 14px 4px;
+  gap: 6px;
+  padding: 10px 14px 4px;
   pointer-events: none;
+}
+
+.hoth-hand-fan .hub-hand-slot {
+  margin-left: 0 !important;
+  margin-right: 0 !important;
 }
 
 .hoth-fan-slot {
@@ -1122,17 +1129,20 @@
 /* Card badges & zoom trigger */
 .hoth-card-tag {
   position: absolute;
-  top: 5px;
-  left: 5px;
-  padding: 1px 6px;
+  top: auto;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 7px;
   border-radius: 5px;
-  background: rgba(8, 17, 30, 0.92);
+  background: rgba(8, 17, 30, 0.94);
   border: 1px solid #fde047;
   color: #fde047;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.05em;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.72);
   pointer-events: none;
   z-index: 5;
 }

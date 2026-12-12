@@ -235,11 +235,11 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
                 }`}
                 onClick={() => onSelectPushType(type)}
               >
-                {type} ({count})
+                {type.charAt(0).toUpperCase() + type.slice(1)} ({count})
               </button>
             ))}
             <span style={{ color: 'var(--text-muted)', fontSize: 11, margin: '0 4px' }}>
-              -&gt;
+              →
             </span>
             {src.adjacentLandIds.map((adjId) => (
               <button
@@ -300,7 +300,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
                 style={{ borderColor: 'rgba(52, 211, 153, 0.5)' }}
                 onClick={() => onGatherOne(ch.adjId, ch.type)}
               >
-                + {ch.type} from {ch.adjId} ({ch.count})
+                + {ch.type.charAt(0).toUpperCase() + ch.type.slice(1)} from {ch.adjId} ({ch.count})
               </button>
             ))}
           </div>

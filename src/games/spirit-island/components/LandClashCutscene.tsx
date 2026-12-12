@@ -145,7 +145,10 @@ export function detectSpiritIslandDamageClash(
     ? 'blight'
     : 'power-strike';
 
-  const landNames = items.map((x) => `${x.landId} (${x.terrain})`).slice(0, 3).join(', ');
+  const landNames = items
+    .map((x) => `${x.landId} (${x.terrain[0].toUpperCase()}${x.terrain.slice(1)})`)
+    .slice(0, 3)
+    .join(', ');
   const title =
     kind === 'ravage'
       ? `Invader Ravage in ${landNames}${items.length > 3 ? ` +${items.length - 3}` : ''}`
@@ -181,7 +184,7 @@ export const LandClashCutsceneModal: React.FC<{
           <strong>{event.title}</strong>
         </span>
         <button type="button" className="si-clash-btn is-primary" onClick={onTogglePeek}>
-          <Eye size={13} /> Return to Clash <kbd className="si-kbd">P</kbd>
+          <Eye size={13} /> Return to Cutscene <kbd className="si-kbd">P</kbd>
         </button>
         <button type="button" className="si-clash-btn" onClick={onClose}>
           Continue <kbd className="si-kbd">Enter</kbd>

@@ -445,7 +445,7 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                 </div>
                 <p>
                   On your turn, take actions in any order: <strong>Play cards</strong> from your hand
-                  (or press <kbd>P</kbd> for Play All), activate Unit/Base abilities,{' '}
+                  (or press <kbd>A</kbd> for Play All), activate Unit/Base abilities,{' '}
                   <strong>Buy</strong> faction/Neutral cards from the Galaxy Row, and{' '}
                   <strong>Declare Attacks</strong>. At End Turn, discard played Units and remaining
                   hand, then draw 5 fresh cards. Capital Ships remain in play!
@@ -545,8 +545,10 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                 <div className="sw-help-rule-card">
                   <h4>Keyboard Shortcuts</h4>
                   <p>
-                    Press <kbd>P</kbd> to <strong>Play All</strong> simple cards in your hand. Press{' '}
-                    <kbd>Esc</kbd> to close any modal, Battle Log drawer, or clear selected attackers.
+                    Press <kbd>A</kbd> to <strong>Play All</strong> simple cards in your hand,{' '}
+                    <kbd>G</kbd> for Rules &amp; Reference, <kbd>P</kbd> to Peek Board during cutscenes or
+                    choice modals, and <kbd>Esc</kbd> to close any modal, Battle Log drawer, or clear
+                    selected attackers.
                   </p>
                 </div>
               </div>

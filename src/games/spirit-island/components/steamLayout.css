@@ -675,6 +675,21 @@
   border-top: 1px solid rgba(74, 56, 30, 0.32);
 }
 
+.si-table-power-hit {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
 .si-tp-zoom {
   position: absolute;
   top: -6px;
@@ -694,7 +709,8 @@
   z-index: 4;
   padding: 0;
 }
-.si-table-power:hover .si-tp-zoom { opacity: 1; }
+.si-table-power:hover .si-tp-zoom,
+.si-table-power:focus-within .si-tp-zoom { opacity: 1; }
 
 /* Circular Parchment Innate Power Medallion (si_0.jpg signature!) */
 .si-innate-orb {
@@ -1797,26 +1813,35 @@
 
 .si-clash-peek-bar {
   position: fixed;
-  top: 84px;
+  top: auto;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 10px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(14, 28, 26, 0.94);
+  background: rgba(14, 28, 26, 0.96);
   border: 2px solid #d97706;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
   color: #fef3c7;
+  max-width: min(94vw, 760px);
+}
+.si-clash-peek-bar .si-clash-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .si-clash-peek-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  max-width: 320px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 400px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

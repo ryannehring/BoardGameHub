@@ -2566,16 +2566,18 @@ export function attackUnit(state: HothState, attackerId: string, targetId: strin
     eliminated: damage.eliminated,
   };
   const faceText = rolled.faces.join(', ');
+  const rollVerb = attackerName.endsWith('s') ? 'roll' : 'rolls';
+  const elimVerb = attackerName.endsWith('s') ? 'eliminate' : 'eliminates';
   if (damage.eliminated) {
-    pushLog(next, `${attackerName} rolls ${faceText} and eliminates ${targetName}.`);
+    pushLog(next, `${attackerName} ${rollVerb} ${faceText} and ${elimVerb} ${targetName}.`);
   } else {
     const left = unitById(next, victim.id);
     const remain = left?.figures ?? 0;
     pushLog(
       next,
-      `${attackerName} rolls ${faceText} against ${targetName}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}${
+      `${attackerName} ${rollVerb} ${faceText} against ${targetName}: ${rolled.hits} hit${rolled.hits === 1 ? '' : 's'}${
         damage.retreated ? `, retreats ${damage.retreated}` : ''
-      }. ${remain} figure${remain === 1 ? '' : 's'} remain.`
+      }. ${remain} ${remain === 1 ? 'figure remains' : 'figures remain'}.`
     );
   }
   if (
@@ -3085,7 +3087,7 @@ function offerReconDraw(state: HothState, wasRecon: boolean): boolean {
   }
   state.reconChoices = drawn;
   state.phase = 'pick-recon';
-  pushLog(state, `${player.name} draws 2 orders for Recon. Choose 1 to keep.`);
+  pushLog(state, `${player.name} draws 2 Command Cards for Recon.`);
   return true;
 }
 

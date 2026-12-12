@@ -520,8 +520,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         setShowSupportPopover(false);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [zoomCard, showHelp, showDiscardModal, showOverviewLog, showHelpPopover, showSupportPopover]);
 
   const showRoomSnapshot = useCallback((payload: RoomSyncPayload<HothState>) => {
@@ -1579,7 +1579,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       : state.phase === 'order'
       ? `Click your units on the map to order them (${state.orderedIds.length}/${limit}), then Lock Orders.`
       : state.phase === 'move'
-      ? 'Click a gold-starred ordered unit, then click a green hex to move (or Start Attacks).'
+      ? 'Click a gold-starred ordered unit, then click a green hex to move (or Proceed to Attacks).'
       : state.phase === 'relocate'
       ? 'Each ordered unit may relocate 1 hex, then End Turn.'
       : state.phase === 'strike'
@@ -1673,6 +1673,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           type="button"
           className="hoth-card-zoom"
           title={`Enlarge ${label.name}`}
+          aria-label={`Enlarge ${label.name}`}
           onClick={(e) => {
             e.stopPropagation();
             setZoomCard({ side, uid });
@@ -1951,11 +1952,11 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             style={{ width: 26, height: 26, borderRadius: '50%' }}
           />
           <div>
-            <div style={{ color: '#7dd3fc', fontSize: 10, letterSpacing: '0.09em', fontWeight: 800 }}>
+            <div style={{ color: '#7dd3fc', fontSize: 10, letterSpacing: '0.07em', fontWeight: 800, whiteSpace: 'nowrap' }}>
               {state.scenarioName.toUpperCase()} · TURN {state.turn}
             </div>
-            <div className="font-display" style={{ fontSize: 15.5, fontWeight: 800, color: '#f0f9ff', lineHeight: 1.15 }}>
-              {acting.name}’s Turn
+            <div className="font-display" style={{ fontSize: 14.5, fontWeight: 800, color: '#f0f9ff', lineHeight: 1.15, whiteSpace: 'nowrap' }}>
+              {`${acting.name}’s Turn`}
             </div>
           </div>
         </div>
@@ -1979,8 +1980,9 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 7,
-            flexWrap: 'wrap',
+            gap: 5,
+            flexWrap: 'nowrap',
+            flexShrink: 0,
             ...setupAnim.itemStyle('hud', 1, 80),
           }}
         >
@@ -1989,7 +1991,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               key={player.id}
               className="metric-chip"
               style={{
-                padding: '3px 9px',
+                padding: '2px 7px',
+                whiteSpace: 'nowrap',
                 borderColor:
                   player.id === actor.id
                     ? 'rgba(247, 217, 140, 0.85)'
@@ -2003,12 +2006,11 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               <img
                 src={HOTH_EMBLEM_IMG[player.side]}
                 alt={player.side}
-                style={{ width: 14, height: 14, borderRadius: '50%' }}
+                style={{ width: 13, height: 13, borderRadius: '50%' }}
               />
-              <strong style={{ fontSize: 11.5 }}>{player.name}</strong>
-              <span style={{ fontSize: 10, color: '#94a3b8' }}>({leaderName(player.leader)})</span>
-              <img src={HOTH_MEDAL_IMG} alt="Medals" style={{ width: 14, height: 14 }} />
-              <strong style={{ fontSize: 13, color: 'var(--gold-bright)' }}>
+              <strong style={{ fontSize: 11 }}>{player.name}</strong>
+              <img src={HOTH_MEDAL_IMG} alt="Medals" style={{ width: 13, height: 13 }} />
+              <strong style={{ fontSize: 12, color: 'var(--gold-bright)' }}>
                 {player.medals}/{player.medalGoal}
               </strong>
             </div>
@@ -2296,7 +2298,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
         {/* POPOVER 1 (LEFT): BATTLE OVERVIEW & BATTLE LOG */}
         {showOverviewLog && (
-          <aside className="hoth-popover hoth-popover-overview" aria-label="Mission Overview and Battle Log">
+          <aside
+            className="hoth-popover hoth-popover-overview"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Mission Overview and Battle Log"
+          >
             <div className="hoth-popover-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <ScrollText size={13} color="#7dd3fc" />
@@ -2381,7 +2388,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
         {/* POPOVER 2 (TOP-RIGHT): UNIT & TERRAIN HELP CARD (POPS ON UNIT CLICK OR TOPBAR BUTTON) */}
         {showHelpPopover && (
-          <aside className="hoth-popover hoth-popover-help" aria-label="Unit Help Card">
+          <aside
+            className="hoth-popover hoth-popover-help"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Unit Help Card"
+          >
             <HothHelpCard
               state={state}
               unit={inspectedUnit}
@@ -2409,7 +2421,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
         {/* POPOVER 3 (RIGHT): CAMPAIGN SUPPORT CARDS */}
         {showSupportPopover && canUseCampaignPanel && (
-          <aside className="hoth-popover hoth-popover-support" aria-label="Campaign Support Cards">
+          <aside
+            className="hoth-popover hoth-popover-support"
+            role="dialog"
+            aria-modal="false"
+            aria-label="Campaign Support Cards"
+          >
             <div className="hoth-popover-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Sparkles size={13} color="#7dd3fc" />
@@ -2490,9 +2507,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#94a3b8', marginBottom: 8, gap: 6, flexWrap: 'wrap' }}>
                 <div>
-                  <strong style={{ color: '#fde68a' }}>COMBAT DICE</strong>{' '}
+                  <strong style={{ color: '#fde68a' }}>COMBAT DICE</strong>
                   <span>
-                    • {state.lastRoll.attackerName} → {state.lastRoll.targetName}
+                    {' · '}
+                    {state.lastRoll.attackerName} → {state.lastRoll.targetName}
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 4 }}>
@@ -2708,6 +2726,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               className="hoth-hand-fan"
               items={dockFanItems}
               getKey={(card) => card.uid}
+              maxStepDeg={0}
+              maxHalfSpreadDeg={0}
+              arcDepth={0}
+              maxDropPx={0}
               isSelected={(card) => card.selected}
               isPlayable={(card) => card.playable}
               isDim={(card) => !card.playable}
@@ -2801,6 +2823,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                       type="button"
                       className="hoth-fan-card-btn"
                       aria-disabled={!isInteractive || undefined}
+                      aria-label={`${card.tag ? `${card.tag}: ` : ''}${label.name} — ${label.text}`}
                       onClick={() => {
                         if (isInteractive && card.onClick) card.onClick();
                       }}
@@ -2821,6 +2844,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                       type="button"
                       className="hoth-card-zoom"
                       title={`Enlarge ${label.name}`}
+                      aria-label={`Enlarge ${label.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setZoomCard({ side: dockSide, uid: card.uid });
@@ -2870,7 +2894,13 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
       {/* DISCARD PILE INSPECTOR MODAL */}
       {showDiscardModal && !covered && dockDiscard.length > 0 && (
-        <div className="modal-backdrop" onClick={() => setShowDiscardModal(false)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Discard Pile"
+          onClick={() => setShowDiscardModal(false)}
+        >
           <div
             className="modal-card"
             style={{ maxWidth: 660, maxHeight: '85vh', overflowY: 'auto' }}
@@ -2880,7 +2910,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               <strong style={{ color: '#e0f2fe', fontSize: 16 }}>
                 {dockOwner.name} — Discard Pile ({dockDiscard.length})
               </strong>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowDiscardModal(false)}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close discard pile"
+                onClick={() => setShowDiscardModal(false)}
+              >
                 <X size={15} />
               </button>
             </div>
@@ -2897,11 +2932,22 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
       {/* ENLARGED CARD INSPECTOR MODAL */}
       {zoomCard && (
-        <div className="modal-backdrop" onClick={() => setZoomCard(null)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspect ${cardLabel(zoomCard.uid).name}`}
+          onClick={() => setZoomCard(null)}
+        >
           <div className="modal-card" style={{ maxWidth: 380, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong style={{ color: '#fde68a', fontSize: 17 }}>{cardLabel(zoomCard.uid).name}</strong>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setZoomCard(null)}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close card inspector"
+                onClick={() => setZoomCard(null)}
+              >
                 <X size={15} />
               </button>
             </div>
@@ -2921,7 +2967,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       {showBattleClashCutscene && state.lastRoll && hothClashData && (
         <CombatCutsceneModal
           kicker={`BATTLE OF HOTH · ${state.lastRoll.faces.length} COMBAT ${state.lastRoll.faces.length === 1 ? 'DIE' : 'DICE'}`}
-          title={`${state.lastRoll.attackerName} fires on ${state.lastRoll.targetName}`}
+          title={`${state.lastRoll.attackerName} ${state.lastRoll.attackerName.endsWith('s') ? 'fire' : 'fires'} on ${state.lastRoll.targetName}`}
           subtitle={
             state.lastRoll.eliminated
               ? `${state.lastRoll.targetName} eliminated from the Hoth snowfield!`
@@ -2947,7 +2993,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             accentColor: hothClashData.atkSide === 'rebel' ? '#fb923c' : '#38bdf8',
             imageUrl: hothClashData.atkImg,
             imageFit: 'contain',
-            badgeText: `${state.lastRoll.faces.length} Dice`,
+            badgeText: `${state.lastRoll.faces.length} ${state.lastRoll.faces.length === 1 ? 'Die' : 'Dice'}`,
             stats: [
               { label: 'Hits', value: `${state.lastRoll.hits}`, tone: state.lastRoll.hits > 0 ? 'gold' : 'neutral' },
               ...(state.lastRoll.retreats > 0
@@ -3031,7 +3077,13 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
       {/* OFFICIAL RULES & REFERENCE CHARTS MODAL */}
       {showHelp && (
-        <div className="modal-backdrop" onClick={() => setShowHelp(false)}>
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Battle of Hoth Tactical Reference"
+          onClick={() => setShowHelp(false)}
+        >
           <div
             className="modal-card"
             style={{ maxWidth: 760, maxHeight: '88vh', overflowY: 'auto' }}
@@ -3042,7 +3094,12 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                 <Shield size={16} style={{ display: 'inline', marginRight: 6 }} />
                 Battle of Hoth — Tactical Reference
               </h2>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowHelp(false)}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-label="Close tactical reference"
+                onClick={() => setShowHelp(false)}
+              >
                 <X size={15} />
               </button>
             </div>

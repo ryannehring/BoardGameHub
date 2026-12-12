@@ -20,7 +20,7 @@ Use this structured workflow to catch real visual, interactive, responsive, and 
    node .agents/skills/boardgame-hub-qa/scripts/audit-wave-compliance.mjs
    node .agents/skills/boardgame-hub-qa/scripts/audit-board-fidelity.mjs
    ```
-3. Delegate live UI testing to the `browser` subagent (never scrape or probe localhost with `curl` as a substitute for visual inspection).
+3. Delegate live UI testing to **one** `browser` subagent at a time (`Model: "flash"`, sequential across games to avoid API concurrency 429s; never scrape or probe localhost with `curl` as a substitute for visual inspection). For post-fix re-verification of the same game, reuse that idle browser subagent via `send_message` instead of spawning a duplicate.
 4. Always attach listeners for:
    - `console.error`
    - uncaught `pageerror`
@@ -28,7 +28,22 @@ Use this structured workflow to catch real visual, interactive, responsive, and 
 5. During Cutscene & Hotkey QA specifically verify:
    - Board dimensions do **not** shrink or shift while a Cutscene or Hotkeys modal is open (portal check).
    - `<GameMenu />` dropdown never clips past `x < 0` or `x > innerWidth` on desktop `1440×900`.
-   - On-screen `<kbd>` hints match the `?` Hotkeys modal bindings verbatim, and cutscene subtitles show the newest event with zero `null`/`undefined` text on wild/joker pieces.
+   - On-screen `<kbd>` hints, Rules docs, and the `?` Hotkeys modal bindings match verbatim, and cutscene subtitles show the newest event with zero `null`/`undefined` text on wild/joker pieces.
+   - `Peek Board` (`P`) works on **both** cutscenes and choice modals, anchoring its return bar cleanly at `bottom: 18px` (`Return to Cutscene` / `Return to Choice`) with zero overlap against sticky topbars, action ribbons, or top-left corner hubs.
+
+---
+
+## Empirical 17-Game QA Trap Checklist (Check Every Live Playtest!)
+
+These recurring bug classes were caught and fixed across all 17 live playtests—always audit them explicitly during active gameplay:
+
+1. **Zero Nested Interactive Elements**: Run `document.querySelectorAll('button button, [role="button"] button, button [role="button"], [role="button"] [role="button"]').length` with cards in hand, market, and deployed zones—must be **`0`**.
+2. **Hover-Lift Corner-Button Stability**: Hover an unhovered hand or market card and verify its corner `ⓘ`/zoom or footer CTA button shifts `<= 8px`; clicking `ⓘ`/zoom on an unhovered card must open the Inspector and NEVER accidentally play/buy the card.
+3. **Direct-Child Image Scoping & Card Orientation**: Verify no small icon/coin sprite inside a card overlay blows up to full card height (missing `> img` combinator) and no readable market/Neutral card renders rotated 90° sideways.
+4. **Cutscene Specificity & Entity Portraits**: Verify cutscenes do NOT fire falsely on non-combat logs (e.g. choosing a role, awakening a guardian, shrinking a stack) and always display real entity portraits (Buildings, Mechs, Guardians, Eternals, Cards) with pre-mutation/recorded combat values.
+5. **AI Turn Isolation**: Verify AI turns never flash player-style `RESOLVE` decision prompts in the top action ribbon and floating toasts never paint over an open Chronicle drawer.
+6. **Dialog Accessibility & Capture-Phase `Esc`**: Verify every modal, choice prompt, pile viewer, and slide-over drawer has `role="dialog"`, `aria-modal`, and a uniquely labeled close button, and that `G` opens Rules/Tips while `Esc` closes modals & drawers cleanly.
+7. **Badge Clearance, Truncation & Grammar**: Verify `ATTACKED`/`KEEP`/`COMMITTED` pills never overlap corner `ⓘ` buttons or card titles; verify planet/base/region names do not truncate to 1–2 letters (`H...`, `Co...`) at `1440×900` or `1024×768`; and scan Chronicle & banners for `You's`, `You plays`, `1 Ships`, `Explorer(s)`, `Town(s)`, or singular verbs on plural subjects (`"3 attackers deals"`).
 
 ---
 

@@ -262,11 +262,12 @@ function dealDirectDamageToBase(
 
   opp.activeBase.damage += finalDamage;
   const remaining = Math.max(0, baseDef.hp - opp.activeBase.damage);
+  const isPluralSource = sourceLabel.includes(' + ') || /\battackers$/.test(sourceLabel);
   addLog(
     state,
     attackerFaction,
     'combat',
-    `${sourceLabel} deals ${finalDamage} damage to ${baseDef.name} (${remaining}/${baseDef.hp} HP).`
+    `${sourceLabel} ${isPluralSource ? 'deal' : 'deals'} ${finalDamage} damage to ${baseDef.name} (${remaining}/${baseDef.hp} HP).`
   );
 
   if (opp.activeBase.damage >= baseDef.hp) {
@@ -3418,11 +3419,12 @@ export function attackOpponent(
     const destroyed = opp.activeBase === null;
     const baseHpAfter =
       destroyed || !opp.activeBase ? 0 : Math.max(0, oppBaseBefore.hp - opp.activeBase.damage);
+    const isPluralSummary = sourceSummary.includes(' + ') || /\battackers$/.test(sourceSummary);
     pushActionEvent(next, {
       faction,
       kind: 'attack',
       title: destroyed ? `${oppBaseBefore.name} Destroyed!` : `Assault on ${oppBaseBefore.name}`,
-      detail: `${sourceSummary} attacks for ${totalAttack}${shieldBlocked > 0 ? ` (Hoth Shield blocked ${shieldBlocked})` : ''} → ${baseHpAfter}/${oppBaseBefore.hp} HP`,
+      detail: `${sourceSummary} ${isPluralSummary ? 'attack' : 'attacks'} for ${totalAttack}${shieldBlocked > 0 ? ` (Hoth Shield blocked ${shieldBlocked})` : ''} → ${baseHpAfter}/${oppBaseBefore.hp} HP`,
       baseDefId: oppBaseBefore.id,
       attackerCardDefIds: committedDefIds,
       targetBaseDefId: oppBaseBefore.id,

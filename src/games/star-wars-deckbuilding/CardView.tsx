@@ -398,25 +398,169 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
     .filter(Boolean)
     .join(' ');
 
+  const faceContent = hasRealImg ? (
+    <div
+      className={`sw-card-img-wrap ${
+        isSideways ? 'is-sideways' : isShip ? 'is-landscape' : 'is-portrait'
+      }`}
+    >
+      <img
+        src={def.imageUrl}
+        alt={def.name}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        onError={() => setImgFailed(true)}
+        className={`sw-card-face-img ${isSideways ? 'is-rotated-sideways' : ''}`}
+      />
+
+      {/* Live dynamic badges over printed card face */}
+      <div className="sw-card-live-badges">
+        {instance?.exileAtEndOfTurn && (
+          <span className="sw-live-pill pill-eot" title="Will be exiled at the end of your turn">
+            EXILE EOT
+          </span>
+        )}
+        {isDiscounted && (
+          <span className="sw-live-pill pill-discount" title={`Discounted from ${def.cost}`}>
+            Cost {displayCost}
+          </span>
+        )}
+        {isBuffed && (
+          <span className="sw-live-pill pill-buff" title={`Buffed from ${def.attack} Attack`}>
+            <Swords size={10} /> {displayAttack}
+          </span>
+        )}
+        {instance?.attacked && <span className="sw-live-pill pill-spent">ATTACKED</span>}
+        {selected && !instance?.attacked && (
+          <span className="sw-live-pill pill-selected">COMMITTED</span>
+        )}
+        {variant === 'galaxy' && canAttackRow && def.reward && (
+          <span className="sw-live-pill pill-bounty" title={`Defeat reward: ${def.reward.summary}`}>
+            <Crosshair size={10} /> {def.reward.summary}
+          </span>
+        )}
+      </div>
+
+      {/* Direct-click Enemy Capital Ship damage preview banner */}
+      {canAttackShip && damagePreview && (
+        <div className="sw-target-preview-banner">
+          <Crosshair size={11} />
+          <span>{damagePreview}</span>
+        </div>
+      )}
+
+      {/* Live Capital Ship HP bar & Shield Pips overlay */}
+      {isShip && instance && (
+        <div className="sw-ship-live-hp">
+          <div className="sw-ship-hp-row">
+            <span className="sw-ship-hp-label">
+              <Shield size={10} /> {shipRemHp}/{shipHp}
+              {instance.damage > 0 && (
+                <span className="sw-dmg-tok-chip" title={`${instance.damage} damage`}>
+                  <img src={damageTokenFor(instance.damage)} alt="" className="sw-mini-tok" />
+                  −{instance.damage}
+                </span>
+              )}
+            </span>
+            <span className="sw-shield-pips" aria-hidden="true">
+              {Array.from({ length: Math.min(shipHp, 8) }).map((_, i) => (
+                <span
+                  key={i}
+                  className={`sw-shield-pip ${i < shipRemHp ? 'intact' : 'broken'}`}
+                />
+              ))}
+            </span>
+          </div>
+          <div className="sw-hp-bar-wrap">
+            <div
+              className={`sw-hp-bar-fill ${shipRemHp <= Math.ceil(shipHp * 0.35) ? 'critical' : ''}`}
+              style={{ width: `${Math.max(0, (shipRemHp / Math.max(1, shipHp)) * 100)}%` }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  ) : (
+    /* Crisp fallback text card if image fails */
+    <div className="sw-card-fallback-body">
+      <div className="sw-card-top">
+        <div className="sw-card-title-wrap">
+          <FactionEmblem affiliation={def.affiliation} size={14} />
+          <span className="sw-card-name" title={def.name}>
+            {def.unique && <Star size={11} className="sw-unique-star" />}
+            {def.name}
+          </span>
+        </div>
+        {def.cost > 0 && (
+          <span className={`sw-cost-orb ${isDiscounted ? 'discounted' : ''}`}>
+            {displayCost}
+          </span>
+        )}
+      </div>
+
+      <div className="sw-card-subrow">
+        <span className="sw-card-type">{isShip ? 'Capital Ship' : def.traits.slice(0, 2).join(' · ')}</span>
+        {instance?.attacked && <span className="sw-card-spent-tag">ATTACKED</span>}
+        {selected && !instance?.attacked && <span className="sw-card-selected-tag">COMMITTED</span>}
+      </div>
+
+      <div className="sw-card-stats">
+        {displayAttack > 0 && (
+          <span className={`sw-stat sw-stat-atk ${isBuffed ? 'buffed' : ''}`}>
+            <Swords size={11} /> {displayAttack}
+          </span>
+        )}
+        {def.resources > 0 && (
+          <span className="sw-stat sw-stat-res">
+            <Coins size={11} /> {def.resources}
+          </span>
+        )}
+        {def.force > 0 && (
+          <span className="sw-stat sw-stat-force">
+            <Sparkles size={11} /> {def.force}
+          </span>
+        )}
+        {isShip && (
+          <span className="sw-stat sw-stat-hp">
+            <Shield size={11} /> {instance ? `${shipRemHp}/${shipHp}` : shipHp}
+          </span>
+        )}
+      </div>
+
+      {canAttackShip && damagePreview && (
+        <div className="sw-target-preview-inline">{damagePreview}</div>
+      )}
+
+      {variant !== 'compact' && <div className="sw-card-ability">{def.abilityText}</div>}
+    </div>
+  );
+
   return (
     <div
       className={classes}
-      onClick={rootClick}
-      onDoubleClick={onExpand ? () => onExpand(def, instance) : undefined}
       onMouseEnter={() => onInspect?.(def, instance)}
-      role={rootClick ? 'button' : undefined}
-      tabIndex={rootClick ? 0 : undefined}
-      onKeyDown={
-        rootClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                rootClick();
-              }
-            }
-          : undefined
-      }
     >
+      {/* Card Face Hit Target (Sibling to Inspect & Footer Actions — Zero Nested Buttons) */}
+      {rootClick ? (
+        <button
+          type="button"
+          className="sw-card-hit"
+          onClick={rootClick}
+          onDoubleClick={onExpand ? () => onExpand(def, instance) : undefined}
+          aria-label={def.name}
+        >
+          {faceContent}
+        </button>
+      ) : (
+        <div
+          className="sw-card-hit is-static"
+          onDoubleClick={onExpand ? () => onExpand(def, instance) : undefined}
+        >
+          {faceContent}
+        </div>
+      )}
+
       {/* Floating Inspect / Zoom Button */}
       {onExpand && (
         <button
@@ -433,146 +577,8 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
         </button>
       )}
 
-      {hasRealImg ? (
-        <div
-          className={`sw-card-img-wrap ${
-            isSideways ? 'is-sideways' : isShip ? 'is-landscape' : 'is-portrait'
-          }`}
-        >
-          <img
-            src={def.imageUrl}
-            alt={def.name}
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            onError={() => setImgFailed(true)}
-            className={`sw-card-face-img ${isSideways ? 'is-rotated-sideways' : ''}`}
-          />
-
-          {/* Live dynamic badges over printed card face */}
-          <div className="sw-card-live-badges">
-            {instance?.exileAtEndOfTurn && (
-              <span className="sw-live-pill pill-eot" title="Will be exiled at the end of your turn">
-                EXILE EOT
-              </span>
-            )}
-            {isDiscounted && (
-              <span className="sw-live-pill pill-discount" title={`Discounted from ${def.cost}`}>
-                Cost {displayCost}
-              </span>
-            )}
-            {isBuffed && (
-              <span className="sw-live-pill pill-buff" title={`Buffed from ${def.attack} Attack`}>
-                <Swords size={10} /> {displayAttack}
-              </span>
-            )}
-            {instance?.attacked && <span className="sw-live-pill pill-spent">ATTACKED</span>}
-            {selected && !instance?.attacked && (
-              <span className="sw-live-pill pill-selected">COMMITTED</span>
-            )}
-            {variant === 'galaxy' && canAttackRow && def.reward && (
-              <span className="sw-live-pill pill-bounty" title={`Defeat reward: ${def.reward.summary}`}>
-                <Crosshair size={10} /> {def.reward.summary}
-              </span>
-            )}
-          </div>
-
-          {/* Direct-click Enemy Capital Ship damage preview banner */}
-          {canAttackShip && damagePreview && (
-            <div className="sw-target-preview-banner">
-              <Crosshair size={11} />
-              <span>{damagePreview}</span>
-            </div>
-          )}
-
-          {/* Live Capital Ship HP bar & Shield Pips overlay */}
-          {isShip && instance && (
-            <div className="sw-ship-live-hp">
-              <div className="sw-ship-hp-row">
-                <span className="sw-ship-hp-label">
-                  <Shield size={10} /> {shipRemHp}/{shipHp}
-                  {instance.damage > 0 && (
-                    <span className="sw-dmg-tok-chip" title={`${instance.damage} damage`}>
-                      <img src={damageTokenFor(instance.damage)} alt="" className="sw-mini-tok" />
-                      −{instance.damage}
-                    </span>
-                  )}
-                </span>
-                <span className="sw-shield-pips" aria-hidden="true">
-                  {Array.from({ length: Math.min(shipHp, 8) }).map((_, i) => (
-                    <span
-                      key={i}
-                      className={`sw-shield-pip ${i < shipRemHp ? 'intact' : 'broken'}`}
-                    />
-                  ))}
-                </span>
-              </div>
-              <div className="sw-hp-bar-wrap">
-                <div
-                  className={`sw-hp-bar-fill ${shipRemHp <= Math.ceil(shipHp * 0.35) ? 'critical' : ''}`}
-                  style={{ width: `${Math.max(0, (shipRemHp / Math.max(1, shipHp)) * 100)}%` }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      ) : (
-        /* Crisp fallback text card if image fails */
-        <div className="sw-card-fallback-body">
-          <div className="sw-card-top">
-            <div className="sw-card-title-wrap">
-              <FactionEmblem affiliation={def.affiliation} size={14} />
-              <span className="sw-card-name" title={def.name}>
-                {def.unique && <Star size={11} className="sw-unique-star" />}
-                {def.name}
-              </span>
-            </div>
-            {def.cost > 0 && (
-              <span className={`sw-cost-orb ${isDiscounted ? 'discounted' : ''}`}>
-                {displayCost}
-              </span>
-            )}
-          </div>
-
-          <div className="sw-card-subrow">
-            <span className="sw-card-type">{isShip ? 'Capital Ship' : def.traits.slice(0, 2).join(' · ')}</span>
-            {instance?.attacked && <span className="sw-card-spent-tag">ATTACKED</span>}
-            {selected && !instance?.attacked && <span className="sw-card-selected-tag">COMMITTED</span>}
-          </div>
-
-          <div className="sw-card-stats">
-            {displayAttack > 0 && (
-              <span className={`sw-stat sw-stat-atk ${isBuffed ? 'buffed' : ''}`}>
-                <Swords size={11} /> {displayAttack}
-              </span>
-            )}
-            {def.resources > 0 && (
-              <span className="sw-stat sw-stat-res">
-                <Coins size={11} /> {def.resources}
-              </span>
-            )}
-            {def.force > 0 && (
-              <span className="sw-stat sw-stat-force">
-                <Sparkles size={11} /> {def.force}
-              </span>
-            )}
-            {isShip && (
-              <span className="sw-stat sw-stat-hp">
-                <Shield size={11} /> {instance ? `${shipRemHp}/${shipHp}` : shipHp}
-              </span>
-            )}
-          </div>
-
-          {canAttackShip && damagePreview && (
-            <div className="sw-target-preview-inline">{damagePreview}</div>
-          )}
-
-          {variant !== 'compact' && <div className="sw-card-ability">{def.abilityText}</div>}
-        </div>
-      )}
-
       {(onBuy || onAttackRow || (abilityLabel && onActivateAbility)) && (
-        <div className="sw-card-actions" onClick={(e) => e.stopPropagation()}>
+        <div className="sw-card-actions">
           {onBuy && (
             <button
               type="button"
@@ -659,39 +665,64 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
   const hpPct = baseDef ? (remHp / baseDef.hp) * 100 : 0;
   const isDirectAttackTarget = Boolean(isOpponent && canAttackBase && onAttackBase && baseDef);
 
+  const baseInfoContent = (
+    <>
+      <div className="sw-base-header">
+        <div className="sw-base-title-group">
+          <FactionEmblem affiliation={faction} size={15} />
+          <strong>{baseDef ? baseDef.name : 'Base Destroyed'}</strong>
+        </div>
+        {baseDef && (
+          <div className="sw-base-badges">
+            {hothShieldActive && (
+              <span className="sw-hoth-shield-badge" title="Hoth Planetary Shield: First base attack reduced by 2">
+                <Shield size={10} /> −2
+              </span>
+            )}
+            {baseState && baseState.damage > 0 && (
+              <span className="sw-dmg-tok-chip" title={`${baseState.damage} damage on base`}>
+                <img src={damageTokenFor(baseState.damage)} alt="" className="sw-mini-tok" />
+                −{baseState.damage}
+              </span>
+            )}
+            <span className={`sw-base-hp-badge ${hpPct <= 35 ? 'is-critical' : ''}`}>
+              <Heart size={12} /> {remHp}/{baseDef.hp}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="sw-base-owner-line">{playerName}</div>
+
+      {baseDef ? (
+        <>
+          <div className="sw-hp-bar-wrap sw-base-hp-bar">
+            <div
+              className={`sw-hp-bar-fill ${hpPct <= 35 ? 'critical' : ''}`}
+              style={{ width: `${hpPct}%` }}
+            />
+          </div>
+          <p className="sw-base-ability-text">{baseDef.abilityText}</p>
+        </>
+      ) : (
+        <p className="sw-base-ability-text">
+          Awaiting next Base deployment at the start of {playerName}&apos;s turn.
+        </p>
+      )}
+    </>
+  );
+
   return (
     <div
       className={`sw-base-card sw-aff-${faction} ${isOpponent ? 'is-opponent' : 'is-self'} ${
         isDirectAttackTarget ? 'can-attack is-direct-target' : ''
       } ${hitFlash ? 'sw-hit-flash' : ''}`}
       onMouseEnter={() => baseDef && onInspectBase?.(baseDef)}
-      onClick={isDirectAttackTarget ? onAttackBase : undefined}
-      role={isDirectAttackTarget ? 'button' : undefined}
-      tabIndex={isDirectAttackTarget ? 0 : undefined}
-      onKeyDown={
-        isDirectAttackTarget
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onAttackBase?.();
-              }
-            }
-          : undefined
-      }
-      title={
-        isDirectAttackTarget
-          ? `Click to attack ${baseDef?.name} (${damagePreviewLabel ?? `${attackPreview} Atk`})`
-          : undefined
-      }
     >
       <div className="sw-base-visual">
         {baseDef && baseDef.imageUrl && !imgFailed ? (
           <div
             className="sw-base-img-frame"
-            onClick={(e) => {
-              e.stopPropagation();
-              onExpandBase?.(baseDef);
-            }}
+            onClick={() => onExpandBase?.(baseDef)}
             title={`Inspect ${baseDef.name}`}
           >
             <img
@@ -745,49 +776,21 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
       </div>
 
       <div className="sw-base-body">
-        <div className="sw-base-header">
-          <div className="sw-base-title-group">
-            <FactionEmblem affiliation={faction} size={15} />
-            <strong>{baseDef ? baseDef.name : 'Base Destroyed'}</strong>
-          </div>
-          {baseDef && (
-            <div className="sw-base-badges">
-              {hothShieldActive && (
-                <span className="sw-hoth-shield-badge" title="Hoth Planetary Shield: First base attack reduced by 2">
-                  <Shield size={10} /> −2
-                </span>
-              )}
-              {baseState && baseState.damage > 0 && (
-                <span className="sw-dmg-tok-chip" title={`${baseState.damage} damage on base`}>
-                  <img src={damageTokenFor(baseState.damage)} alt="" className="sw-mini-tok" />
-                  −{baseState.damage}
-                </span>
-              )}
-              <span className={`sw-base-hp-badge ${hpPct <= 35 ? 'is-critical' : ''}`}>
-                <Heart size={12} /> {remHp}/{baseDef.hp}
-              </span>
-            </div>
-          )}
-        </div>
-        <div className="sw-base-owner-line">{playerName}</div>
-
-        {baseDef ? (
-          <>
-            <div className="sw-hp-bar-wrap sw-base-hp-bar">
-              <div
-                className={`sw-hp-bar-fill ${hpPct <= 35 ? 'critical' : ''}`}
-                style={{ width: `${hpPct}%` }}
-              />
-            </div>
-            <p className="sw-base-ability-text">{baseDef.abilityText}</p>
-          </>
+        {isDirectAttackTarget ? (
+          <button
+            type="button"
+            className="sw-base-body-hit"
+            onClick={onAttackBase}
+            title={`Click to attack ${baseDef?.name} (${damagePreviewLabel ?? `${attackPreview} Atk`})`}
+            aria-label={`Attack ${baseDef?.name} (${damagePreviewLabel ?? `${attackPreview} Atk`})`}
+          >
+            {baseInfoContent}
+          </button>
         ) : (
-          <p className="sw-base-ability-text">
-            Awaiting next Base deployment at the start of {playerName}&apos;s turn.
-          </p>
+          baseInfoContent
         )}
 
-        <div className="sw-base-actions" onClick={(e) => e.stopPropagation()}>
+        <div className="sw-base-actions">
           {isOpponent && onAttackBase && baseDef && (
             <button
               type="button"

@@ -102,6 +102,7 @@ const HOTKEYS: [string[], string][] = [
   [['P'], 'Peek Board during Land Clash cutscene'],
   [['V'], 'Toggle Land Damage Cutscenes ON / OFF'],
   [['K'], 'Map key'],
+  [['G'], 'Rules & victory guide'],
   [['M'], 'Game menu'],
   [['S'], 'Save game (local games)'],
   [['?'], 'This list'],
@@ -663,6 +664,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         case 'c':
           setOpenPopover((cur) => (cur === 'chronicle' ? null : 'chronicle'));
           return true;
+        case 'g':
+          setShowHelp((v) => !v);
+          return true;
         case 'v':
           toggleCutscenes();
           return true;
@@ -730,8 +734,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => hotkeyRef.current(e);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
   // Auto-close Hand Drawer when leaving Spirit Phase or entering a map-targeting prompt

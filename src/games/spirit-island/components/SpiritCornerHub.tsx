@@ -291,29 +291,47 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
             return (
               <div
                 key={cardId}
-                role="button"
-                tabIndex={0}
                 className={`si-table-power speed-${speed} ${ready ? 'ready' : ''} ${
                   resolved ? 'used' : ''
                 } ${powersPhase && !ready && !resolved ? 'off-speed' : ''}`}
-                onClick={() => {
-                  if (ready) onBeginUsePower(player.id, 'card', cardId);
-                  else if (canUnplay) onTogglePlayCard(player.id, cardId);
-                  else onZoomPower(player.id, cardId);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
+              >
+                <button
+                  type="button"
+                  className="si-table-power-hit"
+                  onClick={() => {
                     if (ready) onBeginUsePower(player.id, 'card', cardId);
                     else if (canUnplay) onTogglePlayCard(player.id, cardId);
                     else onZoomPower(player.id, cardId);
-                  }
-                }}
-                title={`${card.name} (${card.cost} Energy, ${speed}) — ${card.description}${
-                  ready ? ' — Click to use!' : canUnplay ? ' — Click to return to hand' : ''
-                }`}
-              >
-                <span className={`si-tp-cost ${speed}`}>{card.cost}</span>
+                  }}
+                  title={`${card.name} (${card.cost} Energy, ${speed}) — ${card.description}${
+                    ready ? ' — Click to use!' : canUnplay ? ' — Click to return to hand' : ''
+                  }`}
+                  aria-label={`${card.name} (${card.cost} Energy, ${speed})${
+                    ready ? ' — Use power' : canUnplay ? ' — Return to hand' : ' — Inspect'
+                  }`}
+                >
+                  <span className={`si-tp-cost ${speed}`}>{card.cost}</span>
+                  <div className="si-tp-head">{card.name}</div>
+                  <div className="si-tp-art">
+                    {artUrl && (
+                      <svg viewBox="161 148 496 302" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                        <image href={artUrl} width="700" height="980" preserveAspectRatio="none" />
+                      </svg>
+                    )}
+                    <div className="si-tp-elems">
+                      {card.elements.map((el, ei) => (
+                        <ElementIcon key={`${el}-${ei}`} element={el} size={10} />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="si-tp-foot">
+                    <span>
+                      <MoveHorizontal size={10} style={{ verticalAlign: '-1px' }} />{' '}
+                      {powerRangeLabel(card.target)}
+                    </span>
+                    <span>{resolved ? <Check size={11} color="#2c7a20" /> : powerTargetLabel(card.target)}</span>
+                  </div>
+                </button>
                 <button
                   type="button"
                   className="si-tp-zoom"
@@ -326,26 +344,6 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                 >
                   <ZoomIn size={11} />
                 </button>
-                <div className="si-tp-head">{card.name}</div>
-                <div className="si-tp-art">
-                  {artUrl && (
-                    <svg viewBox="161 148 496 302" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-                      <image href={artUrl} width="700" height="980" preserveAspectRatio="none" />
-                    </svg>
-                  )}
-                  <div className="si-tp-elems">
-                    {card.elements.map((el, ei) => (
-                      <ElementIcon key={`${el}-${ei}`} element={el} size={10} />
-                    ))}
-                  </div>
-                </div>
-                <div className="si-tp-foot">
-                  <span>
-                    <MoveHorizontal size={10} style={{ verticalAlign: '-1px' }} />{' '}
-                    {powerRangeLabel(card.target)}
-                  </span>
-                  <span>{resolved ? <Check size={11} color="#2c7a20" /> : powerTargetLabel(card.target)}</span>
-                </div>
               </div>
             );
           })}

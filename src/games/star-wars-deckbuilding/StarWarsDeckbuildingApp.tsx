@@ -555,6 +555,17 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         return;
       }
 
+      if (e.key === 'g' || e.key === 'G') {
+        if (!gameState || gameState.winner || showHotkeysModal || pileView || privacyHandoffFor !== null || activeClash) {
+          return;
+        }
+        e.preventDefault();
+        setHelpTarget(null);
+        setHelpInitialTab('rules');
+        setHelpOpen((v) => !v);
+        return;
+      }
+
       if (!gameState || gameState.winner || showHotkeysModal || helpOpen || pileView || privacyHandoffFor !== null) {
         return;
       }
@@ -589,8 +600,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         return;
       }
 
-      // A (or legacy P when no clash is open) triggers Play All simple cards
-      if (e.key === 'a' || e.key === 'A' || e.key === 'p' || e.key === 'P') {
+      // A triggers Play All simple cards
+      if (e.key === 'a' || e.key === 'A') {
         if (canPlayAnySimple) {
           e.preventDefault();
           commitMove((s) => playAllSimpleCards(s));
@@ -605,8 +616,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         commitMove((s) => endTurn(s), false);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
     showHotkeysModal,
     activeClash,
@@ -1294,6 +1305,16 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       };
     }
     if (gameState.prompt) {
+      const promptOwner = getPlayer(gameState, gameState.prompt.faction);
+      if (promptOwner.isAI || !canActNow) {
+        return {
+          badge: promptOwner.isAI ? 'AI TURN' : 'WAITING',
+          tone: 'wait',
+          text: promptOwner.isAI
+            ? `${promptOwner.name} is resolving tactical orders…`
+            : `Waiting for ${promptOwner.name} to resolve a card effect…`,
+        };
+      }
       return {
         badge: 'RESOLVE',
         tone: 'gold',
@@ -1313,7 +1334,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       return {
         badge: 'PLAY CARDS',
         tone: 'action',
-        text: `Click cards in your hand to deploy them (${handCount} in hand), or press A to Play All.`,
+        text: canPlayAnySimple
+          ? `Click cards in your hand to deploy them (${handCount} in hand), or press A to Play All.`
+          : `Click cards in your hand to deploy them (${handCount} in hand).`,
       };
     }
     const hints: string[] = [];
@@ -1607,7 +1630,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               <div className="sw-ships-strip">
                 <div className="sw-strip-header">
                   <span>
-                    <Shield size={12} /> Enemy Fleet &amp; Played ({oppPlayer.capitalShips.length} Ships
+                    <Shield size={12} /> Enemy Fleet &amp; Played ({oppPlayer.capitalShips.length}{' '}
+                    {oppPlayer.capitalShips.length === 1 ? 'Ship' : 'Ships'}
                     {oppPlayer.inPlay.length > 0 ? ` · ${oppPlayer.inPlay.length} Played` : ''})
                     {oppPlayer.capitalShips.length > 0 && canAttackAnyShip && (
                       <em className="sw-strip-target-hint"> · Click a ship to attack (no spillover)</em>
@@ -1838,13 +1862,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 return (
                   <div
                     key={card.uid}
-                    className={`sw-galaxy-slot ${def.affiliation === 'neutral' ? 'is-neutral-slot' : ''} ${setupAnim.waveClass('galaxy', 'deal')}`}
+                    className={`sw-galaxy-slot ${setupAnim.waveClass('galaxy', 'deal')}`}
                     style={setupAnim.itemStyle('galaxy', rowIdx, 75)}
                   >
                     <DeckCardView
                       instance={card}
                       variant="galaxy"
-                      sidewaysNeutral
                       effectiveCost={effCost}
                       canBuy={canBuy}
                       canAttackRow={canAtk}
@@ -1883,15 +1906,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 );
               })}
 
-              {/* Outer Rim Pilot Reserve Stack (Sideways Neutral Grey Card on the side of Galaxy Row) */}
+              {/* Outer Rim Pilot Reserve Stack */}
               <div
-                className={`sw-pilot-stack-wrap sw-galaxy-slot is-neutral-slot ${setupAnim.waveClass('tracks', 'slide')}`}
+                className={`sw-pilot-stack-wrap sw-galaxy-slot ${setupAnim.waveClass('tracks', 'slide')}`}
                 style={setupAnim.itemStyle('tracks', 1, 90)}
               >
                 <DeckCardView
                   def={getCardDef('neu-outer-rim-pilot')}
                   variant="galaxy"
-                  sidewaysNeutral
                   canBuy={isMyTurn && canPurchaseOuterRimPilot(gameState)}
                   onBuy={() => {
                     commitMove((s) => purchaseOuterRimPilot(s));
@@ -1957,7 +1979,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   className="btn btn-accent btn-sm"
                   disabled={!canPlayAnySimple}
                   onClick={() => commitMove((s) => playAllSimpleCards(s))}
-                  title="Play all simple cards (Hotkey: P)"
+                  title="Play all simple cards (Hotkey: A)"
                 >
                   <Flame size={13} /> Play All
                 </button>
@@ -2003,7 +2025,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 <div className="sw-strip-header">
                   <span>
                     <Swords size={12} /> Deployed Fleet &amp; Units (
-                    {myPlayer.capitalShips.length} Ships · {myPlayer.inPlay.length} Units)
+                    {myPlayer.capitalShips.length}{' '}
+                    {myPlayer.capitalShips.length === 1 ? 'Ship' : 'Ships'} · {myPlayer.inPlay.length}{' '}
+                    {myPlayer.inPlay.length === 1 ? 'Unit' : 'Units'})
                   </span>
                   {isMyTurn && (myPlayer.inPlay.length > 0 || myPlayer.capitalShips.length > 0) && (
                     <div className="sw-attacker-helpers">
@@ -2136,13 +2160,17 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 </span>
               </button>
 
-              {/* Center: Tactile Fanned Hand (shared hub CardHandFan) */}
+              {/* Center: Rock-Steady Hand Row (shared hub CardHandFan) */}
               <CardHandFan
                 className={`sw-hand-fan ${handCount === 0 ? 'is-empty' : ''}`}
                 items={myPlayer.hand}
                 getKey={(card) => card.uid}
                 mobileLayout="scroll"
                 ariaLabel="Your hand"
+                maxStepDeg={0}
+                maxHalfSpreadDeg={0}
+                arcDepth={0}
+                maxDropPx={0}
                 isSelected={(card) =>
                   helpOpen && helpTarget?.kind === 'card' && helpTarget.instance?.uid === card.uid
                 }
@@ -2241,7 +2269,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       </div>
 
       {/* === CARD ACTION SPOTLIGHT ANIMATION (Play / Attack / Discard / Base Trigger) === */}
-      {activeSpotlight && (
+      {activeSpotlight && !showChronicleDrawer && (
         <div
           key={activeSpotlight.id}
           className={`sw-action-spotlight is-${activeSpotlight.kind} sw-aff-${activeSpotlight.faction}`}
@@ -2341,7 +2369,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
       {/* === PASS-AND-PLAY PRIVACY HANDOFF CURTAIN === */}
       {privacyHandoffFor && !gameState.winner && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Pass device to ${getPlayer(gameState, privacyHandoffFor).name}`}
+        >
           <div className="modal-card sw-handoff-modal">
             <FactionEmblem affiliation={privacyHandoffFor} size={42} />
             <h2 className="modal-title">
@@ -2422,7 +2455,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
       {/* === VICTORY OVERLAY === */}
       {gameState.winner && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Match Victory"
+        >
           <div className={`modal-card sw-victory-modal is-${gameState.winner}`}>
             <div className="sw-victory-icon">
               <Trophy size={44} />
@@ -2487,6 +2525,24 @@ const PromptModal: React.FC<PromptModalProps> = ({
     setPeekBoard(false);
   }, [prompt?.type, state.version]);
 
+  // Allow P hotkey to toggle Peek Board during any choice modal (e.g. Choose Your Next Base),
+  // and Esc to return from Peek Board back to the choice modal.
+  useEffect(() => {
+    if (!prompt) return;
+    const onPromptKey = (e: KeyboardEvent) => {
+      if (isTypingInInput(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        setPeekBoard((v) => !v);
+      } else if (e.key === 'Escape' && peekBoard) {
+        e.preventDefault();
+        setPeekBoard(false);
+      }
+    };
+    window.addEventListener('keydown', onPromptKey, true);
+    return () => window.removeEventListener('keydown', onPromptKey, true);
+  }, [prompt, peekBoard]);
+
   if (!prompt) return null;
   const player = getPlayer(state, prompt.faction);
   const opp = getOpponent(state, prompt.faction);
@@ -2520,7 +2576,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
           className="btn btn-primary btn-sm"
           onClick={() => setPeekBoard(false)}
         >
-          Return to Choice
+          Return to Choice <kbd className="sw-kbd">P</kbd>
         </button>
       </div>
     );
@@ -2531,9 +2587,9 @@ const PromptModal: React.FC<PromptModalProps> = ({
       type="button"
       className="btn btn-ghost btn-sm sw-peek-board-btn"
       onClick={() => setPeekBoard(true)}
-      title="Temporarily hide this dialog to inspect the Galaxy Row, Fleet, and Discard piles"
+      title="Temporarily hide this dialog to inspect the Galaxy Row, Fleet, and Discard piles (P)"
     >
-      <Eye size={13} /> Peek Board
+      <Eye size={13} /> Peek Board <kbd className="sw-kbd">P</kbd>
     </button>
   );
 
@@ -2547,7 +2603,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'choose-base') {
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 920 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Choose Your Next Base</h2>
@@ -2609,7 +2665,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
   if (prompt.type === 'choice-inquisitor') {
     const amt = prompt.amount;
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 540 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.cardName}</h2>
@@ -2648,7 +2704,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
     const baseDamage = player.activeBase?.damage ?? 0;
     const canRepair = Boolean(player.activeBase && baseDamage > 0);
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 540 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.cardName}</h2>
@@ -2692,7 +2748,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
         ? `${prompt.cardName} gains +2 Attack`
         : `${getPlayer(state, prompt.sourceFaction).name} gains +1 Force`;
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 560 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">
@@ -2728,7 +2784,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'discard-from-hand') {
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Discard {prompt.count} Card{prompt.count > 1 ? 's' : ''}</h2>
@@ -2777,7 +2833,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
       ? multiSelectUids.length === prompt.exactCount
       : multiSelectUids.length > 0;
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">
@@ -2862,7 +2918,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
           : 'FREE → Hand'
         : 'FREE → Discard';
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Free Acquisition</h2>
@@ -2917,7 +2973,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'coruscant-scry') {
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 580 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Coruscant Imperial Intelligence</h2>
@@ -2955,7 +3011,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
         ? 'Enemy card revealed → Discard it to the Galaxy Discard pile!'
         : 'Neutral card revealed → Returned to top of Galaxy Deck (no bonus).';
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 460 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Galaxy Deck Intel</h2>
@@ -2985,7 +3041,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'jerjerrod-scry') {
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 820 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Moff Jerjerrod: Top of Galaxy Deck</h2>
@@ -3036,7 +3092,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'peek-opponent-hand') {
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 780 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Opponent&apos;s Hand</h2>
@@ -3084,7 +3140,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
   if (prompt.type === 'recover-discard') {
     const candidates = getRecoverCandidates(player, prompt.filter);
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}</h2>
@@ -3142,7 +3198,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
       );
     });
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}</h2>
@@ -3215,7 +3271,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
   if (prompt.type === 'choose-damage-target') {
     const oppBaseDefModal = opp.activeBase ? getBaseDef(opp.activeBase.defId) : null;
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 680 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">
@@ -3286,7 +3342,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
       return d.affiliation === prompt.faction || d.affiliation === 'neutral';
     });
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Jawa Scavenger: Buy from Galaxy Discard</h2>
@@ -3338,7 +3394,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'exile-galaxy-row') {
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Discard Galaxy Row Card</h2>
@@ -3382,7 +3438,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
   if (prompt.type === 'tatooine-swap') {
     const rebelDiscards = state.galaxyDiscard.filter((c) => getCardDef(c.defId).affiliation === 'rebel');
     return (
-      <div className="modal-backdrop">
+      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 860 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Tatooine Revealed (+1 Resource)</h2>
@@ -3490,7 +3546,13 @@ const PileInspectorModal: React.FC<{
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+    >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="sw-modal-header-row">
           <div>

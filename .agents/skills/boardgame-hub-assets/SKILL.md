@@ -72,6 +72,9 @@ When replacing dark CSS boxes or schematic layouts with an authentic physical ta
    ```
    - Renders all `128×128` cutouts on a **bright teal checkerboard** (so both black cast-shadow remnants AND white fringes jump out immediately!), plus grids for Hub covers, playmats, and card backs.
    - Inspect every generated contact sheet image directly with `read_file`.
+   - **Blank / Solid-Black Card Detection**: Always check sliced card sheets for near-black or zero-variance frames (`mean_luma < 8` or `std_luma < 5`) so failed/dark slices (e.g. Hegemony company cards) are regenerated before shipping.
+   - **Color-to-Filename Semantic Verification**: When slicing multi-color token sheets (e.g. `disc-blue/green/yellow.webp`), verify each exported file's dominant non-transparent RGB hue matches its filename so sheet column swaps never silently permute player colors.
+   - **Direct-Child `> img` CSS Scoping**: Whenever styling full-bleed card art containers (e.g. `.market-art > img`), always use a direct child combinator (`> img`) rather than a descendant selector (`img`) so overlay currency/resource sprites inside the card frame never get stretched to full card dimensions.
 
 3. **Surgical Cutout Cleanup (When Black Shadow Blobs Appear)**:
    - Exterior BFS flood-fill from transparent pixels using per-sprite luminance (`max(r,g,b)`) and low-chroma (`max-min`) thresholds—**never** run a blind global threshold on dark-colored subjects (e.g. espresso coffee barrels or dark bronze cups) without a silhouette mask or tight `max_val <= 18` guard.

@@ -29,7 +29,7 @@ export const SwdbCombatCutsceneModal: React.FC<{
           <strong>{event.title}</strong>
         </span>
         <button type="button" className="btn btn-primary btn-sm" onClick={onTogglePeek}>
-          <Eye size={13} /> Return to Clash <kbd className="sw-kbd">P</kbd>
+          <Eye size={13} /> Return to Cutscene <kbd className="sw-kbd">P</kbd>
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
           Continue <kbd className="sw-kbd">Enter</kbd>
@@ -69,7 +69,7 @@ export const SwdbCombatCutsceneModal: React.FC<{
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={onClose}
-              aria-label="Continue"
+              aria-label="Close cutscene"
             >
               <X size={15} />
             </button>
@@ -184,6 +184,7 @@ export const SwdbHotkeysModal: React.FC<{ onClose: () => void }> = ({ onClose })
     ['P', 'Toggle Peek Board during Combat Cutscene or choice modal'],
     ['H', 'Tuck / expand your floating Hand fan'],
     ['L', 'Toggle Galactic Chronicle battle log drawer'],
+    ['G', 'Toggle Rules & Card Reference guide'],
     ['C', 'Toggle 2-Card Combat Cutscenes ON / OFF'],
     ['Esc', 'Close modal / drawer, return from Peek Board, or clear attackers'],
     ['?', 'Toggle this Keyboard Hotkeys guide'],

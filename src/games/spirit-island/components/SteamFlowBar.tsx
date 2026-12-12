@@ -658,10 +658,16 @@ export const FloatingLandDrawer: React.FC<{
   const land: LandState | null = state.selectedLandId ? state.lands[state.selectedLandId] : null;
   if (!land) {
     return (
-      <div className="si-floating-drawer">
+      <div className="si-floating-drawer" role="dialog" aria-modal="false" aria-label="Land Inspector">
         <div className="si-floating-drawer-head">
           <h3>Land Inspector</h3>
-          <button type="button" className="si-medallion-expand" style={{ position: 'static' }} onClick={onClose}>
+          <button
+            type="button"
+            className="si-medallion-expand"
+            style={{ position: 'static' }}
+            aria-label="Close land inspector"
+            onClick={onClose}
+          >
             <X size={14} />
           </button>
         </div>
@@ -688,12 +694,23 @@ export const FloatingLandDrawer: React.FC<{
   const presences = state.players.filter((p) => (land.presence[p.id] ?? 0) > 0);
 
   return (
-    <div className="si-floating-drawer">
+    <div
+      className="si-floating-drawer"
+      role="dialog"
+      aria-modal="false"
+      aria-label={`Land ${land.id} Inspector`}
+    >
       <div className="si-floating-drawer-head">
         <h3>
           Land {land.id} · {TERRAIN_META[land.terrain].label}
         </h3>
-        <button type="button" className="si-medallion-expand" style={{ position: 'static' }} onClick={onClose}>
+        <button
+          type="button"
+          className="si-medallion-expand"
+          style={{ position: 'static' }}
+          aria-label="Close land inspector"
+          onClick={onClose}
+        >
           <X size={14} />
         </button>
       </div>
@@ -775,10 +792,16 @@ export const FloatingChronicleDrawer: React.FC<{
   state: GameState;
   onClose: () => void;
 }> = ({ state, onClose }) => (
-  <div className="si-floating-drawer">
+  <div className="si-floating-drawer" role="dialog" aria-modal="false" aria-label="Chronicle">
     <div className="si-floating-drawer-head">
       <h3>Chronicle ({state.log.length})</h3>
-      <button type="button" className="si-medallion-expand" style={{ position: 'static' }} onClick={onClose}>
+      <button
+        type="button"
+        className="si-medallion-expand"
+        style={{ position: 'static' }}
+        aria-label="Close chronicle"
+        onClick={onClose}
+      >
         <X size={14} />
       </button>
     </div>

@@ -259,14 +259,14 @@ export function createGame(
     addLog(
       state,
       'invader',
-      `Initial Setup Explore: ${firstCard.label} — ${exploredCount} Explorer(s) arrived. (${firstCard.label} now in Build slot for Turn 1.)`
+      `Initial Setup Explore: ${firstCard.label} — ${exploredCount} ${exploredCount === 1 ? 'Explorer' : 'Explorers'} arrived. (${firstCard.label} now in Build slot for Turn 1.)`
     );
   }
 
   addLog(
     state,
     'system',
-    `Game started with ${numPlayers} Spirit(s): ${players
+    `Game started with ${numPlayers} ${numPlayers === 1 ? 'Spirit' : 'Spirits'}: ${players
       .map((p) => `${p.name} (${SPIRITS[p.spiritId].name})`)
       .join(', ')}.`
   );
@@ -977,7 +977,8 @@ export function pushOneToken(
   }
 
   p.movedCount += 1;
-  addLog(next, 'power', `Pushed 1 ${tokenType} from ${p.sourceLandId} -> ${destLandId}.`);
+  const tokenLabel = tokenType === 'dahan' ? 'Dahan' : tokenType[0].toUpperCase() + tokenType.slice(1);
+  addLog(next, 'power', `Pushed 1 ${tokenLabel} from ${p.sourceLandId} -> ${destLandId}.`);
 
   const hasMoreInSrc =
     (p.allowedTypes.includes('dahan') && src.dahan > 0) ||
@@ -1266,7 +1267,7 @@ function exploreMatchingLands(state: GameState, card: InvaderCard): number {
 function finishExplore(state: GameState): void {
   const card = state.exploreCard!;
   const count = exploreMatchingLands(state, card);
-  addLog(state, 'invader', `Explore (${card.label}, Stage ${card.stage}): ${count} Explorer(s) arrived.`);
+  addLog(state, 'invader', `Explore (${card.label}, Stage ${card.stage}): ${count} ${count === 1 ? 'Explorer' : 'Explorers'} arrived.`);
   state.invaderSubPhase = 'advance';
 }
 
@@ -1474,7 +1475,12 @@ export function stepInvaderPhase(state: GameState): GameState {
         addLog(
           next,
           'invader',
-          `Build (${card.label}): Built ${townsBuilt} Town(s) and ${citiesBuilt} City/Cities.`
+          (() => {
+            const parts: string[] = [];
+            if (townsBuilt > 0) parts.push(`${townsBuilt} ${townsBuilt === 1 ? 'Town' : 'Towns'}`);
+            if (citiesBuilt > 0) parts.push(`${citiesBuilt} ${citiesBuilt === 1 ? 'City' : 'Cities'}`);
+            return `Build (${card.label}): Built ${parts.length ? parts.join(' and ') : 'nothing'}.`;
+          })()
         );
       }
       next.invaderSubPhase = 'explore';

@@ -26,8 +26,10 @@ Use this workflow to build fast, legal, competitive, and readable AI opponents a
 
 ## 2. Tactical Scoring Heuristics (Avoiding Dumb Moves)
 
-1. **Avoid Pointless Movement / Bounce Loops**:
-   - Weight `Travel` / movement lower than immediate scoring or board-claiming actions (`Conserve`, `Journal`, `Sonar`, `Dive`, `Attack`, `Claim`) unless moving unlocks deeper/higher-value sites AND the AI still has follow-up actions left this round (or gains a high-value arrival bonus like Impact/Promote).
+1. **Avoid Pointless Movement / Bounce Loops & Suicide Plays**:
+   - **Anti-Oscillation Guard**: Weight `Travel` / movement lower than immediate scoring or board-claiming actions (`Conserve`, `Journal`, `Sonar`, `Dive`, `Attack`, `Claim`) unless moving unlocks deeper/higher-value sites AND the AI still has productive work/follow-up actions there (e.g. Drillers `hasWorkBelow` guard preventing `Surface ↔ Floor 1` ping-pong).
+   - **Lookahead Anti-Suicide Guard**: In hand-exhaustion or co-op defeat games (e.g. Eternal Decks), simulate `applyAction` before committing multi-card crafts/burns and reject non-winning actions that leave `hand.length + deck.length === 0`.
+   - **Anti-Tunnel-Vision Concentration Cap**: In area-majority / battle games (e.g. Wonderland's War), cap same-region concentration bonuses and reward claiming open contested regions so AI spreads forces intelligently instead of piling 100% into a single zone.
    - Penalize moving a second piece to a zone already occupied by a friendly piece when no extra benefit exists.
 2. **Round-Phase Awareness**:
    - Early rounds (`round <= 2`): prioritize engine growth (unlocking extra vessels/workers, higher tiers, attribute tracks, deck thinning).
@@ -39,8 +41,9 @@ Use this workflow to build fast, legal, competitive, and readable AI opponents a
 
 Players should always know **what each AI just did** without losing control of their own view:
 
-1. **Never Hijack Human UI State**:
+1. **Never Hijack Human UI State or Leak AI Prompts**:
    - Gate auto-tab switching, modal focus, and viewport scrolling strictly on `canActLocally && !actorPlayer?.ai`.
+   - When an AI seat owns an intermediate `PendingPrompt`, keep the top action ribbon displaying a calm `AI TURN` status rather than player-style `RESOLVE: choose...` directives, and suppress floating toasts while the Chronicle drawer is open.
 2. **Detailed Chronicle Entries in `engine.ts`**:
    - Log exact targets, rewards, and card/piece names (e.g. `"Expedition AI 2 placed an Impact marker (1 VP, +1 Res) on the Impact Board."` and `"Expedition AI 1 reassigned Team Leader (+1 Staging disc)."`—never vague `"placed a marker"` or `"finished reassigning"`).
 3. **Non-Blocking AI Action Spotlight Toast**:

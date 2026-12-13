@@ -238,4 +238,55 @@ describe('saved LAN rooms', () => {
     ]);
     expect(fs.statSync(saveFile).mode & 0o777).toBe(previousMode);
   });
+
+  it('supports Jackbox TV hostAsDisplay rooms where phones claim seats and TV host can drive AI moves', async () => {
+    const tvHost = 'tv-screen-browser';
+    const phone1 = 'phone-alice';
+    const phone2 = 'phone-bob';
+    const created = (await request('POST', '/KRAK/lobby', {
+      action: 'create',
+      gameType: 'feed-the-kraken',
+      name: 'Main TV',
+      clientId: tvHost,
+      hostAsDisplay: true,
+    })).json();
+    expect(created.lobby.hostAsDisplay).toBe(true);
+    expect(created.lobby.maxPlayers).toBe(11);
+    expect(created.lobby.members).toEqual([]);
+
+    await request('POST', '/KRAK/lobby', { action: 'join', clientId: phone1, name: 'Alice' });
+    const withTwo = (await request('POST', '/KRAK/lobby', { action: 'join', clientId: phone2, name: 'Bob' })).json();
+    expect(withTwo.lobby.members.map((m: { name: string }) => m.name)).toEqual(['Alice', 'Bob']);
+
+    // Host can kick an AFK member before starting
+    const afterKick = (await request('POST', '/KRAK/lobby', {
+      action: 'kick_member',
+      clientId: tvHost,
+      targetClientId: phone2,
+    })).json();
+    expect(afterKick.lobby.members.map((m: { name: string }) => m.name)).toEqual(['Alice']);
+
+    // Start game where phone1 owns seat p_1, and TV screen owns no player seat
+    const started = (await request('POST', '/KRAK/lobby', {
+      action: 'start',
+      clientId: tvHost,
+      state: { round: 1, players: [{ name: 'Alice' }, { name: 'Bot' }] },
+      seatOwners: { p_1: phone1 },
+    })).json();
+    expect(started.phase).toBe('playing');
+
+    // TV display host can save state (e.g. advancing AI bot turns), while random outsider cannot
+    const hostMove = await request('POST', '/KRAK/state', {
+      ...revision(started),
+      clientId: tvHost,
+      state: { round: 2, players: [{ name: 'Alice' }, { name: 'Bot' }] },
+    });
+    expect(hostMove.status).toBe(200);
+    const outsider = await request('POST', '/KRAK/state', {
+      ...revision(hostMove.json()),
+      clientId: 'random-stranger',
+      state: { round: 3, players: [{ name: 'Alice' }, { name: 'Bot' }] },
+    });
+    expect(outsider.status).toBe(403);
+  });
 });

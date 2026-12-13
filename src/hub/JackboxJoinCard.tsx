@@ -1,0 +1,152 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Smartphone, Tv, Wifi } from 'lucide-react';
+import {
+  buildJackboxJoinUrl,
+  fetchLanAddresses,
+  isLoopbackHostname,
+  type JackboxViewMode,
+} from './lanNetwork';
+import { QrCode } from './QrCode';
+import './jackbox.css';
+
+export interface JackboxJoinCardProps {
+  gameType: string;
+  roomId: string;
+  view?: JackboxViewMode;
+  qrSize?: number;
+  compact?: boolean;
+  title?: string;
+  subtitle?: string;
+}
+
+/**
+ * Reusable Jackbox-style TV join card showing the Room Code, scannable LAN QR code,
+ * automatic Wi-Fi IP detection (when hosted on localhost), and a copyable Phone URL.
+ */
+export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
+  gameType,
+  roomId,
+  view = 'phone',
+  qrSize = 192,
+  compact = false,
+  title = 'Join on Your Phone',
+  subtitle = 'Scan the QR code or open the link below on any phone connected to the same Wi-Fi.',
+}) => {
+  const [lanAddresses, setLanAddresses] = useState<string[]>([]);
+  const [selectedHost, setSelectedHost] = useState<string>('');
+  const [copied, setCopied] = useState(false);
+
+  const onLoopback = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return isLoopbackHostname(window.location.hostname);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetchLanAddresses().then((addrs) => {
+      if (!alive) return;
+      setLanAddresses(addrs);
+      if (onLoopback && addrs.length > 0) {
+        setSelectedHost((prev) => prev || addrs[0]);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [onLoopback]);
+
+  const joinUrl = useMemo(
+    () =>
+      buildJackboxJoinUrl({
+        gameType,
+        roomId,
+        view,
+        lanHostOverride: selectedHost || null,
+      }),
+    [gameType, roomId, view, selectedHost]
+  );
+
+  const displayOrigin = useMemo(() => {
+    try {
+      const u = new URL(joinUrl);
+      return `${u.host}`;
+    } catch {
+      return joinUrl;
+    }
+  }, [joinUrl]);
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignored if clipboard unavailable over plain HTTP
+    }
+  };
+
+  return (
+    <div className={`bgh-jb-card${compact ? ' is-compact' : ''}`}>
+      <div className="bgh-jb-qr-wrap">
+        <QrCode value={joinUrl} size={qrSize} label={`Scan to join room ${roomId} on phone`} />
+        <div className="bgh-jb-qr-caption">
+          <Smartphone size={13} /> Camera Scan
+        </div>
+      </div>
+
+      <div className="bgh-jb-details">
+        <div className="bgh-jb-kicker">
+          <Tv size={13} /> JACKBOX TV ROOM
+        </div>
+        <h3 className="bgh-jb-title">{title}</h3>
+        {!compact && <p className="bgh-jb-sub">{subtitle}</p>}
+
+        <div className="bgh-jb-code-row">
+          <span className="bgh-jb-code-label">ROOM CODE</span>
+          <strong className="bgh-jb-code" aria-label={`Room code ${roomId}`}>
+            {roomId}
+          </strong>
+        </div>
+
+        <div className="bgh-jb-url-row">
+          <span className="bgh-jb-url-host" title={joinUrl}>
+            <Wifi size={13} /> {displayOrigin}
+          </span>
+          <button
+            type="button"
+            className="bgh-jb-copy-btn"
+            onClick={copyLink}
+            title="Copy phone join link"
+          >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            <span>{copied ? 'Copied!' : 'Copy Phone Link'}</span>
+          </button>
+        </div>
+
+        {onLoopback && lanAddresses.length > 1 && (
+          <label className="bgh-jb-iface-row">
+            <span>Wi-Fi IP:</span>
+            <select
+              value={selectedHost}
+              onChange={(e) => setSelectedHost(e.target.value)}
+              aria-label="Choose LAN IP address for phones"
+            >
+              {lanAddresses.map((addr) => (
+                <option key={addr} value={addr}>
+                  {addr}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {onLoopback && lanAddresses.length === 0 && (
+          <div className="bgh-jb-warn">
+            Opened via <code>localhost</code> — replace <code>localhost</code> with this computer’s
+            Wi-Fi IP if scanning from another device.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

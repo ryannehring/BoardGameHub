@@ -157,6 +157,13 @@ const BOARD_PROFILES = {
     piecePattern: /FOTF_ASSETS|feDropShadow|troop-gondor|shadow-troop/,
     upgradeNote: 'Benchmark — painted Middle-earth relief map, 3D sculpted troop/Nazgûl/Eye/token cutouts, 13 oil-painted hero medallions & Barad-dûr dice cutscenes.',
   },
+  patchwork: {
+    tier: 1,
+    material: 'Woven linen & carved walnut 9×9 quilt boards (`quilt-board-linen.webp`) + embroidered sage-felt 54-space spiral Time Board (`time-board-felt.webp`)',
+    liveBoardPattern: /quilt-board-linen\.webp|time-board-felt\.webp|quiltBoardLinen|timeBoardFelt/i,
+    piecePattern: /PATCHWORK_ASSETS|leather-patch|token-p1|feDropShadow|drop-shadow/,
+    upgradeNote: 'Benchmark — woven linen 9×9 quilt boards, embroidered felt 54-space spiral track, 33 stitched fabric polyominoes & 3D wooden button/spool/leather cutouts.',
+  },
 };
 
 function walk(dir, acc = []) {

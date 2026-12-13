@@ -15,6 +15,8 @@ export interface LobbyMember {
 
 export interface LobbyState {
   hostClientId: string;
+  /** When true, the host browser acts as a Jackbox TV board display without occupying a player seat. */
+  hostAsDisplay?: boolean;
   maxPlayers?: number;
   useBlightedIslandCard: boolean;
   terrainId?: string;
@@ -179,6 +181,7 @@ export interface CreateLobbyOptions {
   name: string;
   gameType: GameType;
   maxPlayers?: number;
+  hostAsDisplay?: boolean;
   useBlightedIslandCard?: boolean;
   terrainId?: string;
   settings?: Record<string, unknown>;
@@ -192,6 +195,7 @@ export function createGameLobby<TState = unknown>(opts: CreateLobbyOptions) {
     name: opts.name,
     gameType: opts.gameType,
     maxPlayers: opts.maxPlayers,
+    hostAsDisplay: opts.hostAsDisplay,
     useBlightedIslandCard: opts.useBlightedIslandCard ?? true,
     terrainId: opts.terrainId,
     settings: opts.settings ?? {},
@@ -277,6 +281,18 @@ export function leaveLanLobby(roomId: string, clientId: string) {
   });
 }
 
+export function kickLanLobbyMember<TState = unknown>(
+  roomId: string,
+  clientId: string,
+  targetClientId: string
+) {
+  return postLobbyAction<TState>(roomId, {
+    action: 'kick_member',
+    clientId,
+    targetClientId,
+  });
+}
+
 export function startLanLobbyGame<TState = unknown>(
   roomId: string,
   clientId: string,
@@ -349,13 +365,14 @@ export async function commitRoomMove<TState>(
   signal?: AbortSignal
 ): Promise<MoveResult<TState>> {
   const seat = Object.keys(original.seatOwners).find(id => original.seatOwners[id] === clientId);
-  if (!seat || original.phase !== 'playing' || original.state === null) {
+  const isDisplayHost = Boolean(original.lobby?.hostAsDisplay && original.lobby.hostClientId === clientId);
+  if ((!seat && !isDisplayHost) || original.phase !== 'playing' || original.state === null) {
     return { error: 'Claim a seat in this match before making a move.' };
   }
   const conflict = 'The board changed before this move was saved. Check the board and try your move again.';
   let base = original;
-  // Bound retries if other players keep changing the board.
-  for (let attempt = 0; attempt < 4 && base.state !== null; attempt++) {
+  // Bound retries if other players keep changing the board (up to 12 for 11-player simultaneous phone votes).
+  for (let attempt = 0; attempt < 12 && base.state !== null; attempt++) {
     const next = update(base.state);
     if (next === base.state) return base === original ? {} : { snapshot: base, error: conflict };
     const result = await pushRoomState(base.roomId, next, clientId, base, signal);
@@ -364,7 +381,10 @@ export async function commitRoomMove<TState>(
     if (current.roomId !== original.roomId || current.instanceId !== original.instanceId) {
       return { error: 'This table has closed. Return to the hub to choose a room.' };
     }
-    if (current.phase !== 'playing' || current.state === null || current.seatOwners[seat] !== clientId
+    const stillAuthorized = seat
+      ? current.seatOwners[seat] === clientId
+      : Boolean(current.lobby?.hostAsDisplay && current.lobby.hostClientId === clientId);
+    if (current.phase !== 'playing' || current.state === null || !stillAuthorized
         || !canReplay?.(original.state, current.state)) {
       return { snapshot: current, error: conflict };
     }

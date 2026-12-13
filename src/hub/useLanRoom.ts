@@ -6,6 +6,7 @@ import {
   GameType,
   getClientId,
   joinLanLobby,
+  kickLanLobbyMember,
   leaveLanLobby,
   LobbyState,
   RoomSyncPayload,
@@ -22,6 +23,8 @@ export interface UseLanRoomOptions<TState> {
   gameType: GameType;
   initialRoomCode: string | null;
   maxPlayers?: number;
+  /** When true, auto-opening ?room=CODE subscribes as a spectator/TV screen without joining as a player member. */
+  spectatorAutoJoin?: boolean;
   setLocalState?: GameStateSetter<TState>;
   onStateSync: (state: TState | null, payload: RoomSyncPayload<TState>, isInitialOrStart: boolean) => void;
 }
@@ -35,6 +38,7 @@ export function useLanRoom<TState>({
   gameType,
   initialRoomCode,
   maxPlayers,
+  spectatorAutoJoin = false,
   setLocalState,
   onStateSync,
 }: UseLanRoomOptions<TState>) {
@@ -85,12 +89,16 @@ export function useLanRoom<TState>({
     let alive = true;
     fetchRoomState<TState>(initialRoomCode).then(async (existing) => {
       if (!alive || !existing || existing.gameType !== gameType) return;
-      if (existing.phase === 'lobby') {
+      if (existing.phase === 'lobby' && !spectatorAutoJoin) {
         const res = await joinLanLobby<TState>(initialRoomCode, clientId);
         if (!alive || !res.data) return;
         setRoomId(res.data.roomId);
         setUrlParams(gameType, res.data.roomId);
         enterRoom(res.data, true);
+      } else if (existing.phase === 'lobby' && spectatorAutoJoin) {
+        setRoomId(existing.roomId);
+        setUrlParams(gameType, existing.roomId);
+        enterRoom(existing, true);
       } else if (existing.phase === 'playing' && existing.state) {
         setRoomId(existing.roomId);
         setUrlParams(gameType, existing.roomId);
@@ -100,7 +108,7 @@ export function useLanRoom<TState>({
     return () => {
       alive = false;
     };
-  }, [initialRoomCode, gameType, clientId, enterRoom]);
+  }, [initialRoomCode, gameType, clientId, spectatorAutoJoin, enterRoom]);
 
   // SSE subscription while in a room
   useEffect(() => {
@@ -124,7 +132,7 @@ export function useLanRoom<TState>({
       rawCode: string,
       hostName: string,
       settings?: Record<string, unknown>,
-      extra?: { useBlightedIslandCard?: boolean; terrainId?: string }
+      extra?: { useBlightedIslandCard?: boolean; terrainId?: string; hostAsDisplay?: boolean }
     ) => {
       setError(null);
       const code = sanitizeRoomCode(rawCode);
@@ -134,6 +142,7 @@ export function useLanRoom<TState>({
         name: hostName.trim() || 'Player 1',
         gameType,
         maxPlayers,
+        hostAsDisplay: extra?.hostAsDisplay,
         useBlightedIslandCard: extra?.useBlightedIslandCard,
         terrainId: extra?.terrainId,
         settings,
@@ -240,6 +249,16 @@ export function useLanRoom<TState>({
     [roomId, clientId, applySnapshot]
   );
 
+  const kickMember = useCallback(
+    async (targetClientId: string) => {
+      if (!roomId) return;
+      const res = await kickLanLobbyMember<TState>(roomId, clientId, targetClientId);
+      if (res.error) setError(res.error);
+      else if (res.data) applySnapshot(res.data);
+    },
+    [roomId, clientId, applySnapshot]
+  );
+
   const leaveRoom = useCallback(async () => {
     if (roomId && phase === 'lobby') {
       await leaveLanLobby(roomId, clientId);
@@ -271,6 +290,7 @@ export function useLanRoom<TState>({
     joinRoom,
     updateMember,
     updateSettings,
+    kickMember,
     startGame,
     claimSeat,
     leaveRoom,

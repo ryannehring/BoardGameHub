@@ -1,0 +1,846 @@
+/* ==========================================================================
+   FEED THE KRAKEN — Maritime Tactile Tabletop, Jackbox TV & Phone Controller
+   ========================================================================== */
+
+.ftk-root {
+  min-height: 100vh;
+  color: #f3ece0;
+  background-color: #0b1118;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(18, 44, 62, 0.55) 0%, rgba(8, 12, 18, 0.88) 72%),
+    url('/assets/feed-the-kraken/bg-tabletop.webp');
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  display: flex;
+  flex-direction: column;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+/* Single-row sticky topbar */
+.ftk-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 16px;
+  background: rgba(9, 14, 21, 0.92);
+  border-bottom: 1px solid rgba(212, 169, 98, 0.34);
+  backdrop-filter: blur(10px);
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 1179px) {
+  .ftk-topbar {
+    flex-wrap: wrap;
+  }
+}
+
+.ftk-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ftk-brand-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f4d38c;
+  white-space: nowrap;
+}
+
+.ftk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(24, 36, 52, 0.85);
+  border: 1px solid rgba(212, 169, 98, 0.3);
+  color: #e6dfd0;
+  white-space: nowrap;
+}
+
+.ftk-pill.is-tv {
+  background: rgba(14, 116, 144, 0.32);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.ftk-pill.is-phone {
+  background: rgba(124, 45, 18, 0.36);
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fed7aa;
+}
+
+.ftk-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ftk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: 1px solid rgba(212, 169, 98, 0.36);
+  background: rgba(20, 29, 42, 0.9);
+  color: #f3ece0;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.ftk-btn:hover:not(:disabled) {
+  background: rgba(34, 48, 66, 0.96);
+  border-color: rgba(244, 211, 140, 0.72);
+}
+
+.ftk-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ftk-btn.is-gold {
+  background: linear-gradient(180deg, #e5b85c 0%, #b5832c 100%);
+  color: #161108;
+  border-color: #f7d996;
+}
+
+.ftk-btn.is-gold:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.ftk-btn.is-danger {
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+  color: #fff5f5;
+  border-color: #fca5a5;
+}
+
+.ftk-btn.is-sailor {
+  background: linear-gradient(180deg, #0284c7 0%, #075985 100%);
+  color: #f0f9ff;
+  border-color: #7dd3fc;
+}
+
+.ftk-btn.is-cult {
+  background: linear-gradient(180deg, #ca8a04 0%, #854d0e 100%);
+  color: #fefce8;
+  border-color: #fde047;
+}
+
+.ftk-btn.is-sm {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+/* Contextual prompt ribbon */
+.ftk-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 18px;
+  background: linear-gradient(90deg, rgba(16, 26, 39, 0.92), rgba(29, 41, 56, 0.88), rgba(16, 26, 39, 0.92));
+  border-bottom: 1px solid rgba(212, 169, 98, 0.22);
+  font-size: 13px;
+}
+
+.ftk-ribbon-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ftk-ribbon-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(244, 211, 140, 0.16);
+  border: 1px solid rgba(244, 211, 140, 0.45);
+  color: #f4d38c;
+}
+
+/* ==========================================================================
+   SETUP & JACKBOX LOBBY
+   ========================================================================== */
+.ftk-setup-wrap {
+  max-width: 1180px;
+  width: 100%;
+  margin: 18px auto 34px;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ftk-setup-hero {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(212, 169, 98, 0.42);
+  min-height: 200px;
+  display: flex;
+  align-items: flex-end;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+}
+
+.ftk-setup-hero > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.68);
+}
+
+.ftk-setup-hero-scrim {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 24px 26px;
+  background: linear-gradient(180deg, rgba(8, 12, 18, 0.1) 0%, rgba(8, 12, 18, 0.88) 78%);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ftk-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .ftk-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ftk-mode-card {
+  background: rgba(14, 22, 32, 0.9);
+  border: 1px solid rgba(212, 169, 98, 0.3);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
+}
+
+.ftk-mode-card.is-featured {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: linear-gradient(160deg, rgba(11, 35, 51, 0.94), rgba(14, 22, 32, 0.94));
+}
+
+.ftk-panel {
+  background: rgba(13, 21, 31, 0.9);
+  border: 1px solid rgba(212, 169, 98, 0.3);
+  border-radius: 14px;
+  padding: 16px 18px;
+}
+
+.ftk-tv-lobby-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.05fr) minmax(320px, 1.15fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 940px) {
+  .ftk-tv-lobby-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   VOYAGE BOARD (Tactile Painted Nautical Chart + Vector Routes + 3D Ship)
+   ========================================================================== */
+.ftk-stage {
+  flex: 1;
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 10px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Desktop tabletop 2-column grid so Board + Crew + Secret Sea Bag + Actions fit in 1440x900 without scrolling! */
+.ftk-desktop-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(350px, 0.82fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 1120px) {
+  .ftk-desktop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ftk-board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ftk-board-frame {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(212, 169, 98, 0.52);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+  background: #0d1c28;
+}
+
+.ftk-board-frame.is-tv {
+  max-width: 1380px;
+}
+
+.ftk-board-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  user-select: none;
+}
+
+.ftk-board-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+  transition: transform 200ms ease;
+}
+
+.ftk-board-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.ftk-board-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+
+.ftk-node-btn {
+  cursor: pointer;
+}
+
+.ftk-node-btn:focus {
+  outline: none;
+}
+
+.ftk-ship-piece {
+  position: absolute;
+  z-index: 6;
+  width: 8.6%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -62%);
+  transition: left 620ms cubic-bezier(0.22, 1, 0.36, 1), top 620ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 10px rgba(244, 211, 140, 0.55));
+}
+
+.ftk-ship-piece > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.ftk-board-legend {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  z-index: 8;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.ftk-legend-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 14, 22, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e6dfd0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ftk-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+/* ==========================================================================
+   CREW RING / PLAYER STRIP (TV & Tabletop)
+   ========================================================================== */
+.ftk-crew-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 7px;
+}
+
+.ftk-seat-card {
+  position: relative;
+  background: rgba(14, 22, 33, 0.9);
+  border: 1px solid rgba(212, 169, 98, 0.25);
+  border-radius: 11px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.ftk-seat-card.is-captain {
+  border-color: rgba(244, 211, 140, 0.85);
+  box-shadow: 0 0 18px rgba(244, 211, 140, 0.22);
+}
+
+.ftk-seat-card.is-active-actor {
+  border-color: rgba(56, 189, 248, 0.9);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
+}
+
+.ftk-seat-card.is-overboard {
+  opacity: 0.5;
+  filter: grayscale(0.65);
+}
+
+.ftk-seat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ftk-seat-name {
+  font-weight: 800;
+  font-size: 12px;
+  color: #f8f3e8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ftk-seat-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ftk-piece-ico {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  vertical-align: middle;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
+}
+
+.ftk-piece-ico.is-lg {
+  width: 34px;
+  height: 34px;
+}
+
+.ftk-piece-ico.is-sm {
+  width: 17px;
+  height: 17px;
+}
+
+.ftk-status-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ftk-status-tag.role-cap {
+  background: rgba(244, 211, 140, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(244, 211, 140, 0.5);
+}
+
+.ftk-status-tag.role-lt {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+
+.ftk-status-tag.role-nav {
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.ftk-status-tag.is-offduty {
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.ftk-status-tag.is-silenced {
+  background: rgba(220, 38, 38, 0.25);
+  color: #fca5a5;
+}
+
+.ftk-status-tag.is-flogged {
+  background: rgba(250, 204, 21, 0.18);
+  color: #fef08a;
+  border: 1px solid rgba(250, 204, 21, 0.4);
+}
+
+.ftk-status-tag.is-ready {
+  background: rgba(34, 197, 94, 0.22);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+/* ==========================================================================
+   DESKTOP ACTION DOCK & NAVIGATION CARDS (Rock-Steady Targets!)
+   ========================================================================== */
+.ftk-action-dock {
+  background: rgba(11, 18, 28, 0.94);
+  border: 1px solid rgba(212, 169, 98, 0.42);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(250px, 0.9fr) minmax(360px, 2.1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .ftk-action-dock {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ftk-nav-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.ftk-nav-card {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid rgba(212, 169, 98, 0.45);
+  background: #101824;
+  display: flex;
+  flex-direction: column;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.ftk-nav-card:hover {
+  transform: translateY(-4px);
+}
+
+.ftk-nav-card.color-blue {
+  border-color: rgba(56, 189, 248, 0.78);
+}
+
+.ftk-nav-card.color-red {
+  border-color: rgba(248, 113, 113, 0.78);
+}
+
+.ftk-nav-card.color-yellow {
+  border-color: rgba(250, 204, 21, 0.82);
+}
+
+.ftk-nav-card-art {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #0a1018;
+}
+
+.ftk-nav-card-art > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ftk-nav-card-body {
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+/* ==========================================================================
+   JACKBOX PHONE CONTROLLER (Mobile-First, Thumb-Friendly, Privacy-First)
+   ========================================================================== */
+.ftk-phone-shell {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 10px 12px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ftk-phone-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: rgba(11, 18, 28, 0.9);
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid rgba(212, 169, 98, 0.28);
+}
+
+.ftk-phone-tab {
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #a9b4c2;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ftk-phone-tab.is-active {
+  background: rgba(212, 169, 98, 0.22);
+  color: #f7d996;
+}
+
+.ftk-seabag-card {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1.5px solid rgba(212, 169, 98, 0.45);
+  background: rgba(12, 20, 30, 0.94);
+  padding: 14px;
+}
+
+.ftk-seabag-art {
+  width: 78px;
+  height: 92px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1.5px solid rgba(244, 211, 140, 0.5);
+  flex-shrink: 0;
+}
+
+.ftk-seabag-art > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ftk-target-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 8px;
+}
+
+.ftk-target-btn {
+  padding: 10px 10px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(212, 169, 98, 0.34);
+  background: rgba(18, 28, 41, 0.92);
+  color: #f3ece0;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ftk-target-btn:hover:not(:disabled) {
+  border-color: #f4d38c;
+  background: rgba(29, 44, 62, 0.96);
+}
+
+.ftk-target-btn.is-selected {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.34);
+}
+
+.ftk-target-btn.is-selected-nav {
+  border-color: #facc15;
+  background: rgba(161, 98, 7, 0.34);
+}
+
+.ftk-target-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ftk-gun-selector {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ftk-gun-pill {
+  min-width: 52px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(212, 169, 98, 0.36);
+  background: rgba(18, 28, 41, 0.92);
+  color: #f8f3e8;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ftk-gun-pill.is-selected {
+  border-color: #f87171;
+  background: rgba(185, 28, 28, 0.42);
+  color: #fecaca;
+}
+
+/* ==========================================================================
+   CHRONICLE DRAWER & NON-BLOCKING AI TOAST
+   ========================================================================== */
+.ftk-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(4, 7, 12, 0.65);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ftk-drawer {
+  width: min(400px, 92vw);
+  height: 100%;
+  background: #0d1520;
+  border-left: 1px solid rgba(212, 169, 98, 0.42);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.ftk-log-item {
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(19, 30, 44, 0.82);
+  border-left: 3px solid #64748b;
+}
+
+.ftk-log-item.tone-sailor { border-left-color: #38bdf8; }
+.ftk-log-item.tone-pirate { border-left-color: #f87171; }
+.ftk-log-item.tone-cult { border-left-color: #facc15; }
+.ftk-log-item.tone-mutiny { border-left-color: #fb923c; }
+.ftk-log-item.tone-victory { border-left-color: #34d399; background: rgba(6, 78, 59, 0.4); }
+
+.ftk-ai-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 45;
+  pointer-events: none;
+  background: rgba(11, 18, 28, 0.94);
+  border: 1px solid rgba(244, 211, 140, 0.48);
+  color: #f3ece0;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  max-width: 340px;
+}
+
+/* Modal generic */
+.ftk-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(4, 7, 12, 0.78);
+  backdrop-filter: blur(5px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.ftk-modal {
+  width: min(680px, 96vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #0e1622;
+  border: 1.5px solid rgba(212, 169, 98, 0.5);
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.ftk-input {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(212, 169, 98, 0.36);
+  background: rgba(9, 15, 23, 0.95);
+  color: #f8f3e8;
+  font-size: 14px;
+}
+
+.ftk-input:focus {
+  outline: 2px solid #f4d38c;
+  border-color: transparent;
+}

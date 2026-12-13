@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 
@@ -21,6 +22,8 @@ export interface LobbyMember {
 
 export interface LobbyState {
   hostClientId: string;
+  /** When true, the host browser acts as a Jackbox TV board display without taking a player seat. */
+  hostAsDisplay?: boolean;
   maxPlayers?: number;
   useBlightedIslandCard: boolean;
   terrainId?: string;
@@ -66,21 +69,115 @@ function defaultMaxPlayersFor(gameType: GameType): number {
     gameType === 'tag-team' ||
     gameType === 'toy-battle' ||
     gameType === 'battle-of-hoth' ||
-    gameType === 'star-wars-deckbuilding'
+    gameType === 'star-wars-deckbuilding' ||
+    gameType === 'patchwork'
   ) {
     return 2;
   }
   if (gameType === 'wonderlands-war') {
     return 5;
   }
+  if (gameType === 'blood-on-the-clocktower') {
+    return 16;
+  }
+  if (gameType === 'feed-the-kraken') {
+    return 11;
+  }
   return 4;
 }
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
+function getLanIpv4Addresses(): string[] {
+  const interfaces = os.networkInterfaces();
+  const candidates: Array<{ address: string; priority: number }> = [];
+  for (const [ifaceName, list] of Object.entries(interfaces)) {
+    if (!list) continue;
+    for (const info of list) {
+      if (info.family !== 'IPv4' || info.internal) continue;
+      const addr = info.address;
+      if (addr.startsWith('169.254.')) continue; // link-local
+      const lower = ifaceName.toLowerCase();
+      const isVirtual =
+        lower.startsWith('docker') ||
+        lower.startsWith('br-') ||
+        lower.startsWith('veth') ||
+        lower.startsWith('virbr') ||
+        lower.startsWith('tailscale') ||
+        lower.startsWith('tun');
+      let priority = 3;
+      if (!isVirtual && addr.startsWith('192.168.')) priority = 0;
+      else if (!isVirtual && addr.startsWith('10.')) priority = 1;
+      else if (!isVirtual && /^172\.(1[6-9]|2\d|3[01])\./.test(addr)) priority = 2;
+      else if (isVirtual) priority = 5;
+      candidates.push({ address: addr, priority });
+    }
+  }
+  candidates.sort((a, b) => a.priority - b.priority || a.address.localeCompare(b.address));
+  return Array.from(new Set(candidates.map((c) => c.address)));
+}
+
+export interface RoomSyncOptions {
+  saveFile?: string;
+  /** Maximum accepted JSON body size in bytes (default: 2 MiB). */
+  maxBodyBytes?: number;
+  /** Maximum simultaneous saved rooms (default: 32). */
+  maxRooms?: number;
+  /** Maximum concurrent SSE clients per room (default: 32). */
+  maxSubscribersPerRoom?: number;
+  /** Maximum concurrent SSE clients across all rooms (default: 128). */
+  maxTotalSubscribers?: number;
+}
+
+export type RoomSyncMiddleware = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  next: () => void
+) => Promise<void>;
+
+export interface RoomSyncHandler {
+  middleware: RoomSyncMiddleware;
+  close: () => void;
+}
+
+const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MAX_ROOMS = 32;
+const DEFAULT_MAX_SUBSCRIBERS_PER_ROOM = 32;
+const DEFAULT_MAX_TOTAL_SUBSCRIBERS = 128;
+
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super('Request payload too large');
+  }
+}
+
+function readJsonBody(req: IncomingMessage, maxBodyBytes: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
+    const contentLengthHeader = req.headers['content-length'];
+    if (contentLengthHeader) {
+      const declared = Number(Array.isArray(contentLengthHeader) ? contentLengthHeader[0] : contentLengthHeader);
+      if (Number.isFinite(declared) && declared > maxBodyBytes) {
+        req.resume();
+        reject(new PayloadTooLargeError());
+        return;
+      }
+    }
+
     const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    let totalBytes = 0;
+    let rejected = false;
+
+    req.on('data', (chunk: Buffer) => {
+      if (rejected) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBodyBytes) {
+        rejected = true;
+        chunks.length = 0;
+        reject(new PayloadTooLargeError());
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on('end', () => {
+      if (rejected) return;
       try {
         const text = Buffer.concat(chunks).toString('utf-8');
         resolve(text ? JSON.parse(text) : {});
@@ -88,7 +185,12 @@ function readJsonBody(req: IncomingMessage): Promise<unknown> {
         reject(err);
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (!rejected) {
+        rejected = true;
+        reject(err);
+      }
+    });
   });
 }
 
@@ -125,7 +227,12 @@ function firstFreeBoard(members: LobbyMember[]): string | null {
   return ALL_BOARDS.find((b) => !taken.has(b)) ?? null;
 }
 
-export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugin {
+export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyncHandler {
+  const saveFile = options.saveFile ?? path.resolve('.lan-rooms.json');
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const maxRooms = options.maxRooms ?? DEFAULT_MAX_ROOMS;
+  const maxSubscribersPerRoom = options.maxSubscribersPerRoom ?? DEFAULT_MAX_SUBSCRIBERS_PER_ROOM;
+  const maxTotalSubscribers = options.maxTotalSubscribers ?? DEFAULT_MAX_TOTAL_SUBSCRIBERS;
   let rooms = new Map<string, RoomRecord>();
   const subscribers = new Map<string, Set<SseClient>>();
 
@@ -152,6 +259,7 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
               seatOwners: r.seatOwners || {},
               lobby: {
                 hostClientId: r.lobby?.hostClientId || '',
+                hostAsDisplay: Boolean(r.lobby?.hostAsDisplay),
                 maxPlayers: r.lobby?.maxPlayers ?? defaultMaxPlayersFor(gt),
                 useBlightedIslandCard: r.lobby?.useBlightedIslandCard ?? true,
                 terrainId: r.lobby?.terrainId,
@@ -192,6 +300,12 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
 
   function getClientCount(roomId: string): number {
     return subscribers.get(roomId)?.size ?? 0;
+  }
+
+  function getTotalClientCount(): number {
+    let total = 0;
+    for (const set of subscribers.values()) total += set.size;
+    return total;
   }
 
   function buildSyncPayload(room: RoomRecord, clientId?: string | null) {
@@ -255,9 +369,12 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
   }, 20000);
   heartbeat.unref?.();
 
-  function attachMiddleware(server: ViteDevServer | PreviewServer): void {
-    server.middlewares.use(async (req, res, next) => {
+  const middleware: RoomSyncMiddleware = async (req, res, next) => {
       const urlStr = req.url ?? '';
+      if (req.method === 'GET' && (urlStr === '/api/network-info' || urlStr.startsWith('/api/network-info?'))) {
+        sendJson(res, 200, { addresses: getLanIpv4Addresses() });
+        return;
+      }
       if (!urlStr.startsWith('/api/rooms')) {
         next();
         return;
@@ -292,7 +409,14 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
       }
 
       if (parts.length >= 3) {
-        const roomId = sanitizeRoomId(decodeURIComponent(parts[2]));
+        let decodedRoom: string;
+        try {
+          decodedRoom = decodeURIComponent(parts[2]);
+        } catch {
+          sendJson(res, 400, { error: 'Invalid room code encoding' });
+          return;
+        }
+        const roomId = sanitizeRoomId(decodedRoom);
 
         // GET /api/rooms/:roomId -> snapshot
         if (req.method === 'GET' && parts.length === 3) {
@@ -314,6 +438,13 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
             res.statusCode = 204;
             res.setHeader('Cache-Control', 'no-store');
             res.end();
+            return;
+          }
+          if (
+            getClientCount(roomId) >= maxSubscribersPerRoom ||
+            getTotalClientCount() >= maxTotalSubscribers
+          ) {
+            sendJson(res, 429, { error: 'Too many active connections.' });
             return;
           }
           res.writeHead(200, {
@@ -353,7 +484,7 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
         // POST /api/rooms/:roomId/lobby -> atomic lobby & seat actions
         if (req.method === 'POST' && parts.length === 4 && parts[3] === 'lobby') {
           try {
-            const body = (await readJsonBody(req)) as Record<string, unknown>;
+            const body = (await readJsonBody(req, maxBodyBytes)) as Record<string, unknown>;
             const action = String(body.action ?? '');
             const clientId = String(body.clientId ?? '');
 
@@ -369,13 +500,20 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
                 });
                 return;
               }
-              const name = String(body.name ?? 'Player 1').trim() || 'Player 1';
+              if (rooms.size >= maxRooms) {
+                sendJson(res, 429, {
+                  error: 'Maximum number of active rooms reached. Delete an unused room first.',
+                });
+                return;
+              }
+              const name = String(body.name ?? 'Player 1').trim().slice(0, 24) || 'Player 1';
               const gameType = sanitizeGameType(body.gameType);
+              const hostAsDisplay = Boolean(body.hostAsDisplay);
               const rawMax =
                 typeof body.maxPlayers === 'number'
                   ? Math.round(body.maxPlayers)
                   : defaultMaxPlayersFor(gameType);
-              const maxPlayers = Math.max(1, Math.min(16, rawMax));
+              const maxPlayers = Math.max(1, Math.min(20, rawMax));
               const useBlightedIslandCard =
                 body.useBlightedIslandCard !== false;
               const terrainId =
@@ -392,26 +530,29 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
                 version: 1,
                 lobby: {
                   hostClientId: clientId,
+                  hostAsDisplay,
                   maxPlayers,
                   useBlightedIslandCard,
                   terrainId,
                   settings,
-                  members: [
-                    {
-                      clientId,
-                      name,
-                      spiritId: null,
-                      boardId: gameType === 'spirit-island' ? 'A' : null,
-                      fighterIds: [],
-                      meta: {},
-                      ready: false,
-                    },
-                  ],
+                  members: hostAsDisplay
+                    ? []
+                    : [
+                        {
+                          clientId,
+                          name,
+                          spiritId: null,
+                          boardId: gameType === 'spirit-island' ? 'A' : null,
+                          fighterIds: [],
+                          meta: {},
+                          ready: false,
+                        },
+                      ],
                 },
                 state: null,
                 seatOwners: {},
                 updatedAt: Date.now(),
-                playersSummary: [name],
+                playersSummary: hostAsDisplay ? [] : [name],
                 turn: 1,
               };
               saveRoom(record, clientId, res);
@@ -593,15 +734,38 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
               return;
             }
 
-            if (action === 'leave' && room.phase === 'lobby') {
+            if (action === 'kick_member' && room.phase === 'lobby') {
+              if (room.lobby.hostClientId !== clientId) {
+                sendJson(res, 403, { error: 'Only the host can remove players' });
+                return;
+              }
+              const targetClientId = String(body.targetClientId ?? '');
+              if (!targetClientId || targetClientId === room.lobby.hostClientId) {
+                sendJson(res, 400, { error: 'Invalid target player' });
+                return;
+              }
               room.lobby.members = room.lobby.members.filter(
-                (m) => m.clientId !== clientId
+                (m) => m.clientId !== targetClientId
               );
-              if (room.lobby.members.length === 0) {
+              room.version += 1;
+              room.updatedAt = Date.now();
+              saveRoom(room, clientId, res);
+              return;
+            }
+
+            if (action === 'leave' && room.phase === 'lobby') {
+              if (room.lobby.hostAsDisplay && room.lobby.hostClientId === clientId) {
                 removeRoom(roomId, res);
                 return;
               }
-              if (room.lobby.hostClientId === clientId) {
+              room.lobby.members = room.lobby.members.filter(
+                (m) => m.clientId !== clientId
+              );
+              if (room.lobby.members.length === 0 && !room.lobby.hostAsDisplay) {
+                removeRoom(roomId, res);
+                return;
+              }
+              if (room.lobby.hostClientId === clientId && room.lobby.members.length > 0) {
                 room.lobby.hostClientId = room.lobby.members[0].clientId;
               }
               room.version += 1;
@@ -656,8 +820,12 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
             }
 
             sendJson(res, 400, { error: `Unknown lobby action: ${action}` });
-          } catch {
-            sendJson(res, 400, { error: 'Invalid JSON payload' });
+          } catch (err) {
+            if (err instanceof PayloadTooLargeError) {
+              sendJson(res, 413, { error: 'Request payload is too large.' });
+            } else {
+              sendJson(res, 400, { error: 'Invalid JSON payload' });
+            }
           }
           return;
         }
@@ -666,7 +834,7 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
         const deletingRoom = req.method === 'DELETE' && parts.length === 3;
         if (updatingState || deletingRoom) {
           try {
-            const body = (await readJsonBody(req)) as Record<string, unknown> | null;
+            const body = (await readJsonBody(req, maxBodyBytes)) as Record<string, unknown> | null;
             if (
               typeof body?.instanceId !== 'string' || !body.instanceId ||
               typeof body.baseVersion !== 'number' || !Number.isSafeInteger(body.baseVersion) ||
@@ -718,7 +886,9 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
               sendJson(res, 400, { error: 'A game state and player ID are required to save a move.' });
               return;
             }
-            if (!Object.values(room.seatOwners).includes(body.clientId)) {
+            const isSeatOwner = Object.values(room.seatOwners).includes(body.clientId);
+            const isDisplayHost = Boolean(room.lobby.hostAsDisplay) && room.lobby.hostClientId === body.clientId;
+            if (!isSeatOwner && !isDisplayHost) {
               sendJson(res, 403, { error: 'Claim a seat in this game before saving moves.' });
               return;
             }
@@ -729,15 +899,42 @@ export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugi
               version: room.version + 1,
               updatedAt: Date.now(),
             }, body.clientId, res);
-          } catch {
-            sendJson(res, 400, { error: 'Invalid JSON payload' });
+          } catch (err) {
+            if (err instanceof PayloadTooLargeError) {
+              sendJson(res, 413, { error: 'Request payload is too large.' });
+            } else {
+              sendJson(res, 400, { error: 'Invalid JSON payload' });
+            }
           }
           return;
         }
       }
 
       next();
-    });
+    };
+
+  function close(): void {
+    clearInterval(heartbeat);
+    for (const clients of subscribers.values()) {
+      for (const client of clients) {
+        try {
+          client.res.end();
+        } catch {
+          // ignore
+        }
+      }
+    }
+    subscribers.clear();
+  }
+
+  return { middleware, close };
+}
+
+export function lanSyncPlugin(saveFile = path.resolve('.lan-rooms.json')): Plugin {
+  const { middleware } = createRoomSyncMiddleware({ saveFile });
+
+  function attachMiddleware(server: ViteDevServer | PreviewServer): void {
+    server.middlewares.use(middleware);
   }
 
   return {

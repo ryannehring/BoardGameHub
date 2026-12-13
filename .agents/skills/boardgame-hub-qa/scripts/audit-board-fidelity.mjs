@@ -150,12 +150,12 @@ const BOARD_PROFILES = {
     piecePattern: /FACTION_FIG_ART|drop-shadow/,
     upgradeNote: 'Upgraded — embroidered Victorian Tea Party damask cloth + storybook painted Wonderland cloth map.',
   },
-  'fate-of-the-fellowship': {
+  'brass-birmingham': {
     tier: 1,
-    material: 'Painted 16:9 watercolor-and-parchment Middle-earth relief map (`board-middle-earth.webp`) with gilded Elven filigree border',
-    liveBoardPattern: /board-middle-earth\.webp|FOTF_ASSETS\.board/i,
-    piecePattern: /FOTF_ASSETS|feDropShadow|troop-gondor|shadow-troop/,
-    upgradeNote: 'Benchmark — painted Middle-earth relief map, 3D sculpted troop/Nazgûl/Eye/token cutouts, 13 oil-painted hero medallions & Barad-dûr dice cutscenes.',
+    material: 'Painted 19th-century Victorian West Midlands cartographic parchment board (`board-midlands.webp`) with riveted brass border',
+    liveBoardPattern: /board-midlands\.webp|boardMidlands/i,
+    piecePattern: /BRASS_ASSETS|canal-barge|locomotive|feDropShadow/,
+    upgradeNote: 'Benchmark — painted Victorian West Midlands map, 3D coal/iron/beer/barge/locomotive cutouts, riveted enamel industry plaques & City Inspector.',
   },
   patchwork: {
     tier: 1,
@@ -163,6 +163,20 @@ const BOARD_PROFILES = {
     liveBoardPattern: /quilt-board-linen\.webp|time-board-felt\.webp|quiltBoardLinen|timeBoardFelt/i,
     piecePattern: /PATCHWORK_ASSETS|leather-patch|token-p1|feDropShadow|drop-shadow/,
     upgradeNote: 'Benchmark — woven linen 9×9 quilt boards, embroidered felt 54-space spiral track, 33 stitched fabric polyominoes & 3D wooden button/spool/leather cutouts.',
+  },
+  'fate-of-the-fellowship': {
+    tier: 1,
+    material: 'Painted 16:9 watercolor-and-parchment Middle-earth relief map (`board-middle-earth.webp`) with gilded Elven filigree border',
+    liveBoardPattern: /board-middle-earth\.webp|FOTF_ASSETS\.board/i,
+    piecePattern: /FOTF_ASSETS|feDropShadow|troop-gondor|shadow-troop/,
+    upgradeNote: 'Benchmark — painted Middle-earth relief map, 3D sculpted troop/Nazgûl/Eye/token cutouts, 13 oil-painted hero medallions & Barad-dûr dice cutscenes.',
+  },
+  'feed-the-kraken': {
+    tier: 1,
+    material: 'Painted 17th-century antique nautical parchment & abyssal sea-chart board (`board-voyage-hd.webp`) with walnut/brass compass frame',
+    liveBoardPattern: /board-voyage-hd\.webp|boardHd/i,
+    piecePattern: /FTK_ASSETS|ship-instabil|drop-shadow|feDropShadow/,
+    upgradeNote: 'Benchmark — painted nautical voyage chart, 3D wooden Instabil galleon & officer/pistol/Kraken cutouts, Jackbox TV + Phone controller mode.',
   },
 };
 

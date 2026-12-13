@@ -16,9 +16,11 @@ import { oldKingsCrownModule } from './old-kings-crown';
 import { paxPamirModule } from './pax-pamir';
 import { warOfTheRingModule } from './war-of-the-ring';
 import { wonderlandModule } from './wonderlands-war';
+import { brassBirminghamModule } from './brass-birmingham';
 import { fateOfTheFellowshipModule } from './fate-of-the-fellowship';
-import { feedTheKrakenModule } from './feed-the-kraken';
+import { patchworkModule } from './patchwork';
 import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
+import { feedTheKrakenModule } from './feed-the-kraken';
 
 /**
  * Central BoardGameHub registry.
@@ -28,8 +30,6 @@ import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
  * The Home Screen, URL routing (?game=<id>&room=<code), LAN room discovery,
  * error boundary, and code-splitting all pick it up automatically.
  */
-import { patchworkModule } from './patchwork';
-
 export const GAME_REGISTRY: readonly GameModule[] = [
   spiritIslandModule,
   lostRuinsOfArnakModule,
@@ -48,10 +48,11 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   warOfTheRingModule,
   paxPamirModule,
   rebirthModule,
+  brassBirminghamModule,
+  patchworkModule,
+  bloodOnTheClocktowerModule,
   fateOfTheFellowshipModule,
   feedTheKrakenModule,
-  bloodOnTheClocktowerModule,
-  patchworkModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

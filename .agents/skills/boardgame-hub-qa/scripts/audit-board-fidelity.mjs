@@ -150,6 +150,13 @@ const BOARD_PROFILES = {
     piecePattern: /FACTION_FIG_ART|drop-shadow/,
     upgradeNote: 'Upgraded — embroidered Victorian Tea Party damask cloth + storybook painted Wonderland cloth map.',
   },
+  'fate-of-the-fellowship': {
+    tier: 1,
+    material: 'Painted 16:9 watercolor-and-parchment Middle-earth relief map (`board-middle-earth.webp`) with gilded Elven filigree border',
+    liveBoardPattern: /board-middle-earth\.webp|FOTF_ASSETS\.board/i,
+    piecePattern: /FOTF_ASSETS|feDropShadow|troop-gondor|shadow-troop/,
+    upgradeNote: 'Benchmark — painted Middle-earth relief map, 3D sculpted troop/Nazgûl/Eye/token cutouts, 13 oil-painted hero medallions & Barad-dûr dice cutscenes.',
+  },
 };
 
 function walk(dir, acc = []) {

@@ -5,7 +5,7 @@ export interface GameAppProps {
   onBackHome: () => void;
 }
 
-export type GameGenreGroup = 'euro' | 'deckbuilder' | 'tactical' | 'coop';
+export type GameGenreGroup = 'euro' | 'deckbuilder' | 'tactical' | 'coop' | 'party';
 
 export interface GameModule {
   /** URL & LAN room identifier, e.g. "spirit-island", "tag-team", "toy-battle" */

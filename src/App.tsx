@@ -9,6 +9,7 @@ import {
   getRoomCodeFromUrl,
   setUrlParams,
 } from './hub/lanSync';
+import { setViewModeParam, type JackboxViewMode } from './hub/lanNetwork';
 
 const GameLoadingFallback: React.FC = () => (
   <div className="setup-screen">
@@ -46,17 +47,23 @@ export const App: React.FC = () => {
     };
   }, [activeGameId, pendingRoomCode]);
 
-  const handleSelectGame = (game: GameType, roomId?: string | null) => {
+  const handleSelectGame = (
+    game: GameType,
+    roomId?: string | null,
+    view?: JackboxViewMode | null
+  ) => {
     const code = roomId ?? null;
     setPendingRoomCode(code);
-    setActiveGameId(game);
     setUrlParams(game, code);
+    setViewModeParam(view ?? null);
+    setActiveGameId(game);
   };
 
   const handleBackHome = () => {
     setActiveGameId(null);
     setPendingRoomCode(null);
     setUrlParams(null, null);
+    setViewModeParam(null);
   };
 
   const activeModule = getGameById(activeGameId);

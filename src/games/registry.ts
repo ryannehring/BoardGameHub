@@ -18,6 +18,7 @@ import { warOfTheRingModule } from './war-of-the-ring';
 import { wonderlandModule } from './wonderlands-war';
 import { fateOfTheFellowshipModule } from './fate-of-the-fellowship';
 import { feedTheKrakenModule } from './feed-the-kraken';
+import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
 
 /**
  * Central BoardGameHub registry.
@@ -47,6 +48,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   rebirthModule,
   fateOfTheFellowshipModule,
   feedTheKrakenModule,
+  bloodOnTheClocktowerModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

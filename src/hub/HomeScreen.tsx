@@ -6,6 +6,7 @@ import {
   Play,
   Radio,
   Search,
+  Smartphone,
   Sparkles,
   Trash2,
   Users,
@@ -17,13 +18,16 @@ import {
   type ActiveRoomSummary,
   deleteOfflineRoom,
   fetchActiveRoomsOrThrow,
+  fetchRoomState,
   type GameType,
+  sanitizeRoomCode,
 } from './lanSync';
+import type { JackboxViewMode } from './lanNetwork';
 import type { GameGenreGroup } from './types';
 import './HomeScreen.css';
 
 interface HomeScreenProps {
-  onSelectGame: (game: GameType, roomId?: string | null) => void;
+  onSelectGame: (game: GameType, roomId?: string | null, view?: JackboxViewMode | null) => void;
 }
 
 const GENRE_FILTERS: { id: 'all' | GameGenreGroup; label: string }[] = [
@@ -32,6 +36,7 @@ const GENRE_FILTERS: { id: 'all' | GameGenreGroup; label: string }[] = [
   { id: 'deckbuilder', label: 'Deckbuilders' },
   { id: 'tactical', label: 'Tactical & Skirmish' },
   { id: 'coop', label: 'Co-op' },
+  { id: 'party', label: 'Social & Party' },
 ];
 
 function sameRoomSnapshot(a: ActiveRoomSummary, b: ActiveRoomSummary): boolean {
@@ -47,6 +52,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const [genreFilter, setGenreFilter] = useState<'all' | GameGenreGroup>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showArchitecture, setShowArchitecture] = useState(false);
+  const [phoneRoomCode, setPhoneRoomCode] = useState('');
+  const [joiningPhone, setJoiningPhone] = useState(false);
+
+  const handleQuickJoinPhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = sanitizeRoomCode(phoneRoomCode);
+    if (!phoneRoomCode.trim()) return;
+    setJoiningPhone(true);
+    const snap = await fetchRoomState(code);
+    setJoiningPhone(false);
+    if (!snap) {
+      setNotice(`Room ${code} was not found on this network.`);
+      return;
+    }
+    onSelectGame(snap.gameType, snap.roomId, 'phone');
+  };
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
@@ -154,6 +175,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
             </div>
 
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <form
+                onSubmit={handleQuickJoinPhone}
+                style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                aria-label="Join a TV room on your phone"
+              >
+                <input
+                  type="text"
+                  maxLength={8}
+                  value={phoneRoomCode}
+                  onChange={(e) => setPhoneRoomCode(e.target.value.toUpperCase())}
+                  placeholder="Room Code"
+                  aria-label="Room code to join on phone"
+                  style={{
+                    width: 108,
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(255,255,255,0.2)',
+                    background: 'rgba(10, 14, 24, 0.85)',
+                    color: '#fff',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    letterSpacing: '0.08em',
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={joiningPhone || !phoneRoomCode.trim()}
+                  title="Join a projected TV room from your phone"
+                >
+                  <Smartphone size={14} /> {joiningPhone ? 'Joining…' : 'Join on Phone'}
+                </button>
+              </form>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -297,14 +351,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                       </span>
                     </div>
                     <div className="lan-room-actions">
+                      {r.gameType === 'blood-on-the-clocktower' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={isDeleting && r.connectedClients === 0}
+                          onClick={() => onSelectGame(r.gameType, r.roomId, 'phone')}
+                        >
+                          <Smartphone size={13} aria-hidden="true" />
+                          Join on Phone
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-success btn-sm"
                         disabled={isDeleting && r.connectedClients === 0}
-                        onClick={() => onSelectGame(r.gameType, r.roomId)}
+                        onClick={() =>
+                          onSelectGame(
+                            r.gameType,
+                            r.roomId,
+                            r.gameType === 'blood-on-the-clocktower' ? 'screen' : null
+                          )
+                        }
                       >
                         <Wifi size={13} aria-hidden="true" />
-                        {r.phase === 'lobby' ? 'Join Lobby' : 'Join Match'}
+                        {r.gameType === 'blood-on-the-clocktower'
+                          ? 'Open TV Board'
+                          : r.phase === 'lobby'
+                          ? 'Join Lobby'
+                          : 'Join Match'}
                       </button>
                       {r.connectedClients === 0 && (
                         <button

@@ -25,6 +25,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | **Drillers** (`src/games/drillers`) | 1–4 / Solo Bot | 6-floor subterranean mine, Future Sight card stands, multi-use Fuel/Action cards, Barriers, Drones, Solo MAYDAY Bot (1★–4★) & LAN 2–4P |
 | **The Lord of the Rings: Fate of the Fellowship** (`src/games/fate-of-the-fellowship`) | 1–4 Co-op / Solo / AI / LAN | Matt Leacock's cooperative Pandemic-system quest across 24 Middle-earth locations, 13 asymmetric heroes, 4+1 dual-character action economy, Dual-Banner Shadow deck, Barad-dûr Battle & Search dice cutscenes, cooperative AI & LAN rooms |
 
+| **Patchwork** (`src/games/patchwork`) | 2P / vs AI / LAN | Uwe Rosenberg's polyomino quilting duel with 33 stitched fabric patches, 54-space embroidered felt spiral Time Board, 5 special 1×1 leather patches, 7×7 bonus race, Casual/Master AI & LAN 2P |
 ## Managing LAN Rooms
 
 On the hub, **LAN rooms on your network** lists saved lobbies and matches for all games. Select **Join Lobby** or **Join Match** to return to a room. If the room shows **0 online**, you can choose **Delete room**. Check the room code in the confirmation before permanently removing its saved match from the LAN server.

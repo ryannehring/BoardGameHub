@@ -28,6 +28,8 @@ import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
  * The Home Screen, URL routing (?game=<id>&room=<code), LAN room discovery,
  * error boundary, and code-splitting all pick it up automatically.
  */
+import { patchworkModule } from './patchwork';
+
 export const GAME_REGISTRY: readonly GameModule[] = [
   spiritIslandModule,
   lostRuinsOfArnakModule,
@@ -49,6 +51,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   fateOfTheFellowshipModule,
   feedTheKrakenModule,
   bloodOnTheClocktowerModule,
+  patchworkModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

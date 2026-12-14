@@ -17,6 +17,7 @@ import { paxPamirModule } from './pax-pamir';
 import { warOfTheRingModule } from './war-of-the-ring';
 import { wonderlandModule } from './wonderlands-war';
 import { brassBirminghamModule } from './brass-birmingham';
+import { hansaTeutonicaModule } from './hansa-teutonica';
 import { fateOfTheFellowshipModule } from './fate-of-the-fellowship';
 import { patchworkModule } from './patchwork';
 import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
@@ -49,6 +50,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   paxPamirModule,
   rebirthModule,
   brassBirminghamModule,
+  hansaTeutonicaModule,
   patchworkModule,
   bloodOnTheClocktowerModule,
   fateOfTheFellowshipModule,

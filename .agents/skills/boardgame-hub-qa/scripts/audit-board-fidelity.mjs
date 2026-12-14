@@ -178,6 +178,13 @@ const BOARD_PROFILES = {
     piecePattern: /FTK_ASSETS|ship-instabil|drop-shadow|feDropShadow/,
     upgradeNote: 'Benchmark — painted nautical voyage chart, 3D wooden Instabil galleon & officer/pistol/Kraken cutouts, Jackbox TV + Phone controller mode.',
   },
+  'hansa-teutonica': {
+    tier: 1,
+    material: 'Illuminated medieval Northern Germany parchment cartographic board (`board-hansa.webp`) with terracotta-ochre mosaic border',
+    liveBoardPattern: /board-hansa\.webp|HANSA_ASSETS\.board/i,
+    piecePattern: /HANSA_ASSETS|cube-red|disc-red|feDropShadow/,
+    upgradeNote: 'Benchmark — 90° flat illuminated parchment map of 27 Hanseatic cities, sculpted 3D wooden Trader cubes & Merchant discs, gold wax Bonus Markers & interactive Writing Desk.',
+  },
 };
 
 function walk(dir, acc = []) {

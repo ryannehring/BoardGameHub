@@ -18,6 +18,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   CombatCutsceneModal,
   HotkeysGuideModal,
@@ -1094,8 +1095,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                       })}
                       {(lan.lobby?.members.length ?? 0) < 2 && (
                         <div className="pw-lan-waiting">
-                          Share <code>?game=patchwork&room={lan.roomId}</code> — or start now
-                          against Master AI!
+                          Share <code>{buildRoomInviteUrl()}</code> or start now against Master AI!
                         </div>
                       )}
                     </div>

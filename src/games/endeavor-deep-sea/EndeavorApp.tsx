@@ -21,6 +21,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -680,7 +681,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   function copyInviteLink() {
     if (!lan.roomId) return;
-    const url = `${window.location.origin}${window.location.pathname}?game=endeavor-deep-sea&room=${lan.roomId}`;
+    const url = buildRoomInviteUrl();
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1800);
@@ -1243,10 +1244,6 @@ export const EndeavorDeepSeaApp: React.FC<{
   const activeStepChoices: ActionChoice[] =
     canActLocally && topPending?.kind === 'action-step' ? topPending.remaining : [];
 
-  const lanUrl = isLan && lan.roomId
-    ? `${window.location.origin}${window.location.pathname}?game=endeavor-deep-sea&room=${lan.roomId}`
-    : undefined;
-
   const leaderScore = liveScores[0];
   const wavePlayerObj = game.players[game.wavePlayer];
 
@@ -1356,7 +1353,6 @@ export const EndeavorDeepSeaApp: React.FC<{
                     roomId: lan.roomId,
                     connected: lan.connected,
                     clientsCount: lan.clientsCount,
-                    url: lanUrl,
                   }
                 : null
             }

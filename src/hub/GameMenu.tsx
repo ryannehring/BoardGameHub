@@ -11,6 +11,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from './lanNetwork';
 import { formatSeed } from './random';
 import './gameMenu.css';
 
@@ -88,7 +89,7 @@ function MenuRoomBlock({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<'copied' | 'selected' | null>(null);
-  const url = urlOverride ?? window.location.href;
+  const url = buildRoomInviteUrl(urlOverride);
 
   async function copyLink() {
     try {

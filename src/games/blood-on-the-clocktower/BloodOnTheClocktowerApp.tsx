@@ -33,6 +33,7 @@ import {
 import { GameMenu } from '../../hub/GameMenu';
 import { JackboxJoinCard } from '../../hub/JackboxJoinCard';
 import {
+  buildJackboxJoinUrl,
   generateShortRoomCode,
   getViewModeFromUrl,
   setViewModeParam,
@@ -451,6 +452,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 roomId: lan.roomId,
                 connected: lan.connected,
                 clientsCount: lan.clientsCount,
+                url: buildJackboxJoinUrl({ gameType: GAME_ID, roomId: lan.roomId }),
               }}
               actions={[
                 {
@@ -970,6 +972,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                     roomId: lan.roomId,
                     connected: lan.connected,
                     clientsCount: lan.clientsCount,
+                    url: buildJackboxJoinUrl({ gameType: GAME_ID, roomId: lan.roomId }),
                   }
                 : null
             }

@@ -19,6 +19,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
@@ -873,7 +874,7 @@ export const RebirthApp: React.FC<{
 
   function copyInviteLink() {
     if (!lan.roomId) return;
-    const url = `${window.location.origin}${window.location.pathname}?game=rebirth&room=${lan.roomId}`;
+    const url = buildRoomInviteUrl();
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1800);
@@ -1296,7 +1297,6 @@ export const RebirthApp: React.FC<{
                     roomId: lan.roomId,
                     connected: lan.connected,
                     clientsCount: lan.clientsCount,
-                    url: `${window.location.origin}${window.location.pathname}?game=rebirth&room=${lan.roomId}`,
                   }
                 : null
             }

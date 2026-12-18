@@ -111,6 +111,8 @@
 
 .bgh-jb-url-host {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 6px;
   padding: 5px 10px;

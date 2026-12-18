@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.tsbuildinfo
 .lan-rooms.json
+.public-rooms.json

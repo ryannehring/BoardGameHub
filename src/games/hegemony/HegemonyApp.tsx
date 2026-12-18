@@ -30,6 +30,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -427,7 +428,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   const handleCopyInvite = () => {
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
+      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
     }
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 1800);

@@ -10,6 +10,7 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { LobbyState } from '../../../hub/lanSync';
 import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
@@ -61,7 +62,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const allReady = allPicked && lobby.members.every((m) => m.ready);
 
   const handleCopyLink = () => {
-    const url = window.location.href;
+    const url = buildRoomInviteUrl();
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(url).catch(() => {});
     }

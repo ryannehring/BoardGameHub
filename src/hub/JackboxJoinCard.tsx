@@ -7,6 +7,7 @@ import {
   type JackboxViewMode,
 } from './lanNetwork';
 import { QrCode } from './QrCode';
+import { getPublicUrl } from './publicUrl';
 import './jackbox.css';
 
 export interface JackboxJoinCardProps {
@@ -30,30 +31,29 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
   qrSize = 192,
   compact = false,
   title = 'Join on Your Phone',
-  subtitle = 'Scan the QR code or open the link below on any phone connected to the same Wi-Fi.',
+  subtitle = 'Scan the QR code or open the link below on your phone.',
 }) => {
   const [lanAddresses, setLanAddresses] = useState<string[]>([]);
   const [selectedHost, setSelectedHost] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
-  const onLoopback = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return isLoopbackHostname(window.location.hostname);
-  }, []);
+  const needsLanHost = !getPublicUrl() && typeof window !== 'undefined' &&
+    isLoopbackHostname(window.location.hostname);
 
   useEffect(() => {
+    if (!needsLanHost) return;
     let alive = true;
     fetchLanAddresses().then((addrs) => {
       if (!alive) return;
       setLanAddresses(addrs);
-      if (onLoopback && addrs.length > 0) {
+      if (addrs.length > 0) {
         setSelectedHost((prev) => prev || addrs[0]);
       }
     });
     return () => {
       alive = false;
     };
-  }, [onLoopback]);
+  }, [needsLanHost]);
 
   const joinUrl = useMemo(
     () =>
@@ -123,7 +123,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
           </button>
         </div>
 
-        {onLoopback && lanAddresses.length > 1 && (
+        {needsLanHost && lanAddresses.length > 1 && (
           <label className="bgh-jb-iface-row">
             <span>Wi-Fi IP:</span>
             <select
@@ -140,7 +140,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
           </label>
         )}
 
-        {onLoopback && lanAddresses.length === 0 && (
+        {needsLanHost && lanAddresses.length === 0 && (
           <div className="bgh-jb-warn">
             Opened via <code>localhost</code> — replace <code>localhost</code> with this computer’s
             Wi-Fi IP if scanning from another device.

@@ -31,6 +31,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
   claimSeatInGame,
@@ -810,7 +811,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
   const handleCopyLink = () => {
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
+      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
     }
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 1800);

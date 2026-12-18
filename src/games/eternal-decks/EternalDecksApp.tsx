@@ -25,6 +25,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -794,7 +795,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 type="button"
                 className="ed-btn ed-btn-gold"
                 onClick={() => {
-                  navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                  navigator.clipboard?.writeText(buildRoomInviteUrl()).catch(() => {});
                   setCopiedLink(true);
                   if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
                   copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 1800);

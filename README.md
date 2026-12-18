@@ -29,6 +29,10 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | **Patchwork** (`src/games/patchwork`) | 2P / vs AI / LAN | Uwe Rosenberg's polyomino quilting duel with 33 stitched fabric patches, 54-space embroidered felt spiral Time Board, 5 special 1×1 leather patches, 7×7 bonus race, Casual/Master AI & LAN 2P |
 | **The Lord of the Rings: Fate of the Fellowship** (`src/games/fate-of-the-fellowship`) | 1–4 Co-op / Solo / AI / LAN | Matt Leacock's cooperative Pandemic-system quest across 24 Middle-earth locations, 13 asymmetric heroes, 4+1 dual-character action economy, Dual-Banner Shadow deck, Barad-dûr Battle & Search dice cutscenes, cooperative AI & LAN rooms |
 
+## Play over the internet
+
+Run `npm run host:public` to host a temporary HTTPS table with a session passcode. For setup, invitations and shutdown, see [Hosting with Cloudflare](docs/HOSTING_CLOUDFLARE.md).
+
 ## Managing LAN Rooms
 
 On the hub, **LAN rooms on your network** lists saved lobbies and matches for all games. Select **Join Lobby** or **Join Match** to return to a room. If the room shows **0 online**, you can choose **Delete room**. Check the room code in the confirmation before permanently removing its saved match from the LAN server.

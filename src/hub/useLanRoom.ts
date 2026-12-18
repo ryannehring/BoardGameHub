@@ -31,7 +31,7 @@ export interface UseLanRoomOptions<TState> {
 
 /**
  * Reusable LAN multiplayer room hook for any board game added to BoardGameHub.
- * Handles auto-joining from ?room= URLs, SSE subscriptions, version tracking,
+ * Handles auto-joining from ?room= URLs, room subscriptions, version tracking,
  * seat ownership, lobby updates, and synced state pushes.
  */
 export function useLanRoom<TState>({
@@ -110,7 +110,7 @@ export function useLanRoom<TState>({
     };
   }, [initialRoomCode, gameType, clientId, spectatorAutoJoin, enterRoom]);
 
-  // SSE subscription while in a room
+  // Subscribe only while in the same room instance.
   useEffect(() => {
     if (!roomId || !roomInstanceId) {
       setConnected(false);

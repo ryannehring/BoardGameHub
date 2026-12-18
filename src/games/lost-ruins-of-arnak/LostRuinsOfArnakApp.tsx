@@ -18,6 +18,7 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
   fetchActiveRooms,
@@ -565,7 +566,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   const handleCopyLink = () => {
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
+      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
     }
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 1800);

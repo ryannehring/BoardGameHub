@@ -933,7 +933,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                 cards — zero spoilers on the main screen!
               </p>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
-                <span className="ftk-pill is-tv">Scannable Wi-Fi QR</span>
+                <span className="ftk-pill is-tv">Scan to join</span>
                 <span className="ftk-pill">5–11 Phones + Optional AI</span>
                 <span className="ftk-pill">100% Spoiler-Free TV</span>
               </div>

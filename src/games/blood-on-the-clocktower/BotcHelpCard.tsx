@@ -238,7 +238,7 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
                     <Smartphone size={15} /> Step 2: Friends Join on Phones
                   </h4>
                   <p>
-                    Everyone on the same Wi-Fi scans the QR code (or visits the Hub URL and enters
+                    Everyone scans the QR code (or visits the Hub URL and enters
                     the 4-letter Room Code). Each phone becomes a private controller for secret role
                     peeks, midnight actions, detective notes, nominations, and live hand-raising!
                   </p>

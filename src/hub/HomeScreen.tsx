@@ -23,6 +23,7 @@ import {
   sanitizeRoomCode,
 } from './lanSync';
 import type { JackboxViewMode } from './lanNetwork';
+import { getPublicUrl } from './publicUrl';
 import type { GameGenreGroup } from './types';
 import './HomeScreen.css';
 
@@ -44,6 +45,7 @@ function sameRoomSnapshot(a: ActiveRoomSummary, b: ActiveRoomSummary): boolean {
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
+  const publicUrl = getPublicUrl();
   const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
   const [listUnavailable, setListUnavailable] = useState(false);
   const [roomToDelete, setRoomToDelete] = useState<ActiveRoomSummary | null>(null);
@@ -166,11 +168,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
           <div className="hub-hero-top">
             <div>
               <div className="hub-hero-eyebrow">
-                <Compass size={13} /> LAN TABLETOP ARCADE • {GAME_REGISTRY.length} GAMES READY
+                <Compass size={13} /> {publicUrl ? 'ONLINE' : 'LAN'} TABLETOP ARCADE • {GAME_REGISTRY.length} GAMES READY
               </div>
               <h1 className="font-display hub-hero-title">BOARD GAME HUB</h1>
               <p className="hub-hero-sub">
-                Pick a box from the shelf to play solo against tactical AI, local pass-and-play, or live across devices on your network.
+                {publicUrl ? (
+                  <>
+                    Share the table passcode separately from this link.<br />
+                    <a className="hub-public-url" href={publicUrl}>{publicUrl}</a>
+                  </>
+                ) : (
+                  'Pick a box from the shelf to play solo against tactical AI, local pass-and-play, or live across devices on your network.'
+                )}
               </p>
             </div>
 
@@ -293,7 +302,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                 fontFamily: 'inherit',
               }}
             >
-              <Radio size={15} aria-hidden="true" /> LAN ROOMS ON YOUR NETWORK
+              <Radio size={15} aria-hidden="true" /> {publicUrl ? 'ROOMS ON THIS TABLE' : 'LAN ROOMS ON YOUR NETWORK'}
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {rooms.map((r) => {

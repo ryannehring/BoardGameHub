@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { subscribeToRoom } from './lanSync';
+import { getPublicUrl } from './publicUrl';
+
+vi.mock('./publicUrl', () => ({ getPublicUrl: vi.fn() }));
+
+function callbacks() {
+  return { onSync: vi.fn(), onPresence: vi.fn(), onStatusChange: vi.fn() };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(getPublicUrl).mockReturnValue('https://example.trycloudflare.com');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('keeps LAN subscriptions on the existing event stream', () => {
+  vi.mocked(getPublicUrl).mockReturnValue(null);
+  const stream = { addEventListener: vi.fn(), close: vi.fn() };
+  const eventSource = vi.fn(() => stream);
+  vi.stubGlobal('EventSource', eventSource);
+  const stop = subscribeToRoom('test', callbacks(), 'first table');
+  expect(eventSource).toHaveBeenCalledWith('/api/rooms/TEST/events?instanceId=first%20table');
+  stop();
+  expect(stream.close).toHaveBeenCalledOnce();
+});
+
+it('polls public rooms by revision, reports presence without reapplying the board, and stops on room replacement', async () => {
+  const board = { instanceId: 'table', version: 7, connectedClients: 1 };
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(board))
+    .mockResolvedValueOnce(Response.json({ connectedClients: 2 }))
+    .mockResolvedValueOnce(Response.json({ ...board, version: 8, connectedClients: 2 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = callbacks();
+  const stop = subscribeToRoom('test', handlers, board.instanceId);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(handlers.onSync).toHaveBeenCalledExactlyOnceWith(board);
+  expect(handlers.onPresence).toHaveBeenCalledWith(2);
+  const [first, second] = fetcher.mock.calls.map(([url]) => new URL(url, 'https://example.trycloudflare.com'));
+  expect(first.pathname).toBe('/api/rooms/TEST');
+  expect(first.searchParams.get('instanceId')).toBe('table');
+  expect(first.searchParams.get('version')).toBeNull();
+  expect(first.searchParams.get('pollId')).toBeTruthy();
+  expect(second.searchParams.get('pollId')).toBe(first.searchParams.get('pollId'));
+  expect(second.searchParams.get('version')).toBe('7');
+  await vi.advanceTimersByTimeAsync(10000);
+  expect(handlers.onSync).toHaveBeenLastCalledWith(expect.objectContaining({ version: 8 }));
+  expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  stop();
+});
+
+it('backs off on rate limits, reconnects, and cancels the next poll on leaving', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(Response.json({ instanceId: 'table', version: 1, connectedClients: 1 }));
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = callbacks();
+  const stop = subscribeToRoom('test', handlers, 'table');
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
+  expect(fetcher).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(handlers.onStatusChange).toHaveBeenLastCalledWith(true);
+  stop();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('aborts a stalled request before retrying', async () => {
+  const fetcher = vi.fn()
+    .mockImplementationOnce((_url, { signal }) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    }))
+    .mockResolvedValueOnce(Response.json({ instanceId: 'table', version: 1, connectedClients: 1 }));
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = callbacks();
+  const stop = subscribeToRoom('test', handlers, 'table');
+  await vi.advanceTimersByTimeAsync(8000);
+  expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(handlers.onStatusChange).toHaveBeenLastCalledWith(true);
+  stop();
+});
+
+it('does not overlap slow polls or deliver a late reply after leaving', async () => {
+  let reply!: (response: Response) => void;
+  const fetcher = vi.fn(() => new Promise<Response>(resolve => { reply = resolve; }));
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = callbacks();
+  const stop = subscribeToRoom('test', handlers, 'table');
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(fetcher).toHaveBeenCalledOnce();
+  stop();
+  reply(Response.json({ instanceId: 'table', version: 1, connectedClients: 1 }));
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(handlers.onSync).not.toHaveBeenCalled();
+  expect(handlers.onStatusChange).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledOnce();
+});

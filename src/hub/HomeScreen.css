@@ -70,6 +70,11 @@
   line-height: 1.5;
 }
 
+.hub-public-url {
+  color: var(--gold-bright);
+  overflow-wrap: anywhere;
+}
+
 .hub-hero-stats {
   display: flex;
   gap: 8px;

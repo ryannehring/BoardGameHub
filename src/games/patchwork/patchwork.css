@@ -458,6 +458,7 @@
 }
 
 .pw-lan-waiting {
+  overflow-wrap: anywhere;
   padding: 10px 12px;
   border-radius: 9px;
   border: 1px dashed rgba(232, 193, 126, 0.35);

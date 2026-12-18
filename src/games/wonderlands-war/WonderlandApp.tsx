@@ -21,6 +21,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -797,7 +798,7 @@ export const WonderlandApp: React.FC<{
 
   function copyShareLink() {
     if (!lan.roomId) return;
-    const url = `${window.location.origin}${window.location.pathname}?game=wonderlands-war&room=${lan.roomId}`;
+    const url = buildRoomInviteUrl();
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1800);

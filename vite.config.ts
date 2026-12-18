@@ -7,5 +7,7 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    // Keep Vite 6's default exclusions and protect room saves and atomic writes.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '.{public,lan}-rooms.json*'] },
   },
 });

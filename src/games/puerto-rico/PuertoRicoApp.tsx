@@ -29,6 +29,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
   claimSeatInGame,
@@ -589,7 +590,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
 
   const handleCopyLink = () => {
     if (!lanRoomId) return;
-    const url = `${window.location.origin}${window.location.pathname}?game=puerto-rico&room=${lanRoomId}`;
+    const url = buildRoomInviteUrl();
     navigator.clipboard?.writeText(url).catch(() => {});
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 1800);

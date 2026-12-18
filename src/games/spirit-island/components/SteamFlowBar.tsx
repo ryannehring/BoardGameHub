@@ -25,6 +25,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { SeedBadge } from '../../../hub/SeedControls';
 import {
   getEffectiveDefend,
@@ -429,7 +430,7 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
                   className="si-menu-action"
                   style={{ width: 'auto', padding: '3px 7px' }}
                   onClick={() => {
-                    navigator.clipboard?.writeText(window.location.href).catch(() => {});
+                    navigator.clipboard?.writeText(buildRoomInviteUrl()).catch(() => {});
                     setCopiedRoom(true);
                     setTimeout(() => setCopiedRoom(false), 1800);
                   }}

@@ -3,6 +3,7 @@ import {
   ArrowLeft, BookOpenCheck, Check, ChevronDown, Flag, Footprints, Leaf, Link2,
   Menu, RotateCcw, Save, Ship, TreePalm, Wifi, WifiOff, Zap,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import type { GamePhase, GameState } from '../engine/types';
 import { SeedBadge } from '../../../hub/SeedControls';
 import { WorkshopButton } from './WorkshopButton';
@@ -45,7 +46,7 @@ function PhaseTrack({ phase }: { phase: GamePhase }) {
 function RoomLink({ room, connected, clients }: { room: string; connected: boolean; clients: number }) {
   const input = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<'copied' | 'selected' | null>(null);
-  const url = window.location.href;
+  const url = buildRoomInviteUrl();
 
   async function copyLink() {
     try {

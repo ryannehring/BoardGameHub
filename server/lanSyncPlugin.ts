@@ -86,28 +86,18 @@ function defaultMaxPlayersFor(gameType: GameType): number {
   return 4;
 }
 
-function getLanIpv4Addresses(): string[] {
-  const interfaces = os.networkInterfaces();
+export function selectLanIpv4Addresses(interfaces = os.networkInterfaces()): string[] {
   const candidates: Array<{ address: string; priority: number }> = [];
   for (const [ifaceName, list] of Object.entries(interfaces)) {
-    if (!list) continue;
+    if (!list || /^(wt|nb|wg|netbird|tailscale|docker|br-|veth|virbr|tun|tap|utun)/i.test(ifaceName)) continue;
     for (const info of list) {
       if (info.family !== 'IPv4' || info.internal) continue;
       const addr = info.address;
-      if (addr.startsWith('169.254.')) continue; // link-local
-      const lower = ifaceName.toLowerCase();
-      const isVirtual =
-        lower.startsWith('docker') ||
-        lower.startsWith('br-') ||
-        lower.startsWith('veth') ||
-        lower.startsWith('virbr') ||
-        lower.startsWith('tailscale') ||
-        lower.startsWith('tun');
+      if (/^(169\.254|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(addr)) continue;
       let priority = 3;
-      if (!isVirtual && addr.startsWith('192.168.')) priority = 0;
-      else if (!isVirtual && addr.startsWith('10.')) priority = 1;
-      else if (!isVirtual && /^172\.(1[6-9]|2\d|3[01])\./.test(addr)) priority = 2;
-      else if (isVirtual) priority = 5;
+      if (addr.startsWith('192.168.')) priority = 0;
+      else if (addr.startsWith('10.')) priority = 1;
+      else if (/^172\.(1[6-9]|2\d|3[01])\./.test(addr)) priority = 2;
       candidates.push({ address: addr, priority });
     }
   }
@@ -117,6 +107,8 @@ function getLanIpv4Addresses(): string[] {
 
 export interface RoomSyncOptions {
   saveFile?: string;
+  /** In public mode, never advertise private interfaces, even during tunnel startup. */
+  publicUrl?: () => string | null;
   /** Maximum accepted JSON body size in bytes (default: 2 MiB). */
   maxBodyBytes?: number;
   /** Maximum simultaneous saved rooms (default: 32). */
@@ -235,6 +227,9 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   const maxTotalSubscribers = options.maxTotalSubscribers ?? DEFAULT_MAX_TOTAL_SUBSCRIBERS;
   let rooms = new Map<string, RoomRecord>();
   const subscribers = new Map<string, Set<SseClient>>();
+  // Quick Tunnels don't support SSE. Polling clients renew short leases so an
+  // active room still cannot be deleted, even between requests.
+  const pollers = new Map<string, Map<string, number>>();
 
   try {
     if (fs.existsSync(saveFile)) {
@@ -299,12 +294,18 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   }
 
   function getClientCount(roomId: string): number {
-    return subscribers.get(roomId)?.size ?? 0;
+    const clients = pollers.get(roomId);
+    if (clients) {
+      const now = Date.now();
+      for (const [id, until] of clients) if (until <= now) clients.delete(id);
+      if (!clients.size) pollers.delete(roomId);
+    }
+    return (subscribers.get(roomId)?.size ?? 0) + (clients?.size ?? 0);
   }
 
   function getTotalClientCount(): number {
     let total = 0;
-    for (const set of subscribers.values()) total += set.size;
+    for (const roomId of rooms.keys()) total += getClientCount(roomId);
     return total;
   }
 
@@ -350,6 +351,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     // The last lobby member can leave while their event stream is still open.
     const clients = subscribers.get(roomId);
     subscribers.delete(roomId);
+    pollers.delete(roomId);
     if (clients) {
       for (const client of clients) client.res.end();
     }
@@ -372,7 +374,9 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   const middleware: RoomSyncMiddleware = async (req, res, next) => {
       const urlStr = req.url ?? '';
       if (req.method === 'GET' && (urlStr === '/api/network-info' || urlStr.startsWith('/api/network-info?'))) {
-        sendJson(res, 200, { addresses: getLanIpv4Addresses() });
+        sendJson(res, 200, options.publicUrl
+          ? { addresses: [], publicUrl: options.publicUrl() }
+          : { addresses: selectLanIpv4Addresses(), publicUrl: null });
         return;
       }
       if (!urlStr.startsWith('/api/rooms')) {
@@ -421,6 +425,30 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
         // GET /api/rooms/:roomId -> snapshot
         if (req.method === 'GET' && parts.length === 3) {
           const room = rooms.get(roomId);
+          const pollId = parsedUrl.searchParams.get('pollId');
+          if (options.publicUrl && pollId !== null) {
+            const instance = parsedUrl.searchParams.get('instanceId');
+            if (!room || (instance !== null && room.instanceId !== instance)) {
+              res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+              return;
+            }
+            if (!/^[a-zA-Z0-9_-]{1,64}$/.test(pollId)) {
+              sendJson(res, 400, { error: 'Invalid subscription ID.' });
+              return;
+            }
+            const count = getClientCount(roomId);
+            const clients = pollers.get(roomId) ?? new Map<string, number>();
+            if (!clients.has(pollId) && (count >= maxSubscribersPerRoom || getTotalClientCount() >= maxTotalSubscribers)) {
+              sendJson(res, 429, { error: 'Too many active connections.' });
+              return;
+            }
+            clients.set(pollId, Date.now() + 12_000);
+            pollers.set(roomId, clients);
+            if (instance === room.instanceId && parsedUrl.searchParams.get('version') === String(room.version)) {
+              sendJson(res, 200, { connectedClients: getClientCount(roomId) });
+              return;
+            }
+          }
           if (!room) {
             sendJson(res, 404, { error: 'Room not found' });
             return;
@@ -455,7 +483,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
           });
 
           const client: SseClient = {
-            id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+            id: randomUUID(),
             res,
           };
 
@@ -925,6 +953,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
       }
     }
     subscribers.clear();
+    pollers.clear();
   }
 
   return { middleware, close };

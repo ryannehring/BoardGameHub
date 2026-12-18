@@ -1,3 +1,5 @@
+import { getPublicUrl } from './publicUrl';
+
 export type GameType = string;
 
 export interface LobbyMember {
@@ -393,16 +395,80 @@ export async function commitRoomMove<TState>(
   return { snapshot: base, error: conflict };
 }
 
+interface RoomCallbacks<TState> {
+  onSync: (payload: RoomSyncPayload<TState>) => void;
+  onPresence: (connectedClients: number) => void;
+  onStatusChange: (connected: boolean) => void;
+}
+
+// One presence lease per page, even if React recreates the subscription.
+let pagePollId: string | undefined;
+const POLL_INTERVAL_MS = 1500;
+
+/** Quick Tunnels do not stream SSE. Request a snapshot only when its revision changes. */
+function pollRoom<TState>(
+  code: string,
+  callbacks: RoomCallbacks<TState>,
+  instanceId?: string
+): () => void {
+  pagePollId ??= crypto.randomUUID();
+  const params = new URLSearchParams({ pollId: pagePollId });
+  if (instanceId) params.set('instanceId', instanceId);
+  let stopped = false;
+  let delay = POLL_INTERVAL_MS;
+  let timer: ReturnType<typeof setTimeout>;
+  let request: AbortController;
+
+  async function poll() {
+    request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 8000);
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(code)}?${params}`, {
+        cache: 'no-store',
+        signal: request.signal,
+      });
+      if (stopped) return;
+      if (response.status === 204) {
+        // The room closed or its code has been reused.
+        callbacks.onStatusChange(false);
+        return;
+      }
+      if (!response.ok) throw new Error('Could not refresh the room.');
+      const data: RoomSyncPayload<TState> | { connectedClients: number } = await response.json();
+      if (stopped) return;
+      callbacks.onStatusChange(true);
+      if ('version' in data) {
+        callbacks.onSync(data);
+        params.set('version', String(data.version));
+      } else {
+        callbacks.onPresence(data.connectedClients);
+      }
+      delay = POLL_INTERVAL_MS;
+    } catch {
+      if (stopped) return;
+      callbacks.onStatusChange(false);
+      delay = Math.min(delay * 2, 12000);
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!stopped) timer = setTimeout(poll, delay);
+  }
+
+  void poll();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    request.abort();
+  };
+}
+
 export function subscribeToRoom<TState = unknown>(
   roomId: string,
-  callbacks: {
-    onSync: (payload: RoomSyncPayload<TState>) => void;
-    onPresence: (connectedClients: number) => void;
-    onStatusChange: (connected: boolean) => void;
-  },
+  callbacks: RoomCallbacks<TState>,
   instanceId?: string
 ): () => void {
   const code = sanitizeRoomCode(roomId);
+  if (getPublicUrl()) return pollRoom(code, callbacks, instanceId);
   const query = instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : '';
   const es = new EventSource(`/api/rooms/${encodeURIComponent(code)}/events${query}`);
 

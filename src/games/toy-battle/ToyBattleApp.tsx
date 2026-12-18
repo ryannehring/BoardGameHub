@@ -29,6 +29,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -791,7 +792,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
   const handleCopyLink = () => {
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
+      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
     }
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 1800);

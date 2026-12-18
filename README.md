@@ -6,6 +6,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 
 | Game | Players | Highlights |
 | --- | --- | --- |
+| **Dune: Imperium – Uprising** (`src/games/dune-imperium-uprising`) | 1–4 / vs AI / LAN | Painted Arrakis board, 8 asymmetric Leaders & Signet Rings, 22 worker-placement spaces, 12 Spy Observation Posts (Infiltrate & Gather Intel), Sandworms (2× Conflict rewards), destructible Shield Wall, CHOAM Contracts, Combat Cutscenes, AI & LAN 2–4P |
 | **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | Seven playable spirits including Eyes Watch from the Trees, Brandenburg-Prussia levels 0–6, six optional Branch & Claw Minor Powers, four modular boards and animated land actions |
 | **The Old King's Crown** (`src/games/old-kings-crown`) | 1–4 / vs AI / LAN | All 4 asymmetric Factions (Nobility, Uprising, Clans, Gathering), Sites of Power, HQs & 16 Tactics, 51 Base + 15 Wild Kingdom Cards, Great Road Bidding, 3 Regions / 6 Locations, 3 Councils, Solo AI & LAN 2–4P |
 | **War of the Ring (2E)** (`src/games/war-of-the-ring`) | 1–2 / vs AI / LAN | All 105 Middle-earth regions, 8 Nations & Political Track, Action Dice & 3 Elven Rings, 96 Base 2E Event Cards, The Hunt & Mordor Track, Stronghold Sieges, Solo AI & LAN 2P |

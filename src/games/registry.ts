@@ -2,6 +2,7 @@ import type { GameModule } from '../hub/types';
 import { hothModule } from './battle-of-hoth';
 import { castlesOfBurgundyModule } from './castles-of-burgundy';
 import { drillersModule } from './drillers';
+import { duneImperiumUprisingModule } from './dune-imperium-uprising';
 import { endeavorDeepSeaModule } from './endeavor-deep-sea';
 import { hegemonyModule } from './hegemony';
 import { lostRuinsOfArnakModule } from './lost-ruins-of-arnak';
@@ -55,6 +56,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   bloodOnTheClocktowerModule,
   fateOfTheFellowshipModule,
   feedTheKrakenModule,
+  duneImperiumUprisingModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

@@ -185,6 +185,13 @@ const BOARD_PROFILES = {
     piecePattern: /HANSA_ASSETS|cube-red|disc-red|feDropShadow/,
     upgradeNote: 'Benchmark — 90° flat illuminated parchment map of 27 Hanseatic cities, sculpted 3D wooden Trader cubes & Merchant discs, gold wax Bonus Markers & interactive Writing Desk.',
   },
+  'dune-imperium-uprising': {
+    tier: 1,
+    material: 'Carved brass-framed Arrakis desert parchment & stone-citadel strategy board (`board-arrakis.webp`)',
+    liveBoardPattern: /board-arrakis\.webp|boardArrakis/i,
+    piecePattern: /DIU_TOKEN_ASSETS|diuPieceShadow|drop-shadow/,
+    upgradeNote: 'Benchmark — painted 16:9 Arrakis relief board, 4 house terraces, Shield Wall ridge, 12 Spy Observation Posts & sculpted 3D miniatures.',
+  },
 };
 
 function walk(dir, acc = []) {

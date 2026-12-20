@@ -1030,7 +1030,6 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
 
     if (localHuman && (state.phase === 'night_actions' || state.phase === 'night_ravenkeeper') && !localHuman.nightReady && myNightReq !== 'none') {
       if (myNightReq === 'single_other' && target.id === localHuman.id) return;
-      if (myPerceivedDef?.id === 'imp' && !target.alive) return;
       if (myNightReq === 'single' || myNightReq === 'single_other') {
         setSelectedTargets([target.id]);
       } else if (myNightReq === 'pair') {

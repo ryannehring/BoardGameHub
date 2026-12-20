@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { runSelfPlayMatch } from './ai';
+import { runAiDayTurn, runAiNightStep, runAiVotingStep, runSelfPlayMatch } from './ai';
 import { CHARACTERS, getDistribution } from './data';
 import {
   advanceToDawn,
   canPlayerVote,
   castVote,
-  createBotcGame,
+  createLegacyGame,
   declareSlayerShot,
   endDayToNight,
   openNomination,
@@ -13,6 +13,7 @@ import {
   submitNightAction,
   tallyNominationVote,
 } from './engine';
+import { displayAlive } from './scriptCore';
 import type { BotcGameState, CharacterId } from './types';
 
 function make7PlayerNames() {
@@ -20,7 +21,7 @@ function make7PlayerNames() {
 }
 
 function makeControlledState(roles: CharacterId[], seed = 42): BotcGameState {
-  const base = createBotcGame({
+  const base = createLegacyGame({
     seed,
     storytellerMode: 'auto',
     seats: roles.map((_, i) => ({ id: `p${i + 1}`, name: `Player ${i + 1}`, isAI: false })),
@@ -47,15 +48,16 @@ function makeControlledState(roles: CharacterId[], seed = 42): BotcGameState {
   };
 }
 
-describe('Blood on the Clocktower — Trouble Brewing Engine', () => {
+// Games saved before every new game moved to the script engine still run on the old engine.
+describe('Blood on the Clocktower — old Trouble Brewing engine (saved games)', () => {
   it('deals deterministic official role distributions (including Baron +2 Outsiders and Drunk perceived Townsfolk)', () => {
     const names = make7PlayerNames();
-    const s1 = createBotcGame({
+    const s1 = createLegacyGame({
       seed: 1337,
       storytellerMode: 'auto',
       seats: names.map((name) => ({ name, isAI: false })),
     });
-    const s2 = createBotcGame({
+    const s2 = createLegacyGame({
       seed: 1337,
       storytellerMode: 'auto',
       seats: names.map((name) => ({ name, isAI: false })),
@@ -70,7 +72,7 @@ describe('Blood on the Clocktower — Trouble Brewing Engine', () => {
     let foundBaron = false;
     let foundDrunk = false;
     for (let seed = 1; seed <= 40; seed++) {
-      const g = createBotcGame({
+      const g = createLegacyGame({
         seed,
         storytellerMode: 'auto',
         seats: names.map((name) => ({ name, isAI: false })),
@@ -210,16 +212,25 @@ describe('Blood on the Clocktower — Trouble Brewing Engine', () => {
     sVote = tallyNominationVote(sVote);
     expect(sVote.onTheBlock).toBeNull();
 
-    // 4. Executing Saint loses immediately for Good!
+    // After the tie a later nominee must beat 3 votes: 3 more is not enough.
     sVote = openNomination(sVote, 'p5', 'p3');
     // Reset wasNominatedToday for clean Saint execution test
     sVote.players[2].wasNominatedToday = false;
     sVote = openNomination(sVote, 'p5', 'p3');
+    expect(sVote.nomination?.votesRequired).toBe(4);
     sVote = castVote(sVote, 'p4', 'yes');
     sVote = castVote(sVote, 'p5', 'yes');
     sVote = castVote(sVote, 'p1', 'yes');
     sVote = tallyNominationVote(sVote);
-    expect(sVote.onTheBlock?.playerId).toBe('p3');
+    expect(sVote.onTheBlock).toBeNull();
+
+    // 4. Executing Saint loses immediately for Good!
+    sVote.players[2].wasNominatedToday = false;
+    sVote.players[4].nominatedToday = false;
+    sVote = openNomination(sVote, 'p5', 'p3');
+    for (const id of ['p4', 'p5', 'p1', 'p2']) sVote = castVote(sVote, id, 'yes');
+    sVote = tallyNominationVote(sVote);
+    expect(sVote.onTheBlock).toEqual({ playerId: 'p3', votes: 4 });
     sVote = endDayToNight(sVote);
     expect(sVote.phase).toBe('game_over');
     expect(sVote.winner).toBe('evil');
@@ -249,6 +260,80 @@ describe('Blood on the Clocktower — Trouble Brewing Engine', () => {
     expect(state.winner).toBeNull();
   });
 
+  it('gives Demon and Minion info only with 7 or more players', () => {
+    const night1 = (roles: CharacterId[]) => {
+      let s = makeControlledState(roles);
+      for (const p of s.players) s = submitNightAction(s, p.id, p.roleId === 'poisoner' ? ['p1'] : []);
+      return s;
+    };
+    for (const roles of [
+      ['imp', 'poisoner', 'chef', 'empath', 'monk'],
+      ['imp', 'poisoner', 'chef', 'empath', 'monk', 'soldier'],
+    ] as CharacterId[][]) {
+      const s = night1(roles);
+      expect(s.players.flatMap((p) => p.nightInbox).filter((m) => m.isEvilTeamInfo)).toEqual([]);
+    }
+    const s7 = night1(['imp', 'poisoner', 'chef', 'empath', 'monk', 'soldier', 'mayor']);
+    expect(s7.players[0].nightInbox.some((m) => m.isEvilTeamInfo)).toBe(true);
+    expect(s7.players[1].nightInbox.some((m) => m.isEvilTeamInfo)).toBe(true);
+  });
+
+  it('keeps night deaths hidden until dawn, and lets the Imp choose a dead player', () => {
+    let s = makeControlledState(['imp', 'chef', 'empath', 'monk', 'soldier', 'mayor', 'baron']);
+    s.day = 2;
+    s.players[6].alive = false;
+    // Choosing a dead player is legal; nobody dies.
+    s = submitNightAction(s, 'p1', ['p7']);
+    for (const id of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) s = submitNightAction(s, id, id === 'p4' ? ['p2'] : []);
+    expect(s.phase).toBe('night_info');
+    expect(s.tonightDeaths).toEqual([]);
+    s = advanceToDawn(s);
+    s = endDayToNight(s);
+    s = submitNightAction(s, 'p1', ['p3']);
+    for (const id of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) s = submitNightAction(s, id, id === 'p4' ? ['p2'] : []);
+    expect(s.phase).toBe('night_info');
+    expect(s.players[2].alive).toBe(false);
+    expect(displayAlive(s, s.players[2])).toBe(true);
+    s = advanceToDawn(s);
+    expect(displayAlive(s, s.players[2])).toBe(false);
+  });
+
+  it('stops the Imp repeating an attack the Monk keeps blocking', () => {
+    let s = makeControlledState(['imp', 'monk', 'fortune_teller', 'chef', 'empath', 'washerwoman', 'baron']);
+    s.players.forEach((p) => (p.isAI = true));
+    s.day = 2;
+    s.players[2].publicClaim = 'fortune_teller';
+    s.players[1].nightChoiceTargets = [];
+    s = submitNightAction(s, 'p2', ['p3']);
+    s = runAiNightStep(s);
+    expect(s.impMissedIds).toEqual(['p3']);
+    s = endDayToNight({ ...s, phase: 'day_discussion' });
+    s = submitNightAction(s, 'p2', ['p3']);
+    s = runAiNightStep(s);
+    expect(s.players.filter((p) => !p.alive).map((p) => p.id)).not.toContain('p3');
+    expect(s.players.filter((p) => !p.alive)).toHaveLength(1);
+  });
+
+  it('runs a saved game to the end after a JSON round trip at every step', () => {
+    for (const seed of [17, 71]) {
+      const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].slice(0, seed === 17 ? 11 : 10);
+      let s = createLegacyGame({ seed, storytellerMode: 'auto', seats: names.map((name) => ({ name, isAI: true })) });
+      // Saves from before this change lack the new optional fields.
+      delete s.highVotesToday;
+      delete s.impMissedIds;
+      for (let i = 0; i < 3000 && s.phase !== 'game_over'; i++) {
+        s = JSON.parse(JSON.stringify(s));
+        if (s.phase === 'day_voting') {
+          s = runAiVotingStep(s);
+          if (s.phase === 'day_voting') s = tallyNominationVote(s);
+        } else if (s.phase === 'day_discussion') s = runAiDayTurn(s);
+        else s = runAiNightStep(s);
+      }
+      expect(s.phase, `seed ${seed}`).toBe('game_over');
+      expect(s.v2).toBeUndefined();
+    }
+  });
+
   it('completes deterministic multi-AI self-play matches cleanly across 5–12 players without stalling', () => {
     for (const [seed, count] of [
       [101, 5],
@@ -256,11 +341,11 @@ describe('Blood on the Clocktower — Trouble Brewing Engine', () => {
       [303, 9],
       [404, 12],
     ]) {
-      const result = runSelfPlayMatch(seed, count);
+      const result = runSelfPlayMatch(seed, count, 3000, true);
       expect(result.phase).toBe('game_over');
       expect(result.winner === 'good' || result.winner === 'evil').toBe(true);
       // Determinism check
-      const replay = runSelfPlayMatch(seed, count);
+      const replay = runSelfPlayMatch(seed, count, 3000, true);
       expect(replay.winner).toBe(result.winner);
       expect(replay.day).toBe(result.day);
     }

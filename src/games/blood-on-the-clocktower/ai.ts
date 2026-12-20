@@ -3,7 +3,7 @@ import {
   advanceToDawn,
   canPlayerVote,
   castVote,
-  createBotcGame,
+  createLegacyGame,
   declareSlayerShot,
   endDayToNight,
   getPlayerById,
@@ -15,6 +15,7 @@ import {
   tallyNominationVote,
 } from './engine';
 import {
+  playScriptGame,
   runScriptChatter,
   runScriptDayTurn,
   runScriptNight,
@@ -110,7 +111,12 @@ export function runAiNightStep(prev: BotcGameState): BotcGameState {
 
       if (req === 'single') {
         if (p.roleId === 'imp') {
-          const goodTargets = aliveOthers.filter((o) => o.alignment === 'good');
+          // Someone who already survived an attack is probably protected: try somebody else, or
+          // the Monk and the Imp can repeat the same night forever.
+          const missed = state.impMissedIds ?? [];
+          const goodAlive = aliveOthers.filter((o) => o.alignment === 'good');
+          const fresh = goodAlive.filter((o) => !missed.includes(o.id));
+          const goodTargets = fresh.length > 0 ? fresh : goodAlive;
           const prioritized = goodTargets.filter(
             (o) =>
               o.publicClaim === 'empath' ||
@@ -304,7 +310,17 @@ export function runAiVotingStep(prev: BotcGameState): BotcGameState {
     } else {
       const susp = buildSuspicionMap(state, ai);
       const score = susp[nominee.id] ?? 10;
-      wantYes = score >= 12 || (aliveCount <= 4 && nominee.id !== ai.id && hashPick(state.seed, state.day * 71 + ai.seatIndex, [true, false]));
+      // A day without an execution helps the Demon, so with nobody about to die yet the town backs
+      // anyone in the more suspicious half of the living.
+      const ranked = state.players
+        .filter((o) => o.alive && o.id !== ai.id)
+        .sort((a, b) => (susp[b.id] ?? 0) - (susp[a.id] ?? 0) || a.seatIndex - b.seatIndex);
+      const rank = ranked.findIndex((o) => o.id === nominee.id);
+      const likely = !state.onTheBlock && rank >= 0 && rank < Math.ceil(ranked.length / 2);
+      wantYes =
+        score >= 12 ||
+        likely ||
+        (aliveCount <= 4 && nominee.id !== ai.id && hashPick(state.seed, state.day * 71 + ai.seatIndex, [true, false]));
       if (nominee.id === ai.id) wantYes = false;
     }
 
@@ -373,15 +389,25 @@ export function runAiDayTurn(prev: BotcGameState): BotcGameState {
   return endDayToNight(state);
 }
 
-/** Runs a full deterministic multi-AI self-play match to completion (used in tests). */
-export function runSelfPlayMatch(seed: number, playerCount = 7, maxSteps = 120): BotcGameState {
+/**
+ * Runs a full deterministic multi-AI self-play match to completion (used in tests). `legacy` plays
+ * it on the old Trouble Brewing engine, which still runs games saved before the script engine.
+ */
+export function runSelfPlayMatch(
+  seed: number,
+  playerCount = 7,
+  maxSteps = 2000,
+  legacy = false
+): BotcGameState {
   const names = [
     'Clara', 'Marcus', 'Evelyn', 'Arthur', 'Beatrice',
     'Julian', 'Helena', 'Victor', 'Nadia', 'Edmund',
     'Rosalind', 'Gideon', 'Sylvia', 'Lucian', 'Margot',
   ].slice(0, playerCount);
+  const config = { seed, storytellerMode: 'auto' as const, seats: names.map((name) => ({ name, isAI: true })) };
+  if (!legacy) return playScriptGame(config, undefined, maxSteps);
 
-  let state = createBotcGameForSelfPlay(seed, names);
+  let state = createLegacyGame(config);
   let steps = 0;
   while (state.phase !== 'game_over' && steps < maxSteps) {
     steps++;
@@ -401,12 +427,4 @@ export function runSelfPlayMatch(seed: number, playerCount = 7, maxSteps = 120):
     }
   }
   return state;
-}
-
-function createBotcGameForSelfPlay(seed: number, names: string[]): BotcGameState {
-  return createBotcGame({
-    seed,
-    storytellerMode: 'auto',
-    seats: names.map((name) => ({ name, isAI: true })),
-  });
 }

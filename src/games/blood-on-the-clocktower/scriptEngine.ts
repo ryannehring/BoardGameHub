@@ -843,6 +843,8 @@ function tally(r: Run): void {
     s.onTheBlock = null;
     result = 'a tie, so nobody is about to die';
   }
+  // A later nominee needs more votes than any nominee today, even one who fell short of half.
+  v.highVotes = Math.max(v.highVotes, count);
   if (v.lastNomination) v.lastNomination.votes = count;
   r.log(`${q.name} got ${count} vote${count === 1 ? '' : 's'} (${names}): ${result}.`, true);
   s.nomination = null;

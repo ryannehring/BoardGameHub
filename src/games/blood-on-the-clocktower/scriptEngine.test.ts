@@ -127,14 +127,15 @@ const B = 'bad-moon-rising' as const;
 const T = 'trouble-brewing' as const;
 
 describe('script setup', () => {
-  it('has 25 characters per edition and 15 Travellers, and leaves plain Trouble Brewing alone', () => {
+  it('has 25 characters per edition and 15 Travellers, and runs every new game, plain Trouble Brewing too', () => {
     expect(SCRIPTS[S].characters).toHaveLength(25);
     expect(SCRIPTS[B].characters).toHaveLength(25);
     expect(TRAVELLER_LIST).toHaveLength(15);
     const seats = NAMES.slice(0, 7).map((name) => ({ name, isAI: true }));
-    const old = createBotcGame({ seed: 5, storytellerMode: 'auto', seats });
-    expect(old.v2).toBeUndefined();
-    expect(createBotcGame({ seed: 5, storytellerMode: 'auto', seats, scriptId: T })).toEqual(old);
+    const plain = createBotcGame({ seed: 5, storytellerMode: 'auto', seats });
+    expect(plain.v2).toBeDefined();
+    expect(plain.scriptId).toBe(T);
+    expect(createBotcGame({ seed: 5, storytellerMode: 'auto', seats, scriptId: T })).toEqual(plain);
     expect(createBotcGame({ seed: 5, storytellerMode: 'auto', seats, scriptId: S }).v2).toBeDefined();
   });
 
@@ -560,6 +561,24 @@ describe('Storyteller and voting', () => {
     expect(go('p3', 'p1', ['p2', 'p3', 'p4'])).toBe(4);
     expect(s.onTheBlock).toBeNull();
     go('p4', 'p5', ['p2', 'p3', 'p4']);
+    expect(s.onTheBlock).toBeNull();
+  });
+
+  it('a later nominee must beat even a nominee who fell short of half', () => {
+    let s: BotcGameState = {
+      ...setup(S, ['fang_gu', 'witch', 'klutz', 'sage', 'artist', 'oracle', 'savant', 'dreamer'], { phase: 'day_discussion' }),
+      storytellerMode: 'human',
+    };
+    s = scriptNominate(s, 'p2', 'p0');
+    for (const id of ['p2', 'p3', 'p4']) s = scriptVote(s, id, 'yes');
+    s = scriptTally(s);
+    expect(s.onTheBlock).toBeNull(); // 3 of the 4 needed
+    // Two players die by day, so half of those alive is now 3.
+    s = storytellerOverride(storytellerOverride(s, { k: 'alive', p: 'p6' }), { k: 'alive', p: 'p7' });
+    s = scriptNominate(s, 'p3', 'p1');
+    expect(s.nomination!.votesRequired).toBe(4);
+    for (const id of ['p2', 'p3', 'p4']) s = scriptVote(s, id, 'yes');
+    s = scriptTally(s);
     expect(s.onTheBlock).toBeNull();
   });
 

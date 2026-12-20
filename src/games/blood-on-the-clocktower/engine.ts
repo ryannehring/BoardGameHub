@@ -159,11 +159,16 @@ export function canPlayerVote(
   return { allowed: false, isGhostVote: false, reason: 'Ghost vote already spent' };
 }
 
+/**
+ * Every new game, plain Trouble Brewing included, runs on the script engine. The functions below
+ * still run games saved by the old Trouble Brewing engine (states without `v2`) to the end.
+ */
 export function createBotcGame(config: BotcSetupConfig): BotcGameState {
-  // Plain Trouble Brewing keeps its own engine; everything else runs on the script engine.
-  if ((config.scriptId ?? 'trouble-brewing') !== 'trouble-brewing' || config.seats.some((s) => s.travellerId)) {
-    return createScriptGame(config);
-  }
+  return createScriptGame(config);
+}
+
+/** Deals a game the way the old Trouble Brewing engine did. Only tests use it, to stand in for old saves. */
+export function createLegacyGame(config: BotcSetupConfig): BotcGameState {
   const rng = createSeededRng(config.seed);
   const seats = [...config.seats];
   // Pad to minimum 5 players with AI villagers if fewer seats were supplied
@@ -474,6 +479,7 @@ export function resolveNightActions(prev: BotcGameState): BotcGameState {
           const blockedBySoldier = target.roleId === 'soldier' && !isImpaired(target);
 
           if (blockedByMonk || blockedBySoldier) {
+            state.impMissedIds = [...(state.impMissedIds ?? []), target.id];
             pushLog(
               state,
               `Imp attacked ${target.name}, but ${blockedByMonk ? 'the Monk’s protection' : 'the Soldier’s steel'} saved them!`,
@@ -552,8 +558,8 @@ function finalizeNightInfoPhase(state: BotcGameState): BotcGameState {
   const imp = state.players.find((p) => p.roleId === 'imp');
   const minions = state.players.filter((p) => CHARACTERS[p.roleId].team === 'minion');
 
-  // Night 1 Evil Team Knowledge (Minions learn Demon; Demon learns Minions + 3 Bluffs)
-  if (state.day === 1) {
+  // Night 1 Evil Team Knowledge (Minions learn Demon; Demon learns Minions + 3 Bluffs), with 7 or more players
+  if (state.day === 1 && state.players.length >= 7) {
     if (imp) {
       const minionNames = minions.map((m) => m.name).join(', ') || 'None';
       const bluffNames = state.demonBluffs.map((b) => CHARACTERS[b].name).join(', ');
@@ -890,6 +896,7 @@ export function advanceToDawn(prev: BotcGameState): BotcGameState {
   }
   state.nomination = null;
   state.onTheBlock = null;
+  state.highVotesToday = 0;
   state.executionOccurredToday = false;
   state.executedTodayId = null;
   state.executedTodayRoleId = null;
@@ -1081,9 +1088,9 @@ export function openNomination(
 
   const aliveCount = getAlivePlayers(state).length;
   const minThreshold = Math.ceil(aliveCount / 2);
-  const votesRequired = state.onTheBlock
-    ? Math.max(minThreshold, state.onTheBlock.votes)
-    : minThreshold;
+  // The nominee must beat the most votes anyone got today, even after a tie cleared the block.
+  const high = Math.max(state.onTheBlock?.votes ?? 0, state.highVotesToday ?? 0);
+  const votesRequired = Math.max(minThreshold, high ? high + 1 : 0);
 
   // Clockwise order starting immediately after nominee, ending on nominee
   const n = state.players.length;
@@ -1167,15 +1174,17 @@ export function tallyNominationVote(prev: BotcGameState): BotcGameState {
   const aliveCount = getAlivePlayers(state).length;
   const majorityThreshold = Math.ceil(aliveCount / 2);
 
+  const high = Math.max(state.onTheBlock?.votes ?? 0, state.highVotesToday ?? 0);
+  state.highVotesToday = Math.max(high, yesCount);
   if (yesCount >= majorityThreshold) {
-    if (!state.onTheBlock || yesCount > state.onTheBlock.votes) {
+    if (yesCount > high) {
       state.onTheBlock = { playerId: nom.nomineeId, votes: yesCount };
       pushLog(
         state,
         `Vote tallied: ${nominee?.name} received ${yesCount} votes (${votersYes.join(', ') || 'none'}) and is NOW ON THE BLOCK!`,
         true
       );
-    } else if (yesCount === state.onTheBlock.votes) {
+    } else if (yesCount === high && state.onTheBlock) {
       const prevOnBlock = getPlayerById(state, state.onTheBlock.playerId);
       state.onTheBlock = null;
       pushLog(
@@ -1186,7 +1195,7 @@ export function tallyNominationVote(prev: BotcGameState): BotcGameState {
     } else {
       pushLog(
         state,
-        `Vote tallied: ${nominee?.name} received ${yesCount} votes (not enough to beat ${state.onTheBlock.votes}).`,
+        `Vote tallied: ${nominee?.name} received ${yesCount} votes (not enough to beat ${high}).`,
         true
       );
     }
@@ -1314,6 +1323,7 @@ export function endDayToNight(prev: BotcGameState): BotcGameState {
   state.day += 1;
   state.phase = 'night_actions';
   state.onTheBlock = null;
+  state.highVotesToday = 0;
   state.nomination = null;
   state.tonightDeaths = [];
   state.aiNominationsToday = 0;

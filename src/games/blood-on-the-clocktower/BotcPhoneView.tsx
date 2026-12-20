@@ -562,9 +562,9 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                       }`}
                     >
                       {state.players.map((p) => {
-                        const disabled =
-                          (nightReq === 'single_other' && p.id === me.id) ||
-                          (perceivedDef.id === 'imp' && !p.alive);
+                        // Any player may be chosen at night, the dead included.
+                        const disabled = nightReq === 'single_other' && p.id === me.id;
+                        const shownDead = !displayAlive(state, p);
                         const chosen = selectedTargets.includes(p.id);
                         return (
                           <button
@@ -572,13 +572,13 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                             type="button"
                             disabled={disabled}
                             className={`botc-target-pill${chosen ? ' is-selected' : ''}${
-                              !p.alive ? ' is-dead' : ''
+                              shownDead ? ' is-dead' : ''
                             }`}
                             onClick={() => toggleNightTarget(p.id)}
                           >
                             <span>{p.name}</span>
                             {p.id === me.id && <small>(You)</small>}
-                            {!p.alive && <Skull size={12} />}
+                            {shownDead && <Skull size={12} />}
                           </button>
                         );
                       })}

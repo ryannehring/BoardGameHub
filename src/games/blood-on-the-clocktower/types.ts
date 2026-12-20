@@ -257,8 +257,15 @@ export interface BotcGameState {
   aiSpokeOnDay: number;
   /** Track AI nominations count today */
   aiNominationsToday: number;
-  /** Present when the game runs on the script engine (any script but plain Trouble Brewing) */
+  /**
+   * Present when the game runs on the script engine. Every new game does; states without it were
+   * saved by the old Trouble Brewing engine and keep running on it.
+   */
   v2?: ScriptState;
+  /** Old engine only: most votes any nominee got today, which a later nominee must beat. */
+  highVotesToday?: number;
+  /** Old engine only: players the Imp attacked who did not die. */
+  impMissedIds?: string[];
 }
 
 export interface BotcSetupConfig {

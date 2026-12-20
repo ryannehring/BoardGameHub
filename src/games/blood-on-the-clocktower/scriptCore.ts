@@ -196,7 +196,10 @@ export function livingNeighbours(s: BotcGameState, p: PlayerState): PlayerState[
 
 /** What the town believes: deaths in the night stay hidden until dawn. */
 export function displayAlive(s: BotcGameState, p: PlayerState): boolean {
-  return s.phase === 'game_over' ? p.alive : s.v2?.shown?.[p.id] ?? p.alive;
+  if (s.phase === 'game_over') return p.alive;
+  if (s.v2) return s.v2.shown?.[p.id] ?? p.alive;
+  // Games saved by the old engine: tonight's deaths stay hidden until dawn there too.
+  return p.alive || (isNightPhase(s) && s.tonightDeaths.includes(p.id));
 }
 
 export function scriptCharacters(s: BotcGameState): CharacterId[] {

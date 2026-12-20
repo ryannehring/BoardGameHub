@@ -271,7 +271,7 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
 
   return <div className={'si-island-table' + (illustrated ? '' : ' si-plain-terrain')} data-multi-board={state.boards.length > 1 || undefined}
     data-overview={!focusBoard && state.boards.length > 1 || undefined}>
-    <MapTools illustrated={illustrated} toggle={toggle} boards={state.boards} tokenPowers={Boolean(state.useBranchAndClawPowers)} boardView={focusBoard} onBoardView={setBoardView} />
+    <MapTools illustrated={illustrated} toggle={toggle} boards={state.boards} tokenPowers={Boolean(state.useBranchAndClawPowers)} oceans={oceansInPlay} innerLands={Boolean(state.innerLandIds?.length)} boardView={focusBoard} onBoardView={setBoardView} />
     {phoneStage ? (
       <PanZoomStage ref={phoneStage} className="si-ph-stage" maxScale={1.7}
         contentWidth={view.width * PHONE_MAP_UNIT} contentHeight={view.height * PHONE_MAP_UNIT}>{svg}</PanZoomStage>

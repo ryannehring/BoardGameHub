@@ -59,10 +59,10 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             {player.name}: Place 1 Presence ({presenceReach(p)})
           </div>
           <div className="map-action-banner-sub">
-            Choose a track, then select a highlighted land.
+            {p.fromDestroyed ? 'A destroyed Presence returns. Select a highlighted land.' : 'Choose a track, then select a highlighted land.'}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        {!p.fromDestroyed && <div style={{ display: 'flex', gap: 6 }}>
           <button
             type="button"
             className={`btn btn-sm ${
@@ -83,7 +83,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
           >
             From Plays Track
           </button>
-        </div>
+        </div>}
       </div>
     );
   }

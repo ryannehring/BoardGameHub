@@ -234,14 +234,6 @@ export const LandClashCutsceneModal: React.FC<{
           <div className="si-clash-head-actions">
             <button
               type="button"
-              className="si-clash-btn is-accent"
-              onClick={onTogglePeek}
-              title="Temporarily hide popup to inspect the island (P)"
-            >
-              <Eye size={13} /> Peek Board <kbd className="si-kbd">P</kbd>
-            </button>
-            <button
-              type="button"
               className="si-clash-close"
               onClick={onClose}
               aria-label="Close"
@@ -388,6 +380,15 @@ export const LandClashCutsceneModal: React.FC<{
           </button>
         </div>
       </div>
+      {/* Bottom-anchored, like every Peek Board in the Hub. */}
+      <button
+        type="button"
+        className="si-clash-btn is-accent si-clash-peek-toggle"
+        onClick={onTogglePeek}
+        title="Temporarily hide popup to inspect the island (P)"
+      >
+        <Eye size={13} /> Peek Board <kbd className="si-kbd">P</kbd>
+      </button>
     </div>
   );
 };

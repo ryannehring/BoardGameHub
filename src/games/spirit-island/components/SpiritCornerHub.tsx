@@ -107,7 +107,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
         >
           <SpiritPortrait id={spirit.id} />
           <span className="si-medallion-name">
-            {player.name} · {spirit.name.split(' ')[0]}
+            {player.name} · {spirit.id === 'green' ? 'Green' : spirit.name.split(' ')[0]}
           </span>
         </button>
 

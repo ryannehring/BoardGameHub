@@ -27,12 +27,13 @@ export function growthStepLabel(action: GrowthActionDef): string {
     case 'presence_from_oceans': return 'Push 1 Presence from each Ocean';
     case 'add_presence': {
       if (action.into === 'ocean') return 'Presence in any Ocean';
-      const where = action.into === 'coastal' ? ', Coastal' : action.into === 'dahan_or_invaders' ? ', Dahan or Invaders' : '';
+      const where = action.into === 'coastal' ? ', Coastal' : action.into === 'dahan_or_invaders' ? ', Dahan or Invaders' : action.into === 'dahan' ? ', with Dahan' : '';
       return `Presence R${action.range}${where}${action.terrainFilter ? `, ${action.terrainFilter.join(' or ')}` : ''}`;
     }
     case 'reclaim_all': return 'Reclaim cards';
     case 'gain_power': return 'Gain a Power';
     case 'gain_energy': return `+${action.amount} Energy`;
+    case 'extra_card_play': return '+1 Card Play this turn';
   }
 }
 
@@ -124,6 +125,6 @@ export function rulesInPlay(state: GameState): RulesInPlay[] {
 /** Where a pending Presence may go, in words. */
 export function presenceReach(pending: { range: number; into?: PresenceArea; terrainFilter?: string[] }): string {
   if (pending.into === 'ocean') return 'any Ocean';
-  const where = pending.into === 'coastal' ? ', Coastal' : pending.into === 'dahan_or_invaders' ? ', with Dahan or Invaders' : '';
+  const where = pending.into === 'coastal' ? ', Coastal' : pending.into === 'dahan_or_invaders' ? ', with Dahan or Invaders' : pending.into === 'dahan' ? ', with Dahan' : '';
   return `Range ${pending.range}${where}${pending.terrainFilter?.length ? `, ${pending.terrainFilter.join(' or ')}` : ''}`;
 }

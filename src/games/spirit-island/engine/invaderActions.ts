@@ -33,10 +33,12 @@ export function addInvader(state: GameState, land: LandState, type: InvaderUnit[
 
 /** One Build in one land. Returns what was built. */
 export function buildInLand(state: GameState, land: LandState): 'town' | 'city' | null {
-  if (preventInvaderAction(state, land, 'disease')) return null;
   const towns = land.invaders.filter((u) => u.type === 'town').length;
   const cities = land.invaders.filter((u) => u.type === 'city').length;
   const built = towns > cities ? 'city' : 'town';
+  // Overseas Trade Seem Safer: a Build that would add a City adds nothing.
+  if (built === 'city' && land.isCoastal && state.buildBans?.includes('coastal_city')) return null;
+  if (preventInvaderAction(state, land, 'disease')) return null;
   addInvader(state, land, built);
   return built;
 }
@@ -58,6 +60,7 @@ export function buildForCard(state: GameState, card: InvaderCard, title = 'Build
 
 export function canExploreInto(state: GameState, land: LandState): boolean {
   if (land.skipInvaderActions || land.skipExplore) return false;
+  if (state.exploreAvoidsDahan && land.dahan >= 2) return false;
   if (land.isCoastal) return !state.exploreSkipsCoastal;
   return [land.id, ...land.adjacentLandIds].some((id) => {
     const source = state.lands[id];
@@ -84,7 +87,7 @@ export function ravageLand(state: GameState, land: LandState, reduction = 0): vo
   if (land.ravageBecomesBuild) {
     land.ravageBecomesBuild = false;
     addLog(state, 'invader', `Call to Trade: the Ravage in ${land.id} becomes a Build.`);
-    if (!land.skipBuild) buildInLand(state, land);
+    if (canBuild(state, land)) buildInLand(state, land);
     return;
   }
 
@@ -143,6 +146,14 @@ export function ravageLand(state: GameState, land: LandState, reduction = 0): vo
   const dahanKilled = damageDahan(land, netDamage);
   if (dahanKilled > 0) {
     addLog(state, 'invader', `Ravage in ${land.id} killed ${dahanKilled} Dahan (${land.dahan} surviving).`);
+    // Thunderspeaker's Sworn to Victory: 1 of its Presence within 1 for each Dahan lost.
+    for (const p of state.players) {
+      if (p.spiritId !== 'thunderspeaker') continue;
+      queuePending(state, {
+        type: 'effect_step', playerId: p.id, script: 'sworn_to_victory', step: 0,
+        data: { name: 'Sworn to Victory', land: land.id, left: dahanKilled, v: 2 },
+      });
+    }
   }
 
   // 2 Damage per surviving Dahan, or per Dahan before the Ravage if Words of Warning is active

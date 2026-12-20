@@ -330,7 +330,7 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
     switch (p.type) {
       case 'place_presence':
         title = `Place 1 Presence${state.players.length > 1 && !online ? ` · ${me.name}` : ''}`;
-        text = `${cap(presenceReach(p))}. Pick a track, then tap a glowing land.`;
+        text = `${cap(presenceReach(p))}. ${p.fromDestroyed ? 'A destroyed Presence returns. Tap a glowing land.' : 'Pick a track, then tap a glowing land.'}`;
         break;
       case 'target_power':
         title = p.powerName;
@@ -526,7 +526,7 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
 
     <section className="si-ph-dock" aria-label="Your actions">
       {landDecision ? <>
-        {p?.type === 'place_presence' && <div className="si-ph-tracks" role="group" aria-label="Presence track">
+        {p?.type === 'place_presence' && !p.fromDestroyed && <div className="si-ph-tracks" role="group" aria-label="Presence track">
           {(['energy', 'plays'] as const).map(track => {
             const spaces = track === 'energy' ? SPIRITS[me.spiritId].energyTrack : SPIRITS[me.spiritId].playsTrack;
             const next = spaces[track === 'energy' ? me.energyTrackRevealed : me.playsTrackRevealed];

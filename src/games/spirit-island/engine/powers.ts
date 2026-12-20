@@ -32,7 +32,7 @@ export const MINOR_POWERS: Record<string, PowerCardDef> = {
     description: 'If target land is Jungle or Wetlands, 1 Fear and 1 Damage.',
     threshold: {
       elements: { animal: 3 },
-      description: '+1 Damage.',
+      description: '1 Damage.',
     },
   },
   voracious_growth: {
@@ -669,8 +669,9 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
     target: {
       targetType: 'land',
       range: 1,
+      fromTerrain: 'wetlands',
       landFilter: 'any',
-      targetDescription: 'Range 1, Any Land',
+      targetDescription: 'Range 1 from Wetlands Presence, Any Land',
     },
     description: '4 Damage. Remove 1 Blight.',
     threshold: {
@@ -757,7 +758,7 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
     description: 'For each Dahan in target land, 1 Damage and Defend 2.',
     threshold: {
       elements: { sun: 2, earth: 2, plant: 2 },
-      description: 'You may Push up to 2 Dahan.',
+      description: 'You may Push up to 2 Dahan, moving each one\'s Defend with them.',
     },
   },
   entwined_power: {
@@ -774,10 +775,10 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Another Spirit (or Self in Solo)',
     },
     description:
-      'Target Spirit gains a Power Card (Minor draft). You gain +2 Range this turn.',
+      'You and target Spirit may use each other\'s Presence to target Powers. Target Spirit gains a Power Card. You gain one of the Power Cards they did not keep.',
     threshold: {
       elements: { water: 2, plant: 4 },
-      description: 'You and target Spirit each gain 3 Energy.',
+      description: 'You and target Spirit each gain 3 Energy and may gift the other 1 Power Card from hand.',
     },
   },
   paralyzing_fright: {
@@ -815,10 +816,10 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Any Spirit',
     },
     description:
-      'Target Spirit gains 3 Energy and may Repeat 1 Power Card this turn.',
+      'Target Spirit gains 3 Energy. Once this turn, target Spirit may Repeat a Power Card by paying its cost again.',
     threshold: {
       elements: { sun: 2, fire: 2, air: 3 },
-      description: 'Target Spirit may Repeat up to 2 more Power Cards.',
+      description: 'Target Spirit may Repeat up to 2 more Power Cards by paying their costs.',
     },
   },
   talons_of_lightning: {
@@ -853,8 +854,9 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
     target: {
       targetType: 'land',
       range: 1,
+      fromTerrain: 'jungle',
       landFilter: 'any',
-      targetDescription: 'Range 1, Any Land',
+      targetDescription: 'Range 1 from Jungle Presence, Any Land',
     },
     description: 'Destroy all Explorers and all Towns. Destroy all Dahan.',
     threshold: {
@@ -880,7 +882,7 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       '2 Damage per Blight in target land. +1 Damage per Blight in adjacent lands.',
     threshold: {
       elements: { moon: 3, earth: 3 },
-      description: 'Also deal 2 Damage in each adjacent land with Invaders.',
+      description: 'Repeat on an adjacent land.',
     },
   },
   tsunami: {
@@ -922,7 +924,7 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
     description: '2 Damage per Dahan in target land.',
     threshold: {
       elements: { sun: 3, animal: 2 },
-      description: 'Push up to 2 Dahan. Defend 4 and +2 Damage.',
+      description: 'You may Push up to 2 Dahan. In lands you Pushed Dahan to, 2 Damage per Dahan.',
     },
   },
   vengeance_of_the_dead: {
@@ -940,10 +942,10 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 3, Any Land',
     },
     description:
-      '3 Fear. Deal 2 Damage for each Dahan and each Blight in target land.',
+      '3 Fear. After each effect that destroys a Town, City or Dahan in target land, 1 Damage per Town, City or Dahan destroyed.',
     threshold: {
       elements: { animal: 3 },
-      description: '+3 Damage and +2 Fear.',
+      description: 'Damage from this Power may be dealt into adjacent lands.',
     },
   },
   wrap_in_wings_of_sunlight: {
@@ -960,7 +962,8 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       landFilter: 'any',
       targetDescription: 'Range 0, Any Land',
     },
-    description: 'Defend 5 in target land. Push up to 5 Dahan.',
+    description:
+      'Move up to 5 Dahan from target land to any land. Defend 5 in that land.',
     threshold: {
       elements: { sun: 2, air: 2, animal: 2 },
       description: 'First, Gather up to 3 Dahan.',
@@ -975,16 +978,15 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
     speed: 'fast',
     elements: ['fire', 'earth', 'plant'],
     target: {
-      targetType: 'land',
-      range: 2,
-      landFilter: 'any',
-      targetDescription: 'Range 2, Any Land',
+      targetType: 'spirit',
+      range: -1,
+      targetDescription: 'Any Spirit',
     },
     description:
-      'Add 2 Presence into target land. Deal 2 Damage to each Town and City there.',
+      'Target Spirit adds 2 of their destroyed Presence into a single land, up to 2 Range from your Presence. If any Presence was added, 2 Damage to each Town and City in that land.',
     threshold: {
       elements: { fire: 3, earth: 3, plant: 2 },
-      description: '+4 Damage in that land.',
+      description: 'If any Presence was added, 4 Damage in that land.',
     },
   },
   winds_of_rust_and_atrophy: {
@@ -1006,7 +1008,7 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       '1 Fear and Defend 6. Replace 1 City with 1 Town, or 1 Town with 1 Explorer.',
     threshold: {
       elements: { air: 3, water: 3, animal: 2 },
-      description: 'Repeat this Power. Choose a legal land again.',
+      description: 'Repeat this Power.',
       repeatPower: true,
     },
   },
@@ -1024,7 +1026,8 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       landFilter: 'any',
       targetDescription: 'Range 1, Any Land',
     },
-    description: 'Add 1 Presence in target land. Defend 20.',
+    description:
+      'Add 1 Presence in target land even if you normally could not due to land type. Defend 20.',
     threshold: {
       elements: { sun: 2, earth: 3 },
       description:
@@ -1046,10 +1049,10 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 3, Any Land',
     },
     description:
-      '1 Damage to each Invader. +1 Fear per Town/City this Power destroys (max 4).',
+      '1 Fear per Town/City this Power destroys (to a maximum of 4). 1 Damage to each Invader.',
     threshold: {
       elements: { moon: 2, air: 3, water: 2 },
-      description: '+3 Damage.',
+      description: '3 Damage.',
     },
   },
   infinite_vitality: {
@@ -1068,10 +1071,10 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 1 from Sacred Site, Any Land',
     },
     description:
-      'Dahan take no damage in target land this turn. Prevent all Blight from being added to target land this turn.',
+      'Dahan have +4 Health while in target land. Whenever Blight would be added to target land, instead leave it on the card.',
     threshold: {
       elements: { earth: 4 },
-      description: 'Remove 1 Blight from target land (or an adjacent land).',
+      description: 'Dahan ignore Damage and Destruction effects. Remove 1 Blight from target or adjacent land.',
     },
   },
   dissolve_the_bonds: {
@@ -1089,10 +1092,10 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 1, Any Land',
     },
     description:
-      'Replace 1 City with 2 Explorers. Replace 1 Town with 1 Explorer. Replace 1 Dahan with 1 Explorer. Push all Explorers.',
+      'Replace 1 City with 2 Explorers. Replace 1 Town with 1 Explorer. Replace 1 Dahan with 1 Explorer. Push all Explorers from target land to as many different lands as possible.',
     threshold: {
       elements: { fire: 2, water: 2, animal: 3 },
-      description: 'Deal 2 Damage to Invaders before pushing.',
+      description: 'Before Pushing, Explorers and Towns/Cities do Damage to each other.',
     },
   },
 };
@@ -1111,121 +1114,121 @@ export const BASE_FEAR_CARDS: Record<string, FearCardDef> = {
     id: 'avoid_the_dahan',
     name: 'Avoid the Dahan',
     imageUrl: `${SICK_FEAR}/avoid_the_dahan.webp`,
-    terror1: 'Defend 2 in all lands with at least 2 Dahan.',
-    terror2: 'Defend 3 in all lands with at least 2 Dahan.',
-    terror3: 'Remove 1 Explorer from each land with at least 2 Dahan.',
+    terror1: 'Invaders do not Explore into lands with at least 2 Dahan.',
+    terror2: 'Invaders do not Build in lands where Dahan outnumber Town/City.',
+    terror3: 'Invaders do not Build in lands with Dahan.',
   },
   belief_takes_root: {
     id: 'belief_takes_root',
     name: 'Belief Takes Root',
     imageUrl: `${SICK_FEAR}/belief_takes_root.webp`,
     terror1: 'Defend 2 in all lands with Presence.',
-    terror2: 'Defend 2 in all lands with Presence. Each Spirit gains 1 Energy per Sacred Site with Invaders.',
-    terror3: 'Choose a land with Presence: Remove 1 Town or Explorer (and Defend 3 in all Presence lands).',
+    terror2: 'Defend 2 in all lands with Presence. Each Spirit gains 1 Energy per Sacred Site they have in lands with Invaders.',
+    terror3: 'Each player chooses a different land and removes up to 2 Health worth of Invaders per Presence there.',
   },
   dahan_enheartened: {
     id: 'dahan_enheartened',
     name: 'Dahan Enheartened',
     imageUrl: `${SICK_FEAR}/dahan_enheartened.webp`,
-    terror1: 'Choose a land with Invaders: Gather 1 Dahan (or Defend 2 if Dahan present).',
-    terror2: 'Choose a land: Gather up to 2 Dahan, then 1 Damage if Dahan are present.',
-    terror3: 'Choose a land: Gather up to 2 Dahan, then 1 Damage per Dahan present.',
+    terror1: 'Each player may Push 1 Dahan from a land with Invaders or Gather 1 Dahan into a land with Invaders.',
+    terror2: 'Each player chooses a different land. In chosen lands: Gather up to 2 Dahan, then 1 Damage if Dahan are present.',
+    terror3: 'Each player chooses a different land. In chosen lands: Gather up to 2 Dahan, then 1 Damage per Dahan present.',
   },
   dahan_on_their_guard: {
     id: 'dahan_on_their_guard',
     name: 'Dahan on Their Guard',
     imageUrl: `${SICK_FEAR}/dahan_on_their_guard.webp`,
     terror1: 'In each land, Defend 1 per Dahan.',
-    terror2: 'In each land with Dahan, Defend 1 plus Defend 1 per Dahan.',
+    terror2: 'In each land with Dahan, Defend 1, plus an additional Defend 1 per Dahan.',
     terror3: 'In each land, Defend 2 per Dahan.',
   },
   dahan_raid: {
     id: 'dahan_raid',
     name: 'Dahan Raid',
     imageUrl: `${SICK_FEAR}/dahan_raid.webp`,
-    terror1: 'Choose a land with Dahan: 1 Damage.',
-    terror2: 'Choose a land with Dahan: 1 Damage per Dahan.',
-    terror3: 'Choose a land with Dahan: 2 Damage per Dahan.',
+    terror1: 'Each player chooses a different land with Dahan. 1 Damage there.',
+    terror2: 'Each player chooses a different land with Dahan. 1 Damage per Dahan there.',
+    terror3: 'Each player chooses a different land with Dahan. 2 Damage per Dahan there.',
   },
   emigration_accelerates: {
     id: 'emigration_accelerates',
     name: 'Emigration Accelerates',
     imageUrl: `${SICK_FEAR}/emigration_accelerates.webp`,
-    terror1: 'Choose a Coastal land: Remove 1 Explorer.',
-    terror2: 'Choose a Coastal land: Remove 1 Explorer or Town.',
-    terror3: 'Choose any land: Remove 1 Explorer or Town.',
+    terror1: 'Each player removes 1 Explorer from a Coastal land.',
+    terror2: 'Each player removes 1 Explorer/Town from a Coastal land.',
+    terror3: 'Each player removes 1 Explorer/Town from any land.',
   },
   fear_of_the_unseen: {
     id: 'fear_of_the_unseen',
     name: 'Fear of the Unseen',
     imageUrl: `${SICK_FEAR}/fear_of_the_unseen.webp`,
-    terror1: 'Choose a land with Sacred Site: Remove 1 Explorer or Town.',
-    terror2: 'Choose a land with Presence: Remove 1 Explorer or Town.',
-    terror3: 'Choose a land with Presence: Remove 1 City, Town, or Explorer.',
+    terror1: 'Each player removes 1 Explorer/Town from a land with Sacred Site.',
+    terror2: 'Each player removes 1 Explorer/Town from a land with Presence.',
+    terror3: 'Each player removes 1 Explorer/Town from a land with Presence, or 1 City from a land with Sacred Site.',
   },
   isolation: {
     id: 'isolation',
     name: 'Isolation',
     imageUrl: `${SICK_FEAR}/isolation.webp`,
-    terror1: 'Choose a land with 1 Invader: Remove 1 Explorer or Town.',
-    terror2: 'Choose a land with 2 or fewer Invaders: Remove 1 Explorer or Town.',
-    terror3: 'Choose a land with 2 or fewer Invaders: Remove 1 Invader.',
+    terror1: 'Each player removes 1 Explorer/Town from a land where it is the only Invader.',
+    terror2: 'Each player removes 1 Explorer/Town from a land with 2 or fewer Invaders.',
+    terror3: 'Each player removes an Invader from a land with 2 or fewer Invaders.',
   },
   overseas_trade_seems_safer: {
     id: 'overseas_trade_seems_safer',
     name: 'Overseas Trade Seems Safer',
     imageUrl: `${SICK_FEAR}/overseas_trade_seem_safer.webp`,
     terror1: 'Defend 3 in all Coastal lands.',
-    terror2: 'Defend 6 in all Coastal lands.',
-    terror3: 'Defend 9 in all Coastal lands and Remove 1 Explorer from each Coastal land.',
+    terror2: 'Defend 6 in all Coastal lands. Invaders do not Build City in Coastal lands this turn.',
+    terror3: 'Defend 9 in all Coastal lands. Invaders do not Build in Coastal lands this turn.',
   },
   retreat: {
     id: 'retreat',
     name: 'Retreat!',
     imageUrl: `${SICK_FEAR}/retreat.webp`,
-    terror1: 'Choose an Inland land: Remove 1 Explorer.',
-    terror2: 'Choose an Inland land: Remove up to 2 Explorers/Towns.',
-    terror3: 'Choose any land: Remove 1 Town and 1 Explorer.',
+    terror1: 'Each player may Push up to 2 Explorers from an Inland land.',
+    terror2: 'Each player may Push up to 3 Explorers/Towns from an Inland land.',
+    terror3: 'Each player may Push any number of Explorers/Towns from one land.',
   },
   scapegoats: {
     id: 'scapegoats',
     name: 'Scapegoats',
     imageUrl: `${SICK_FEAR}/scapegoats.webp`,
     terror1: 'Each Town destroys 1 Explorer in its land.',
-    terror2: 'Each Town destroys 1 Explorer and each City destroys 2 Explorers in its land.',
-    terror3: 'Destroy all Explorers in lands with Towns/Cities. Each City destroys 1 Town in its land.',
+    terror2: 'Each Town destroys 1 Explorer in its land. Each City destroys 2 Explorers in its land.',
+    terror3: 'Destroy all Explorers in lands with Town/City. Each City destroys 1 Town in its land.',
   },
   seek_safety: {
     id: 'seek_safety',
     name: 'Seek Safety',
     imageUrl: `${SICK_FEAR}/seek_safety.webp`,
-    terror1: 'Defend 2 in all Inland lands.',
-    terror2: 'Defend 4 in all Inland lands.',
-    terror3: 'Choose a land without a City: Remove up to 3 Health worth of Invaders.',
+    terror1: 'Each player may Push 1 Explorer into a land with more Town/City than the land it came from.',
+    terror2: 'Each player may Gather 1 Explorer into a land with Town/City, or Gather 1 Town into a land with City.',
+    terror3: 'Each player may remove up to 3 Health worth of Invaders from a land without City.',
   },
   tall_tales_of_savagery: {
     id: 'tall_tales_of_savagery',
     name: 'Tall Tales of Savagery',
     imageUrl: `${SICK_FEAR}/tall_tales_of_savagery.webp`,
-    terror1: 'Choose a land with Dahan: Remove 1 Explorer.',
-    terror2: 'Choose a land with Dahan: Remove 2 Explorers or 1 Town.',
-    terror3: 'Remove 1 Town (or 2 Explorers) from each land with Dahan, and 1 City from each land with 2+ Dahan.',
+    terror1: 'Each player removes 1 Explorer from a land with Dahan.',
+    terror2: 'Each player removes 2 Explorers or 1 Town from a land with Dahan.',
+    terror3: 'Remove 2 Explorers or 1 Town from each land with Dahan. Then, remove 1 City from each land with at least 2 Dahan.',
   },
   trade_suffers: {
     id: 'trade_suffers',
     name: 'Trade Suffers',
     imageUrl: `${SICK_FEAR}/trade_suffers.webp`,
-    terror1: 'Invaders skip Actions in lands with a City (Defend 2 in City lands).',
-    terror2: 'Choose a Coastal land with a Town: Replace 1 Town with 1 Explorer.',
-    terror3: 'Choose a Coastal land with a Town or City: Downgrade 1 City->Town or Town->Explorer.',
+    terror1: 'Invaders do not Build in lands with City.',
+    terror2: 'Each player may replace 1 Town with 1 Explorer in a Coastal land.',
+    terror3: 'Each player may replace 1 City with 1 Town or 1 Town with 1 Explorer in a Coastal land.',
   },
   wary_of_the_interior: {
     id: 'wary_of_the_interior',
     name: 'Wary of the Interior',
     imageUrl: `${SICK_FEAR}/wary_of_the_interior.webp`,
-    terror1: 'Choose an Inland land: Remove 1 Explorer.',
-    terror2: 'Choose an Inland land: Remove 1 Explorer or Town.',
-    terror3: 'Choose any land: Remove 1 Explorer or Town.',
+    terror1: 'Each player removes 1 Explorer from an Inland land.',
+    terror2: 'Each player removes 1 Explorer/Town from an Inland land.',
+    terror3: 'Each player removes 1 Explorer/Town from any land.',
   },
 };
 

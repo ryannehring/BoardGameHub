@@ -118,7 +118,7 @@ export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, 
     {boards.length > 1 && <div className="si-map-view" role="group" aria-label="Map view">
       <button type="button" aria-pressed={boardView === ''} onClick={() => onBoardView('')}>Whole island</button>
       {boards.map(id => <button type="button" key={id} aria-pressed={boardView === id}
-        title={'Zoom to Board ' + id} onClick={() => onBoardView(id)}>Board {id}</button>)}
+        title={'Zoom to Board ' + id} aria-label={'Board ' + id} onClick={() => onBoardView(id)}><span className="si-map-view-word">Board </span>{id}</button>)}
     </div>}
   </div>;
 }

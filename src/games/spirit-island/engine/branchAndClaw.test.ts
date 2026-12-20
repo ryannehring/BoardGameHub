@@ -172,7 +172,8 @@ describe('optional Branch & Claw powers', () => {
     state.lands['A-8'].dahanDamage = 1;
     state = useCard(state, 'razor_sharp_undergrowth', 'A-8');
     expect(state.pending).toMatchObject({type:'choose_option'});
-    for (const [choice, wound] of [['healthy', 1], ['wounded', 0]] as const) {
+    // Option ids count the wounded Dahan destroyed.
+    for (const [choice, wound] of [['0', 1], ['1', 0]] as const) {
       const next = selectChooseOption(state, choice);
       expect(next.lands['A-8']).toMatchObject({dahan: 1, dahanDamage: wound, defend: 2, wilds: 1});
       expect(next.pending).toMatchObject({type:'gather_tokens', maxCount: 1});

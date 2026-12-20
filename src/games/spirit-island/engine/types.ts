@@ -143,6 +143,9 @@ export interface LandState {
   dahanInvulnerable: boolean;
   dahanStrikeSimultaneous?: boolean;
   preventBlight?: boolean;
+  dahanWarded?: boolean; // Infinite Vitality: Dahan ignore Damage and Destruction
+  vengeance?: { by: string; reach: boolean }[]; // Vengeance of the Dead, one entry per use
+  avenged?: number; // Town, City and Dahan destroyed here by the current action
 }
 
 export interface TrackSpace {
@@ -160,10 +163,11 @@ export type GrowthActionDef =
   | { type: 'gain_energy'; amount: number }
   | { type: 'reclaim_one' }
   | { type: 'presence_into_oceans' }
-  | { type: 'presence_from_oceans' };
+  | { type: 'presence_from_oceans' }
+  | { type: 'extra_card_play' };
 
 /** Limits a Growth's Presence to part of the island. */
-export type PresenceArea = 'ocean' | 'coastal' | 'dahan_or_invaders';
+export type PresenceArea = 'ocean' | 'coastal' | 'dahan_or_invaders' | 'dahan';
 
 export interface GrowthOptionDef {
   id: string;
@@ -213,6 +217,7 @@ export interface InnatePowerDef {
   speed: PowerSpeed;
   target: PowerTargetDef;
   tiers: InnateTierDef[];
+  fastWith?: Partial<Record<ElementType, number>>; // "This Power may be Fast" with these Elements
 }
 
 export interface SpiritDef {
@@ -271,7 +276,8 @@ export interface PlayerState {
   hand: string[]; // power card IDs
   played: string[]; // power card IDs played this turn
   resolvedPowers: string[]; // power card IDs (or innate ID) resolved this turn
-  repeatableCards: { cardId: string; maxCost?: number }[]; // cards granted a repeat this turn
+  /** Repeats granted this turn. `cardId: '*'` may Repeat any Power Card in play (within `maxCost`, not one in `not`); `pay` repeats cost Energy again. */
+  repeatableCards: { cardId: string; maxCost?: number; pay?: boolean; group?: string; not?: string[] }[];
   discard: string[]; // power card IDs
   growthDone: boolean;
   chosenGrowthId: string | null;
@@ -294,6 +300,9 @@ export interface PlayerState {
   anyElements?: ElementType[]; // chosen this turn for uncovered "any Element" spaces
   drowned?: number; // Health of drowned Invaders not yet exchanged for Energy
   madeFast?: string[]; // Slow cards used as Fast this turn (Blitz lowers their cost)
+  destroyedPresence?: number; // Presence destroyed so far, kept off the board
+  turnPlays?: number; // extra card plays for this turn only
+  entwinedWith?: string[]; // Entwined Power: Spirits whose Presence this one may target from
 }
 
 export type MovableTokenType = 'explorer' | 'town' | 'city' | 'dahan' | 'beasts' | 'blight';
@@ -324,6 +333,7 @@ export type PendingInteraction =
       into?: PresenceArea;
       selectedTrack: 'energy' | 'plays';
       validLandIds: string[];
+      fromDestroyed?: boolean; // Steady Regeneration: a destroyed Presence returns instead of one from a track
     }
   | {
       type: 'reclaim_one';
@@ -454,6 +464,7 @@ export type PendingInteraction =
       maxCost: number;
       remainingRepeats: number;
       title: string;
+      pay?: boolean; // the Repeat costs the card's Energy again
     };
 
 export interface LogEntry {
@@ -476,6 +487,7 @@ export interface PowerInUse {
   landId?: string;
   // Bringer's Powers only frighten: what they would have done, by Invader.
   dream?: { hurt: Record<string, number>; done: string[] };
+  vengeance?: boolean; // Vengeance of the Dead's own Damage, which cannot set it off again
 }
 
 export interface GameConfig {
@@ -528,6 +540,16 @@ export interface GameState {
   strifeSapsHealth?: boolean;
   exploreSkipsCoastal?: boolean;
   diseaseHidesSource?: boolean;
+  /** Fear Card limits on Building this turn. */
+  buildBans?: ('city_lands' | 'dahan_outnumber' | 'dahan' | 'coastal_city' | 'coastal')[];
+  /** Avoid the Dahan (Terror I): no Explore into lands with 2 or more Dahan this turn. */
+  exploreAvoidsDahan?: boolean;
+  /** Dahan on their Guard: Terror Level whose Defend per Dahan applies this turn, counted when Invaders deal Damage. */
+  dahanGuard?: number;
+  /** Choke the Land with Green was already offered for this Invader step. */
+  chokeAsked?: 'ravage' | 'build';
+  /** Belief Takes Root: Defend 2 in all lands with Presence this turn. */
+  beliefDefend?: boolean;
   // Blight
   blightPool: number;
   isBlightedIsland: boolean;

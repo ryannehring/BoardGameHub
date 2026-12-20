@@ -36,7 +36,7 @@ type Guidance = [title: string, instruction: string];
 
 function pendingGuidance(action: PendingInteraction): Guidance {
   switch (action.type) {
-    case 'place_presence': return ['Place Presence', 'Choose a track, then a highlighted land on the island.'];
+    case 'place_presence': return ['Place Presence', action.fromDestroyed ? 'A destroyed Presence returns. Choose a highlighted land.' : 'Choose a track, then a highlighted land on the island.'];
     case 'target_power': return action.targetDef.targetType === 'land'
       ? ['Target a power', action.validLandIds.length ? `Choose a highlighted land for ${action.powerName}.` : 'No land is in range. Cancel targeting to choose another power.']
       : ['Target a spirit', `Choose a spirit for ${action.powerName}.`];

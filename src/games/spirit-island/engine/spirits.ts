@@ -26,7 +26,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 1, Any Land',
     },
     description:
-      'Push up to 2 Dahan. 1 Fear if you pushed any Dahan into a land with Invaders.',
+      'Push up to 2 Dahan. 1 Fear if you pushed any Dahan into a land with Town or City.',
   },
   lightnings_boon: {
     id: 'lightnings_boon',
@@ -219,8 +219,8 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
       targetType: 'land',
       range: 1,
       fromSacredSite: true,
-      landFilter: 'any',
-      targetDescription: 'Range 1 from Sacred Site, Any Land',
+      landFilter: 'has_dahan',
+      targetDescription: 'Range 1 from Sacred Site, Land with Dahan',
     },
     description:
       '2 Damage. If target land has at least 3 Dahan, +3 Damage and 2 Fear.',
@@ -243,7 +243,7 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
       targetDescription: 'Range 0, Any Land',
     },
     description:
-      '1 Fear. Dahan take no damage from Ravaging Invaders in target land this turn.',
+      '1 Fear. Dahan take no damage from Ravaging Invaders this turn.',
   },
   crops_wither_and_fade: {
     id: 'crops_wither_and_fade',
@@ -257,11 +257,11 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     target: {
       targetType: 'land',
       range: 0,
-      landFilter: 'has_town_or_city',
-      targetDescription: 'Range 0, Land with Town or City',
+      landFilter: 'any',
+      targetDescription: 'Range 0, Any Land',
     },
     description:
-      '2 Fear. Replace 1 City with 1 Town, OR replace 1 Town with 1 Explorer.',
+      '2 Fear. Replace 1 Town with 1 Explorer, OR replace 1 City with 1 Town.',
   },
   favors_called_due: {
     id: 'favors_called_due',
@@ -291,12 +291,12 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
     speed: 'slow',
     elements: ['moon', 'fire', 'air'],
     target: {
-      targetType: 'land',
-      range: 1,
-      landFilter: 'any',
-      targetDescription: 'Range 1, Any Land',
+      targetType: 'spirit',
+      range: -1,
+      targetDescription: 'Any Spirit',
     },
-    description: '2 Fear. Push 1 Explorer and 1 Town.',
+    description:
+      '2 Fear. Target Spirit may Push 1 Explorer and 1 Town from a land where it has Presence.',
   },
 
   // === THUNDERSPEAKER ===
@@ -351,7 +351,8 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
       landFilter: 'any',
       targetDescription: 'Range 1, Any Land',
     },
-    description: 'Gather up to 1 Dahan. Each Dahan destroys 1 Explorer.',
+    description:
+      'You may Gather 1 Dahan. Each Dahan destroys 1 Explorer.',
   },
   voice_of_thunder: {
     id: 'voice_of_thunder',
@@ -422,7 +423,8 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
       landFilter: 'any',
       targetDescription: 'Range 1, Any Land',
     },
-    description: 'Push 1 Town, OR Push up to 3 Dahan.',
+    description:
+      'Push 1 Town, OR Push 3 Dahan.',
   },
   stem_the_flow_of_fresh_water: {
     id: 'stem_the_flow_of_fresh_water',
@@ -474,7 +476,6 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       { value: 2 },
       { value: 3 },
       { value: 4 },
-      { value: 5 },
       { value: 5 },
       { value: 6 },
     ],
@@ -528,12 +529,17 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
         {
           tierIndex: 1,
           elements: { fire: 4, air: 3 },
-          description: 'Instead, Destroy 1 Town or 1 City.',
+          description: 'You may instead Destroy 1 City.',
         },
         {
           tierIndex: 2,
           elements: { fire: 5, air: 4, water: 1 },
-          description: 'Also Destroy 1 additional Town or City.',
+          description: 'Also, Destroy 1 Town or City.',
+        },
+        {
+          tierIndex: 3,
+          elements: { fire: 5, air: 5, water: 2 },
+          description: 'Also, Destroy 1 Town or City.',
         },
       ],
     },
@@ -712,17 +718,17 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
         {
           tierIndex: 0,
           elements: { sun: 1, earth: 2, plant: 2 },
-          description: 'Target Spirit may Repeat 1 Power Card of cost 2 or less.',
+          description: 'Once this turn, target Spirit may Repeat 1 Power Card with Energy cost of 1 or less.',
         },
         {
           tierIndex: 1,
           elements: { sun: 2, earth: 3, plant: 2 },
-          description: 'Instead, cost 4 or less.',
+          description: 'Instead, the Energy cost limit is 3.',
         },
         {
           tierIndex: 2,
           elements: { sun: 2, earth: 4, plant: 3 },
-          description: 'Instead, cost 6 or less.',
+          description: 'Instead, the Energy cost limit is 6.',
         },
       ],
     },
@@ -796,8 +802,9 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       target: {
         targetType: 'land',
         range: 1,
+        fromSacredSite: true,
         landFilter: 'any',
-        targetDescription: 'Range 1, Any Land',
+        targetDescription: 'Range 1 from Sacred Site, Any Land',
       },
       tiers: [
         {
@@ -808,12 +815,12 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
         {
           tierIndex: 1,
           elements: { moon: 3, fire: 2 },
-          description: 'Also Destroy up to 2 Explorers. 1 Fear per Explorer destroyed.',
+          description: 'Destroy up to 2 Explorers. 1 Fear per Explorer destroyed.',
         },
         {
           tierIndex: 2,
           elements: { moon: 4, fire: 3, air: 2 },
-          description: 'Also 3 Damage. 1 Fear if you destroy any Invaders.',
+          description: '3 Damage. 1 Fear per Invader destroyed by this Damage.',
         },
       ],
     },
@@ -835,13 +842,14 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
     accentColor: '#facc15',
     complexity: 'Moderate',
     stats: { offense: 5, control: 4, fear: 2, defense: 2, utility: 2 },
-    specialRuleName: 'Ally of the Dahan',
+    specialRuleName: 'Ally of the Dahan · Sworn to Victory',
     specialRuleText:
-      'Whenever you Push or Gather Dahan, 1 of your Presence automatically marches with them!',
+      'Ally of the Dahan: Your Presence may move with Dahan. (Whenever a Dahan moves from 1 of your lands to another land, you may move 1 Presence along with it.) Sworn to Victory: For each Dahan destroyed by Invaders Ravaging a land, destroy 1 of your Presence within 1. (After losing Presence to Blight, if relevant.)',
     energyTrack: [
       { value: 1 },
       { value: 1, element: 'air' },
       { value: 2 },
+      { value: 2, element: 'fire' },
       { value: 2, element: 'sun' },
       { value: 3 },
     ],
@@ -849,6 +857,8 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       { value: 1 },
       { value: 2 },
       { value: 2 },
+      { value: 3 },
+      { value: 3, reclaimOne: true, label: 'Reclaim 1' },
       { value: 3 },
       { value: 4 },
     ],
@@ -866,10 +876,10 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       {
         id: 'thunder_g2',
         label: 'March with the Clans',
-        description: 'Add Presence (Range 2) • Add Presence (Range 1)',
+        description: 'Add Presence (Range 2, land with Dahan) • Add Presence (Range 1, land with Dahan)',
         actions: [
-          { type: 'add_presence', range: 2 },
-          { type: 'add_presence', range: 1 },
+          { type: 'add_presence', range: 2, into: 'dahan' },
+          { type: 'add_presence', range: 1, into: 'dahan' },
         ],
       },
       {
@@ -886,27 +896,42 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       id: 'innate_lead_furious_assault',
       name: 'Lead the Furious Assault',
       speed: 'slow',
+      fastWith: { air: 4 },
       target: {
         targetType: 'land',
         range: 0,
-        landFilter: 'has_dahan',
-        targetDescription: 'Range 0, Land with Dahan',
+        landFilter: 'any',
+        targetDescription: 'Range 0, Any Land',
       },
       tiers: [
         {
           tierIndex: 0,
-          elements: { sun: 2, fire: 2 },
+          elements: { sun: 2, fire: 1 },
           description: 'Destroy 1 Town for every 2 Dahan in target land.',
         },
         {
           tierIndex: 1,
           elements: { sun: 4, fire: 3 },
-          description: 'Also Destroy 1 City for every 3 Dahan in target land.',
+          description: 'Destroy 1 City for every 3 Dahan in target land.',
         },
+      ],
+    },
+    innate2: {
+      id: 'innate_gather_the_warriors',
+      name: 'Gather the Warriors',
+      speed: 'slow',
+      fastWith: { air: 4 },
+      target: {
+        targetType: 'land',
+        range: 1,
+        landFilter: 'any',
+        targetDescription: 'Range 1, Any Land',
+      },
+      tiers: [
         {
-          tierIndex: 2,
-          elements: { sun: 4, fire: 4, air: 2 },
-          description: 'Also Push up to 4 Dahan (with your Presence!).',
+          tierIndex: 0,
+          elements: { animal: 1 },
+          description: 'Gather up to 1 Dahan per Air you have. Push up to 1 Dahan per Sun you have.',
         },
       ],
     },
@@ -917,7 +942,7 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       'voice_of_thunder',
     ],
     setupDescription:
-      'Start with 2 Presence in each land with 2 Dahan on your starting board.',
+      'Put 2 Presence on your starting board: 1 in each of the 2 lands with the most Dahan.',
   },
 
   green: {
@@ -928,51 +953,55 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
     accentColor: '#34d399',
     complexity: 'Moderate',
     stats: { offense: 2, control: 3, fear: 1, defense: 5, utility: 4 },
-    specialRuleName: 'Creeping Jungle Growth',
+    specialRuleName: 'Choke the Land with Green · Steady Regeneration',
     specialRuleText:
-      'Defend 2 in every Jungle or Wetlands where you have a Sacred Site. Rapidly spreads Presence across the island!',
+      'Choke the Land with Green: Whenever Invaders would Ravage or Build in a land with your Sacred Site, you may prevent it by destroying one of your Presence in that land. Steady Regeneration: When adding Presence to the board via Growth, you may optionally use your destroyed Presence. If the island is Healthy, do so freely. If the island is Blighted, doing so costs 1 Energy per destroyed Presence you add.',
     energyTrack: [
       { value: 0 },
       { value: 1 },
       { value: 1, element: 'plant' },
       { value: 2 },
       { value: 2 },
+      { value: 2, element: 'plant' },
       { value: 3 },
     ],
     playsTrack: [
       { value: 1 },
       { value: 1 },
       { value: 2 },
-      { value: 2, element: 'plant' },
+      { value: 2 },
       { value: 3 },
       { value: 4 },
     ],
     growthOptions: [
+      // Always: Add a Presence (Range 2, Wetland/Jungle). Then pick one of the three.
       {
         id: 'green_g1',
         label: 'Reclaim & Bloom',
-        description: 'Reclaim Cards • Gain Power Card • +1 Energy',
+        description: 'Always: Add Presence (Range 2, Jungle/Wetlands) • Reclaim Cards • Gain Power Card',
         actions: [
+          { type: 'add_presence', range: 2, terrainFilter: ['jungle', 'wetlands'] },
           { type: 'reclaim_all' },
           { type: 'gain_power' },
-          { type: 'gain_energy', amount: 1 },
         ],
       },
       {
         id: 'green_g2',
         label: 'Sprawling Canopy',
-        description: 'Add Presence (Range 1, Jungle/Wetlands) • Gain Power Card',
+        description: 'Always: Add Presence (Range 2, Jungle/Wetlands) • Add Presence (Range 1) • +1 Card Play this turn',
         actions: [
-          { type: 'add_presence', range: 1, terrainFilter: ['jungle', 'wetlands'] },
-          { type: 'gain_power' },
+          { type: 'add_presence', range: 2, terrainFilter: ['jungle', 'wetlands'] },
+          { type: 'add_presence', range: 1 },
+          { type: 'extra_card_play' },
         ],
       },
       {
         id: 'green_g3',
         label: 'Lush Expansion',
-        description: 'Add Presence (Range 2, Jungle/Wetlands) • +3 Energy',
+        description: 'Always: Add Presence (Range 2, Jungle/Wetlands) • Gain Power Card • +3 Energy',
         actions: [
           { type: 'add_presence', range: 2, terrainFilter: ['jungle', 'wetlands'] },
+          { type: 'gain_power' },
           { type: 'gain_energy', amount: 3 },
         ],
       },
@@ -984,25 +1013,53 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       target: {
         targetType: 'land',
         range: 0,
-        fromSacredSite: true,
         landFilter: 'any',
-        targetDescription: 'Range 0 from Sacred Site',
+        targetDescription: 'Range 0, Any Land',
       },
       tiers: [
         {
           tierIndex: 0,
-          elements: { plant: 2 },
+          elements: { moon: 1, plant: 2 },
           description: '1 Damage to 1 Town or City.',
         },
         {
           tierIndex: 1,
-          elements: { moon: 1, plant: 3 },
-          description: 'Instead, 2 Damage to Town/City (or 1 Damage to each Town/City).',
+          elements: { moon: 2, plant: 3 },
+          description: 'Repeat this Power.',
         },
         {
           tierIndex: 2,
-          elements: { moon: 2, plant: 4 },
-          description: 'Instead, 4 Damage to Towns/Cities and +1 Fear.',
+          elements: { moon: 3, plant: 4 },
+          description: 'Repeat this Power again.',
+        },
+      ],
+    },
+    innate2: {
+      id: 'innate_all_enveloping_green',
+      name: 'All-Enveloping Green',
+      speed: 'fast',
+      target: {
+        targetType: 'land',
+        range: 1,
+        fromSacredSite: true,
+        landFilter: 'any',
+        targetDescription: 'Range 1 from Sacred Site, Any Land',
+      },
+      tiers: [
+        {
+          tierIndex: 0,
+          elements: { water: 1, plant: 3 },
+          description: 'Defend 2.',
+        },
+        {
+          tierIndex: 1,
+          elements: { water: 2, plant: 4 },
+          description: 'Instead, Defend 4.',
+        },
+        {
+          tierIndex: 2,
+          elements: { water: 3, earth: 1, plant: 5 },
+          description: 'Also, remove 1 Blight.',
         },
       ],
     },
@@ -1013,7 +1070,7 @@ export const SPIRITS: Record<SpiritId, SpiritDef> = {
       'stem_the_flow_of_fresh_water',
     ],
     setupDescription:
-      'Start with 1 Presence in Jungle and 2 Presence in highest-numbered Wetlands.',
+      'Put 2 Presence on your starting board: 1 in the highest-numbered Wetland and 1 in the Jungle without any Dahan.',
   },
 };
 

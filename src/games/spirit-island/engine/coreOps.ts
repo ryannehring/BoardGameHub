@@ -71,10 +71,21 @@ export function canRavage(land: LandState): boolean {
 
 export function canBuild(state: GameState, land: LandState): boolean {
   if (land.skipInvaderActions || land.skipBuild) return false;
+  if (state.buildBans && !land.isOcean && fearBansBuild(state, land)) return false;
   if (land.invaders.length > 0) return true;
   // England's settlers also Build next to enough Towns and Cities.
   return !land.isOcean && facing(state, 'england', 1) &&
     land.adjacentLandIds.reduce((sum, id) => sum + buildingCount(state.lands[id]), 0) >= 2;
+}
+
+/** Fear Cards that stop Builds in some lands this turn. */
+function fearBansBuild(state: GameState, land: LandState): boolean {
+  const bans = state.buildBans ?? [];
+  const tc = buildingCount(land);
+  return (bans.includes('city_lands') && land.invaders.some((u) => u.type === 'city')) ||
+    (bans.includes('dahan_outnumber') && land.dahan > tc) ||
+    (bans.includes('dahan') && land.dahan > 0) ||
+    (bans.includes('coastal') && land.isCoastal);
 }
 
 export function buildingCount(land: LandState | undefined): number {
@@ -87,7 +98,7 @@ export function dahanHealth(land: LandState): number {
 
 /** Dahan destroyed by this much Damage, wounded Dahan first. */
 export function dahanLossFrom(land: LandState, damage: number): { lost: number; wounds: number } {
-  if (land.dahanInvulnerable || land.dahan <= 0 || damage <= 0) return { lost: 0, wounds: land.dahanDamage };
+  if (land.dahanInvulnerable || land.dahanWarded || land.dahan <= 0 || damage <= 0) return { lost: 0, wounds: land.dahanDamage };
   const health = dahanHealth(land);
   let wounds = land.dahanDamage;
   let lost = 0;
@@ -110,7 +121,14 @@ export function damageDahan(land: LandState, damage: number): number {
   const { lost, wounds } = dahanLossFrom(land, damage);
   land.dahan -= lost;
   land.dahanDamage = wounds;
+  noteAvenged(land, lost);
   return lost;
+}
+
+/** Vengeance of the Dead counts Towns, Cities and Dahan destroyed in its land until the current action ends. */
+export function noteAvenged(land: LandState, count: number, state?: GameState): void {
+  if (count <= 0 || !land.vengeance?.length || state?.power?.vengeance) return;
+  land.avenged = (land.avenged ?? 0) + count;
 }
 
 /** Cards that use up a card play. Aid from Lesser Spirits does not. */
@@ -160,7 +178,7 @@ export function getMaxEnergyPerTurn(player: PlayerState): number {
 export function getMaxCardPlays(player: PlayerState): number {
   const spirit = SPIRITS[player.spiritId];
   const idx = Math.min(player.playsTrackRevealed - 1, spirit.playsTrack.length - 1);
-  return spirit.playsTrack[Math.max(0, idx)].value + (player.extraPlays ?? 0);
+  return spirit.playsTrack[Math.max(0, idx)].value + (player.extraPlays ?? 0) + (player.turnPlays ?? 0);
 }
 
 export function hasReclaimOneUnlocked(player: PlayerState): boolean {
@@ -250,20 +268,17 @@ export function getEffectiveDefend(state: GameState, land: LandState): number {
       if (p.spiritId === 'earth' && isSacredSite(p, land)) {
         total += 3;
       }
-      // A Spread of Rampant Green: Creeping Jungle Growth
-      if (
-        p.spiritId === 'green' &&
-        (land.terrain === 'jungle' || land.terrain === 'wetlands') &&
-        isSacredSite(p, land)
-      ) {
-        total += 2;
-      }
       // Encompassing Ward
       if (p.encompassingWardDefend > 0) {
         total += p.encompassingWardDefend;
       }
     }
   }
+  // Fear Cards whose Defend depends on the pieces there when Invaders deal Damage.
+  if (state.dahanGuard && !land.isOcean) {
+    total += state.dahanGuard === 1 ? land.dahan : state.dahanGuard === 2 ? (land.dahan ? 1 + land.dahan : 0) : 2 * land.dahan;
+  }
+  if (state.beliefDefend && !land.isOcean && Object.values(land.presence).some((n) => n > 0)) total += 2;
   return total;
 }
 
@@ -404,12 +419,14 @@ export function getValidTargetLands(
       .map((l) => l.id);
   }
 
+  // Entwined Power lets Spirits target from each other's Presence.
+  const sources = [player, ...state.players.filter(p => player.entwinedWith?.includes(p.id))];
   const origins = Object.values(state.lands)
     .filter((l) => {
       if (!inPlay(l)) return false;
       if (targetDef.fromTerrain && l.terrain !== targetDef.fromTerrain) return false;
-      if (targetDef.fromSacredSite) return isSacredSite(player, l);
-      return (l.presence[player.id] ?? 0) > 0;
+      if (targetDef.fromSacredSite) return sources.some(p => isSacredSite(p, l));
+      return sources.some(p => (l.presence[p.id] ?? 0) > 0);
     })
     .map((l) => l.id);
 
@@ -469,16 +486,46 @@ export function moveDahan(state: GameState, from: LandState, to: LandState, move
   trackRaid(state, from, to);
   from.dahan -= 1;
   to.dahan += 1;
-  const mover = state.players.find((p) => p.id === moverId);
-  if (mover?.spiritId === 'thunderspeaker' && (from.presence[mover.id] ?? 0) > 0) {
-    movePresence(from, to, mover.id);
-    addLog(state, 'spirit', `Ally of the Dahan: 1 Presence of ${mover.name} marched from ${from.id} -> ${to.id}!`);
+  // Thunderspeaker's Ally of the Dahan: its Presence may follow any Dahan leaving its land.
+  // Asked right after the current move (script: ally_of_the_dahan).
+  void moverId;
+  for (const p of state.players) {
+    if (p.spiritId !== 'thunderspeaker' || !(from.presence[p.id] ?? 0) || from.id === to.id) continue;
+    state.pendingQueue.unshift({
+      type: 'effect_step', playerId: p.id, script: 'ally_of_the_dahan', step: 0,
+      data: { name: 'Ally of the Dahan', from: from.id, to: to.id, v: 2 },
+    });
   }
 }
 
 export function removePresence(land: LandState, playerId: string): void {
   land.presence[playerId] = (land.presence[playerId] ?? 0) - 1;
   if (land.presence[playerId] <= 0) delete land.presence[playerId];
+}
+
+/** Destroyed Presence leaves the board, but some Powers and Spirits can bring it back. */
+export function destroyPresence(state: GameState, land: LandState, playerId: string, count = 1): void {
+  for (let i = 0; i < count && (land.presence[playerId] ?? 0) > 0; i++) {
+    removePresence(land, playerId);
+    const player = state.players.find(p => p.id === playerId);
+    if (player) player.destroyedPresence = (player.destroyedPresence ?? 0) + 1;
+  }
+}
+
+/** A Push or Gather that can no longer move anything. */
+export function moveIsStale(state: GameState, p: PendingInteraction): boolean {
+  if (p.type === 'push_tokens') {
+    const land = state.lands[p.sourceLandId];
+    if (!land) return true;
+    const left = p.unitIds ? pushableUnits(land, p).length > 0 : hasMovableInLand(land, p.allowedTypes);
+    const to = (p.destLandIds ?? land.adjacentLandIds).filter(id => state.lands[id] && land.adjacentLandIds.includes(id));
+    return !left || !to.length;
+  }
+  if (p.type === 'gather_tokens') {
+    const land = state.lands[p.targetLandId];
+    return !land || !hasMovableInAdjacent(state, land, p.allowedTypes);
+  }
+  return false;
 }
 
 export function movePresence(from: LandState, to: LandState, playerId: string): void {
@@ -604,9 +651,10 @@ export function hurtInvader(state: GameState, landId: string, unit: InvaderUnit,
 
 /** Dahan destroyed outright, wounded ones last unless `woundedFirst`. Bringer's Powers leave Dahan alone. */
 export function destroyDahan(state: GameState, land: LandState, count = Infinity): number {
-  if (state.power?.dream) return 0;
+  if (state.power?.dream || land.dahanWarded) return 0;
   const lost = Math.min(land.dahan, count);
   land.dahan -= lost;
+  noteAvenged(land, lost, state);
   return lost;
 }
 
@@ -654,6 +702,7 @@ export function drownAdrift(state: GameState): void {
     for (const unit of [...land.invaders]) drownInvader(state, land.id, unit.id);
     if (land.dahan > 0) {
       addLog(state, 'power', `${land.dahan} Dahan drowned in the Ocean of board ${land.boardId}.`);
+      noteAvenged(land, land.dahan, state);
       land.dahan = 0;
     }
     land.dahanDamage = 0;
@@ -677,6 +726,7 @@ export function destroyInvaderUnit(
   }
   const [removed] = land.invaders.splice(idx, 1);
   state.stats.invadersDestroyed += 1;
+  if (removed.type !== 'explorer') noteAvenged(land, 1, state);
   if (state.scenario === 'insurrection' && removed.type !== 'explorer') {
     (state.reprisals ??= []).push({ from: landId, type: removed.type === 'city' ? 'town' : 'explorer' });
   }
@@ -868,10 +918,7 @@ export function addBlightToLand(
   // Destroy 1 presence of each Spirit in this land
   for (const player of state.players) {
     if (harmsPresence && (land.presence[player.id] ?? 0) > 0) {
-      land.presence[player.id] -= 1;
-      if (land.presence[player.id] <= 0) {
-        delete land.presence[player.id];
-      }
+      destroyPresence(state, land, player.id);
       addLog(
         state,
         'blight',
@@ -899,7 +946,7 @@ export function addBlightToLand(
           playerId: state.players[0].id,
           script: `blight:${card.id}`,
           step: 0,
-          data: {},
+          data: { v: 2 },
         });
       }
     } else {

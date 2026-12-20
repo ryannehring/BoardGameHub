@@ -142,8 +142,8 @@ describe('Eyes Watch from the Trees', () => {
     state.lands['A-8'].blight = 1;
     state = useCard(state, 'natures_resilience', 'A-8');
     expect(state.pending?.type).toBe('choose_option');
-    expect(selectChooseOption(state, 'remove_blight').pending).toBeNull();
-    expect(selectChooseOption(state, 'defend_6').pending?.type).toBe('gather_tokens');
+    expect(selectChooseOption(state, 'blight').pending).toBeNull();
+    expect(selectChooseOption(state, 'defend').pending?.type).toBe('gather_tokens');
   });
 
   it('waits for the whole power, including pushing a Dahan, before offering the special Gather', () => {
@@ -185,12 +185,15 @@ describe('Eyes Watch from the Trees', () => {
     expect(state.lands['A-8'].defend).toBe(6);
     expect(state.pending?.type).toBe('gather_tokens');
     state = finishGatherTokens(state);
+    // Replace 1 Town or City: the player chooses, even when only one kind is here.
+    if (state.pending?.type === 'choose_option') state = selectChooseOption(state, 'town');
     expect(state.pending).toMatchObject({type: 'target_power', powerId: id});
     state = confirmPowerTarget(state, 'A-5');
     expect(state.lands['A-8'].defend).toBe(6);
     expect(state.lands['A-5'].defend).toBe(6);
     expect(state.pending).toMatchObject({type:'gather_tokens', targetLandId: 'A-5'});
     state = finishGatherTokens(state);
+    while (state.pending?.type === 'choose_option') state = selectChooseOption(state, state.pending.options.find(o => !o.disabled)!.id);
     expect(state.pending).toBeNull();
     expect(state.players[0].repeatableCards).toEqual([{cardId: id}]);
   });

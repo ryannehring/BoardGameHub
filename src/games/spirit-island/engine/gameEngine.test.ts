@@ -17,6 +17,7 @@ import {
   createGame,
   draftPowerCard,
   placePresenceOnLand,
+  finishPushTokens,
   pushOneToken,
   selectChooseOption,
   selectPresenceTrack,
@@ -256,11 +257,11 @@ describe('Spirit Island Game Engine', () => {
       makeRng(11)
     );
 
-    // A-3 and A-7 each start with 2 Dahan and receive 2 Thunderspeaker Presence.
+    // A-3 and A-7 are the 2 lands with the most Dahan: 1 Thunderspeaker Presence each (printed setup).
     const dahan2Lands = Object.values(state.lands).filter((l) => l.dahan === 2);
     expect(dahan2Lands.map((land) => land.id).sort()).toEqual(['A-3', 'A-7']);
     for (const l of dahan2Lands) {
-      expect(l.presence['p_1']).toBe(2);
+      expect(l.presence['p_1']).toBe(1);
     }
 
     const startLand = dahan2Lands[0];
@@ -293,10 +294,14 @@ describe('Spirit Island Game Engine', () => {
     state = beginUsePower(state, 'p_1', 'card', 'voice_of_thunder');
     state = confirmPowerTarget(state, startLand.id);
     if (state.pending?.type === 'choose_option') {
-      state = selectChooseOption(state, 'push_dahan');
+      state = selectChooseOption(state, 'push');
     }
     expect(state.pending?.type).toBe('push_tokens');
     state = pushOneToken(state, 'dahan', adjLandId);
+    state = finishPushTokens(state);
+    // Ally of the Dahan: the Presence may follow, and the player is asked.
+    expect(state.pending).toMatchObject({ type: 'choose_option', title: 'Ally of the Dahan' });
+    state = selectChooseOption(state, 'yes');
     expect(state.lands[startLand.id].presence['p_1'] ?? 0).toBe(presBefore - 1);
     expect(state.lands[adjLandId].presence['p_1'] ?? 0).toBe(adjPresBefore + 1);
   });
@@ -315,12 +320,15 @@ describe('Spirit Island Game Engine', () => {
       .filter((l) => l.terrain === 'wetlands')
       .sort((a, b) => b.landNumber - a.landNumber)[0];
     expect(highestWetland.id).toBe('A-5');
-    expect(highestWetland.presence['p_1']).toBe(2);
-    expect(getEffectiveDefend(state, highestWetland)).toBe(2);
+    expect(highestWetland.presence['p_1']).toBe(1);
+    // The printed Spirit has no passive Defend (its special rules are Choke the Land and Steady Regeneration).
+    expect(getEffectiveDefend(state, highestWetland)).toBe(0);
+    expect(Object.values(state.lands).find((l) => l.terrain === 'jungle' && l.dahan === 0)?.presence['p_1']).toBe(1);
 
     // Inject Reaching Grasp & Infinite Vitality into hand to test both mechanics
     state.players[0].hand.push('reaching_grasp', 'infinite_vitality');
-    state = chooseGrowthOption(state, 'p_1', 'green_g3'); // +3 Energy, add presence
+    state = chooseGrowthOption(state, 'p_1', 'green_g2'); // always: Presence (Range 2, Jungle/Wetland); then Presence (Range 1) and +1 Card Play
+    state = placePresenceOnLand(state, highestWetland.id);
     state = placePresenceOnLand(state, highestWetland.id);
     // Unlock 2 plays (playsTrack index 2 = 2 plays? Wait green playsTrack is [1,1,2...], let's set playsTrackRevealed = 3 & energy = 5)
     state.players[0].playsTrackRevealed = 3;

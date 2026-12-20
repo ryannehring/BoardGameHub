@@ -233,7 +233,7 @@ const removeUnit = (types: UnitType[], title: string, when: (c: Effect) => boole
 ];
 
 /** Deals `left` Damage across the lands in `splitLands`, as the player divides it. */
-const splitDamage: Step[] = [
+export const splitDamage: Step[] = [
   c => {
     const open = c.str('splitLands').split(',').filter(id => c.state.lands[id]?.invaders.length);
     if (c.num('left') <= 0 || !open.length) { c.jump(3); return; }
@@ -1298,25 +1298,39 @@ export function addScripts(scripts: Record<string, Step[]>): void {
   Object.assign(SCRIPTS, scripts);
 }
 
+// A waiting step is saved as a script name and a step number. When a script's steps
+// change, its old steps stay here, so games saved partway through still finish the old way.
+// Steps queued from now on carry `v: 2` and always run the current script.
+const LEGACY: Record<string, Step[]> = {};
+
+/** Keeps the steps a script had before it changed, for games saved in the middle of it. */
+export function keepLegacyScript(name: string, steps: Step[]): void {
+  LEGACY[name] = steps;
+}
+
+export function scriptSteps(head: EffectStep): Step[] | undefined {
+  return (head.data.v ? undefined : LEGACY[head.script]) ?? SCRIPTS[head.script];
+}
+
 export function hasPowerScript(powerId: string): boolean {
   return `power:${powerId}` in SCRIPTS;
 }
 
 export function hasFearScript(cardId: string): boolean {
-  return cardId in FEARS;
+  return `fear:${cardId}` in SCRIPTS;
 }
 
 export function queuePowerScript(state: GameState, caster: PlayerState, cardId: string, at: { landId?: string; targetPlayerId?: string }, name = ALL_POWERS[cardId].name, extra: EffectStep['data'] = {}): void {
   queuePending(state, {
     type: 'effect_step', playerId: caster.id, script: `power:${cardId}`, step: 0, ...at,
-    data: { card: cardId, name, met: powerThresholdMet(caster, cardId), ...extra },
+    data: { card: cardId, name, met: powerThresholdMet(caster, cardId), v: 2, ...extra },
   });
 }
 
 export function queueFearScript(state: GameState, cardId: string, name: string): void {
   queuePending(state, {
     type: 'effect_step', playerId: state.players[0].id, script: `fear:${cardId}`, step: 0,
-    data: { name, terror: state.terrorLevel },
+    data: { name, terror: state.terrorLevel, v: 2 },
   });
 }
 
@@ -1351,7 +1365,7 @@ export function settleEffects(state: GameState, onFinishExplore?: (state: GameSt
       onFinishExplore?.(state);
       continue;
     }
-    const steps = SCRIPTS[head.script];
+    const steps = scriptSteps(head);
     if (!steps) continue;
     if (head.script.startsWith('blight:')) head.data.name ??= BLIGHT_CARDS[head.script.slice(7)]?.name ?? 'Blighted Island';
     const rest = state.pendingQueue.splice(0);

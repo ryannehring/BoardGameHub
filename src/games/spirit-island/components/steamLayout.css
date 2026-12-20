@@ -1479,6 +1479,12 @@
   max-width: min(49vw, calc(50vw - 190px), 760px);
 }
 
+/* On narrow desktops the bottom hubs' element bars reach the centre, so the board buttons show only the letter. */
+@media (min-width: 721px) and (max-width: 1400px) {
+  .si-ocean-stage:has(.si-corner-hub.pos-bl) .si-ocean-map-wrap .si-map-view-word { display: none; }
+  .si-ocean-stage:has(.si-corner-hub.pos-bl) .si-ocean-map-wrap .si-map-view > button { min-width: 30px; justify-content: center; }
+}
+
 /* Scale the corner spirit hubs with the screen so they stay in proportion to the island. */
 @media (max-height: 820px), (max-width: 1280px) {
   .si-corner-hub { zoom: 0.84; }
@@ -1814,6 +1820,23 @@
   color: #fef3c7;
 }
 
+/* Peek Board on the cutscene: fixed to the bottom of the screen, clear of the dialog. */
+.si-clash-peek-toggle {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 96;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7);
+  background: #3a2a0c;
+}
+.si-clash-peek-toggle:hover { background: #4a360f; }
+.si-clash-backdrop > .si-clash-modal {
+  max-height: calc(100dvh - 110px);
+  margin-bottom: 64px;
+}
+
 .si-clash-peek-bar {
   position: fixed;
   top: auto;
@@ -1893,4 +1916,8 @@
   .si-flow-bar .si-flow-tile { min-width: 46px; padding: 3px 4px; }
   .si-flow-bar .si-flow-tile strong { white-space: nowrap; font-size: 17px; }
   .si-flow-bar .si-flow-invaders { gap: 3px; padding: 4px; }
+}
+
+@media (max-width: 720px) {
+  .si-clash-peek-toggle .si-kbd { display: none; }
 }

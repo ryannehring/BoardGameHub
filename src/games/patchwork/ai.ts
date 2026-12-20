@@ -150,6 +150,11 @@ export function chooseAiAction(state: PatchworkState): PatchworkAction | null {
     }
   }
 
+  // The official Automa plays by its card deck, resolved entirely inside the engine.
+  if (state.automa && state.automa.playerId === state.activePlayerId) {
+    return { type: 'AUTOMA_TURN', playerId: state.activePlayerId };
+  }
+
   const playerId = state.activePlayerId;
   const player = state.players[playerId];
   const opp = state.players[getOpponentId(playerId)];

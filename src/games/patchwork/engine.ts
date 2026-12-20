@@ -15,7 +15,20 @@ import {
   STARTING_BUTTONS,
   TRACK_LAST_SPACE,
 } from './data';
+import {
+  AUTOMA_CARD_BY_NUMBER,
+  AUTOMA_FILTER_LABEL,
+  AUTOMA_SETUP_DISCARDS,
+  ROMAN,
+  chooseAutomaPatch,
+  describePatchList,
+  getAutomaDeck,
+  getAutomaLevel,
+  getAutomaMarkerSpace,
+} from './automa';
 import type {
+  AutomaDecision,
+  AutomaState,
   CellCoord,
   LogEntry,
   PatchDef,
@@ -206,6 +219,50 @@ export function computeScoreBreakdown(player: PlayerState): ScoreBreakdown {
   };
 }
 
+/** Automa end scoring (rules "Scoring"): 7×7 tile plus level-dependent button / patch points. */
+export function computeAutomaScore(player: PlayerState, automa: AutomaState): ScoreBreakdown {
+  const lvl = getAutomaLevel(automa.level);
+  const withButtons = automa.patchesWithButtons.length;
+  const buttonsOnPatches = automa.patchesWithButtons.reduce(
+    (sum, id) => sum + (PATCH_BY_ID[id]?.buttonIncome ?? 0),
+    0
+  );
+  const sevenBySevenBonus = player.hasSevenBySeven ? BONUS_7X7_POINTS : 0;
+  const buttonPoints = lvl.scoresButtons ? player.buttons : 0;
+  const patchPoints = lvl.scoresPatchesWithButtons ? withButtons : 0;
+  const patchButtonPoints = lvl.scoresButtonsOnPatches ? buttonsOnPatches : 0;
+  return {
+    buttons: buttonPoints,
+    sevenBySevenBonus,
+    emptySpaces: 0,
+    emptyPenalty: 0,
+    filledSpaces: 0,
+    finalScore: sevenBySevenBonus + buttonPoints + patchPoints + patchButtonPoints,
+    automa: {
+      level: automa.level,
+      collectedButtons: player.buttons,
+      buttonPoints,
+      patchesWithButtons: withButtons,
+      patchPoints,
+      buttonsOnPatches,
+      patchButtonPoints,
+    },
+  };
+}
+
+export function isAutomaSeat(state: PatchworkState, playerId: PlayerId): boolean {
+  return Boolean(state.automa && state.automa.playerId === playerId);
+}
+
+/** Score for any seat: quilt scoring for tailors, level scoring for the Automa. */
+export function getScoreBreakdown(state: PatchworkState, playerId: PlayerId): ScoreBreakdown {
+  const player = state.players[playerId];
+  if (state.automa && state.automa.playerId === playerId) {
+    return computeAutomaScore(player, state.automa);
+  }
+  return computeScoreBreakdown(player);
+}
+
 export function determineActivePlayer(
   p1Pos: number,
   p2Pos: number,
@@ -347,7 +404,9 @@ export function createInitialState(config: PatchworkSetupConfig): PatchworkState
   // and the starter patch sits at the tail of the ring (index 32).
   const circle = [...shuffledOthers, starterPatch.id];
 
-  const startId: PlayerId = config.startingPlayerId ?? 'p1';
+  // Automa rules: you always take the first turn; Automa sits in seat 2.
+  const automaCfg = config.automa ?? null;
+  const startId: PlayerId = automaCfg ? 'p1' : config.startingPlayerId ?? 'p1';
 
   const makePlayer = (
     id: PlayerId,
@@ -372,8 +431,41 @@ export function createInitialState(config: PatchworkSetupConfig): PatchworkState
     totalIncomeEarned: 0,
   });
 
-  const p1 = makePlayer('p1', config.players[0], '#2a9d7f');
-  const p2 = makePlayer('p2', config.players[1], '#d97736');
+  const p1 = automaCfg
+    ? makePlayer('p1', { ...config.players[0], ai: false }, '#2a9d7f')
+    : makePlayer('p1', config.players[0], '#2a9d7f');
+  const p2Base = makePlayer('p2', config.players[1], '#d97736');
+  // Automa gets no quilt board and no starting buttons.
+  const p2: PlayerState = automaCfg
+    ? {
+        ...p2Base,
+        name: config.players[1].name.trim() || 'Automa',
+        ai: true,
+        buttons: 0,
+      }
+    : p2Base;
+
+  let automa: AutomaState | null = null;
+  if (automaCfg) {
+    // Drawn after the patch ring so a seed lays out the same ring in every mode.
+    const deckNumbers = getAutomaDeck(automaCfg.deck).map((c) => c.number);
+    const shuffledDeck = shuffleArray(deckNumbers, rng.next);
+    automa = {
+      deck: automaCfg.deck,
+      level: automaCfg.level,
+      playerId: 'p2',
+      drawPile: shuffledDeck.slice(AUTOMA_SETUP_DISCARDS),
+      discardPile: shuffledDeck.slice(0, AUTOMA_SETUP_DISCARDS),
+      currentCard: null,
+      rng: rng.getState(),
+      reshuffles: 0,
+      bonusMarkerSpace: getAutomaMarkerSpace(automaCfg.level),
+      patchesWithButtons: [],
+      patchesWithoutButtons: [],
+      leatherPatches: 0,
+      lastDecision: null,
+    };
+  }
 
   const firstPlayerName = startId === 'p1' ? p1.name : p2.name;
 
@@ -408,6 +500,21 @@ export function createInitialState(config: PatchworkSetupConfig): PatchworkState
     ],
     lastActionSummary: `${firstPlayerName} starts on top at Space 0.`,
     lastActorId: null,
+    ...(automa
+      ? {
+          automa,
+          log: [
+            {
+              id: 1,
+              turn: 1,
+              actorId: null,
+              text: `Solo game against ${p2.name} (${automa.deck === 'tactical' ? 'tactical' : 'normal'} deck, level ${ROMAN[automa.level]} ${getAutomaLevel(automa.level).name}). You start with ${STARTING_BUTTONS} buttons and take the first turn; ${p2.name} has no quilt and no buttons. Two Automa cards were discarded unseen. The 7×7 marker button sits on Space ${automa.bonusMarkerSpace}.`,
+              tone: 'normal' as const,
+            },
+          ],
+          lastActionSummary: `You take the first turn against ${p2.name}.`,
+        }
+      : {}),
   };
 }
 
@@ -434,6 +541,7 @@ function pushEvent(
     | Omit<Extract<PatchworkEvent, { kind: 'income-harvest' }>, 'id'>
     | Omit<Extract<PatchworkEvent, { kind: 'leather-claimed' }>, 'id'>
     | Omit<Extract<PatchworkEvent, { kind: 'game-finished' }>, 'id'>
+    | Omit<Extract<PatchworkEvent, { kind: 'automa-bonus' }>, 'id'>
 ): { events: PatchworkEvent[]; lastEvent: PatchworkEvent; nextEventId: number } {
   const event = { ...eventWithoutId, id: nextEventId } as PatchworkEvent;
   return {
@@ -448,8 +556,8 @@ function finalizeOrAdvanceTurn(draft: PatchworkState): PatchworkState {
   const p2 = draft.players.p2;
 
   if (p1.timePos >= TRACK_LAST_SPACE && p2.timePos >= TRACK_LAST_SPACE) {
-    const s1 = computeScoreBreakdown(p1);
-    const s2 = computeScoreBreakdown(p2);
+    const s1 = getScoreBreakdown(draft, 'p1');
+    const s2 = getScoreBreakdown(draft, 'p2');
     let winnerId: PlayerId;
     let tiebreakerUsed = false;
 
@@ -466,7 +574,27 @@ function finalizeOrAdvanceTurn(draft: PatchworkState): PatchworkState {
     const tieText = tiebreakerUsed
       ? ` (wins tiebreaker by reaching Space 53 first)`
       : '';
-    const logRes = appendLog(
+    const describeSeat = (pl: PlayerState, sc: ScoreBreakdown): string => {
+      if (!sc.automa) {
+        return `${pl.name}: ${sc.finalScore} pts (${sc.buttons} buttons${sc.sevenBySevenBonus ? ' + 7 bonus' : ''} − ${sc.emptyPenalty} for ${sc.emptySpaces} empty)`;
+      }
+      const parts = [`7×7 tile ${sc.sevenBySevenBonus}`];
+      const lvl = getAutomaLevel(sc.automa.level);
+      if (lvl.scoresButtons) parts.push(`${sc.automa.buttonPoints} buttons`);
+      if (lvl.scoresPatchesWithButtons) parts.push(`${sc.automa.patchPoints} patches with buttons`);
+      if (lvl.scoresButtonsOnPatches) parts.push(`${sc.automa.patchButtonPoints} buttons on patches`);
+      return `${pl.name} (level ${ROMAN[sc.automa.level]}): ${sc.finalScore} pts (${parts.join(' + ')})`;
+    };
+    const logRes = draft.automa
+      ? appendLog(
+          draft.log,
+          draft.nextLogId,
+          draft.turn,
+          winnerId,
+          `Final Scoring! ${describeSeat(p1, s1)} vs ${describeSeat(p2, s2)}. ${winner.name} win${winnerId === 'p1' && p1.name === 'You' ? '' : 's'}${tieText}!`,
+          'victory'
+        )
+      : appendLog(
       draft.log,
       draft.nextLogId,
       draft.turn,
@@ -544,6 +672,8 @@ function checkSevenBySevenAward(
     ...draft,
     players: { ...draft.players, [playerId]: updatedPlayer },
     sevenBySevenClaimedBy: playerId,
+    // Automa rules: once you cover a 7×7 square, the marker button leaves the time board.
+    ...(draft.automa ? { automa: { ...draft.automa, bonusMarkerSpace: null } } : {}),
     log: logRes.log,
     nextLogId: logRes.nextLogId,
     events: evRes.events,
@@ -790,6 +920,15 @@ export function applyAction(
   if (state.pendingPrompt !== null) return state;
   if (action.playerId !== state.activePlayerId) return state;
 
+  // The Automa seat only ever takes Automa turns; tailors never do.
+  if (state.automa) {
+    const automaSeat = state.automa.playerId === action.playerId;
+    if (automaSeat !== (action.type === 'AUTOMA_TURN')) return state;
+    if (action.type === 'AUTOMA_TURN') return resolveAutomaTurn(state);
+  } else if (action.type === 'AUTOMA_TURN') {
+    return state;
+  }
+
   if (action.type === 'ADVANCE') {
     const player = state.players[action.playerId];
     const opp = state.players[getOpponentId(action.playerId)];
@@ -917,4 +1056,253 @@ export function applyAction(
   }
 
   return state;
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * Whether the next Automa card's button value is public (tactical deck backs show it).
+ * Returns null for the normal deck or when the deck will be reshuffled first.
+ */
+export function getAutomaNextCardButtons(state: PatchworkState): number | null {
+  const automa = state.automa;
+  if (!automa || automa.deck !== 'tactical') return null;
+  const top = automa.drawPile[0];
+  return top === undefined ? null : AUTOMA_CARD_BY_NUMBER[top]?.buttons ?? null;
+}
+
+/**
+ * One full Automa turn (rules "Automa's Turn"): reveal the top card, pick a patch it can
+ * afford with the card's virtual buttons (filters top to bottom, skipping a filter that
+ * would leave nothing), collect it on a pile instead of a quilt, move, take card income,
+ * discard the card, and reshuffle when the deck is empty.
+ */
+function resolveAutomaTurn(state: PatchworkState): PatchworkState {
+  const automa0 = state.automa;
+  if (!automa0) return state;
+  const automaId = automa0.playerId;
+  const humanId = getOpponentId(automaId);
+
+  let automa: AutomaState = { ...automa0 };
+  // Guard: a deck can only be empty here if an old state skipped the end-of-turn reshuffle.
+  if (automa.drawPile.length === 0) {
+    const rng = createSeededRng(automa.rng);
+    automa = {
+      ...automa,
+      drawPile: shuffleArray(automa.discardPile, rng.next),
+      discardPile: [],
+      rng: rng.getState(),
+      reshuffles: automa.reshuffles + 1,
+    };
+  }
+  const cardNumber = automa.drawPile[0];
+  const card = AUTOMA_CARD_BY_NUMBER[cardNumber];
+  if (!card) return state;
+
+  const bot = state.players[automaId];
+  const human = state.players[humanId];
+  const offered = state.circle.slice(0, 3);
+  const choice = chooseAutomaPatch({
+    nextPatchIds: offered,
+    automaPos: bot.timePos,
+    opponentPos: human.timePos,
+    card,
+  });
+
+  const fromPos = bot.timePos;
+  let toPos: number;
+  let circle = state.circle;
+  let chosenPatchId: string | null = null;
+  let pile: AutomaDecision['pile'] = null;
+  let patchesTaken = bot.patchesTaken;
+  let advancesTaken = bot.advancesTaken;
+
+  const cardLabel = `Card #${card.number} (${plural(card.buttons, 'button')})`;
+  let reason: string;
+  if (choice.chosenCircleIndex === null) {
+    toPos = Math.min(TRACK_LAST_SPACE, Math.max(fromPos + 1, human.timePos + 1));
+    advancesTaken += 1;
+    const cheapest = offered.length
+      ? Math.min(...offered.map((id) => PATCH_BY_ID[id]?.buttonCost ?? Infinity))
+      : null;
+    reason =
+      offered.length === 0
+        ? `${cardLabel}: no patches left, so ${bot.name} passes.`
+        : `${cardLabel}: can't afford any of the next ${offered.length} (cheapest costs ${cheapest}), so ${bot.name} passes.`;
+  } else {
+    const idx = choice.chosenCircleIndex;
+    const patch = PATCH_BY_ID[offered[idx]];
+    chosenPatchId = patch.id;
+    toPos = Math.min(TRACK_LAST_SPACE, fromPos + patch.timeCost);
+    circle = [...state.circle.slice(idx + 1), ...state.circle.slice(0, idx)];
+    patchesTaken += 1;
+    pile = patch.buttonIncome > 0 ? 'buttons' : 'plain';
+    if (pile === 'buttons') {
+      automa = { ...automa, patchesWithButtons: [...automa.patchesWithButtons, patch.id] };
+    } else {
+      automa = { ...automa, patchesWithoutButtons: [...automa.patchesWithoutButtons, patch.id] };
+    }
+    if (choice.outcome === 'single') {
+      reason = `${cardLabel}: ${patch.name} (cost ${patch.buttonCost}) is the only patch it can afford.`;
+    } else {
+      const parts = choice.steps.map((st, n) =>
+        st.skipped
+          ? `${n + 1}. ${AUTOMA_FILTER_LABEL[st.filter]}: none, skipped`
+          : `${n + 1}. ${AUTOMA_FILTER_LABEL[st.filter]}: ${describePatchList(offered, st.kept)}`
+      );
+      reason = `${cardLabel}: can afford ${describePatchList(offered, choice.affordable)}. ${parts.join('; ')}.`;
+    }
+  }
+
+  // ── Movement: token, top-of-stack, finish order ──
+  let topTokenPlayerId = state.topTokenPlayerId;
+  if (toPos === human.timePos) topTokenPlayerId = automaId;
+  let firstToFinishId = state.firstToFinishId;
+  if (toPos >= TRACK_LAST_SPACE && firstToFinishId === null) firstToFinishId = automaId;
+
+  // ── Button income: the card's bottom-right number per income space crossed ──
+  const incomeCrossed = getCrossedIncomeSpaces(fromPos, toPos);
+  const incomeEarned = incomeCrossed.length * card.income;
+
+  // ── Leather patches: the first token to pass one takes it (Automa piles it, no buttons) ──
+  const leatherCrossed = getCrossedLeatherSpaces(fromPos, toPos, state.claimedLeatherSpaces);
+  if (leatherCrossed.length > 0) {
+    automa = { ...automa, leatherPatches: automa.leatherPatches + leatherCrossed.length };
+  }
+
+  // ── 7×7 special tile marker ──
+  const marker = automa.bonusMarkerSpace;
+  const reachesMarker = marker !== null && fromPos < marker && toPos >= marker;
+  const claimedBonus = reachesMarker && state.sevenBySevenClaimedBy === null;
+  if (reachesMarker) automa = { ...automa, bonusMarkerSpace: null };
+
+  const updatedBot: PlayerState = {
+    ...bot,
+    timePos: toPos,
+    buttons: bot.buttons + incomeEarned,
+    totalIncomeEarned: bot.totalIncomeEarned + incomeEarned,
+    patchesTaken,
+    advancesTaken,
+    leatherPatchesTaken: bot.leatherPatchesTaken + leatherCrossed.length,
+    hasSevenBySeven: bot.hasSevenBySeven || claimedBonus,
+  };
+
+  // ── Discard the card; an empty deck is reshuffled with the discards (incl. setup ones) ──
+  automa = {
+    ...automa,
+    drawPile: automa.drawPile.slice(1),
+    discardPile: [...automa.discardPile, cardNumber],
+    currentCard: cardNumber,
+  };
+  if (automa.drawPile.length === 0) {
+    const rng = createSeededRng(automa.rng);
+    automa = {
+      ...automa,
+      drawPile: shuffleArray(automa.discardPile, rng.next),
+      discardPile: [],
+      rng: rng.getState(),
+      reshuffles: automa.reshuffles + 1,
+    };
+  }
+
+  const chosenPatch = chosenPatchId ? PATCH_BY_ID[chosenPatchId] : null;
+  const moveText = chosenPatch
+    ? `takes ${chosenPatch.name} (${chosenPatch.cells.length} sq, ${plural(chosenPatch.buttonIncome, 'button')}, ${chosenPatch.timeCost} time) onto its ${pile === 'buttons' ? 'pile with buttons' : 'pile without buttons'} and moves ${fromPos} → ${toPos}`
+    : `passes ${fromPos} → ${toPos} (no buttons for passing)`;
+  const summary = `${bot.name} ${moveText}.`;
+  const lastStep = [...choice.steps].reverse().find((st) => !st.skipped);
+  const shortWhy =
+    choice.outcome === 'pass'
+      ? "it can't afford any"
+      : choice.outcome === 'single'
+      ? 'the only one it can afford'
+      : lastStep
+      ? AUTOMA_FILTER_LABEL[lastStep.filter].toLowerCase()
+      : 'its filters';
+  const toastText = `${bot.name} · card #${card.number} (${plural(card.buttons, 'button')}): ${chosenPatch ? `takes ${chosenPatch.name} (${shortWhy}) → pile ${pile === 'buttons' ? 'with' : 'without'} buttons` : `passes, ${shortWhy}`} · ${fromPos} → ${toPos}${incomeEarned > 0 ? ` · +${incomeEarned} income` : ''}.`;
+
+  const decision: AutomaDecision = {
+    turn: state.turn,
+    cardNumber,
+    offered,
+    affordable: choice.affordable,
+    outcome: choice.outcome,
+    steps: choice.steps,
+    chosenCircleIndex: choice.chosenCircleIndex,
+    chosenPatchId,
+    pile,
+    fromPos,
+    toPos,
+    incomeTriggers: incomeCrossed.length,
+    incomeEarned,
+    leatherTaken: leatherCrossed,
+    claimedBonus,
+    reason,
+  };
+  automa = { ...automa, lastDecision: decision };
+
+  let next: PatchworkState = {
+    ...state,
+    players: { ...state.players, [automaId]: updatedBot },
+    circle,
+    topTokenPlayerId,
+    firstToFinishId,
+    claimedLeatherSpaces: [...state.claimedLeatherSpaces, ...leatherCrossed],
+    sevenBySevenClaimedBy: claimedBonus ? automaId : state.sevenBySevenClaimedBy,
+    automa,
+    lastActionSummary: toastText,
+    lastActorId: automaId,
+  };
+
+  const log = (text: string, tone: LogEntry['tone'] = 'normal') => {
+    const res = appendLog(next.log, next.nextLogId, next.turn, automaId, text, tone);
+    next = { ...next, log: res.log, nextLogId: res.nextLogId };
+  };
+
+  log(`${bot.name} reveals ${reason} ${summary.replace(`${bot.name} `, 'It ')}`);
+  if (incomeCrossed.length > 0) {
+    log(
+      `${bot.name} crossed ${incomeCrossed.length === 1 ? 'a Button Income marker' : `${incomeCrossed.length} Button Income markers`}: card #${card.number} pays +${card.income} each, +${incomeEarned} (now ${updatedBot.buttons}).`,
+      incomeEarned > 0 ? 'income' : 'normal'
+    );
+    if (incomeEarned > 0) {
+      const ev = pushEvent(next.events, next.nextEventId, {
+        kind: 'income-harvest',
+        playerId: automaId,
+        incomeEarned,
+        triggersCrossed: incomeCrossed.length,
+        totalButtons: updatedBot.buttons,
+        turn: next.turn,
+      });
+      next = { ...next, events: ev.events, lastEvent: ev.lastEvent, nextEventId: ev.nextEventId };
+    }
+  }
+  if (leatherCrossed.length > 0) {
+    log(
+      `${bot.name} passed ${leatherCrossed.length === 1 ? `the leather patch on Space ${leatherCrossed[0]}` : `the leather patches on Spaces ${leatherCrossed.join(', ')}`} and adds ${leatherCrossed.length === 1 ? 'it' : 'them'} to its pile without buttons.`,
+      'leather'
+    );
+  }
+  if (reachesMarker && marker !== null) {
+    if (claimedBonus) {
+      log(
+        `${bot.name} reached the 7×7 marker on Space ${marker} and takes the 7×7 special tile (+${BONUS_7X7_POINTS} pts).`,
+        'bonus'
+      );
+      const ev = pushEvent(next.events, next.nextEventId, {
+        kind: 'automa-bonus',
+        playerId: automaId,
+        markerSpace: marker,
+        turn: next.turn,
+      });
+      next = { ...next, events: ev.events, lastEvent: ev.lastEvent, nextEventId: ev.nextEventId };
+    }
+  }
+  if (automa.reshuffles > automa0.reshuffles) {
+    log(`The Automa deck ran out: all 12 cards were shuffled into a new deck.`);
+  }
+
+  return finalizeOrAdvanceTurn(next);
 }

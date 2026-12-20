@@ -1,8 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Clock, Grid, Sparkles, X } from 'lucide-react';
+import { BookOpen, Bot, Clock, Grid, Sparkles, X } from 'lucide-react';
 import { isTypingInInput } from '../../hub/useTabletopPreferences';
 import { useIsTouch } from '../../hub/useViewport';
-import { PATCHWORK_ASSETS } from './assets';
+import { automaCardFace, PATCHWORK_ASSETS } from './assets';
+import {
+  AUTOMA_FILTER_LABEL,
+  AUTOMA_FILTER_TEXT,
+  AUTOMA_LEVELS,
+  AUTOMA_NORMAL_DECK,
+  AUTOMA_TACTICAL_DECK,
+  ROMAN,
+} from './automa';
 import {
   BONUS_7X7_POINTS,
   BUTTON_INCOME_SPACES,
@@ -19,6 +27,7 @@ export type HelpInspectTarget =
   | { kind: 'rules' }
   | { kind: 'scoring' }
   | { kind: 'catalog' }
+  | { kind: 'automa' }
   | { kind: 'patch'; patchId: string }
   | { kind: 'space'; space: number };
 
@@ -33,10 +42,11 @@ export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
 }) => {
   // Keyboard hints (R / F) mean nothing on a touch screen: name the on-screen buttons instead.
   const isTouch = useIsTouch();
-  const [tab, setTab] = useState<'inspect' | 'rules' | 'scoring' | 'catalog'>(() => {
+  const [tab, setTab] = useState<'inspect' | 'rules' | 'scoring' | 'catalog' | 'automa'>(() => {
     if (target.kind === 'patch' || target.kind === 'space') return 'inspect';
     if (target.kind === 'scoring') return 'scoring';
     if (target.kind === 'catalog') return 'catalog';
+    if (target.kind === 'automa') return 'automa';
     return 'rules';
   });
 
@@ -124,6 +134,15 @@ export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
             onClick={() => setTab('catalog')}
           >
             <Grid size={13} /> All 33 Patches
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'automa'}
+            className={`pw-help-tab ${tab === 'automa' ? 'is-active' : ''}`}
+            onClick={() => setTab('automa')}
+          >
+            <Bot size={13} /> Solo Automa
           </button>
         </div>
 
@@ -322,6 +341,111 @@ export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
                     or pass each space claims it for free and stitches it into any open square.
                   </p>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'automa' && (
+            <div className="pw-rules-grid">
+              <div className="pw-rule-box">
+                <h4>Setup</h4>
+                <p>
+                  Automa gets no quilt and no buttons. Pick the <strong>normal</strong> deck (cards
+                  1–12) or the <strong>tactical</strong> deck (13–24, whose backs show the next
+                  card's buttons). Shuffle it and discard 2 cards unseen. A button marks the 7×7
+                  space for your level. You always take the first turn.
+                </p>
+              </div>
+              <div className="pw-rule-box">
+                <h4>Automa's turn</h4>
+                <p>
+                  Reveal the top card. Its top number is how many virtual buttons Automa may spend;
+                  it never pays real buttons. Of the next 3 patches: <strong>none</strong> affordable
+                  → it passes (no buttons for passing); <strong>one</strong> → it takes that;{' '}
+                  <strong>more</strong> → apply the card's filters top to bottom until one is left,
+                  skipping a filter that would leave none. Taken patches go on a pile with buttons or
+                  a pile without buttons. Then discard the card.
+                </p>
+              </div>
+              <div className="pw-rule-box">
+                <h4>Filters</h4>
+                <ul className="pw-automa-filter-list">
+                  {(['time', 'buttons', 'size', 'neutral'] as const).map((f) => (
+                    <li key={f}>
+                      <strong>{AUTOMA_FILTER_LABEL[f]}:</strong> {AUTOMA_FILTER_TEXT[f]}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="pw-rule-box">
+                <h4>Income, deck, 7×7 tile</h4>
+                <p>
+                  Each time Automa triggers button income it gets the number at the card's bottom
+                  right (0–5). When the deck is empty, shuffle all discards (including the 2 from
+                  setup) into a new deck. Automa takes the 7×7 tile on reaching its marker space,
+                  unless you cover a 7×7 square first; either way the marker is then removed.
+                  Leather patches Automa passes go on its pile without buttons (this app's reading:
+                  the base rule "first to pass it takes it" still applies).
+                </p>
+              </div>
+              <div className="pw-rule-box">
+                <h4>Levels & scoring</h4>
+                <table className="pw-automa-level-table">
+                  <thead>
+                    <tr>
+                      <th>Level</th>
+                      <th>7×7 marker</th>
+                      <th>Scores</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {AUTOMA_LEVELS.map((l) => (
+                      <tr key={l.level}>
+                        <td>
+                          {ROMAN[l.level]} {l.name}
+                        </td>
+                        <td>{l.spacesFromEnd} from end</td>
+                        <td>
+                          {[
+                            '7×7 tile (7)',
+                            l.scoresButtons ? 'buttons' : null,
+                            l.scoresPatchesWithButtons ? 'patches with buttons' : null,
+                            l.scoresButtonsOnPatches ? 'buttons on patches' : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' + ')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p>You win with more points than Automa; ties go to whoever reached Space 53 first.</p>
+              </div>
+              <div className="pw-rule-box pw-automa-gallery-box">
+                <h4>The 24 Automa cards</h4>
+                {[
+                  { label: 'Normal deck', cards: AUTOMA_NORMAL_DECK },
+                  { label: 'Tactical deck', cards: AUTOMA_TACTICAL_DECK },
+                ].map((d) => (
+                  <div key={d.label}>
+                    <small>{d.label}</small>
+                    <div className="pw-automa-gallery">
+                      {d.cards.map((c) => (
+                        <img
+                          key={c.number}
+                          src={automaCardFace(c.number)}
+                          alt={`Automa card ${c.number}: ${c.buttons} buttons, ${c.filters.map((f) => AUTOMA_FILTER_LABEL[f]).join(' → ') || 'no filters'}, income +${c.income}`}
+                          loading="lazy"
+                          draggable={false}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                <p className="pw-automa-credit">
+                  Patchwork Automa by Lines J. Hutter &amp; Morten Monrad Pedersen (Automa Factory),
+                  © 2018 Lookout Games.
+                </p>
               </div>
             </div>
           )}

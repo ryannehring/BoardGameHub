@@ -18,6 +18,59 @@ export type FabricPattern =
 
 export type CellCoord = readonly [number, number];
 
+// ─── Official Patchwork Automa (solo opponent) ──────────────────────
+export type AutomaDeckKind = 'normal' | 'tactical';
+export type AutomaLevel = 1 | 2 | 3 | 4 | 5;
+export type AutomaFilter = 'time' | 'buttons' | 'size' | 'neutral';
+
+export interface AutomaFilterStep {
+  filter: AutomaFilter;
+  /** Circle indices (0..2) still in the running after this filter. */
+  kept: number[];
+  /** True when the filter would have left no patch and was skipped. */
+  skipped: boolean;
+}
+
+export interface AutomaDecision {
+  turn: number;
+  cardNumber: number;
+  /** Patch ids at circle positions 0..2 when the card was revealed. */
+  offered: string[];
+  affordable: number[];
+  outcome: 'pass' | 'single' | 'filtered';
+  steps: AutomaFilterStep[];
+  chosenCircleIndex: number | null;
+  chosenPatchId: string | null;
+  pile: 'buttons' | 'plain' | null;
+  fromPos: number;
+  toPos: number;
+  incomeTriggers: number;
+  incomeEarned: number;
+  leatherTaken: number[];
+  claimedBonus: boolean;
+  reason: string;
+}
+
+export interface AutomaState {
+  deck: AutomaDeckKind;
+  level: AutomaLevel;
+  playerId: PlayerId;
+  /** Face-down Automa deck, top card first (card numbers). */
+  drawPile: number[];
+  discardPile: number[];
+  /** Card revealed on Automa's most recent turn. */
+  currentCard: number | null;
+  /** Mulberry32 state for reshuffling the discard pile. */
+  rng: number;
+  reshuffles: number;
+  /** Time-board space of the 7×7 marker button; null once removed. */
+  bonusMarkerSpace: number | null;
+  patchesWithButtons: string[];
+  patchesWithoutButtons: string[];
+  leatherPatches: number;
+  lastDecision: AutomaDecision | null;
+}
+
 export interface PatchDef {
   id: string;
   index: number;
@@ -81,6 +134,16 @@ export interface ScoreBreakdown {
   emptyPenalty: number;
   filledSpaces: number;
   finalScore: number;
+  /** Present only for the Automa seat (no quilt; scores by difficulty level). */
+  automa?: {
+    level: AutomaLevel;
+    collectedButtons: number;
+    buttonPoints: number;
+    patchesWithButtons: number;
+    patchPoints: number;
+    buttonsOnPatches: number;
+    patchButtonPoints: number;
+  };
 }
 
 export type PatchworkEvent =
@@ -105,6 +168,13 @@ export type PatchworkEvent =
       kind: 'leather-claimed';
       playerId: PlayerId;
       trackSpace: number;
+      turn: number;
+    }
+  | {
+      id: number;
+      kind: 'automa-bonus';
+      playerId: PlayerId;
+      markerSpace: number;
       turn: number;
     }
   | {
@@ -148,6 +218,8 @@ export interface PatchworkState {
   log: LogEntry[];
   lastActionSummary: string;
   lastActorId: PlayerId | null;
+  /** Official solo Automa opponent (seat p2). Absent in two-player games and older saves. */
+  automa?: AutomaState | null;
 }
 
 export interface PatchworkSetupConfig {
@@ -157,6 +229,8 @@ export interface PatchworkSetupConfig {
     { name: string; ai: boolean; aiDifficulty?: AiDifficulty },
     { name: string; ai: boolean; aiDifficulty?: AiDifficulty },
   ];
+  /** Replace seat 2 with the official Automa. Seat 1 must be a human; you always go first. */
+  automa?: { deck: AutomaDeckKind; level: AutomaLevel };
 }
 
 export type PatchworkAction =
@@ -172,6 +246,10 @@ export type PatchworkAction =
       flipped: boolean;
       row: number;
       col: number;
+    }
+  | {
+      type: 'AUTOMA_TURN';
+      playerId: PlayerId;
     }
   | {
       type: 'PLACE_LEATHER';

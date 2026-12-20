@@ -418,6 +418,38 @@ export const SpiralTimeBoard: React.FC<SpiralTimeBoardProps> = ({
           })}
         </g>
 
+        {/* Automa solo: the 7×7 marker button sits on its level's space until taken or removed */}
+        {state.automa && state.automa.bonusMarkerSpace !== null && cells[state.automa.bonusMarkerSpace] && (
+          <g pointerEvents="none" className="pw-automa-marker">
+            <circle
+              cx={cells[state.automa.bonusMarkerSpace].cx + 17}
+              cy={cells[state.automa.bonusMarkerSpace].cy - 9}
+              r="14"
+              fill="rgba(225, 29, 72, 0.22)"
+              stroke="#e11d48"
+              strokeWidth="2"
+            />
+            <image
+              href={PATCHWORK_ASSETS.tokens.button1}
+              x={cells[state.automa.bonusMarkerSpace].cx + 5}
+              y={cells[state.automa.bonusMarkerSpace].cy - 21}
+              width="24"
+              height="24"
+              filter="url(#pw-piece-shadow)"
+            />
+            <text
+              x={cells[state.automa.bonusMarkerSpace].cx + 17}
+              y={cells[state.automa.bonusMarkerSpace].cy + 16}
+              textAnchor="middle"
+              fontSize={largeLabels ? 15 : 10}
+              fontWeight="800"
+              fill="#9f1239"
+            >
+              7×7
+            </text>
+          </g>
+        )}
+
         {/* Hovered move preview trail */}
         {previewPathPoints && previewTargetCell && (
           <g pointerEvents="none">

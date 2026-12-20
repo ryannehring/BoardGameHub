@@ -19,3 +19,14 @@ export const PATCHWORK_ASSETS = {
     scissors: '/assets/patchwork/tokens/scissors.webp',
   },
 } as const;
+
+/** Official Patchwork Automa cards (24 faces, the plain normal-deck back, 6 tactical backs). */
+export function automaCardFace(cardNumber: number): string {
+  return `/assets/patchwork/automa/card-${String(cardNumber).padStart(2, '0')}.webp`;
+}
+
+export function automaCardBack(deck: 'normal' | 'tactical', buttons: number | null): string {
+  return deck === 'tactical' && buttons !== null
+    ? `/assets/patchwork/automa/back-tactical-${buttons}.webp`
+    : '/assets/patchwork/automa/back-normal.webp';
+}

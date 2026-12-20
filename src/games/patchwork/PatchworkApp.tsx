@@ -42,7 +42,9 @@ import {
 } from '../../hub/useTabletopPreferences';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { chooseAiAction } from './ai';
-import { PATCHWORK_ASSETS } from './assets';
+import { AUTOMA_LEVELS, ROMAN } from './automa';
+import { AutomaPanel } from './AutomaPanel';
+import { automaCardFace, PATCHWORK_ASSETS } from './assets';
 import {
   BONUS_7X7_POINTS,
   GRID_SIZE,
@@ -57,6 +59,7 @@ import {
   getAdvancePreview,
   getAvailablePatches,
   getOpponentId,
+  getScoreBreakdown,
   transformCells,
   type MovePreview,
 } from './engine';
@@ -69,6 +72,8 @@ import { QuiltBoard } from './QuiltBoard';
 import { SpiralTimeBoard } from './SpiralTimeBoard';
 import type {
   AiDifficulty,
+  AutomaDeckKind,
+  AutomaLevel,
   PatchworkAction,
   PatchworkEvent,
   PatchworkState,
@@ -110,6 +115,10 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   const [p2Name, setP2Name] = useState('Tailor Bot');
   const [p1Diff, setP1Diff] = useState<AiDifficulty>('master');
   const [p2Diff, setP2Diff] = useState<AiDifficulty>('master');
+  // Solo vs AI only: replace the Casual/Master AI with the official Automa card deck.
+  const [useAutoma, setUseAutoma] = useState(false);
+  const [automaDeck, setAutomaDeck] = useState<AutomaDeckKind>('normal');
+  const [automaLevel, setAutomaLevel] = useState<AutomaLevel>(1);
   const [startingPlayerId, setStartingPlayerId] = useState<PlayerId>('p1');
   const [seedInput, setSeedInput] = useState('');
   const [lanRoomCode, setLanRoomCode] = useState(
@@ -390,6 +399,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
       lastSeenEventIdRef.current = ev.id;
       const shouldShow =
         ev.kind === 'seven-by-seven' ||
+        ev.kind === 'automa-bonus' ||
         ev.kind === 'game-finished' ||
         (ev.kind === 'income-harvest' && ev.incomeEarned >= 3);
       if (shouldShow && cutscenesEnabled) {
@@ -612,7 +622,20 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   const handleStartLocalMatch = () => {
     const resolvedSeed = resolveGameSeed(seedInput);
     const config =
-      setupMode === 'vs-ai'
+      setupMode === 'vs-ai' && useAutoma
+        ? {
+            seed: resolvedSeed,
+            startingPlayerId: 'p1' as PlayerId,
+            players: [
+              { name: p1Name.trim() || 'You', ai: false },
+              { name: p2Name.trim() || 'Automa', ai: true },
+            ] as [
+              { name: string; ai: boolean; aiDifficulty?: AiDifficulty },
+              { name: string; ai: boolean; aiDifficulty?: AiDifficulty },
+            ],
+            automa: { deck: automaDeck, level: automaLevel },
+          }
+        : setupMode === 'vs-ai'
         ? {
             seed: resolvedSeed,
             startingPlayerId,
@@ -738,11 +761,13 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
         imageUrl: PATCHWORK_ASSETS.tokens.bonus7x7,
         stats: [
           { label: 'Rival', value: opponent.name, tone: 'neutral' },
-          {
-            label: 'Rival Filled',
-            value: `${computeScoreBreakdown(opponent).filledSpaces}/81`,
-            tone: 'neutral',
-          },
+          gameState.automa?.playerId === opponent.id
+            ? { label: 'Automa marker', value: 'Removed', tone: 'neutral' }
+            : {
+                label: 'Rival Filled',
+                value: `${computeScoreBreakdown(opponent).filledSpaces}/81`,
+                tone: 'neutral',
+              },
         ],
       };
       return (
@@ -762,8 +787,55 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
       );
     }
 
+    if (activeCutscene.kind === 'automa-bonus') {
+      const bot = gameState.players[activeCutscene.playerId];
+      const human = gameState.players[getOpponentId(activeCutscene.playerId)];
+      const cardNo = gameState.automa?.lastDecision?.cardNumber ?? null;
+      return (
+        <CombatCutsceneModal
+          kicker="SPECIAL BONUS TILE"
+          title={`${bot.name} Takes the 7×7 Tile`}
+          subtitle={`${bot.name} reached the marker on Space ${activeCutscene.markerSpace} before ${human.name === 'You' ? 'you' : human.name} covered a 7×7 square.`}
+          accentColor="#f59e0b"
+          peekBoard={peekBoard}
+          onTogglePeek={() => setPeekBoard((p) => !p)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={closeCutscene}
+          leftSide={{
+            roleLabel: 'AUTOMA',
+            name: bot.name,
+            sublabel: `Space ${bot.timePos} / ${TRACK_LAST_SPACE}`,
+            accentColor: bot.color,
+            imageUrl: cardNo ? automaCardFace(cardNo) : PATCHWORK_ASSETS.tokens.tokenP2,
+            stats: [
+              { label: 'Bonus', value: `+${BONUS_7X7_POINTS} pts`, tone: 'gold' },
+              { label: 'Marker', value: `Space ${activeCutscene.markerSpace}`, tone: 'neutral' },
+            ],
+            stamp: { text: '7×7 TAKEN', tone: 'gold' },
+          }}
+          rightSide={{
+            roleLabel: 'SPECIAL BONUS TILE',
+            name: '7×7 Prize Rosette',
+            sublabel: `Worth +${BONUS_7X7_POINTS} points to ${bot.name} at the end`,
+            accentColor: '#e11d48',
+            imageUrl: PATCHWORK_ASSETS.tokens.bonus7x7,
+            stats: [
+              {
+                label: `${human.name === 'You' ? 'Your' : `${human.name}'s`} quilt`,
+                value: `${computeScoreBreakdown(human).filledSpaces}/81`,
+                tone: 'neutral',
+              },
+            ],
+          }}
+          centerBadge={{ primary: '+7 PTS', secondary: 'AUTOMA', tone: 'gold' }}
+        />
+      );
+    }
+
     if (activeCutscene.kind === 'income-harvest') {
       const earner = gameState.players[activeCutscene.playerId];
+      const earnerIsAutoma = gameState.automa?.playerId === earner.id;
+      const automaCardNo = earnerIsAutoma ? gameState.automa?.lastDecision?.cardNumber ?? null : null;
       const left: CombatantPanelData = {
         roleLabel: 'TAILOR',
         name: earner.name,
@@ -774,16 +846,25 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
             ? PATCHWORK_ASSETS.tokens.tokenP1
             : PATCHWORK_ASSETS.tokens.tokenP2,
         stats: [
-          { label: 'Income Rate', value: `+${earner.buttonIncome}/trigger`, tone: 'gold' },
+          earnerIsAutoma
+            ? {
+                label: 'Card income',
+                value: `+${activeCutscene.incomeEarned / Math.max(1, activeCutscene.triggersCrossed)}/marker`,
+                tone: 'gold',
+              }
+            : { label: 'Income Rate', value: `+${earner.buttonIncome}/trigger`, tone: 'gold' },
           { label: 'Purse', value: `${activeCutscene.totalButtons} buttons`, tone: 'good' },
         ],
       };
+      if (automaCardNo) left.imageUrl = automaCardFace(automaCardNo);
       const right: CombatantPanelData = {
         roleLabel: 'BUTTON HARVEST',
         name: `+${activeCutscene.incomeEarned} Buttons Collected`,
         sublabel:
           activeCutscene.triggersCrossed > 1
             ? `${activeCutscene.triggersCrossed} button markers crossed`
+            : earnerIsAutoma
+            ? `Automa card #${automaCardNo ?? '?'} pays out`
             : 'Sewn quilt buttons paid out',
         accentColor: '#3b82f6',
         imageUrl: PATCHWORK_ASSETS.tokens.button5,
@@ -793,7 +874,11 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
         <CombatCutsceneModal
           kicker="BUTTON INCOME HARVEST"
           title={`${earner.name} Harvests +${activeCutscene.incomeEarned} Buttons!`}
-          subtitle="Every button sewn onto your quilt pays out when crossing a button marker."
+          subtitle={
+            earnerIsAutoma
+              ? "Automa's income is the number at the bottom right of its current card."
+              : 'Every button sewn onto your quilt pays out when crossing a button marker.'
+          }
           accentColor="#60a5fa"
           peekBoard={peekBoard}
           onTogglePeek={() => setPeekBoard((p) => !p)}
@@ -821,6 +906,26 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
         const pl = gameState.players[pid];
         const sc = activeCutscene.scores[pid];
         const won = activeCutscene.winnerId === pid;
+        if (sc.automa) {
+          return {
+            roleLabel: won ? 'AUTOMA WINS' : 'AUTOMA',
+            name: pl.name,
+            sublabel: `Level ${ROMAN[sc.automa.level]} · ${sc.automa.patchesWithButtons} patches with buttons`,
+            accentColor: pl.color,
+            imageUrl: PATCHWORK_ASSETS.tokens.tokenP2,
+            stats: [
+              { label: '7×7 Tile', value: `+${sc.sevenBySevenBonus}`, tone: 'gold' },
+              { label: 'Buttons', value: `+${sc.automa.buttonPoints}`, tone: 'good' },
+              {
+                label: 'Patches',
+                value: `+${sc.automa.patchPoints + sc.automa.patchButtonPoints}`,
+                tone: 'good',
+              },
+              { label: 'Final Score', value: `${sc.finalScore} pts`, tone: won ? 'gold' : 'neutral' },
+            ],
+            stamp: won ? { text: 'VICTORY', tone: 'victory' } : undefined,
+          };
+        }
         return {
           roleLabel: won ? 'GRAND QUILTER' : 'CHALLENGER',
           name: pl.name,
@@ -843,7 +948,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
       return (
         <CombatCutsceneModal
           kicker="FINAL QUILT SCORING"
-          title={`${winner.name} Wins Patchwork!`}
+          title={winner.name === 'You' ? 'You Win Patchwork!' : `${winner.name} Wins Patchwork!`}
           subtitle={
             activeCutscene.tiebreakerUsed
               ? `Tied at ${s1.finalScore} pts — ${winner.name} wins the tiebreaker by reaching Space 53 first!`
@@ -875,6 +980,15 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   if (!gameState) {
     const lanStartId: PlayerId =
       (lan.lobby?.settings?.startingPlayerId as PlayerId | undefined) ?? 'p1';
+    // Automa rules: you always take the first turn.
+    const soloAutoma = setupMode === 'vs-ai' && useAutoma;
+    const setupStartId: PlayerId = soloAutoma ? 'p1' : startingPlayerId;
+    const pickOpponent = (automaOn: boolean, diff?: AiDifficulty) => {
+      setUseAutoma(automaOn);
+      if (diff) setP2Diff(diff);
+      if (automaOn && (p2Name.trim() === '' || p2Name === 'Tailor Bot')) setP2Name('Automa');
+      if (!automaOn && p2Name === 'Automa') setP2Name('Tailor Bot');
+    };
 
     return (
       <div
@@ -921,7 +1035,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 onClick={() => {
                   setSetupMode('vs-ai');
                   setP1Name('You');
-                  setP2Name('Tailor Bot');
+                  setP2Name(useAutoma ? 'Automa' : 'Tailor Bot');
                 }}
               >
                 <Bot size={15} /> Solo vs AI
@@ -976,7 +1090,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                       />
                       <div>
                         <span className="pw-seat-order">
-                          {startingPlayerId === 'p1' ? '1st · Top Token' : '2nd'}
+                          {setupStartId === 'p1' ? '1st · Top Token' : '2nd'}
                         </span>
                         <strong>Emerald Quilter</strong>
                       </div>
@@ -1013,13 +1127,18 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                     <button
                       type="button"
                       className="pw-swap-btn"
+                      disabled={soloAutoma}
                       onClick={() =>
                         setStartingPlayerId((prev) => (prev === 'p1' ? 'p2' : 'p1'))
                       }
-                      title="Swap which tailor starts on top at Space 0"
+                      title={
+                        soloAutoma
+                          ? 'Automa rules: you always take the first turn'
+                          : 'Swap which tailor starts on top at Space 0'
+                      }
                     >
                       <ArrowLeftRight size={15} />
-                      <span>Swap 1st / 2nd</span>
+                      <span>{soloAutoma ? 'You go first' : 'Swap 1st / 2nd'}</span>
                     </button>
                   </div>
 
@@ -1033,9 +1152,9 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                       />
                       <div>
                         <span className="pw-seat-order">
-                          {startingPlayerId === 'p2' ? '1st · Top Token' : '2nd'}
+                          {setupStartId === 'p2' ? '1st · Top Token' : '2nd'}
                         </span>
-                        <strong>Amber Quilter</strong>
+                        <strong>{soloAutoma ? 'Automa (solo)' : 'Amber Quilter'}</strong>
                       </div>
                     </div>
                     <input
@@ -1045,7 +1164,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                       placeholder="Player 2 name"
                       aria-label="Player 2 name"
                     />
-                    {(setupMode === 'vs-ai' || setupMode === 'ai-vs-ai') && (
+                    {setupMode === 'ai-vs-ai' && (
                       <div className="pw-diff-row">
                         <button
                           type="button"
@@ -1061,6 +1180,85 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                         >
                           Master AI
                         </button>
+                      </div>
+                    )}
+                    {setupMode === 'vs-ai' && (
+                      <div className="pw-diff-row is-three" role="group" aria-label="Opponent">
+                        <button
+                          type="button"
+                          className={`pw-diff-btn ${!useAutoma && p2Diff === 'casual' ? 'is-active' : ''}`}
+                          aria-pressed={!useAutoma && p2Diff === 'casual'}
+                          onClick={() => pickOpponent(false, 'casual')}
+                        >
+                          Casual AI
+                        </button>
+                        <button
+                          type="button"
+                          className={`pw-diff-btn ${!useAutoma && p2Diff === 'master' ? 'is-active' : ''}`}
+                          aria-pressed={!useAutoma && p2Diff === 'master'}
+                          onClick={() => pickOpponent(false, 'master')}
+                        >
+                          Master AI
+                        </button>
+                        <button
+                          type="button"
+                          className={`pw-diff-btn ${useAutoma ? 'is-active' : ''}`}
+                          aria-pressed={useAutoma}
+                          onClick={() => pickOpponent(true)}
+                          title="Official Patchwork Automa solo deck (Lookout / Automa Factory)"
+                        >
+                          Automa
+                        </button>
+                      </div>
+                    )}
+                    {soloAutoma && (
+                      <div className="pw-automa-setup">
+                        <div className="pw-diff-row" role="group" aria-label="Automa deck">
+                          <button
+                            type="button"
+                            className={`pw-diff-btn ${automaDeck === 'normal' ? 'is-active' : ''}`}
+                            aria-pressed={automaDeck === 'normal'}
+                            onClick={() => setAutomaDeck('normal')}
+                            title="Cards 1–12, plain backs"
+                          >
+                            Normal deck
+                          </button>
+                          <button
+                            type="button"
+                            className={`pw-diff-btn ${automaDeck === 'tactical' ? 'is-active' : ''}`}
+                            aria-pressed={automaDeck === 'tactical'}
+                            onClick={() => setAutomaDeck('tactical')}
+                            title="Cards 13–24: the next card's buttons show on its back"
+                          >
+                            Tactical deck
+                          </button>
+                        </div>
+                        <div className="pw-automa-levels" role="group" aria-label="Automa level">
+                          {AUTOMA_LEVELS.map((l) => (
+                            <button
+                              key={l.level}
+                              type="button"
+                              className={`pw-diff-btn ${automaLevel === l.level ? 'is-active' : ''}`}
+                              aria-pressed={automaLevel === l.level}
+                              onClick={() => setAutomaLevel(l.level)}
+                              title={`${l.name}: 7×7 marker ${l.spacesFromEnd} space${l.spacesFromEnd === 1 ? '' : 's'} from the end`}
+                            >
+                              {ROMAN[l.level]}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="pw-automa-setup-note">
+                          {(() => {
+                            const l = AUTOMA_LEVELS[automaLevel - 1];
+                            const scores = [
+                              '7×7 tile',
+                              l.scoresButtons ? 'buttons' : null,
+                              l.scoresPatchesWithButtons ? 'patches with buttons' : null,
+                              l.scoresButtonsOnPatches ? 'buttons on patches' : null,
+                            ].filter(Boolean);
+                            return `${l.name}: 7×7 marker on Space ${53 - l.spacesFromEnd}. Scores ${scores.join(', ')}.`;
+                          })()}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -1223,8 +1421,21 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   // ═══════════════════════════════════════════════════════════════════
   const primaryPlayer = gameState.players[primaryQuiltId];
   const secondaryPlayer = gameState.players[secondaryQuiltId];
-  const primaryScore = computeScoreBreakdown(primaryPlayer);
-  const secondaryScore = computeScoreBreakdown(secondaryPlayer);
+  const primaryScore = getScoreBreakdown(gameState, primaryQuiltId);
+  const secondaryScore = getScoreBreakdown(gameState, secondaryQuiltId);
+  // Official solo Automa: it has no quilt, so its seat shows its cards and patch piles instead.
+  const automa = gameState.automa ?? null;
+  const automaId: PlayerId | null = automa ? automa.playerId : null;
+  const primaryIsAutoma = automaId === primaryQuiltId;
+  const secondaryIsAutoma = automaId === secondaryQuiltId;
+  const automaPanel = (variant: 'side' | 'main') => (
+    <AutomaPanel
+      state={gameState}
+      variant={variant}
+      onInspectPatch={(patchId) => setHelpTarget({ kind: 'patch', patchId })}
+      onShowRules={() => setHelpTarget({ kind: 'automa' })}
+    />
+  );
 
   const primaryIsInteractive =
     canActLocally &&
@@ -1507,9 +1718,9 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 className={`pw-phone-tab is-${pid} ${isShown ? 'is-active' : ''} ${
                   isActing ? 'is-acting' : ''
                 }`}
-                aria-label={`${pl.name}'s quilt: ${pl.buttons} buttons, income +${
+                aria-label={`${pl.name}${pid === automaId ? "'s cards and piles" : "'s quilt"}: ${pl.buttons} buttons, income +${
                   pl.buttonIncome
-                }, ${computeScoreBreakdown(pl).finalScore} points${
+                }, ${getScoreBreakdown(gameState, pid).finalScore} points${
                   isActing ? ', taking a turn' : ''
                 }`}
                 onClick={() => {
@@ -1535,8 +1746,8 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                       className="pw-token-xs"
                     />
                     <b className="is-buttons">{pl.buttons}</b>
-                    <b className="is-income">+{pl.buttonIncome}</b>
-                    <b className="is-score">{computeScoreBreakdown(pl).finalScore} pts</b>
+                    {pid !== automaId && <b className="is-income">+{pl.buttonIncome}</b>}
+                    <b className="is-score">{getScoreBreakdown(gameState, pid).finalScore} pts</b>
                   </span>
                 </span>
               </button>
@@ -1583,13 +1794,15 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               <Trophy size={16} color="#fbbf24" />
               <strong>
                 {gameState.winnerId
-                  ? `${gameState.players[gameState.winnerId].name} wins Patchwork!`
+                  ? gameState.players[gameState.winnerId].name === 'You'
+                    ? 'You win Patchwork!'
+                    : `${gameState.players[gameState.winnerId].name} wins Patchwork!`
                   : 'Match complete!'}
               </strong>
               <span>
-                {gameState.players.p1.name}: {computeScoreBreakdown(gameState.players.p1).finalScore} pts
+                {gameState.players.p1.name}: {getScoreBreakdown(gameState, 'p1').finalScore} pts
                 {' · '}
-                {gameState.players.p2.name}: {computeScoreBreakdown(gameState.players.p2).finalScore} pts
+                {gameState.players.p2.name}: {getScoreBreakdown(gameState, 'p2').finalScore} pts
                 {gameState.tiebreakerUsed ? ' (Space 53 tiebreaker)' : ''}
               </span>
             </div>
@@ -1624,9 +1837,12 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               alt={actingPlayer.name}
               className="pw-token-sm"
             />
-            <span className="pw-ai-badge">AI TURN</span>
+            <span className="pw-ai-badge">{actingPlayerId === automaId ? 'AUTOMA' : 'AI TURN'}</span>
             <span>
-              <strong>{actingPlayer.name}</strong> is planning a stitch on the quilt…
+              <strong>{actingPlayer.name}</strong>{' '}
+              {actingPlayerId === automaId
+                ? 'is revealing its next card…'
+                : 'is planning a stitch on the quilt…'}
             </span>
           </div>
         ) : !canActLocally ? (
@@ -1833,7 +2049,9 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 </div>
                 <span className="pw-player-sub">
                   Space {primaryPlayer.timePos}/{TRACK_LAST_SPACE} ·{' '}
-                  {primaryScore.filledSpaces}/81 stitched
+                  {primaryIsAutoma
+                    ? `${primaryPlayer.patchesTaken} patches taken`
+                    : `${primaryScore.filledSpaces}/81 stitched`}
                 </span>
               </div>
             </div>
@@ -1847,10 +2065,12 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 />
                 <strong>{primaryPlayer.buttons}</strong>
               </span>
-              <span className="pw-stat-pill is-income" title="Button Income per trigger">
-                <small>INC</small>
-                <strong>+{primaryPlayer.buttonIncome}</strong>
-              </span>
+              {!primaryIsAutoma && (
+                <span className="pw-stat-pill is-income" title="Button Income per trigger">
+                  <small>INC</small>
+                  <strong>+{primaryPlayer.buttonIncome}</strong>
+                </span>
+              )}
               <span className="pw-stat-pill is-score" title="Current projected score">
                 <small>PTS</small>
                 <strong>{primaryScore.finalScore}</strong>
@@ -1858,6 +2078,10 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
             </div>
           </div>
 
+          {primaryIsAutoma ? (
+            <div className="pw-primary-quilt-stage is-automa">{automaPanel('main')}</div>
+          ) : (
+          <>
           <div className="pw-primary-quilt-stage">
             <QuiltBoard
               player={primaryPlayer}
@@ -1889,6 +2113,8 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               Net: <strong className="is-gold">{primaryScore.finalScore}</strong>
             </span>
           </div>
+          </>
+          )}
         </section>
 
         {/* CENTER COLUMN: 54-SPACE SPIRAL TIME BOARD + NEXT-3 MARKET */}
@@ -2076,10 +2302,13 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 </div>
                 <span className="pw-player-sub">
                   Space {secondaryPlayer.timePos}/{TRACK_LAST_SPACE} ·{' '}
-                  {secondaryScore.filledSpaces}/81
+                  {secondaryIsAutoma
+                    ? `${automa?.deck === 'tactical' ? 'Tactical' : 'Normal'} · Level ${automa ? ROMAN[automa.level] : ''}`
+                    : `${secondaryScore.filledSpaces}/81`}
                 </span>
               </div>
             </div>
+            {!automa && (
             <button
               type="button"
               className="pw-swap-view-btn"
@@ -2092,6 +2321,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
             >
               <ArrowLeftRight size={13} /> Focus
             </button>
+            )}
           </div>
 
           <div className="pw-opp-stats-row">
@@ -2099,6 +2329,19 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               <small>Buttons</small>
               <strong>{secondaryPlayer.buttons}</strong>
             </div>
+            {secondaryIsAutoma && automa ? (
+              <>
+                <div className="pw-mini-stat" title="Patches with buttons">
+                  <small>W/ btns</small>
+                  <strong>{automa.patchesWithButtons.length}</strong>
+                </div>
+                <div className="pw-mini-stat" title="Patches without buttons (incl. leather)">
+                  <small>Plain</small>
+                  <strong>{automa.patchesWithoutButtons.length + automa.leatherPatches}</strong>
+                </div>
+              </>
+            ) : (
+              <>
             <div className="pw-mini-stat">
               <small>Income</small>
               <strong>+{secondaryPlayer.buttonIncome}</strong>
@@ -2107,15 +2350,21 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               <small>Empty</small>
               <strong>{secondaryScore.emptySpaces}</strong>
             </div>
+              </>
+            )}
             <div className="pw-mini-stat is-gold">
               <small>Est. Pts</small>
               <strong>{secondaryScore.finalScore}</strong>
             </div>
           </div>
 
-          <div className="pw-secondary-quilt-stage">
-            <QuiltBoard player={secondaryPlayer} interactive={false} compact />
-          </div>
+          {secondaryIsAutoma ? (
+            automaPanel('side')
+          ) : (
+            <div className="pw-secondary-quilt-stage">
+              <QuiltBoard player={secondaryPlayer} interactive={false} compact />
+            </div>
+          )}
 
           {/* Track Milestones Quick Card */}
           <div className="pw-milestones-card">
@@ -2130,6 +2379,8 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 <span>
                   {gameState.sevenBySevenClaimedBy
                     ? `Claimed by ${gameState.players[gameState.sevenBySevenClaimedBy].name} (+7 pts)`
+                    : automa && automa.bonusMarkerSpace !== null
+                    ? `Fill a 7×7 square before ${gameState.players[automa.playerId].name} reaches Space ${automa.bonusMarkerSpace}`
                     : 'First to fill any 7×7 square wins +7 buttons'}
                 </span>
               </div>

@@ -192,6 +192,13 @@ const BOARD_PROFILES = {
     piecePattern: /DIU_TOKEN_ASSETS|diuPieceShadow|drop-shadow/,
     upgradeNote: 'Benchmark — painted 16:9 Arrakis relief board, 4 house terraces, Shield Wall ridge, 12 Spy Observation Posts & sculpted 3D miniatures.',
   },
+  'magical-athlete': {
+    tier: 1,
+    material: 'Official CMYK / Angela Kirkwood folding U-track boards (`board-mild-mile.webp`, `board-wild-wilds.webp`, `board-twisty-twirl.webp`, `board-whirly-world.webp`) + 72 official cards & die-cut standees',
+    liveBoardPattern: /board-mild-mile\.webp|MA_ASSETS\.boards/i,
+    piecePattern: /MA_ASSETS|RacerArt|drop-shadow|feDropShadow/,
+    upgradeNote: 'Official Steam Workshop 3571528259 assets — 4 tracks, 72 cards, 72 die-cut standees, 13 Twist cards, 8 point/trophy chips, Shared iPad/TV Board + Phone QR Controllers.',
+  },
 };
 
 function walk(dir, acc = []) {

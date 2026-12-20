@@ -83,6 +83,9 @@ function defaultMaxPlayersFor(gameType: GameType): number {
   if (gameType === 'feed-the-kraken') {
     return 11;
   }
+  if (gameType === 'magical-athlete') {
+    return 6;
+  }
   return 4;
 }
 

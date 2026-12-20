@@ -23,6 +23,7 @@ import { fateOfTheFellowshipModule } from './fate-of-the-fellowship';
 import { patchworkModule } from './patchwork';
 import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
 import { feedTheKrakenModule } from './feed-the-kraken';
+import { magicalAthleteModule } from './magical-athlete';
 
 /**
  * Central BoardGameHub registry.
@@ -57,6 +58,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   fateOfTheFellowshipModule,
   feedTheKrakenModule,
   duneImperiumUprisingModule,
+  magicalAthleteModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

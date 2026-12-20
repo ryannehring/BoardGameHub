@@ -28,6 +28,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | **Hansa Teutonica: Big Box** (`src/games/hansa-teutonica`) | 3–5 / vs AI / LAN | Illuminated medieval Northern Germany parchment map (3P & 4–5P boards), 27 Hanseatic cities, 3D wooden cubes & merchant discs, Writing Desk upgrades, 15 Big Box Bonus Markers, Coellen & East–West bonuses, tactical AI & LAN 3–5P |
 | **Patchwork** (`src/games/patchwork`) | 2P / vs AI / LAN | Uwe Rosenberg's polyomino quilting duel with 33 stitched fabric patches, 54-space embroidered felt spiral Time Board, 5 special 1×1 leather patches, 7×7 bonus race, Casual/Master AI & LAN 2P |
 | **The Lord of the Rings: Fate of the Fellowship** (`src/games/fate-of-the-fellowship`) | 1–4 Co-op / Solo / AI / LAN | Matt Leacock's cooperative Pandemic-system quest across 24 Middle-earth locations, 13 asymmetric heroes, 4+1 dual-character action economy, Dual-Banner Shadow deck, Barad-dûr Battle & Search dice cutscenes, cooperative AI & LAN rooms |
+| **Magical Athlete** (`src/games/magical-athlete`) | 2–6 / TV+iPad & Phones / vs AI | Original Base Game (36) + Second Wind (36) = 72 racers, 4 tracks (*Mild Mile*, *Wild Wilds*, *Twisty Twirl*, *Whirly World*), 13 Twist cards, Shared iPad/TV Board + QR Phone Controllers, 2P double-racer & tactical AI |
 
 ## Play over the internet
 

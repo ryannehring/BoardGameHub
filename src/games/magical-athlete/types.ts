@@ -1,0 +1,547 @@
+export type EditionMode = 'combined' | 'original' | 'second_wind';
+
+export type EditionTag = 'original' | 'second_wind';
+
+export type TrackId = 'mild_mile' | 'wild_wilds' | 'twisty_twirl' | 'whirly_world';
+
+export type GamePhase =
+  | 'draft'
+  | 'race_select'
+  | 'pre_race'
+  | 'racing'
+  | 'race_summary'
+  | 'game_over';
+
+export type PresentationMode = 'tabletop' | 'screen' | 'phone';
+
+export type RacerId =
+  // Original Base Game (36)
+  | 'alchemist'
+  | 'baba_yaga'
+  | 'banana'
+  | 'blimp'
+  | 'centaur'
+  | 'cheerleader'
+  | 'coach'
+  | 'copy_cat'
+  | 'dicemonger'
+  | 'duelist'
+  | 'egg'
+  | 'flip_flop'
+  | 'genius'
+  | 'gunk'
+  | 'hare'
+  | 'heckler'
+  | 'huge_baby'
+  | 'hypnotist'
+  | 'inchworm'
+  | 'lackey'
+  | 'leaptoad'
+  | 'legs'
+  | 'lovable_loser'
+  | 'magician'
+  | 'mastermind'
+  | 'mouth'
+  | 'party_animal'
+  | 'rocket_scientist'
+  | 'romantic'
+  | 'scoocher'
+  | 'sisyphus'
+  | 'skipper'
+  | 'stickler'
+  | 'suckerfish'
+  | 'third_wheel'
+  | 'twin'
+  // Second Wind (36)
+  | 'bite_mark'
+  | 'blunderdog'
+  | 'cheatah'
+  | 'critic'
+  | 'diva'
+  | 'doppelgangster'
+  | 'gloth'
+  | 'hog_knight'
+  | 'hopfrog'
+  | 'hotel'
+  | 'icarus'
+  | 'kingtripper'
+  | 'kraken'
+  | 'le_saboteur'
+  | 'magical_athlete'
+  | 'mole'
+  | 'mr_dice_guy'
+  | 'mush'
+  | 'nemesis'
+  | 'nepo_baby'
+  | 'null_racer'
+  | 'overtaker'
+  | 'party_pooper'
+  | 'penguin'
+  | 're_runner'
+  | 'show_off'
+  | 'soulmate'
+  | 'speed_demon'
+  | 'spoilsport'
+  | 'stepdad'
+  | 'streaker'
+  | 'stunner'
+  | 'switcharoo'
+  | 'tail'
+  | 'the_hose'
+  | 'understudy';
+
+export type TwistId =
+  | 'containment_breach'
+  | 'fans_demand_chaos'
+  | 'bonkbug_infestation'
+  | 'mirror_world'
+  | 'conveyor_belt'
+  | 'scrying_pool'
+  | 'curse_wands'
+  | 'pinata_leaking'
+  | 'randomness_ceased'
+  | 'roast_chicken'
+  | 'season_finale'
+  | 'swap_meet'
+  | 'time_imp';
+
+export type PowerCategory =
+  | 'before_race'
+  | 'start_of_turn'
+  | 'own_roll'
+  | 'movement'
+  | 'reaction'
+  | 'end_of_turn'
+  | 'passive'
+  | 'finish';
+
+export interface RacerDefinition {
+  id: RacerId;
+  name: string;
+  powerName: string;
+  edition: EditionTag;
+  category: PowerCategory;
+  shortText: string;
+  fullText: string;
+  /** Primary & accent colors for distinctive CMYK character art & standees */
+  primaryColor: string;
+  accentColor: string;
+  bgTint: string;
+  /** Heuristic strength hints used by AI draft & race scheduling */
+  speedRating: number;
+  chaosRating: number;
+  pointRating: number;
+}
+
+export type TrackSpaceKind = 'normal' | 'start' | 'finish' | 'corner1' | 'corner2' | 'star' | 'trip' | 'arrow' | 'whirl';
+
+export interface TrackSpace {
+  index: number;
+  kind: TrackSpaceKind;
+  label?: string;
+  arrowDelta?: number;
+  whirlTarget?: number;
+}
+
+export interface TrackDefinition {
+  id: TrackId;
+  name: string;
+  edition: EditionTag;
+  subtitle: string;
+  accentColor: string;
+  spaces: TrackSpace[];
+  corner1: number;
+  corner2: number;
+  finish: number;
+  hasTwistThreshold: boolean;
+}
+
+export interface TwistDefinition {
+  id: TwistId;
+  name: string;
+  shortText: string;
+  fullText: string;
+  accentColor: string;
+}
+
+export interface TrophyAward {
+  race: number;
+  place: 1 | 2;
+  points: number;
+}
+
+export interface PlayerColorSpec {
+  id: string;
+  name: string;
+  hex: string;
+  lightHex: string;
+  emblem: string;
+}
+
+export interface PlayerState {
+  id: string;
+  name: string;
+  isAi: boolean;
+  color: string;
+  colorLight: string;
+  emblem: string;
+  handRacerIds: RacerId[];
+  usedRacerIds: RacerId[];
+  selectedRacerIds: RacerId[];
+  selectionLocked: boolean;
+  /** Extra racers queued to run in subsequent races (Re-Runner, Time Imp) */
+  extraNextRaceIds: RacerId[];
+  /** Persistent Re-Runner racers that join every remaining race */
+  permanentExtraIds: RacerId[];
+  trophies: TrophyAward[];
+  bronzePoints: number;
+}
+
+export interface ActiveRacer {
+  instanceId: string;
+  racerId: RacerId;
+  /** Current controlling player (can swap via Switcharoo) */
+  ownerId: string;
+  /** Original drafting player (used for returning Re-Runner if needed) */
+  originalOwnerId: string;
+  isExtra: boolean;
+  space: number;
+  tripped: boolean;
+  eliminated: boolean;
+  finishedPlace: 1 | 2 | null;
+  /** Extra copied/gained powers (Egg, Twin, Understudy, Mush, Doppelgängster, Swap Meet) */
+  copiedPowerIds: RacerId[];
+  /** Copy Cat's currently selected tied leader racerId (cleared when lead changes) */
+  copyCatTargetId: string | null;
+  /** Mastermind's predicted winning racer instanceId */
+  mastermindPickId: string | null;
+  /** Soulmate's linked opposing racer instanceId */
+  soulmateTargetId: string | null;
+  /** Bite Mark transformed into W.E.R.E.M.O.U.T.H. */
+  isWeremouth: boolean;
+  /** Kraken's once-per-race mass warp used */
+  krakenUsed: boolean;
+  /** Mr. Dice Guy / Twist #9 fixed main-move roll */
+  fixedDieRoll: number | null;
+  /** True when Egg/Twin/Understudy/Swap Meet replaced base identity visuals/powers */
+  replacedOwnPower: boolean;
+  /** Space where racer started the current turn (for Heckler) */
+  turnStartSpace: number;
+  /** Whether racer already used Duelist duel this turn/stop */
+  duelUsedThisTurn: boolean;
+  /** Whether racer already triggered extra turn this turn chain */
+  bonusTurnCount: number;
+}
+
+export type PendingPrompt =
+  | {
+      kind: 'egg_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      options: RacerId[];
+    }
+  | {
+      kind: 'twin_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      options: RacerId[];
+    }
+  | {
+      kind: 'soulmate_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      targetInstanceIds: string[];
+    }
+  | {
+      kind: 'understudy_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      targetInstanceIds: string[];
+    }
+  | {
+      kind: 'copy_cat_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      tiedLeaderIds: string[];
+    }
+  | {
+      kind: 'mastermind_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      targetInstanceIds: string[];
+    }
+  | {
+      kind: 'pre_roll';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      canLegs: boolean;
+      canMole: boolean;
+      canFlipFlop: boolean;
+      flipFlopTargets: string[];
+      canCheerleader: boolean;
+      canHypnotist: boolean;
+      hypnotistTargets: string[];
+      canThirdWheel: boolean;
+      thirdWheelSpaces: number[];
+      canGenius: boolean;
+      geniusPrediction: number | null;
+      canKingtripper: boolean;
+      kingtripperTargets: string[];
+      canKraken: boolean;
+      canTail: boolean;
+      canCheatah: boolean;
+      canDivaTie: boolean;
+      divaTargets: string[];
+    }
+  | {
+      kind: 'cheatah_secret';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      guesserPlayerId: string;
+    }
+  | {
+      kind: 'cheatah_guess';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      cheatahOwnerId: string;
+      /** Secret value chosen by Cheatah — MUST stay hidden on shared screen & guesser phone! */
+      secretDiePick: number;
+    }
+  | {
+      kind: 'post_roll';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      roll: number;
+      rawDice?: number[];
+      rerollsLeft: number;
+      dicemongerAvailable: boolean;
+      canAlchemist: boolean;
+      canRocketDouble: boolean;
+      canShowOff: boolean;
+      showOffRunningTotal: number;
+      showOffLastRoll: number;
+      criticOptions: Array<{ criticInstanceId: string; criticOwnerId: string }>;
+      criticUsed: boolean;
+      mrDiceChoices?: number[];
+      canConfirm: boolean;
+      predictedGenius: number | null;
+      autoNote?: string;
+    }
+  | {
+      kind: 'critic_interrupt';
+      actorPlayerId: string;
+      criticInstanceId: string;
+      targetRacerInstanceId: string;
+      roll: number;
+    }
+  | {
+      kind: 'reaction_choice';
+      actorPlayerId: string;
+      reactionKind: 'suckerfish' | 'duelist' | 'nemesis' | 'switcharoo';
+      sourceInstanceId: string;
+      targetInstanceId?: string;
+      moveDelta?: number;
+      matchedRoll?: number;
+      label: string;
+    }
+  | {
+      kind: 'swap_meet_pick';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      offeredRacerId: RacerId;
+    }
+  | {
+      kind: 'magical_athlete_target';
+      actorPlayerId: string;
+      racerInstanceId: string;
+      targetInstanceIds: string[];
+    };
+
+export interface TurnContext {
+  activeRacerId: string;
+  mainMoveRolled: boolean;
+  mainMoveValue: number | null;
+  lastDieRoll: number | null;
+  rawRollDice: number[];
+  rerollsUsed: number;
+  usedDicemongerReroll: boolean;
+  usedCriticReroll: boolean;
+  rocketDoubled: boolean;
+  alchemistUsed: boolean;
+  geniusPrediction: number | null;
+  showOffActive: boolean;
+  showOffRunningTotal: number;
+  showOffLastRoll: number;
+  skippedMainMove: boolean;
+  extraTurnGranted: boolean;
+  /** Number of Skipper turn-order jumps queued */
+  skipperNextInstanceId: string | null;
+  /** Current reaction chain depth guard to prevent infinite Scoocher loops */
+  chainDepth: number;
+  /** Remaining triggers already fired this turn */
+  awaitingRollResolution: boolean;
+  startOfTurnDone: boolean;
+  /** Resolved pre-roll optional flags so prompt doesn't re-offer endlessly */
+  usedCheerleader: boolean;
+  usedHypnotist: boolean;
+  usedThirdWheel: boolean;
+  usedKingtripper: boolean;
+  usedTail: boolean;
+  usedDiva: boolean;
+  usedMastermind: boolean;
+  usedSwapMeet: boolean;
+}
+
+export interface RaceSummaryRecord {
+  raceNumber: number;
+  trackId: TrackId;
+  cancelledBySpoilsportId: string | null;
+  firstPlaceInstanceId: string | null;
+  firstPlaceRacerId: RacerId | null;
+  firstPlaceOwnerId: string | null;
+  firstPoints: number;
+  secondPlaceInstanceId: string | null;
+  secondPlaceRacerId: RacerId | null;
+  secondPlaceOwnerId: string | null;
+  secondPoints: number;
+  bronzeDeltaByPlayer: Record<string, number>;
+  note: string;
+}
+
+export type CutsceneKind = 'podium' | 'elimination' | 'duel' | 'twist' | 'victory';
+
+export interface CutsceneEvent {
+  id: number;
+  kind: CutsceneKind;
+  title: string;
+  subtitle: string;
+  accentColor: string;
+  leftRacerId?: RacerId;
+  leftName?: string;
+  leftLabel?: string;
+  leftStat?: string;
+  rightRacerId?: RacerId;
+  rightName?: string;
+  rightLabel?: string;
+  rightStat?: string;
+  badgeText?: string;
+  twistId?: TwistId;
+  useWeremouthToken?: boolean;
+  winnerPlayerId?: string;
+  winnerName?: string;
+}
+
+export interface LogEntry {
+  id: number;
+  race: number;
+  kind: 'info' | 'roll' | 'power' | 'hazard' | 'score' | 'twist' | 'podium';
+  text: string;
+}
+
+export interface LastDieInfo {
+  seq: number;
+  value: number;
+  values?: number[];
+  rollerName: string;
+  label: string;
+  tone: 'normal' | 'good' | 'bad' | 'chaos';
+}
+
+export interface MagicalAthleteState {
+  edition: EditionMode;
+  phase: GamePhase;
+  seed: number;
+  rngState: number;
+  nextEventId: number;
+  nextCutsceneId: number;
+  nextInstanceId: number;
+  raceNumber: number; // 1..4
+  totalRaces: number; // 4
+  trackSchedule: TrackId[];
+  trackId: TrackId;
+  raceDirection: 1 | -1;
+  doubleRacerMode: boolean; // true for 2-player official variant
+  players: PlayerState[];
+  /** Deck of unused racers available for drafts, Egg, Mush, Swap Meet */
+  racerDeck: RacerId[];
+  /** 1st-place winning racer IDs from completed races (for Twin) */
+  previousWinners: RacerId[];
+  // Draft state
+  draftWave: number; // 1 or 2
+  draftPool: RacerId[];
+  draftOrder: string[];
+  draftCursor: number;
+  // Race state
+  activeRacers: ActiveRacer[];
+  turnOrderIds: string[];
+  turnCursor: number;
+  /** Racer currently riding Hog Knight's hog (+2 main move) */
+  hogHolderInstanceId: string | null;
+  /** Twist deck & active twists */
+  twistDeck: TwistId[];
+  twistTriggered: boolean;
+  activeTwists: TwistId[];
+  /** Autonomous W.E.R.E.M.O.U.T.H. position from Twist #1 (null if absent) */
+  weremouthSpace: number | null;
+  /** Spaces holding bonus 1-pt Bronze chips from Twist #8 (Piñata) */
+  pinataSpaces: number[];
+  /** Global main-move modifier (e.g. +3 from Conveyor Belt) */
+  globalMoveBonus: number;
+  /** Pre-race queue of racers needing before_race prompts */
+  preRaceQueue: string[];
+  turn: TurnContext | null;
+  promptQueue: PendingPrompt[];
+  /** Per-race bronze chip deltas for Race Summary */
+  raceStartBronze: Record<string, number>;
+  /** Completed race summaries */
+  raceSummaries: RaceSummaryRecord[];
+  lastRaceSummary: RaceSummaryRecord | null;
+  /** Remaining gold/silver awards for the current race */
+  firstPlaceId: string | null;
+  secondPlaceId: string | null;
+  /** Latest animated die roll for RollingDie display */
+  lastDie: LastDieInfo | null;
+  /** Structured cutscene pop-up event */
+  lastCutscene: CutsceneEvent | null;
+  /** Chronicle play-by-play log */
+  log: LogEntry[];
+  /** Winner player ID(s) on game_over */
+  winnerIds: string[];
+}
+
+export type MagicalAthleteAction =
+  | { type: 'DRAFT_PICK'; playerId: string; racerId: RacerId }
+  | { type: 'TOGGLE_SELECT_RACER'; playerId: string; racerId: RacerId }
+  | { type: 'LOCK_RACE_SELECTION'; playerId: string; racerIds: RacerId[] }
+  | { type: 'EGG_PICK'; playerId: string; racerId: RacerId }
+  | { type: 'TWIN_PICK'; playerId: string; racerId: RacerId | null }
+  | { type: 'SOULMATE_PICK'; playerId: string; targetInstanceId: string }
+  | { type: 'UNDERSTUDY_PICK'; playerId: string; targetInstanceId: string }
+  | { type: 'COPY_CAT_PICK'; playerId: string; targetInstanceId: string }
+  | { type: 'MASTERMIND_PICK'; playerId: string; targetInstanceId: string }
+  | { type: 'ROLL_MAIN_MOVE'; playerId: string }
+  | { type: 'USE_LEGS'; playerId: string }
+  | { type: 'USE_MOLE'; playerId: string }
+  | { type: 'USE_FLIP_FLOP'; playerId: string; targetInstanceId: string }
+  | { type: 'USE_CHEERLEADER'; playerId: string }
+  | { type: 'USE_HYPNOTIST'; playerId: string; targetInstanceId: string }
+  | { type: 'USE_THIRD_WHEEL'; playerId: string; space: number }
+  | { type: 'SET_GENIUS_PREDICTION'; playerId: string; value: number }
+  | { type: 'USE_KINGTRIPPER'; playerId: string; targetInstanceId: string }
+  | { type: 'USE_KRAKEN'; playerId: string }
+  | { type: 'USE_TAIL'; playerId: string }
+  | { type: 'DIVA_PICK_TARGET'; playerId: string; targetInstanceId: string }
+  | { type: 'START_CHEATAH'; playerId: string }
+  | { type: 'CHEATAH_SECRET_PICK'; playerId: string; value: number }
+  | { type: 'CHEATAH_GUESS'; playerId: string; value: number }
+  | { type: 'REROLL_MAIN_MOVE'; playerId: string; source: 'magician' | 'dicemonger' }
+  | { type: 'USE_ALCHEMIST'; playerId: string }
+  | { type: 'USE_ROCKET_DOUBLE'; playerId: string }
+  | { type: 'SHOW_OFF_ROLL_AGAIN'; playerId: string }
+  | { type: 'PICK_MR_DICE_VALUE'; playerId: string; value: number }
+  | { type: 'CONFIRM_MAIN_MOVE'; playerId: string }
+  | { type: 'CRITIC_DECIDE'; playerId: string; forceReroll: boolean }
+  | { type: 'REACTION_DECIDE'; playerId: string; accept: boolean }
+  | { type: 'SWAP_MEET_DECIDE'; playerId: string; accept: boolean }
+  | { type: 'MAGICAL_ATHLETE_PICK_TARGET'; playerId: string; targetInstanceId: string }
+  | { type: 'START_NEXT_RACE' };

@@ -156,8 +156,13 @@ describe('Eternal Decks stage A', () => {
     });
     expect(wilds.rows.top.rule).toBe('desert');
     expect(wilds.rows.mid.rule).toBe('forest');
-    expect(canPlace(wilds, { id: 'f3', kind: 'number', suit: 'red', n: 3 }, 'mid')).toBe(false);
-    expect(canPlace(wilds, { id: 'f4', kind: 'number', suit: 'red', n: 4 }, 'mid')).toBe(true);
+    const put = (suit: 'red' | 'blue', n: number) => ({ kind: 'card' as const, card: { id: `p${n}`, kind: 'number' as const, suit, n }, left: suit, right: suit, wild: false });
+    wilds.rows.top.cards = [put('red', 5)];
+    wilds.rows.mid.cards = [put('red', 5)];
+    const blue = (n: number): Card => ({ id: `b${n}`, kind: 'number', suit: 'blue', n });
+    // Desert: exactly one away. Forest: never one away.
+    expect([3, 4, 5, 6, 7].filter((n) => canPlace(wilds, blue(n), 'top'))).toEqual([4, 6]);
+    expect([3, 4, 5, 6, 7].filter((n) => canPlace(wilds, blue(n), 'mid'))).toEqual([3, 7]);
 
     const lab = createGame({
       preset: 'labyrinth',
@@ -166,8 +171,8 @@ describe('Eternal Decks stage A', () => {
       players: seats(['A', 'B']),
     });
     expect(lab.rows.bot.rule).toBe('labyrinth');
-    expect(canPlace(lab, { id: 'l5', kind: 'number', suit: 'blue', n: 5 }, 'bot')).toBe(true);
-    expect(canPlace(lab, { id: 'l4', kind: 'number', suit: 'blue', n: 4 }, 'bot')).toBe(false);
+    lab.rows.bot.cards = [put('red', 4), put('blue', 7)];
+    expect([4, 6, 7].filter((n) => canPlace(lab, { id: `l${n}`, kind: 'number', suit: 'red', n }, 'bot'))).toEqual([7]);
   });
 
   it('enforces contiguous wild bridging on Mountain and Cave rows ([3, Rare] rejects 2/4 and accepts 5)', () => {

@@ -699,7 +699,8 @@
 
 .ed-slots {
   display: grid;
-  grid-template-columns: repeat(4, minmax(72px, 108px));
+  /* --ed-n: cards this lane takes on its current lap (4 to 7). */
+  grid-template-columns: repeat(var(--ed-n, 4), minmax(0, 108px));
   gap: 9px;
   align-items: center;
 }
@@ -2582,7 +2583,7 @@
 
   .ed-match .ed-lane {
     --ed-sleep-w: 68px;
-    --ed-cw: calc((100% - var(--ed-sleep-w) - 20px) / 5);
+    --ed-cw: calc((100% - var(--ed-sleep-w) - 8px - (var(--ed-n, 4) - 1) * 4px) / (var(--ed-n, 4) + 1));
     grid-template-columns: var(--ed-cw) minmax(0, 1fr) var(--ed-sleep-w);
     grid-template-areas:
       'info info info'
@@ -2592,6 +2593,22 @@
     padding: 3px 6px 5px;
     border-radius: 9px;
     backdrop-filter: none;
+  }
+
+  /* Long laps have at most one Eternal left asleep, so the cards get its room. */
+  .ed-match .ed-lane[data-cells='6'],
+  .ed-match .ed-lane[data-cells='7'] {
+    --ed-sleep-w: 42px;
+  }
+
+  .ed-match .ed-lane[data-cells='6'] .ed-sleeping-row,
+  .ed-match .ed-lane[data-cells='7'] .ed-sleeping-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ed-match .ed-lane[data-cells='7'] .ed-card-badge.is-short {
+    font-size: 10.5px;
+    letter-spacing: 0;
   }
 
   .ed-match .ed-lane-field {
@@ -2645,7 +2662,7 @@
 
   .ed-match .ed-slots {
     grid-area: slots;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--ed-n, 4), minmax(0, 1fr));
     grid-template-rows: minmax(0, 1fr);
     gap: 4px;
     align-items: stretch;
@@ -2703,6 +2720,18 @@
   }
 
   .ed-match .ed-slots > .is-locked-slot:nth-child(4) {
+    grid-column: 4 / -1;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:nth-child(5) {
+    grid-column: 5 / -1;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:nth-child(6) {
+    grid-column: 6 / -1;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:last-child {
     flex-direction: column;
     gap: 2px;
     padding: 2px;
@@ -2733,17 +2762,17 @@
     line-height: 1.05;
   }
 
-  .ed-match .ed-slots > .is-dual-slot:nth-child(-n + 3) {
+  .ed-match .ed-slots > .is-dual-slot:not(:last-child) {
     grid-column: span 2;
     flex-direction: row;
     aspect-ratio: auto;
   }
 
-  .ed-match .ed-slots > .is-dual-slot:nth-child(-n + 3) + .ed-pit {
+  .ed-match .ed-slots > .is-dual-slot:not(:last-child) + .ed-pit {
     display: none;
   }
 
-  .ed-match .ed-slots > .is-dual-slot:nth-child(-n + 3) .ed-dual-btn {
+  .ed-match .ed-slots > .is-dual-slot:not(:last-child) .ed-dual-btn {
     align-self: stretch;
     font-size: 12px !important;
   }
@@ -3639,8 +3668,8 @@
 
   /* Lanes: cards stop growing with the wider table; the sleeping Eternals take the spare width. */
   .ed-match .ed-lane {
-    --ed-cw: min(54px, calc((100% - var(--ed-sleep-w) - 20px) / 5));
-    grid-template-columns: var(--ed-cw) calc(var(--ed-cw) * 4 + 12px) minmax(var(--ed-sleep-w), 1fr);
+    --ed-cw: min(54px, calc((100% - var(--ed-sleep-w) - 8px - (var(--ed-n, 4) - 1) * 4px) / (var(--ed-n, 4) + 1)));
+    grid-template-columns: var(--ed-cw) calc(var(--ed-cw) * var(--ed-n, 4) + (var(--ed-n, 4) - 1) * 4px) minmax(var(--ed-sleep-w), 1fr);
   }
 
   .ed-match .ed-sleeping-row {
@@ -3725,9 +3754,9 @@
 
     .ed-match .ed-lane {
       --ed-info-w: 100px;
-      --ed-cw: min(46px, calc((100% - var(--ed-info-w) - 104px - 24px) / 5));
+      --ed-cw: min(46px, calc((100% - var(--ed-info-w) - 104px - 12px - (var(--ed-n, 4) - 1) * 4px) / (var(--ed-n, 4) + 1)));
       grid-template-columns:
-        var(--ed-info-w) var(--ed-cw) calc(var(--ed-cw) * 4 + 12px)
+        var(--ed-info-w) var(--ed-cw) calc(var(--ed-cw) * var(--ed-n, 4) + (var(--ed-n, 4) - 1) * 4px)
         minmax(104px, 1fr);
       grid-template-areas: 'info field slots sleep';
       padding: 3px 6px;
@@ -4000,5 +4029,529 @@
   .ed .ed-help-et-card:hover:not(.is-cursed):not(.is-sealed),
   .ed .ed-help-field-mini:hover {
     border-color: rgba(218, 185, 114, 0.26);
+  }
+}
+
+/* ==========================================================================
+   STAGES A TO F: setup picker, stage strip, Skull covers and choice buttons
+   ========================================================================== */
+.ed-layout-tabs,
+.ed-mode-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ed-stage-picker {
+  display: grid;
+  gap: 10px;
+}
+
+.ed-stage-tiles {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ed-stage-tile {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1.5px solid rgba(218, 185, 114, 0.3);
+  border-radius: 9px;
+  background: rgba(8, 11, 18, 0.8);
+  color: #e2dcd0;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.ed-stage-tile > img {
+  width: 100%;
+  max-height: 128px;
+  object-fit: contain;
+}
+
+.ed-stage-tile.is-selected {
+  border-color: #fde047;
+  color: #fde68a;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.3);
+}
+
+.ed-stage-tile:focus-visible,
+.ed-task-card:focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
+.ed-stage-goal {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #e2dcd0;
+}
+
+.ed-stage-rows {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ed-stage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(10, 14, 22, 0.75);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.ed-stage-row > img {
+  width: 40px;
+  border-radius: 4px;
+}
+
+.ed-stage-row small {
+  display: block;
+  color: #cbd5e1;
+  font-size: 11.5px;
+}
+
+.ed-stage-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 18px;
+  padding: 8px 12px;
+}
+
+.ed-stage-block {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ed-stage-block.is-wide {
+  flex: 1 1 420px;
+}
+
+.ed-stage-label {
+  color: #f2d48a;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ed-stage-note {
+  max-width: 260px;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.ed-key-row,
+.ed-disc-spots,
+.ed-num-row,
+.ed-task-row,
+.ed-puzzle-pair,
+.ed-gk-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ed-key-row > img,
+.ed-disc-spots > img,
+.ed-key-tracks img {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  filter: grayscale(0.9);
+  opacity: 0.4;
+}
+
+.ed-key-row > img.is-won,
+.ed-disc-spots > img.is-won,
+.ed-key-tracks img.is-won {
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.8));
+  opacity: 1;
+}
+
+.ed-key-row > strong {
+  color: #fde047;
+  font-size: 13px;
+}
+
+.ed-key-tracks {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 4px 12px;
+}
+
+.ed-key-tracks > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ed-key-tracks img {
+  filter: none;
+  opacity: 0.85;
+}
+
+.ed-key-tracks i {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgba(242, 212, 138, 0.7);
+  border-radius: 50%;
+}
+
+.ed-key-tracks i.is-on {
+  background: #fde047;
+}
+
+.ed-num-row {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ed-num-row > i {
+  min-width: 20px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #76558a;
+  color: #fff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+  text-align: center;
+}
+
+.ed-puzzle-pair {
+  align-items: center;
+  gap: 18px;
+}
+
+.ed-puzzle {
+  display: grid;
+  gap: 3px;
+}
+
+.ed-puzzle > i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 25px;
+  border-radius: 3px;
+  color: #0b0f16;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.ed-puzzle > i.is-empty {
+  border: 1px dashed rgba(218, 185, 114, 0.28);
+}
+
+.ed-puzzle.is-big {
+  justify-self: center;
+}
+
+.ed-puzzle.is-big > i {
+  width: 34px;
+  height: 44px;
+  font-size: 15px;
+}
+
+.ed-hp {
+  display: grid;
+  grid-template-columns: repeat(21, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.ed-hp > i {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 44px;
+  border-radius: 3px;
+  background: #76558a;
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.ed-hp > i.is-hit {
+  background: rgba(118, 85, 138, 0.28);
+}
+
+.ed-hp > i.is-now {
+  background: #fde047;
+  color: #161005;
+}
+
+.ed-hp img {
+  width: 100%;
+  max-width: 22px;
+  margin-bottom: auto;
+  border-radius: 3px;
+}
+
+.ed-gk-info > img {
+  width: 34px;
+  border-radius: 4px;
+}
+
+.ed-gk-info > span {
+  display: grid;
+  color: #e2dcd0;
+  font-size: 12px;
+}
+
+.ed-gk-info small {
+  color: #fca5a5;
+  font-size: 11.5px;
+}
+
+.ed-task-card {
+  padding: 0;
+  border: 1.5px solid rgba(242, 212, 138, 0.5);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ed-task-card > img,
+.ed-task-back {
+  display: block;
+  width: 46px;
+  border-radius: 4px;
+}
+
+.ed-task-open {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 10px;
+  color: #f3ece0;
+  font-size: 13px;
+}
+
+.ed-task-open > img {
+  width: 74px;
+  border-radius: 6px;
+}
+
+.ed-goal-list {
+  margin: 0;
+  padding: 0;
+  color: #e2dcd0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  list-style: none;
+}
+
+.ed-goal-list > li::before {
+  content: '○ ';
+}
+
+.ed-goal-list > li.is-done {
+  color: #86efac;
+}
+
+.ed-goal-list > li.is-done::before {
+  content: '✓ ';
+}
+
+.ed-egg {
+  width: 40px;
+  border-radius: 4px;
+}
+
+.ed-revival-strip.is-inline {
+  flex-wrap: wrap;
+}
+
+/* The strip shows the portrait only, so the lanes stay high on the page. */
+@media (min-width: 721px) and (min-height: 501px) {
+  .ed-stage-strip .ed-eternal-chip > img:first-child {
+    aspect-ratio: 1.2 !important;
+  }
+
+  .ed-stage-strip .ed-jewel-stamp {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (min-width: 721px) and (min-height: 501px) {
+  .ed-sleeping-row.is-four > .ed-sleeping-card {
+    width: 53px;
+  }
+}
+
+/* A Skull that the selected card may cover. */
+.ed-cover-target {
+  position: relative;
+  width: 100%;
+  border: 2.5px solid #fde047;
+  border-radius: 9px;
+}
+
+.ed-cover-buttons {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  left: 3px;
+  display: grid;
+  gap: 3px;
+}
+
+.ed-cover-buttons > .ed-btn {
+  justify-content: center;
+  min-width: 0;
+  padding: 4px 2px;
+  font-size: 11px;
+}
+
+.ed-pick {
+  max-width: 270px;
+  text-align: left;
+  white-space: normal;
+}
+
+.ed-pick > img {
+  width: 30px;
+  border-radius: 3px;
+}
+
+.ed-event-details {
+  display: grid;
+  gap: 8px;
+  color: #f3ece0;
+  font-size: 13px;
+}
+
+.ed-event-details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ed-event-hand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ed-event-hand > b {
+  min-width: 80px;
+}
+
+.ed-event-hand > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ed-event-hand img {
+  width: 48px;
+  border-radius: 4px;
+}
+
+.ed-help-stage-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.ed-help-stage-list > div {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(218, 185, 114, 0.25);
+  border-radius: 8px;
+  color: #e2dcd0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.ed-help-stage-list > .is-now {
+  border-color: #fde047;
+}
+
+.ed-help-stage-list strong {
+  color: #f2d48a;
+}
+
+.ed-help-stage-list small {
+  color: #cbd5e1;
+  font-size: 11.5px;
+}
+
+.ed-help-stage-rules > p + p {
+  margin-top: 4px;
+}
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .ed-stage-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ed-stage-tile > img {
+    max-height: 84px;
+  }
+
+  .ed-stage-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ed-match .ed-stage-strip {
+    flex-wrap: nowrap;
+    gap: 14px;
+    padding: 5px 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .ed-match .ed-stage-strip > * {
+    flex: 0 0 auto;
+  }
+
+  .ed-match .ed-stage-strip > .is-wide {
+    width: min(350px, 86vw);
+  }
+
+  .ed-match .ed-stage-strip > .ed-stage-note {
+    width: 180px;
+  }
+
+  .ed-match .ed-task-open {
+    width: 260px;
+  }
+
+  .ed-match .ed-cover-buttons > .ed-btn {
+    min-height: 30px;
+    padding: 2px 0;
+    font-size: 11px;
+  }
+
+  .ed-match .ed-pick {
+    max-width: 100%;
+    height: auto;
+    white-space: normal !important;
+  }
+
+  .ed-match .ed-goal-list.is-river {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 0 14px;
   }
 }

@@ -61,22 +61,54 @@ import {
   recipeById,
   ROW_IDS,
   RULE_LINE,
+  modesFor,
+  RIVER_RECIPES,
   STAGE_PRESETS,
+  stageTitle,
   STAR_LABEL,
-  STAR_ORDER,
   suitColors,
   suitLabel,
   type EternalDef,
 } from './data';
 import {
+  activeCurses as cursesFor,
   actorSeat,
   apply,
+  bonusOptions,
+  canSoloDraw,
   createGame,
+  discProblem,
+  isOpenSkull,
+  jewelTargets,
   legalFaces,
+  openRecipes,
+  placeProblem,
   promptLine,
   recipeWorks,
+  revivedSlots,
+  riverProblem,
+  rowNeed,
+  stageOf,
+  starsInPlay,
   takeAiTurn,
+  twoCardProblem,
+  whiteSkullSpots,
+  witchOffers,
+  witchRiverOffers,
+  type RevivedSlot,
 } from './engine';
+import {
+  cardImage,
+  cardTitle,
+  ChoiceBar,
+  EVENT_BADGE,
+  EventDetails,
+  eventImage,
+  leadEvent,
+  SPECIAL_TEXT,
+  StagePicker,
+  StageStrip,
+} from './StagePanels';
 import { EternalHelpCard, type HelpTarget } from './EternalHelpCard';
 import type {
   Action,
@@ -85,10 +117,14 @@ import type {
   EternalState,
   Face,
   FieldRule,
+  GameEvent,
+  ModeId,
   PlacedCard,
   RecipeId,
+  RiverRecipeId,
   RowId,
   Signal,
+  StageId,
   StagePresetId,
 } from './types';
 import './eternal.css';
@@ -105,17 +141,10 @@ const ETERNAL_HOTKEYS: HotkeySpec[] = [
   { keys: ['Esc'], label: 'Close modals, log, or clear selected card' },
 ];
 
+/** One play can cause several events; they share one cutscene. */
 interface EternalClashEvent {
-  id: number;
-  title: string;
-  subtitle: string;
-  seekerName: string;
-  seekerColor: Color;
-  badge: string;
-  targetName: string;
-  targetImageUrl: string;
-  centerPrimary: string;
-  stampText?: string;
+  lead: GameEvent;
+  events: GameEvent[];
 }
 
 const ETERNAL_DECKS_SETUP_WAVES: readonly SetupWave[] = [
@@ -139,10 +168,16 @@ const FIELD_SHORT_TAG: Record<FieldRule, string> = {
   camp: '◎ Open',
   valley: 'Evens 2·4·6·8',
   riverbank: 'Odds 1·3·5·7·9',
-  forest: 'No 3 or 5',
-  desert: 'Step ±1 / ±2',
+  forest: 'No neighbours ±1',
+  desert: 'Steps of 1',
   grassland: '1–4 & 8–9',
-  labyrinth: 'Only 3·5·8',
+  labyrinth: 'Mirror 8·5·5·8',
+  lake: 'R→B→G→Y',
+  swamp: 'R→B→G→Y, 1–5',
+  castle: '↑ one colour',
+  fog: 'One number',
+  'lost-forest': 'One colour, 3 apart',
+  festival: 'Open, 1–2 cards',
 };
 
 const DIFF_CLASS: Record<StagePresetId, string> = {
@@ -176,67 +211,17 @@ function placedFace(slot: PlacedCard): Face {
   return slot.left === second && first !== second ? 'b' : 'a';
 }
 
-/**
- * Computes a concise, player-friendly lock reason when a selected card cannot
- * legally enter a Field Lane (mirrors engine.ts canPlace rules exactly).
- */
+/** Why the selected card cannot enter this row, in a few words. */
 function getLaneBlockReason(state: EternalState, card: Card, rowId: RowId): string | null {
-  const row = state.rows[rowId];
-  if (!row || row.closed) return 'Lane closed';
-  if (row.cards.length >= 4) return 'Lane full';
-  if (card.kind === 'ability') return 'Ability — trigger above';
-
-  if (card.kind === 'rare') {
-    const witchCursed = state.revival.some((s) => !s.jewel && ETERNAL_BY_ID[s.eternal].curseRare);
-    return witchCursed ? 'Curse: Witch blocks Rares' : null;
-  }
-
-  // Active Eternal curses
-  for (const slot of state.revival) {
-    if (slot.jewel) continue;
-    const et = ETERNAL_BY_ID[slot.eternal];
-    if (et.curseNumbers.includes(card.n)) return `Curse: ${et.name} (no ${card.n})`;
-    if (et.curseSuits.includes(card.suit)) return `Curse: ${et.name} (${suitLabel(card.suit)})`;
-  }
-
-  // Static field rules
-  if (row.rule === 'valley' && card.n % 2 !== 0) return 'Valley: Evens only';
-  if (row.rule === 'riverbank' && card.n % 2 === 0) return 'Riverbank: Odds only';
-  if (row.rule === 'forest' && (card.n === 3 || card.n === 5)) return 'Forest: No 3 or 5';
-  if (row.rule === 'grassland' && ![1, 2, 3, 4, 8, 9].includes(card.n)) return 'Grassland: No 5–7';
-  if (row.rule === 'labyrinth' && ![3, 5, 8].includes(card.n)) return 'Labyrinth: 3, 5, 8 only';
-
-  const prev = row.cards[row.cards.length - 1];
-  if (!prev || prev.kind === 'mark') return null;
-
-  const prevIsWild = prev.wild || prev.card.kind === 'rare';
-  if (prevIsWild) {
-    if (row.rule === 'mountain' && card.n < 2) return 'Mountain: Need 2+ after Wild';
-    if (row.rule === 'cave' && card.n > 8) return 'Cave: Need ≤8 after Wild';
-    return null;
-  }
-
-  const prevN = prev.card.kind === 'number' ? prev.card.n : null;
-  if (prevN != null && prevN === card.n) return `Touch rule: Same #${prevN}`;
-  if (row.rule === 'mountain' && prevN != null && card.n <= prevN) return `Mountain: Need > ${prevN}`;
-  if (row.rule === 'cave' && prevN != null && card.n >= prevN) return `Cave: Need < ${prevN}`;
-  if (row.rule === 'desert' && prevN != null) {
-    const diff = Math.abs(card.n - prevN);
-    if (diff < 1 || diff > 2) return `Desert: ±1 or ±2 of ${prevN}`;
-  }
-
-  if (prev.right) {
-    const [cA, cB] = suitColors(card.suit);
-    if (cA === prev.right && cB === prev.right) {
-      return `Touch rule: Same ${COLOR_NAME[prev.right]}`;
-    }
-  }
-
-  return null;
+  const blocked = twoCardProblem(state);
+  if (blocked) return blocked;
+  const problems = (['a', 'b'] as Face[]).map((face) => placeProblem(state, card, rowId, face));
+  return problems.includes(null) ? null : problems[0]!;
 }
 
 /** Compact curse summary for small phone chips, e.g. "No 5s · 7s" or "No Red · R/G". */
 function shortCurse(et: EternalDef): string {
+  if (et.power) return et.family === 'E' ? 'Once only' : 'Helps';
   if (et.curseRare) return 'No Rares';
   if (et.curseNumbers.length) return `No ${et.curseNumbers.map((n) => `${n}s`).join(' · ')}`;
   return `No ${et.curseSuits
@@ -260,12 +245,7 @@ function WoodblockCard({
 }) {
   const isRare = Boolean(wild || card.kind === 'rare');
   const isDual = card.kind === 'number' && suitColors(card.suit)[0] !== suitColors(card.suit)[1];
-  const imgSrc =
-    card.kind === 'ability'
-      ? ED_ASSETS.ability(card.eternal)
-      : isRare || card.kind !== 'number'
-      ? ED_ASSETS.rare
-      : ED_ASSETS.card(card.suit, card.n);
+  const imgSrc = cardImage(card);
 
   const [cA, cB]: [Color, Color] =
     card.kind === 'number' ? suitColors(card.suit) : ['yellow', 'yellow'];
@@ -278,9 +258,11 @@ function WoodblockCard({
       title={
         card.kind === 'ability'
           ? `${ETERNAL_BY_ID[card.eternal].name} Ability — ${ETERNAL_BY_ID[card.eternal].abilityDesc}`
-          : isRare || card.kind !== 'number'
+          : card.kind === 'special'
+          ? `${SPECIAL_TEXT[card.power].name} — ${SPECIAL_TEXT[card.power].text}`
+          : isRare
           ? 'Rare Card — Wild color & number!'
-          : `${suitLabel(card.suit)} ${card.n}`
+          : cardTitle(card)
       }
     >
       <img
@@ -292,8 +274,12 @@ function WoodblockCard({
         <span className="ed-card-badge is-short">
           {wild || card.kind === 'rare'
             ? 'Wild'
-            : card.kind === 'ability'
-            ? ETERNAL_BY_ID[card.eternal].name
+            : card.kind !== 'number'
+            ? card.kind === 'ability'
+              ? ETERNAL_BY_ID[card.eternal].name
+              : card.kind === 'skull'
+              ? 'Skull'
+              : 'Key'
             : isDual
             ? `${COLOR_NAME[leftC][0]}|${COLOR_NAME[rightC][0]} ${card.n}`
             : `${COLOR_NAME[leftC][0]} ${card.n}`}
@@ -305,6 +291,8 @@ function WoodblockCard({
             ? wild
               ? `${ETERNAL_BY_ID[card.eternal].name} (Wild)`
               : ETERNAL_BY_ID[card.eternal].name
+            : card.kind === 'skull' || card.kind === 'special'
+            ? cardTitle(card)
             : isRare || card.kind !== 'number'
             ? 'RARE (Wild)'
             : isDual
@@ -316,10 +304,71 @@ function WoodblockCard({
   );
 }
 
+function EternalCutscene({
+  game,
+  clash,
+  peek,
+  footer,
+  onPeek,
+  onDisable,
+  onClose,
+}: {
+  game: EternalState;
+  clash: EternalClashEvent;
+  peek: boolean;
+  footer: string;
+  onPeek: () => void;
+  onDisable: () => void;
+  onClose: () => void;
+}) {
+  const { lead, events } = clash;
+  const player = lead.seat != null ? game.players[lead.seat] : undefined;
+  const accent = player ? COLOR_HEX[player.color] : COLOR_HEX.purple;
+  return (
+    <CombatCutsceneModal
+      kicker={`ETERNAL DECKS · ${EVENT_BADGE[lead.kind]}`}
+      title={lead.title}
+      subtitle={lead.text}
+      accentColor={accent}
+      peekBoard={peek}
+      onTogglePeek={onPeek}
+      onDisableCutscenes={onDisable}
+      onClose={onClose}
+      leftSide={
+        player
+          ? {
+              roleLabel: 'SEEKER',
+              name: player.name,
+              sublabel: COLOR_NAME[player.color],
+              accentColor: accent,
+              imageUrl: ED_ASSETS.tokens.disc[player.color],
+              imageFit: 'contain',
+            }
+          : { roleLabel: 'OPPONENT', name: 'Gate Keeper', accentColor: accent, imageUrl: ED_ASSETS.gatekeeper, imageFit: 'contain' }
+      }
+      rightSide={{
+        roleLabel: EVENT_BADGE[lead.kind],
+        name: lead.eternal ? ETERNAL_BY_ID[lead.eternal].name : lead.title,
+        accentColor: '#f59e0b',
+        imageUrl: eventImage(lead, game),
+        imageFit: 'contain',
+      }}
+      centerBadge={{ primary: EVENT_BADGE[lead.kind], secondary: footer, tone: lead.seat == null ? 'danger' : 'gold' }}
+    >
+      <EventDetails events={events} lead={lead} />
+    </CombatCutsceneModal>
+  );
+}
+
 export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [setupMode, setSetupMode] = useState<'local' | 'lan'>(initialRoomCode ? 'lan' : 'local');
   const [count, setCount] = useState(2);
   const [preset, setPreset] = useState<StagePresetId>('beginner');
+  // null keeps the custom field presets; a letter uses the official Stage Setup Table.
+  const [stage, setStage] = useState<StageId | null>(null);
+  const [stageMode, setStageMode] = useState<ModeId>('beginner');
+  const [golems, setGolems] = useState(false);
+  const [swapSecond, setSwapSecond] = useState(false);
   const [drafts, setDrafts] = useState<SeatDraft[]>(() => draftsFor(2));
   const [seedInput, setSeedInput] = useState('');
   const [game, setGame] = useState<EternalState | null>(null);
@@ -338,6 +387,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [jewelOn, setJewelOn] = useState(false);
   const [jewelIds, setJewelIds] = useState<string[]>([]);
   const [jewelRecipe, setJewelRecipe] = useState<RecipeId | null>(null);
+  const [riverPick, setRiverPick] = useState<RiverRecipeId | null>(null);
   const [note, setNote] = useState('');
 
   // Modals, drawers & contextual help inspector
@@ -350,8 +400,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<EternalClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
-  const prevEdLogRef = useRef<string | null>(null);
-  const clashSeqRef = useRef(0);
+  const seenEventRef = useRef<number | null>(null);
   const edHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   // Phone / touch layout switches (desktop renders exactly as before when both are false)
@@ -424,7 +473,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     lan.roomId && lan.controlledPlayerId != null ? Number(lan.controlledPlayerId) : null;
   const actor = game ? actorSeat(game) : null;
   const actorPlayer = actor != null ? game?.players[actor] : undefined;
-  const humanCount = game ? game.players.filter((player) => !player.ai).length : 0;
+  const humanCount = game ? (game.solo ? 1 : game.players.filter((player) => !player.ai).length) : 0;
   const curtain = Boolean(
     !lan.roomId &&
       game &&
@@ -446,11 +495,14 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       !curtain &&
       (!lan.roomId || myLanSeat === actor)
   );
-  const choosing = Boolean(game?.pending);
+  // A second card (Pegasus, Festival) is played from the hand like the first one.
+  const second = game?.pending?.kind === 'second';
+  const choosing = Boolean(game?.pending) && !second;
 
   const viewer = useMemo(() => {
     if (!game) return null;
     if (lan.roomId && myLanSeat != null) return myLanSeat;
+    if (game.solo) return game.active;
     if (humanCount === 1) return game.players.find((player) => !player.ai)?.id ?? null;
     return seen;
   }, [game, humanCount, seen, lan.roomId, myLanSeat]);
@@ -460,59 +512,24 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setJewelOn(false);
     setJewelIds([]);
     setJewelRecipe(null);
+    setRiverPick(null);
   }, [game?.active, game?.pending?.kind, game?.outcome]);
 
-  // Detect Eternal Awakening / Gem Crafted / Field Closed cutscenes (unshift order: game.log[0] is newest)
+  // Cutscenes follow the engine's event list. Events from before this screen opened are skipped.
   useEffect(() => {
     if (!game) {
-      prevEdLogRef.current = null;
+      seenEventRef.current = null;
       setClashEvent(null);
       setClashPeek(false);
       return;
     }
-    const latest = game.log[0] ?? null;
-    if (!latest || latest === prevEdLogRef.current) return;
-    const isInitial = prevEdLogRef.current === null;
-    prevEdLogRef.current = latest;
-    if (isInitial || !cutscenesEnabled) return;
-
-    // Ignore pending choice prompts (e.g. "Choose which Eternal wakes!") — fire only on actual resolution
-    if (/\bchoose\b/i.test(latest)) return;
-    const isAwake = /\b(wakes?|awoke|awakened)\b/i.test(latest);
-    const isGem = /\b(sets? a jewel|crafted)\b/i.test(latest);
-    const isField = /\bclosed\b/i.test(latest);
-    if (!isAwake && !isGem && !isField) return;
-
-    const p =
-      game.players.find((pl) => latest.startsWith(pl.name)) ??
-      game.players[game.active] ??
-      game.players[0];
-    if (!p) return;
-
-    const matchedEternal = Object.values(ETERNAL_BY_ID).find((et) => latest.includes(et.name));
-    const isYou = p.name === 'You';
-
-    clashSeqRef.current += 1;
-    setClashEvent({
-      id: clashSeqRef.current,
-      title: isAwake
-        ? `${p.name} ${isYou ? 'Awaken' : 'Awakens'} ${matchedEternal?.name ?? 'an Eternal'}!`
-        : isGem
-        ? `${p.name} ${isYou ? 'Craft' : 'Crafts'} a Sacred Jewel!`
-        : `${p.name} ${isYou ? 'Seal' : 'Seals'} a Field Lane!`,
-      subtitle: latest,
-      seekerName: p.name,
-      seekerColor: p.color,
-      badge: isAwake ? 'ETERNAL AWAKENED' : isGem ? 'JEWEL CRAFTED' : 'FIELD SEALED',
-      targetName: matchedEternal?.name ?? (isGem ? 'Sacred Jewel' : 'Ouroboros Altar'),
-      targetImageUrl: isAwake && matchedEternal
-        ? ED_ASSETS.eternal(matchedEternal.id)
-        : isGem
-        ? ED_ASSETS.tokens.jewel
-        : ED_ASSETS.rare,
-      centerPrimary: isAwake ? 'AWAKENED' : isGem ? 'SEALED' : 'COMPLETED',
-      stampText: isGem ? 'CURSE SEALED' : undefined,
-    });
+    const latest = game.eventSeq ?? 0;
+    const last = seenEventRef.current;
+    seenEventRef.current = latest;
+    if (last === null || latest <= last || !cutscenesEnabled) return;
+    const fresh = (game.events ?? []).filter((event) => event.id > last);
+    if (!fresh.length) return;
+    setClashEvent({ lead: leadEvent(fresh), events: fresh });
     setClashPeek(false);
   }, [game, cutscenesEnabled]);
 
@@ -562,7 +579,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   function showPrivate(seat: number): boolean {
     if (!game) return false;
-    if (game.reveal) return true;
+    if (game.reveal || game.solo) return true;
     if (!lan.roomId && aiThinking && humanCount > 1) return false;
     return viewer === seat;
   }
@@ -579,10 +596,15 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
         setJewelOn(false);
         setJewelIds([]);
         setJewelRecipe(null);
+        setRiverPick(null);
       }
     } catch (error) {
       setNote(error instanceof Error ? error.message : 'That play is not available.');
     }
+  }
+
+  function layoutOptions() {
+    return stage ? { stage, mode: modesFor(stage).includes(stageMode) ? stageMode : modesFor(stage)[0]! } : { preset };
   }
 
   function sit() {
@@ -596,13 +618,15 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
         : drafts.map((row) => ({ name: row.name, ai: row.ai }));
     const next = createGame({
       players: seats,
-      preset,
       seed: resolveGameSeed(seedInput),
+      ...layoutOptions(),
+      solo: golems,
+      swapSecond: count === 2 && swapSecond,
     });
     const humans = next.players.filter((player) => !player.ai);
     setSetupRunSeq((n) => n + 1);
     setGame(next);
-    setSeen(humans.length === 1 ? humans[0]!.id : null);
+    setSeen(next.solo ? 0 : humans.length === 1 ? humans[0]!.id : null);
     setNote('');
     setUrlParams(GAME_ID, null);
   }
@@ -615,7 +639,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     const members = lan.lobby.members.slice(0, 4);
     const next = createGame({
       players: members.map((m) => ({ name: m.name, ai: false })),
-      preset,
+      ...layoutOptions(),
       seed: resolveGameSeed(seedInput),
     });
     const owners: Record<string, string> = {};
@@ -635,6 +659,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   function setSeatCount(next: number) {
+    setGolems(false);
     setCount(next);
     setDrafts((current) =>
       draftsFor(next).map((row, index) => {
@@ -657,8 +682,12 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     return 'Open';
   }
 
-  function playRow(rowId: RowId, face?: Face) {
+  function playRow(rowId: RowId, face?: Face, index?: number) {
     if (!game || !canAct || !selected) return;
+    if (index != null) {
+      act({ type: 'field', cardId: selected.id, row: rowId, index });
+      return;
+    }
     const faces = legalFaces(game, selected, rowId);
     if (!faces.length) return;
     if (!face && faces.length > 1) {
@@ -805,6 +834,11 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             <p style={{ margin: 0, fontSize: 13, color: '#d8d2c6' }}>
               Private hands on every device · Coordinate with Communication Discs
             </p>
+            {isHost && (
+              <p style={{ margin: '4px 0 0', fontSize: 13, color: '#f2d48a', fontWeight: 700 }}>
+                {stage ? stageTitle(stage, layoutOptions().mode) : presetById(preset).name}
+              </p>
+            )}
           </div>
           <div
             className="ed-panel"
@@ -905,17 +939,30 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               Eternal Decks
             </h1>
             <div className="ed-hero-badges">
-              <span className="ed-hero-badge">★ Light 4 of 6 Stars</span>
-              <span className="ed-hero-badge">🎴 9 Printed Eternal Decks</span>
+              <span className="ed-hero-badge">★ Six Stages, A to F</span>
+              <span className="ed-hero-badge">🎴 23 Printed Eternals</span>
               <span className="ed-hero-badge">💎 Forge Jewels to Seal Curses</span>
               <span className="ed-hero-badge">👥 1–4 Players · AI · LAN</span>
             </div>
           </div>
 
-          {/* Visual Field Stage Picker (4 Official Field Card Presets) */}
+          {/* Field layout: the custom presets, or the official Stage Setup Table */}
           <div className="ed-panel ed-preset-panel" style={{ padding: 14 }}>
             <div className="ed-section-label" style={{ marginBottom: 10 }}>
-              <span>SELECT FIELD STAGE PRESET</span>
+              <div className="ed-layout-tabs" role="group" aria-label="Field layout">
+                <button type="button" className={`ed-btn${stage ? '' : ' ed-btn-gold'}`} aria-pressed={!stage} onClick={() => setStage(null)}>
+                  Stage A layouts
+                </button>
+                <button
+                  type="button"
+                  className={`ed-btn${stage ? ' ed-btn-gold' : ''}`}
+                  aria-pressed={!!stage}
+                  data-testid="ed-official"
+                  onClick={() => setStage((current) => current ?? 'A')}
+                >
+                  Official stages A–F
+                </button>
+              </div>
               <button
                 type="button"
                 className="ed-btn ed-inspect-all"
@@ -925,6 +972,9 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 <ZoomIn size={12} /> Inspect All Field Cards
               </button>
             </div>
+            {stage ? (
+              <StagePicker stage={stage} mode={stageMode} onStage={setStage} onMode={setStageMode} />
+            ) : (
             <div className="ed-preset-grid">
               {STAGE_PRESETS.map((p) => {
                 const isSel = preset === p.id;
@@ -975,6 +1025,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Mode Tabs */}
@@ -1024,18 +1075,45 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     <button
                       key={seatCount}
                       type="button"
-                      className={`ed-btn${count === seatCount ? ' ed-btn-gold' : ''}`}
-                      aria-pressed={count === seatCount}
+                      className={`ed-btn${!golems && count === seatCount ? ' ed-btn-gold' : ''}`}
+                      aria-pressed={!golems && count === seatCount}
                       onClick={() => setSeatCount(seatCount)}
                     >
                       {seatCount === 1 ? 'Solo (+2 AI)' : `${seatCount} Players`}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    className={`ed-btn${golems ? ' ed-btn-gold' : ''}`}
+                    aria-pressed={golems}
+                    data-testid="ed-golems"
+                    onClick={() => setGolems(true)}
+                  >
+                    Solo (3 Golems)
+                  </button>
                 </div>
               </div>
 
+              {golems && (
+                <p className="ed-stage-goal" style={{ margin: 0 }}>
+                  You play three Golems with open hands, using the 3-player rules. The first refills to 3 cards, the others
+                  to 2. Each has two discs that draw 1 extra card at any time.
+                </p>
+              )}
+              {!golems && count === 2 && stage !== 'F' && (
+                <div className="ed-stage-goal" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>
+                    Second colours: {drafts[0]?.name || 'Seat 1'} {swapSecond ? 'Yellow' : 'Green'}, {drafts[1]?.name || 'Seat 2'}{' '}
+                    {swapSecond ? 'Green' : 'Yellow'}. Two cards of it go under your deck.
+                  </span>
+                  <button type="button" className="ed-btn" onClick={() => setSwapSecond((on) => !on)}>
+                    Swap
+                  </button>
+                </div>
+              )}
+
               <div className="ed-seat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
-                {drafts.map((row, index) => {
+                {!golems && drafts.map((row, index) => {
                   const col = (['red', 'blue', 'green', 'yellow'] as Color[])[index] ?? 'red';
                   return (
                     <div
@@ -1188,11 +1266,16 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   // ============================================================================
   // ACTIVE BOARD-FIRST TABLETOP SCREEN
   // ============================================================================
-  const activePreset = presetById(game.preset);
-  const shortPresetName = activePreset.name.replace(/^Stage A · /, '');
-  const activeCurses = game.revival.filter((r) => !r.jewel);
-  const riverDanger = game.rarePile === 0 && game.river.length >= 3;
-  const riverFatal = game.rarePile === 0 && game.river.length === 4;
+  const stageNow = stageOf(game);
+  const tableTitle = game.stage ? stageTitle(game.stage, game.mode) : presetById(game.preset).name;
+  const shortPresetName = tableTitle.replace(game.stage ? /^Stage / : /^Stage A · /, '');
+  const activeCurses = cursesFor(game, viewer ?? game.active).filter((slot) => !ETERNAL_BY_ID[slot.eternal].power);
+  const bonusLeft = bonusOptions(game);
+  const bonusCount = game.rarePile + (game.purplePile?.length ?? 0);
+  const noBonus = bonusLeft.length === 0;
+  const riverDanger = noBonus && !game.dragon && game.river.length >= 3;
+  const riverFatal = noBonus && !game.dragon && game.river.length >= 4;
+  const twoBlocked = twoCardProblem(game);
   const selectedJewelCards = viewerPlayer
     ? jewelIds.flatMap((id) => {
         const c = viewerPlayer.hand.find((item) => item.id === id);
@@ -1230,6 +1313,10 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     ? 'MINOTAUR SWAP'
     : game.pending?.kind === 'witch'
     ? 'WITCH JEWEL'
+    : second
+    ? 'SECOND CARD'
+    : game.pending
+    ? 'CHOOSE'
     : jewelOn
     ? 'JEWEL FORGE'
     : selected?.kind === 'ability'
@@ -1252,7 +1339,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     ? game.pending
       ? `${actorPlayer?.name ?? 'A teammate'} is deciding: ${promptLine(game)}`
       : `${actorPlayer?.name ?? 'A teammate'} is taking a turn…`
-    : game.pending
+    : game.pending && !(second && selected)
     ? promptLine(game)
     : jewelOn
     ? isPhone
@@ -1261,6 +1348,12 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     : selected
     ? selected.kind === 'ability'
       ? `${ETERNAL_BY_ID[selected.eternal].name} Ability — ${ETERNAL_BY_ID[selected.eternal].abilityDesc}`
+      : selected.kind === 'special'
+      ? `${SPECIAL_TEXT[selected.power].name}: ${SPECIAL_TEXT[selected.power].text}`
+      : selected.kind === 'skull'
+      ? selected.suit === 'white'
+        ? `White Skull: ${tapWord} any coloured Skull on the field. Any colour may then cover it.`
+        : `${cardTitle(selected)}: ${tapWord} a glowing lane. A matching number must cover it later.`
       : selected.kind === 'rare'
       ? isPhone
         ? 'Wild Rare — tap a glowing lane or the River, or pass it for 1 Heart.'
@@ -1272,7 +1365,26 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     ? 'Tap a card in your hand to play it.'
     : promptLine(game);
 
-  const riverClickable = Boolean(selected && !choosing && canAct && selected.kind !== 'ability');
+  const riverBlock = selected ? twoBlocked ?? riverProblem(game, selected) : null;
+  const riverClickable = Boolean(
+    selected && !choosing && canAct && selected.kind !== 'ability' && selected.kind !== 'special' && !riverBlock
+  );
+
+  /** What clicking this awake Eternal would do now, or null. */
+  const sealAction = (ref: number): Action | null => {
+    if (!canAct) return null;
+    const pending = game.pending;
+    const recipe: RecipeId = jewelRecipe ?? 'any3';
+    if (pending?.kind === 'gk-jewel') return jewelTargets(game, 'triple').includes(ref) ? { type: 'target', target: ref } : null;
+    if ((pending?.kind === 'witch' || pending?.kind === 'river-recipe') && riverPick) {
+      return jewelTargets(game, 'any3').includes(ref) ? { type: 'river-recipe', recipe: riverPick, target: ref } : null;
+    }
+    if (!jewelRecipe || !jewelTargets(game, recipe).includes(ref)) return null;
+    if (pending?.kind === 'witch') return { type: 'witch', recipe, target: ref };
+    if (!pending && jewelOn && recipeWorks(recipe, selectedJewelCards)) return { type: 'jewel', recipe, cardIds: jewelIds, target: ref };
+    return null;
+  };
+  const sealable = revivedSlots(game).filter(({ ref }) => sealAction(ref));
 
   // Phone: the Chronicle drawer covers the table, so the newest line also rides under the prompt.
   const lastMove =
@@ -1321,10 +1433,29 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </button>
         ))}
 
+      <ChoiceBar
+        key={`${game.eventSeq ?? 0}-${game.pending?.kind ?? 'none'}`}
+        game={game}
+        canAct={canAct}
+        act={act}
+        riverPick={riverPick}
+        onRiverPick={setRiverPick}
+      />
+
       {/* Selected Card Quick Actions */}
       {!choosing && selected && (
         <>
-          {selected.kind === 'ability' && (
+          {!second && selected.kind === 'special' && (
+            <button
+              type="button"
+              className="ed-btn ed-btn-ability"
+              disabled={!canAct}
+              onClick={() => act({ type: 'ability', cardId: selected.id })}
+            >
+              <Sparkles size={13} /> Use {SPECIAL_TEXT[selected.power].name}
+            </button>
+          )}
+          {!second && selected.kind === 'ability' && (
             <button
               type="button"
               className="ed-btn ed-btn-ability"
@@ -1336,7 +1467,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           )}
 
           {ROW_IDS.map((rid) =>
-            legalFaces(game, selected, rid).map((face) => (
+            (twoBlocked ? [] : legalFaces(game, selected, rid)).map((face) => (
               <button
                 key={`${rid}-${face}`}
                 type="button"
@@ -1356,14 +1487,16 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
           <button
             type="button"
-            className={`ed-btn ed-act-river${riverFatal ? ' ed-btn-danger' : ''}`}
-            disabled={!canAct}
+            className={`ed-btn ed-act-river${riverFatal && !riverBlock ? ' ed-btn-danger' : ''}`}
+            disabled={!canAct || !!riverBlock}
+            title={riverBlock ?? undefined}
             onClick={() => act({ type: 'river', cardId: selected.id })}
           >
-            <Waves size={12} /> {riverFatal ? 'River (LOSES!)' : 'River'}
+            <Waves size={12} /> {riverBlock ?? (riverFatal ? 'River (LOSES!)' : 'River')}
           </button>
 
-          {game.hearts > 0 &&
+          {!second &&
+            game.hearts > 0 &&
             game.players.length > 1 &&
             game.players.map((p) =>
               p.id === actor ? null : (
@@ -1401,7 +1534,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       )}
 
       {/* Forge a Jewel Mode Toggle */}
-      {!choosing && !selected && game.revival.some((slot) => !slot.jewel) && (
+      {!game.pending && !selected && revivedSlots(game).some(({ slot }) => !slot.jewel) && openRecipes(game).length > 0 && (
         <button
           type="button"
           className={`ed-btn ed-act-forge${jewelOn ? ' ed-btn-gold' : ''}`}
@@ -1419,11 +1552,104 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             ? isTouch
               ? 'Cancel Jewel Forge'
               : 'Cancel Jewel Forge (Esc)'
-            : `Forge a Jewel (${game.recipes.length} left)`}
+            : `Forge a Jewel (${openRecipes(game).length} left)`}
         </button>
       )}
     </div>
   );
+
+  const sealButtons = (label: string) =>
+    sealable.length > 0 && (
+      <>
+        <span className="ed-jewel-label is-seal" style={{ fontSize: 11, fontWeight: 800, color: '#bbf7d0', marginLeft: 4 }}>
+          {label}
+        </span>
+        {sealable.map(({ ref, slot, owner }) => (
+          <button
+            key={ref}
+            type="button"
+            className="ed-btn ed-btn-gold ed-seal-btn"
+            style={{ padding: '3px 8px', fontSize: 11 }}
+            data-testid="ed-seal"
+            onClick={() => act(sealAction(ref)!)}
+          >
+            <Gem size={11} /> Seal {ETERNAL_BY_ID[slot.eternal].name}
+            {owner != null && ` (${game.players[owner]!.name})`}
+          </button>
+        ))}
+      </>
+    );
+
+  /** One awake Eternal: opens its deck, or takes the Jewel when one is ready. */
+  const renderChip = ({ ref, slot }: RevivedSlot) => {
+    const et = ETERNAL_BY_ID[slot.eternal];
+    const seal = sealAction(ref);
+    const canSealNow = Boolean(seal);
+    return (
+      <button
+        key={`${slot.eternal}-${ref}`}
+        type="button"
+        className={`ed-eternal-chip${slot.jewel ? ' is-sealed' : ''}${canSealNow ? ' is-target' : ''}`}
+        onClick={() => {
+          if (seal) {
+            act(seal);
+          } else {
+            setHelpTarget({ kind: 'eternal', eternalId: slot.eternal });
+          }
+        }}
+        title={
+          canSealNow
+            ? `Click to seal ${et.name}'s curse with a Jewel!`
+            : `${et.name}: ${slot.jewel ? 'Curse sealed by Jewel!' : et.curse} (Click to inspect)`
+        }
+      >
+        <img
+          src={ED_ASSETS.eternal(slot.eternal)}
+          alt={et.name}
+          style={{ width: '100%', display: 'block', aspectRatio: '0.78', objectFit: 'cover', objectPosition: 'top' }}
+        />
+        {!canSealNow && (
+          <span className="ed-inspect-corner" aria-hidden="true">
+            <ZoomIn size={11} />
+          </span>
+        )}
+        {slot.jewel && (
+          <img src={ED_ASSETS.tokens.jewel} alt="Jewel Sealed" className="ed-jewel-stamp" />
+        )}
+        <div
+          className="ed-chip-label"
+          style={{
+            padding: '3px 4px',
+            fontSize: 9.5,
+            fontWeight: 800,
+            textAlign: 'center',
+            background: canSealNow
+              ? 'rgba(180, 130, 12, 0.96)'
+              : slot.jewel
+              ? 'rgba(22,101,52,0.88)'
+              : et.power
+              ? 'rgba(30,58,95,0.95)'
+              : 'rgba(127,29,29,0.92)',
+            color: canSealNow ? '#161005' : slot.jewel ? '#bbf7d0' : et.power ? '#dbeafe' : '#fecaca',
+            lineHeight: 1.2,
+          }}
+        >
+          <div>{et.name}</div>
+          <div className="ed-chip-status" style={{ fontSize: 8.5, fontWeight: 700, opacity: 0.95 }}>
+            {canSealNow
+              ? '✨ SEAL NOW'
+              : slot.jewel
+              ? 'Sealed ✓'
+              : isPhone
+              ? shortCurse(et)
+              : et.power
+              ? shortCurse(et)
+              : et.curse.split(' ')[0] + ' blocked'}
+          </div>
+        </div>
+      </button>
+    );
+  };
 
   // Jewel recipe pickers: the Witch's free Jewel, and Forge a Jewel mode.
   const jewelBars = (
@@ -1434,42 +1660,43 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           <span className="ed-jewel-label" style={{ fontSize: 11, fontWeight: 800, color: '#fde68a' }}>
             1. Pick free recipe:
           </span>
-          {game.recipes
-            .filter((id) => id !== 'one-five-nine')
-            .map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={`ed-btn ed-recipe-btn${jewelRecipe === id ? ' ed-btn-gold' : ''}`}
-                style={{ padding: '3px 8px', fontSize: 11 }}
-                disabled={!canAct}
-                onClick={() => setJewelRecipe(id)}
-              >
-                {recipeById(id).name}
-              </button>
-            ))}
-          {jewelRecipe && (
-            <>
-              <span className="ed-jewel-label is-seal" style={{ fontSize: 11, fontWeight: 800, color: '#bbf7d0', marginLeft: 4 }}>
-                2. Seal Eternal:
-              </span>
-              {game.revival.map((slot, index) =>
-                slot.jewel ? null : (
-                  <button
-                    key={index}
-                    type="button"
-                    className="ed-btn ed-btn-gold ed-seal-btn"
-                    style={{ padding: '3px 8px', fontSize: 11 }}
-                    disabled={!canAct}
-                    onClick={() => act({ type: 'witch', recipe: jewelRecipe, target: index })}
-                  >
-                    <Gem size={11} /> Seal {ETERNAL_BY_ID[slot.eternal].name}
-                  </button>
-                )
-              )}
-            </>
-          )}
+          {witchOffers(game).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`ed-btn ed-recipe-btn${jewelRecipe === id ? ' ed-btn-gold' : ''}`}
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              disabled={!canAct}
+              onClick={() => {
+                setRiverPick(null);
+                setJewelRecipe(id);
+              }}
+            >
+              {recipeById(id).name}
+            </button>
+          ))}
+          {witchRiverOffers(game).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={`ed-btn ed-recipe-btn${riverPick === id ? ' ed-btn-gold' : ''}`}
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              disabled={!canAct}
+              onClick={() => {
+                setJewelRecipe(null);
+                setRiverPick(id);
+              }}
+            >
+              River: {RIVER_RECIPES.find((recipe) => recipe.id === id)!.name}
+            </button>
+          ))}
+          {sealButtons('2. Seal Eternal:')}
         </div>
+      )}
+
+      {/* Pending: a Jewel without a recipe to pick */}
+      {(game.pending?.kind === 'gk-jewel' || (game.pending?.kind === 'river-recipe' && riverPick)) && (
+        <div className="ed-jewel-ribbon-bar">{sealButtons('Seal Eternal:')}</div>
       )}
 
       {/* Active Jewel Forge Recipe Bar */}
@@ -1478,7 +1705,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           <span className="ed-jewel-label" style={{ fontSize: 11, fontWeight: 800, color: '#bbf7d0' }}>
             Recipes:
           </span>
-          {game.recipes.map((rid) => {
+          {openRecipes(game).map((rid) => {
             const def = recipeById(rid);
             const valid = recipeWorks(rid, selectedJewelCards);
             return (
@@ -1499,29 +1726,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               </button>
             );
           })}
-          {jewelRecipe && recipeWorks(jewelRecipe, selectedJewelCards) && (
-            <>
-              <span className="ed-jewel-label is-seal" style={{ fontSize: 11, fontWeight: 800, color: '#fde047', marginLeft: 4 }}>
-                {isTouch ? 'Tap a glowing Eternal or:' : 'Click glowing Eternal below or:'}
-              </span>
-              {game.revival.map((slot, index) =>
-                slot.jewel ? null : (
-                  <button
-                    key={index}
-                    type="button"
-                    className="ed-btn ed-btn-gold ed-seal-btn"
-                    style={{ padding: '3px 8px', fontSize: 11 }}
-                    disabled={!canAct}
-                    onClick={() =>
-                      act({ type: 'jewel', recipe: jewelRecipe, cardIds: jewelIds, target: index })
-                    }
-                  >
-                    <Gem size={11} /> Seal {ETERNAL_BY_ID[slot.eternal].name}
-                  </button>
-                )
-              )}
-            </>
-          )}
+          {sealButtons(isTouch ? 'Tap a glowing Eternal or:' : 'Click a glowing Eternal or:')}
         </div>
       )}
     </>
@@ -1534,17 +1739,16 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
     const handCards = viewerPlayer?.hand ?? [];
     const handTotal = handCards.length;
     const isViewerTurn = Boolean(canAct && !choosing && viewerPlayer && viewer === actor);
-    const anyRecipeAcceptsAbility = game.recipes.some((rid) => rid === 'any2' || rid === 'any3');
+    const anyRecipeAcceptsAbility = openRecipes(game).some((rid) => rid === 'any2' || rid === 'any3' || rid === 'ghost');
     const topDiscard = game.discard[game.discard.length - 1] ?? null;
     const discardedRareCount = game.discard.filter((c) => c.kind === 'rare').length;
 
     const isCardPlayable = (card: Card) => {
       if (!isViewerTurn) return false;
-      if (jewelOn) return card.kind !== 'ability' || anyRecipeAcceptsAbility;
-      return (
-        card.kind === 'ability' ||
-        ROW_IDS.some((rid) => legalFaces(game, card, rid).length > 0)
-      );
+      const acts = card.kind === 'ability' || card.kind === 'special';
+      if (jewelOn) return card.kind !== 'skull' && (!acts || anyRecipeAcceptsAbility);
+      if (acts) return !second || riverProblem(game, card) === null;
+      return !twoBlocked && ROW_IDS.some((rid) => legalFaces(game, card, rid).length > 0);
     };
 
     const isCardMarked = (card: Card) =>
@@ -1565,6 +1769,10 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       : selected
       ? selected.kind === 'ability'
         ? `Selected: ${ETERNAL_BY_ID[selected.eternal].name} Ability`
+        : selected.kind === 'special'
+        ? `Selected: ${cardTitle(selected)}`
+        : selected.kind === 'skull'
+        ? `Selected: ${cardTitle(selected)} — ${tapWord} a glowing lane`
         : selected.kind === 'rare'
         ? `Selected: Wild Rare — ${tapWord} a glowing lane or River`
         : `Selected: ${suitLabel(selected.suit)} ${selected.n} — ${tapWord} a glowing lane or River`
@@ -1653,7 +1861,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 'ed-fan-card',
                 isCardPlayable(card) ? 'is-playable' : '',
                 !isViewerTurn ? 'is-standby' : '',
-                card.kind === 'ability' ? 'is-ability' : '',
+                card.kind === 'ability' || card.kind === 'special' ? 'is-ability' : '',
                 card.kind === 'rare' ? 'is-rare' : '',
                 marked && jewelOn ? 'is-jewel-pick' : '',
               ]
@@ -1674,7 +1882,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   ? `${ETERNAL_BY_ID[card.eternal].name} Ability`
                   : card.kind === 'rare'
                   ? 'Wild Rare Card'
-                  : `${suitLabel(card.suit)} ${card.n}`;
+                  : cardTitle(card);
               return (
                 <>
                   <button
@@ -1761,16 +1969,20 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             className="ed-stage-pill"
             onClick={() => setZoomBoard(true)}
             aria-label={
-              isPhone ? `Stage Cards ${game.stageCards} of 3 — view the Ouroboros Board` : undefined
+              isPhone
+                ? stageNow === 'A'
+                  ? `Stage Cards ${game.stageCards} of 3 — view the Ouroboros Board`
+                  : `${game.keys ?? 0} of 4 Keys — view the Ouroboros Board`
+                : undefined
             }
-            title={`${activePreset.name} — Click to view Ouroboros Board`}
+            title={`${tableTitle} — Click to view Ouroboros Board`}
           >
             <Sparkles size={12} />
             <span>{shortPresetName}</span>
             <span style={{ opacity: 0.6 }}>·</span>
             <span>
-              {isPhone ? null : 'Stage '}
-              {game.stageCards}/3
+              {stageNow === 'A' ? (isPhone ? null : 'Stage Cards ') : isPhone ? null : 'Keys '}
+              {stageNow === 'A' ? `${game.stageCards}/3` : `${game.keys ?? 0}/4`}
             </span>
           </button>
 
@@ -1800,11 +2012,17 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
           {/* Ouroboros Stars Meter */}
           <div
             className="ed-hud-meter is-stars"
-            aria-label={`${game.stars.length} of 4 stars`}
-            title="Light 4 of 6 Stars together to win"
+            aria-label={`${game.stars.length} of ${stageNow === 'A' || stageNow === 'F' ? 4 : starsInPlay(game).length} stars`}
+            title={
+              stageNow === 'A'
+                ? `Light 4 of ${starsInPlay(game).length} Stars together to win`
+                : stageNow === 'F'
+                ? 'Four Stars earn a Key'
+                : 'Stars give a Star Bonus'
+            }
             {...meterTapProps}
           >
-            {STAR_ORDER.map((star) => {
+            {starsInPlay(game).map((star) => {
               const lit = game.stars.includes(star);
               return (
                 <img
@@ -1821,7 +2039,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 />
               );
             })}
-            <strong style={{ color: '#fde047', marginLeft: 3 }}>{game.stars.length}/4</strong>
+            <strong style={{ color: '#fde047', marginLeft: 3 }}>{game.stars.length}/{stageNow === 'A' || stageNow === 'F' ? 4 : starsInPlay(game).length}</strong>
           </div>
 
           {/* Hearts Meter */}
@@ -1860,7 +2078,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             title={
               activeCurses.length > 0
                 ? `Active Curses: ${activeCurses.map((r) => `${ETERNAL_BY_ID[r.eternal].name} (${ETERNAL_BY_ID[r.eternal].curse})`).join(' · ')} — Click to inspect`
-                : 'No active Eternal curses — Click to inspect all 9 Eternals'
+                : 'No active Eternal curses — Click to inspect all Eternals'
             }
           >
             {activeCurses.length > 0 || riverDanger ? (
@@ -1877,7 +2095,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             </span>
             {riverDanger && (
               <span style={{ borderLeft: '1px solid rgba(255,255,255,0.35)', paddingLeft: 5 }}>
-                Rare ×{game.rarePile}
+                Rare ×{bonusCount}
               </span>
             )}
           </button>
@@ -1912,7 +2130,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               {
                 id: 'preset',
                 icon: <Sparkles size={14} />,
-                label: activePreset.name,
+                label: tableTitle,
               },
             ]}
             actions={[
@@ -2048,7 +2266,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   )}
                   <div>
                     <strong className="font-display" style={{ fontSize: 22, color: game.outcome === 'win' ? '#fde68a' : '#fecaca' }}>
-                      {game.outcome === 'win' ? 'Victory! Four Stars Lit!' : 'The Eternal Cycle Stops'}
+                      {game.outcome === 'win' ? (stageNow === 'A' ? 'Victory! Four Stars Lit!' : 'Victory! Four Keys Found!') : 'The Eternal Cycle Stops'}
                     </strong>
                     <div style={{ fontSize: 13, color: '#e2dcd0' }}>{game.reason}</div>
                   </div>
@@ -2064,6 +2282,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               </div>
             )}
 
+            <StageStrip game={game} viewer={viewer} chip={renderChip} />
+
             {/* REVIVAL ALTAR (AWAKENED ETERNALS & ACTIVE CURSES) */}
             <div className="ed-panel ed-altar" style={{ padding: '8px 12px' }}>
               <div className="ed-section-label ed-altar-label" style={{ marginBottom: 7 }}>
@@ -2072,14 +2292,14 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     <Gem size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
                     Altar
                     <span className="ed-altar-count">
-                      {game.revival.length}/9 awake
+                      {game.revival.length}{stageNow === 'A' ? '/9' : ''} awake
                       {game.revival.length > 0 && ` · ${game.revival.filter((r) => r.jewel).length} sealed`}
                     </span>
                   </span>
                 ) : (
                   <span>
                     <Gem size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                    REVIVAL ALTAR ({game.revival.length}/9 AWAKENED · {game.revival.filter((r) => r.jewel).length} SEALED)
+                    REVIVAL ALTAR ({game.revival.length}{stageNow === 'A' ? '/9' : ''} AWAKENED · {game.revival.filter((r) => r.jewel).length} SEALED)
                   </span>
                 )}
                 <span className="ed-altar-hint" style={{ fontSize: 10, color: '#94a3b8' }}>
@@ -2090,83 +2310,12 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               {game.revival.length === 0 ? (
                 <div className="ed-altar-empty" style={{ fontSize: 12, color: '#94a3b8', padding: '2px 2px' }}>
                   {isPhone
-                    ? 'No Eternals awake yet — fill all 4 slots of a lane to wake one and add its 8 cards to your deck.'
-                    : 'No Eternals awakened yet — fill all 4 slots of any Field Lane to awaken an Eternal and shuffle their 8-card deck into yours.'}
+                    ? 'No Eternals awake yet. Fill a lane to wake one and put its 8 cards under your deck.'
+                    : 'No Eternals awake yet. Fill a Field Lane to wake one and put its 8 cards under your deck.'}
                 </div>
               ) : (
                 <div className="ed-revival-strip">
-                  {game.revival.map((slot, index) => {
-                    const et = ETERNAL_BY_ID[slot.eternal];
-                    const canSealNow =
-                      canAct &&
-                      !slot.jewel &&
-                      ((game.pending?.kind === 'witch' && Boolean(jewelRecipe)) ||
-                        (jewelOn && Boolean(jewelRecipe) && recipeWorks(jewelRecipe!, selectedJewelCards)));
-                    return (
-                      <button
-                        key={`${slot.eternal}-${index}`}
-                        type="button"
-                        className={`ed-eternal-chip${slot.jewel ? ' is-sealed' : ''}${canSealNow ? ' is-target' : ''}`}
-                        onClick={() => {
-                          if (canSealNow && jewelRecipe) {
-                            if (game.pending?.kind === 'witch') {
-                              act({ type: 'witch', recipe: jewelRecipe, target: index });
-                            } else {
-                              act({ type: 'jewel', recipe: jewelRecipe, cardIds: jewelIds, target: index });
-                            }
-                          } else {
-                            setHelpTarget({ kind: 'eternal', eternalId: slot.eternal });
-                          }
-                        }}
-                        title={
-                          canSealNow
-                            ? `Click to seal ${et.name}'s curse with a Jewel!`
-                            : `${et.name}: ${slot.jewel ? 'Curse sealed by Jewel!' : et.curse} (Click to inspect)`
-                        }
-                      >
-                        <img
-                          src={ED_ASSETS.eternal(slot.eternal)}
-                          alt={et.name}
-                          style={{ width: '100%', display: 'block', aspectRatio: '0.78', objectFit: 'cover', objectPosition: 'top' }}
-                        />
-                        {!canSealNow && (
-                          <span className="ed-inspect-corner" aria-hidden="true">
-                            <ZoomIn size={11} />
-                          </span>
-                        )}
-                        {slot.jewel && (
-                          <img src={ED_ASSETS.tokens.jewel} alt="Jewel Sealed" className="ed-jewel-stamp" />
-                        )}
-                        <div
-                          className="ed-chip-label"
-                          style={{
-                            padding: '3px 4px',
-                            fontSize: 9.5,
-                            fontWeight: 800,
-                            textAlign: 'center',
-                            background: canSealNow
-                              ? 'rgba(180, 130, 12, 0.96)'
-                              : slot.jewel
-                              ? 'rgba(22,101,52,0.88)'
-                              : 'rgba(127,29,29,0.92)',
-                            color: canSealNow ? '#161005' : slot.jewel ? '#bbf7d0' : '#fecaca',
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          <div>{et.name}</div>
-                          <div className="ed-chip-status" style={{ fontSize: 8.5, fontWeight: 700, opacity: 0.95 }}>
-                            {canSealNow
-                              ? '✨ SEAL NOW'
-                              : slot.jewel
-                              ? 'Sealed ✓'
-                              : isPhone
-                              ? shortCurse(et)
-                              : et.curse.split(' ')[0] + ' blocked'}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
+                  {game.revival.map((slot, ref) => renderChip({ ref, slot, owner: null }))}
                 </div>
               )}
             </div>
@@ -2175,7 +2324,13 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
             <div className="ed-lanes" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
               {ROW_IDS.map((rowId, rowIdx) => {
                 const row = game.rows[rowId];
-                const faces = selected && !choosing && canAct ? legalFaces(game, selected, rowId) : [];
+                const need = row.closed ? Math.max(4, row.cards.length) : rowNeed(game, rowId);
+                const white = selected?.kind === 'skull' && selected.suit === 'white';
+                const faces = selected && !choosing && canAct && !twoBlocked ? legalFaces(game, selected, rowId) : [];
+                // Numbers, Rares and the Camp card go onto the first open Skull.
+                const coverAt = selected?.kind === 'skull' && !white ? -1 : row.cards.findIndex((placed) => isOpenSkull(placed));
+                const whiteAt = white && canAct && !choosing ? whiteSkullSpots(game).flatMap((spot) => (spot.row === rowId ? [spot.index] : [])) : [];
+                const hasPit = !row.closed && row.cards.length < need;
                 const canPlayHere = faces.length > 0;
                 const blockReason =
                   selected && !choosing && canAct && !canPlayHere
@@ -2185,8 +2340,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 const isCampChoice = game.pending?.kind === 'camp' && game.pending.options.includes(rowId);
 
                 const showInteractiveSlot =
-                  (!row.closed && row.cards.length < 4 && (canPlayHere || isCampChoice)) ||
-                  Boolean(!row.closed && row.cards.length < 4 && blockReason);
+                  hasPit && (((canPlayHere || isCampChoice) && coverAt < 0) || Boolean(blockReason));
 
                 return (
                   <article
@@ -2194,7 +2348,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     className={`ed-lane${canPlayHere || isWakingRow || isCampChoice ? ' is-legal' : ''}${
                       blockReason && !row.closed ? ' is-blocked' : ''
                     }${row.closed ? ' is-closed' : ''}${isWakingRow && canAct ? ' is-choosing-wake' : ''} ${setupAnim.waveClass('lanes', 'slide')}`}
-                    style={setupAnim.itemStyle('lanes', rowIdx, 100)}
+                    data-cells={need}
+                    style={{ ...setupAnim.itemStyle('lanes', rowIdx, 100), ['--ed-n' as string]: need }}
                   >
                     {/* Official Field Rule Card (Clickable to inspect in EternalHelpCard) */}
                     <div className="ed-lane-field">
@@ -2226,6 +2381,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                           }}
                         >
                           {row.closed ? 'Closed' : `Lap ${row.lap}/4`}
+                          {!row.closed && Boolean(row.stack?.length) && ` · ${row.stack!.length} more below`}
                         </div>
                         {canPlayHere && (
                           <span className="ed-lane-status-chip is-legal">✓ Legal Play</span>
@@ -2235,13 +2391,13 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         )}
                         {blockReason && !row.closed && (
                           <span className="ed-lane-status-chip is-blocked">
-                            <Lock size={9} /> Blocked
+                            <Lock size={9} /> {hasPit ? 'Blocked' : blockReason}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* 4 Woodblock Card Slots */}
+                    {/* Card slots: 4, 5, 6, then 7 */}
                     <div className="ed-slots">
                       {row.cards.map((slot, index) => {
                         const body =
@@ -2264,7 +2420,38 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               short={isPhone}
                             />
                           );
-                        if (game.pending?.kind === 'swap' && slot.kind === 'card' && !row.closed) {
+                        const covers =
+                          whiteAt.includes(index) || (coverAt === index && !white && (canPlayHere || (isCampChoice && canAct)));
+                        if (covers) {
+                          const options = whiteAt.includes(index) || isCampChoice ? [null] : faces;
+                          return (
+                            <div key={`${rowId}-${index}`} className="ed-cover-target">
+                              {body}
+                              <div className="ed-cover-buttons">
+                                {options.map((face) => (
+                                  <button
+                                    key={face ?? 'only'}
+                                    type="button"
+                                    className="ed-btn ed-btn-gold"
+                                    data-testid={`ed-cover-${rowId}-${index}`}
+                                    onClick={() =>
+                                      isCampChoice
+                                        ? act({ type: 'camp', row: rowId })
+                                        : playRow(rowId, face ?? undefined, face ? undefined : index)
+                                    }
+                                  >
+                                    {isCampChoice
+                                      ? 'Camp'
+                                      : options.length > 1 && selected?.kind === 'number'
+                                      ? `${COLOR_NAME[suitColors(selected.suit)[face === 'b' ? 1 : 0]]} ←`
+                                      : 'Cover'}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+                        if (game.pending?.kind === 'swap' && slot.kind === 'card') {
                           return (
                             <button
                               key={`${rowId}-${index}`}
@@ -2299,7 +2486,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       })}
 
                       {/* Direct-Click Camp Mark Target */}
-                      {!row.closed && row.cards.length < 4 && isCampChoice && (
+                      {hasPit && isCampChoice && coverAt < 0 && (
                         <button
                           type="button"
                           className="ed-pit is-play-slot"
@@ -2312,7 +2499,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       )}
 
                       {/* Direct-Click Glowing Play Slot */}
-                      {!row.closed && row.cards.length < 4 && canPlayHere && !isCampChoice && (
+                      {hasPit && canPlayHere && !isCampChoice && coverAt < 0 && !white && (
                         faces.length === 1 ? (
                           <button
                             type="button"
@@ -2348,7 +2535,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       )}
 
                       {/* Clear Lock Reason Pill when Blocked */}
-                      {!row.closed && row.cards.length < 4 && !canPlayHere && !isCampChoice && blockReason && (
+                      {hasPit && !canPlayHere && !isCampChoice && blockReason && (
                         <div className="ed-pit is-locked-slot" title={blockReason}>
                           <Lock size={14} />
                           <span>{blockReason}</span>
@@ -2357,7 +2544,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
                       {/* Remaining Empty Pits */}
                       {Array.from(
-                        { length: Math.max(0, 4 - row.cards.length - (showInteractiveSlot ? 1 : 0)) },
+                        { length: Math.max(0, need - row.cards.length - (showInteractiveSlot ? 1 : 0)) },
                         (_, idx) => (
                           <div key={`pit_${idx}`} className="ed-pit">
                             <span>{row.cards.length + idx + 1 + (showInteractiveSlot ? 1 : 0)}</span>
@@ -2367,13 +2554,15 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     </div>
 
                     {/* Sleeping Eternals Shelf */}
-                    <div className="ed-sleeping-row">
+                    <div className={`ed-sleeping-row${game.sleeping[rowId].length > 3 ? ' is-four' : ''}`}>
                       {game.sleeping[rowId].length === 0 ? (
                         <span className="ed-sleeping-note" style={{ fontSize: 10.5, color: '#94a3b8', fontStyle: 'italic' }}>
                           {row.closed
                             ? 'Row complete'
                             : rowId === 'bot'
-                            ? 'Lap 4 → ★ Star!'
+                            ? game.egg
+                              ? 'Lap 4 → ★ and the Dragon'
+                              : 'Lap 4 → ★ Star!'
                             : rowId === 'mid'
                             ? 'Lap 4 → ❤️ All Hearts!'
                             : 'Lap 4 → Camp Mark!'}
@@ -2449,8 +2638,16 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       RIVER ({game.river.length}/5)
                     </span>
                   </div>
-                  <div className="ed-river-sub" style={{ fontSize: 10.5, color: game.rarePile === 0 ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
-                    {game.rarePile === 0 ? (isPhone ? '⚠ 5th card LOSES!' : '⚠ 0 Rares — 5th card LOSES!') : '5th card → Wild Rare'}
+                  <div className="ed-river-sub" style={{ fontSize: 10.5, color: riverDanger || (noBonus && !game.dragon) ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
+                    {noBonus
+                      ? game.dragon
+                        ? 'The Dragon stops a loss'
+                        : isPhone
+                        ? '⚠ 5th card LOSES!'
+                        : '⚠ No bonus left — 5th card LOSES!'
+                      : game.purplePile
+                      ? '5th card → pick a bonus'
+                      : '5th card → Wild Rare'}
                   </div>
                 </div>
 
@@ -2481,8 +2678,8 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         <span>
                           {riverFatal
                             ? '⚠ Lose'
-                            : game.river.length === 4 && game.rarePile > 0
-                            ? '★ +Rare'
+                            : game.river.length === 4 && !noBonus
+                            ? '★ Bonus'
                             : '+ River'}
                         </span>
                       </button>
@@ -2504,19 +2701,19 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     gap: 8,
                     padding: '5px 9px',
                     borderRadius: 8,
-                    background: game.rarePile === 0 ? 'rgba(127,29,29,0.55)' : 'rgba(10,16,26,0.75)',
-                    border: `1.5px solid ${game.rarePile === 0 ? '#ef4444' : 'rgba(242,212,138,0.45)'}`,
+                    background: noBonus ? 'rgba(127,29,29,0.55)' : 'rgba(10,16,26,0.75)',
+                    border: `1.5px solid ${noBonus ? '#ef4444' : 'rgba(242,212,138,0.45)'}`,
                   }}
                 >
                   <img
-                    src={ED_ASSETS.rare}
-                    alt="Rare Pile"
-                    style={{ width: 32, borderRadius: 4, opacity: game.rarePile > 0 ? 1 : 0.25 }}
+                    src={noBonus && game.dragon ? ED_ASSETS.dragon : game.purplePile?.length ? ED_ASSETS.card('purple', game.purplePile[0]!) : ED_ASSETS.rare}
+                    alt="River Bonus"
+                    style={{ width: 32, borderRadius: 4, opacity: noBonus && !game.dragon ? 0.25 : 1 }}
                   />
                   <div className="ed-rare-text">
-                    <div className="ed-rare-label" style={{ fontSize: 9.5, fontWeight: 800, color: '#f2d48a' }}>RARES</div>
-                    <div className="ed-rare-count" style={{ fontSize: 15, fontWeight: 900, color: game.rarePile === 0 ? '#fca5a5' : '#fff' }}>
-                      ×{game.rarePile}
+                    <div className="ed-rare-label" style={{ fontSize: 9.5, fontWeight: 800, color: '#f2d48a' }}>{game.purplePile ? 'BONUS' : 'RARES'}</div>
+                    <div className="ed-rare-count" style={{ fontSize: 15, fontWeight: 900, color: noBonus ? '#fca5a5' : '#fff' }}>
+                      {game.purplePile ? bonusLeft.map((value) => (value === 'rare' ? 'R' : value)).join(' ') || '0' : `×${game.rarePile}`}
                     </div>
                   </div>
                 </div>
@@ -2593,20 +2790,33 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                           </div>
                         ) : null}
                         <div className="ed-seat-discs" style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
-                          {([0, 1] as const).map((slot) => (
+                          {game.solo && (
+                            <button
+                              type="button"
+                              className="ed-btn ed-disc-btn"
+                              style={{ padding: '2px 6px', fontSize: 9.5 }}
+                              disabled={!canAct || !canSoloDraw(game, p.id)}
+                              title={p.deck.length ? 'Spend a disc: this Golem draws 1 card. Not a turn.' : 'The deck is empty'}
+                              data-testid={`ed-solo-draw-${p.id}`}
+                              onClick={() => act({ type: 'solo-draw', seat: p.id })}
+                            >
+                              Draw 1 ({p.draws} {p.draws === 1 ? 'disc' : 'discs'})
+                            </button>
+                          )}
+                          {!game.solo && ([0, 1] as const).map((slot) => (
                             <button
                               key={slot}
                               type="button"
                               className="ed-btn ed-disc-btn"
                               style={{ padding: '2px 6px', fontSize: 9.5 }}
-                              disabled={!canAct || choosing || p.id !== actor}
-                              title="Click to move your Communication Disc to signal a lane or the River"
+                              disabled={!canAct || Boolean(game.pending) || p.id !== actor || Boolean(discProblem(game, slot))}
+                              title={discProblem(game, slot) ?? 'Click to move your Communication Disc to signal a lane or the River'}
                               onClick={() => act({ type: 'disc', slot, at: nextSignal(p.discs[slot]) })}
                             >
-                              {signalLabelForState(p.discs[slot])}
+                              {discProblem(game, slot) ? 'Locked' : signalLabelForState(p.discs[slot])}
                             </button>
                           ))}
-                          {isTouch && p.id === actor && canAct && !choosing && (
+                          {isTouch && p.id === actor && canAct && !game.pending && !game.solo && (
                             <span className="ed-disc-hint">
                               Signal discs — tap to point teammates at a lane or the River
                             </span>
@@ -2700,38 +2910,16 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       })()}
 
       {clashEvent && cutscenesEnabled && !game.outcome && (
-        <CombatCutsceneModal
-          kicker={`ETERNAL DECKS · ${clashEvent.badge}`}
-          title={clashEvent.title}
-          subtitle={clashEvent.subtitle}
-          accentColor={COLOR_HEX[clashEvent.seekerColor]}
-          peekBoard={clashPeek}
-          onTogglePeek={() => setClashPeek((v) => !v)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
+        <EternalCutscene
+          game={game}
+          clash={clashEvent}
+          peek={clashPeek}
+          footer={tableTitle}
+          onPeek={() => setClashPeek((v) => !v)}
+          onDisable={() => setCutscenesEnabled(false)}
           onClose={() => {
             setClashEvent(null);
             setClashPeek(false);
-          }}
-          leftSide={{
-            roleLabel: 'SEEKER',
-            name: clashEvent.seekerName,
-            sublabel: COLOR_NAME[clashEvent.seekerColor],
-            accentColor: COLOR_HEX[clashEvent.seekerColor],
-            imageUrl: ED_ASSETS.tokens.disc[clashEvent.seekerColor],
-            imageFit: 'contain',
-          }}
-          rightSide={{
-            roleLabel: 'OUROBOROS ALTAR',
-            name: clashEvent.targetName,
-            accentColor: '#f59e0b',
-            imageUrl: clashEvent.targetImageUrl,
-            imageFit: 'contain',
-            stamp: clashEvent.stampText ? { text: clashEvent.stampText, tone: 'gold' } : undefined,
-          }}
-          centerBadge={{
-            primary: clashEvent.centerPrimary,
-            secondary: activePreset.name,
-            tone: 'gold',
           }}
         />
       )}

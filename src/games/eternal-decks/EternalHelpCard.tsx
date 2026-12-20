@@ -23,7 +23,8 @@ import {
   RECIPES,
   RULE_LINE,
   STAR_LABEL,
-  STAR_ORDER,
+  STAGES,
+  KEY_BONUSES,
   suitColors,
   suitLabel,
 } from './data';
@@ -34,6 +35,8 @@ import type {
   FieldRule,
   RowId,
 } from './types';
+import { revivedSlots, rowNeed, stageOf, starsInPlay } from './engine';
+import { cardImage, cardTitle, SPECIAL_TEXT } from './StagePanels';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 
 export type HelpGuideTab = 'rules' | 'eternals' | 'fields';
@@ -61,18 +64,30 @@ const ALL_FIELD_RULES: FieldRule[] = [
   'desert',
   'grassland',
   'labyrinth',
+  'lake',
+  'swamp',
+  'castle',
+  'lost-forest',
+  'fog',
+  'festival',
 ];
 
 const FIELD_TIPS: Record<FieldRule, string> = {
-  mountain: 'Start low (1–3) so teammates have room to climb up to 9. Wild Rare cards let any 2–9 follow.',
-  cave: 'Start high (7–9) so teammates can descend smoothly. Wild Rare cards let any 1–8 follow.',
-  camp: 'Most flexible lane — only adjacent Color and Number touch rules apply. Ideal for awkward numbers.',
-  valley: 'Only 2, 4, 6, and 8 may enter. Watch adjacent colors carefully since even cards share fewer ranks.',
-  riverbank: 'Only 1, 3, 5, 7, and 9 may enter. Keep 1s and 9s handy for both Riverbank and Jewel recipes.',
-  forest: '3 and 5 are strictly barred here. Save 3s and 5s for other lanes, Jewels, or the River.',
-  desert: 'Each card must step ±1 or ±2 from the previous number (never equal). Wilds reset the step.',
-  grassland: 'Middle numbers (5, 6, 7) are forbidden — only edges (1–4 and 8–9) can be played.',
-  labyrinth: 'Extremely tight! Only 3, 5, and 8 are legal. Coordinate with Communication Discs or use Rare wilds.',
+  mountain: 'Start low. A Rare takes up at least one number, so after 3 and a Rare the next card is 5 or more. Rares may follow a 9.',
+  cave: 'Start high. After 7 and a Rare the next card is 5 or less. Rares may follow a 1.',
+  camp: 'Only the touch rules and active curses apply.',
+  valley: '2, 4, 6 and 8. Watch the touching colours.',
+  riverbank: '1, 3, 5, 7 and 9.',
+  forest: 'A 3 or a 5 may not sit next to a 4, and so on.',
+  desert: '1 or 3 must follow a 2. 1 and 9 are not neighbours. A Rare in between still counts as a step.',
+  grassland: '1, 2, 3, 4, 8 and 9. No 5, 6 or 7.',
+  labyrinth: 'With an even number of spaces the two middle cards share a number. A space that mirrors a Rare takes any number.',
+  lake: 'Any colour may start. Purple and Rares stand for the colour that is due. Two purples may not touch.',
+  swamp: 'The Lake order again, but only 1, 2, 3, 4 and 5.',
+  castle: 'Cards of the row’s colour and purple may touch. The same number may not repeat.',
+  fog: 'The first number sets the row. Two cards of one colour may not touch.',
+  'lost-forest': 'Next to a 4, the numbers 2, 3, 4, 5 and 6 are not allowed. Same colours may touch.',
+  festival: 'While it lies open, each player may play one or two cards to the field and river.',
 };
 
 const ROW_BONUS_TEXT: Record<RowId, string> = {
@@ -82,9 +97,44 @@ const ROW_BONUS_TEXT: Record<RowId, string> = {
 };
 
 const ROW_LABEL: Record<RowId, string> = {
-  top: 'Top Lane (A)',
-  mid: 'Middle Lane (B)',
-  bot: 'Bottom Lane (C)',
+  top: 'Top Lane',
+  mid: 'Middle Lane',
+  bot: 'Bottom Lane',
+};
+
+/** The extra rules of the stage on the table. */
+const STAGE_RULES: Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F', string[]> = {
+  A: ['Win with 4 Stars. Playing the A Eternal ability cards counts towards one of them.'],
+  B: [
+    'All four B Eternals sleep in the top row. Each one you wake is a Key.',
+    'The newest B Eternal sits on the Stage B card and is sealed with a 4 or any two cards. When the next one wakes it moves to the Revival Area with its curse back.',
+    'A Star, or an A Eternal ability card, gives you a purple card of your choice.',
+    'With the Festival open you may play one or two cards. B+: you must play two.',
+  ],
+  C: [
+    'Two puzzles per level are open. Build either one anywhere on the field to gain its Key and open the next level.',
+    'It counts only when the last card lands. Rares, the Minotaur and Camp count as any colour. Two-colour cards count as either.',
+    'C+: both puzzles must stand at once, left one further left. Rares, Minotaur and Camp do not count.',
+  ],
+  D: [
+    'A number on a Skull of its colour deals that much damage. Reach the next Key and the Gate Keeper is back at 20 HP. Extra damage is lost.',
+    'After everyone has played (with 2 players: after two turns each) the Gate Keeper plays a card: Skulls go to the first row they fit.',
+    'If the Gate Keeper deck runs out you lose. A Star gives you a White Skull.',
+    'D+: the matching colour must land each Key. The Gate Keeper attacks after each one, and the last hit must be exact.',
+  ],
+  E: [
+    'Complete your own tasks. Two bring your Key home. With 2 or 3 players, further tasks move the unused Keys.',
+    '1st Star: signal discs. 2nd: all tasks are open. 3rd to 5th: all hands are shown once.',
+    'Starting task: show a 1 to 5 of your colour at the 3rd or 4th Star. Two-colour cards count, Rares do not.',
+    'E+: your tasks are done by the player before you. All Keys must be home before the 4th Star, and then everyone must hold a 1 to 5 of their colour.',
+  ],
+  F: [
+    'Each goal gives a Key and a Key Bonus: the three hand Jewels, the River set of 5s and 7s, four covered discs, and four Stars.',
+    'When the River holds five cards you may claim one set from it before it clears.',
+    'Once per game you may move an Eternal you wake to your own area. Its curse is yours alone, and your disc is placed. With 2 players you may do it twice.',
+    'The bottom row’s 4th lap wakes the Dragon: its 7 cards and a Gate Keeper card go under your deck, and four E Eternals arrive.',
+    ...Object.values(KEY_BONUSES).map((bonus) => `Key Bonus, ${bonus.name}: ${bonus.text}`),
+  ],
 };
 
 function eternalStatus(game: EternalState | null, id: EternalId): {
@@ -92,13 +142,15 @@ function eternalStatus(game: EternalState | null, id: EternalId): {
   tone: 'sleeping' | 'cursed' | 'sealed';
 } {
   if (!game) return { label: `Row ${ETERNAL_BY_ID[id].code}`, tone: 'sleeping' };
-  const rev = game.revival.find((r) => r.eternal === id);
+  const rev = revivedSlots(game).find(({ slot }) => slot.eternal === id)?.slot;
   if (rev) {
+    if (ETERNAL_BY_ID[id].power && !rev.jewel) return { label: ETERNAL_BY_ID[id].family === 'E' ? 'Awake' : 'Awake · HELPING', tone: 'sealed' };
     return rev.jewel
       ? { label: 'Sealed by Jewel ✓', tone: 'sealed' }
       : { label: 'Awakened · CURSE ACTIVE', tone: 'cursed' };
   }
-  return { label: `Sleeping · ${ROW_LABEL[ETERNAL_BY_ID[id].row]}`, tone: 'sleeping' };
+  const row = (['top', 'mid', 'bot'] as RowId[]).find((rowId) => game.sleeping[rowId].includes(id));
+  return { label: row ? `Sleeping · ${ROW_LABEL[row]}` : 'Not in this game', tone: 'sleeping' };
 }
 
 function activeCurseForCard(game: EternalState | null, card: Card): EternalId | null {
@@ -128,7 +180,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
   const isTouch = useIsTouch();
 
   const activeCursesCount = useMemo(
-    () => (game ? game.revival.filter((r) => !r.jewel).length : 0),
+    () => (game ? revivedSlots(game).filter(({ slot }) => !slot.jewel && !ETERNAL_BY_ID[slot.eternal].power).length : 0),
     [game]
   );
 
@@ -143,10 +195,12 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
               <img src={ED_ASSETS.eternal(et.id)} alt={et.name} />
               <span className="ed-help-art-caption">Eternal · {et.code}</span>
             </div>
-            <div className="ed-help-art-frame is-ability">
-              <img src={ED_ASSETS.ability(et.id)} alt={`${et.name} Ability`} />
-              <span className="ed-help-art-caption">Ability Card</span>
-            </div>
+            {et.ability !== 'none' && (
+              <div className="ed-help-art-frame is-ability">
+                <img src={ED_ASSETS.ability(et.id)} alt={`${et.name} Ability`} />
+                <span className="ed-help-art-caption">Ability Card</span>
+              </div>
+            )}
           </div>
 
           <div className="ed-help-details-col">
@@ -160,7 +214,15 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
             <div className={`ed-help-callout ${status.tone === 'sealed' ? 'is-sealed' : 'is-curse'}`}>
               <div className="ed-help-callout-head">
                 {status.tone === 'sealed' ? <ShieldCheck size={14} /> : <AlertTriangle size={14} />}
-                <span>{status.tone === 'sealed' ? 'Curse Sealed by Jewel' : 'Curse While Unsealed'}</span>
+                <span>
+                  {et.family === 'E'
+                    ? 'Curse: once, on waking'
+                    : et.family === 'D'
+                    ? 'Curse: helps until a Jewel ends it'
+                    : status.tone === 'sealed'
+                    ? 'Curse Sealed by Jewel'
+                    : 'Curse While Unsealed'}
+                </span>
               </div>
               <p>{et.curse}</p>
             </div>
@@ -168,26 +230,29 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
             <div className="ed-help-callout is-ability">
               <div className="ed-help-callout-head">
                 <Sparkles size={14} />
-                <span>Eternal Ability Card ({et.ability === 'stage' ? 'Stage Card' : 'Active Power'})</span>
+                <span>Eternal Ability Card{et.ability === 'stage' ? ' (Stage Card)' : ''}</span>
               </div>
               <p>{et.abilityDesc}</p>
+              {et.ability === 'stage' && (
+                <p>In Stages B, C, D and F it gives a Star Bonus instead. In Stage E it shows all hands (E+: restores 1 Heart).</p>
+              )}
             </div>
 
             <div className="ed-help-meta-line">
-              <span>Wakes from: <strong>{ROW_LABEL[et.row]}</strong></span>
-              <span>Shuffled into awakener&apos;s deck: <strong>8 cards</strong></span>
+              <span>Family: <strong>{et.family}</strong></span>
+              <span>Goes under the waker&apos;s deck: <strong>8 cards</strong></span>
             </div>
           </div>
         </div>
 
         {/* Exact Printed 8-Card Deck Visual Composition */}
-        <div className="ed-help-deck-section">
+        {et.deck.length > 0 && <div className="ed-help-deck-section">
           <div className="ed-section-label">
             <span>
               <Layers size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
               EXACT PRINTED 8-CARD ETERNAL DECK
             </span>
-            <span className="ed-help-provenance" style={{ fontSize: 10, color: '#94a3b8' }}>Official Workshop 3490133543 Composition</span>
+            <span className="ed-help-provenance" style={{ fontSize: 10, color: '#94a3b8' }}>Read from the printed cards</span>
           </div>
           <div className="ed-help-deck-grid">
             {et.deck.map((spec, idx) => {
@@ -196,12 +261,16 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
                   ? ED_ASSETS.ability(et.id)
                   : spec.kind === 'rare'
                   ? ED_ASSETS.rare
+                  : spec.kind === 'skull'
+                  ? ED_ASSETS.skull(spec.suit as 'red')
                   : ED_ASSETS.card(spec.suit!, spec.n!);
               const label =
                 spec.kind === 'ability'
                   ? '★ Ability'
                   : spec.kind === 'rare'
                   ? 'Wild Rare'
+                  : spec.kind === 'skull'
+                  ? `${suitLabel(spec.suit!)} Skull`
                   : `${suitLabel(spec.suit!)} ${spec.n}`;
               const accent =
                 spec.kind === 'ability'
@@ -218,7 +287,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
               );
             })}
           </div>
-        </div>
+        </div>}
 
         {/* Quick Eternal Switcher */}
         <div className="ed-help-switcher">
@@ -281,8 +350,12 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
                 <span>Tactical Tip &amp; Touch Rules</span>
               </div>
               <p>
-                {FIELD_TIPS[rule]} Adjacent cards in any lane can never share the same <strong>Color</strong> or{' '}
-                <strong>Number</strong>.
+                {FIELD_TIPS[rule]}
+                {!['castle', 'lost-forest', 'fog', 'labyrinth'].includes(rule) && (
+                  <>
+                    {' '}Touching cards may not share a <strong>Color</strong> or <strong>Number</strong>.
+                  </>
+                )}
               </p>
             </div>
 
@@ -293,8 +366,11 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
                   <span>{ROW_LABEL[activeRow]} Progression</span>
                 </div>
                 <p>
-                  Laps 1–3: Filling all 4 slots awakens a sleeping Eternal from this lane.{' '}
-                  {ROW_BONUS_TEXT[activeRow]}
+                  The lane takes 4, 5, 6, then 7 cards{game && rowState && !rowState.closed ? ` (now ${rowNeed(game, activeRow)})` : ''}. Each
+                  full lane wakes one sleeping Eternal.{' '}
+                  {game && game.sleeping[activeRow].length > 3 - rowState!.lap
+                    ? 'The 4th lap wakes the last Eternal here.'
+                    : ROW_BONUS_TEXT[activeRow]}
                 </p>
               </div>
             )}
@@ -326,11 +402,46 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
       return renderEternalDetail(card.eternal);
     }
 
+    if (card.kind === 'skull' || card.kind === 'special') {
+      const lines =
+        card.kind === 'special'
+          ? [SPECIAL_TEXT[card.power].text]
+          : card.suit === 'white'
+          ? [
+              'Play it on any coloured Skull on the field. Then a number of any colour may cover it.',
+              'It cannot go to an empty space, the River or a Jewel.',
+            ]
+          : [
+              'Play it at the end of a row. It must follow the colour rules, but not the number rules.',
+              'It does not fill the space: a number of its colour or a Rare must cover it first, left to right.',
+              'In Stage D the number that covers it is the damage dealt. It cannot go to the River (Stage F: only with the Key Rare).',
+            ];
+      return (
+        <div className="ed-help-body">
+          <div className="ed-help-field-hero">
+            <div className="ed-help-field-art">
+              <img src={cardImage(card)} alt={cardTitle(card)} />
+            </div>
+            <div className="ed-help-details-col">
+              <div className="ed-help-title-row">
+                <h3 className="font-display">{cardTitle(card)}</h3>
+              </div>
+              <div className="ed-help-callout is-gold">
+                {lines.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const isRare = card.kind === 'rare';
     const [cA, cB] = card.kind === 'number' ? suitColors(card.suit) : (['yellow', 'yellow'] as const);
     const isDual = card.kind === 'number' && cA !== cB;
     const cursedBy = activeCurseForCard(game, card);
-    const imgSrc = isRare ? ED_ASSETS.rare : ED_ASSETS.card(card.suit, card.n);
+    const imgSrc = cardImage(card);
     const originEternal = card.kind === 'number' && card.from ? ETERNAL_BY_ID[card.from] : null;
 
     return (
@@ -359,8 +470,8 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
                 </div>
                 <p>
                   May be played on any open Field Lane (unless the Witch&apos;s curse is active), ignores Field rules &amp;
-                  touch rules, and acts as any color or number in Jewel Forge recipes! Note: after a Wild on Mountain,
-                  the next card must be 2–9; on Cave, 1–8.
+                  touch rules, and acts as any color or number in Jewel Forge recipes. On Mountain and Cave it still
+                  takes up one number: after 3 and a Rare, the next card is 5 or more.
                 </p>
               </div>
             ) : (
@@ -429,10 +540,10 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
         <div className="ed-help-rule-box">
           <div className="ed-help-callout-head" style={{ color: '#fde047' }}>
             <Star size={15} />
-            <span>Victory: Light 4 of 6 Stars</span>
+            <span>{!game || stageOf(game) === 'A' ? 'Stage A: light 4 Stars to win' : stageOf(game) === 'F' ? '4 Stars earn a Key' : 'Stars give a Star Bonus'}</span>
           </div>
           <div className="ed-help-star-list">
-            {STAR_ORDER.map((sid) => {
+            {(game ? starsInPlay(game) : (['jewels-3', 'jewels-6', 'nine', 'one-five-nine', 'bottom-lap', 'abilities'] as const)).map((sid) => {
               const earned = Boolean(game?.stars.includes(sid));
               return (
                 <div key={sid} className={`ed-help-star-item${earned ? ' is-earned' : ''}`}>
@@ -457,7 +568,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
             </li>
             <li>
               <strong>Play to the River:</strong> Place any card in the River. Every <strong>5th card</strong> clears the
-              River and grants a Wild Rare — but if the Rare pile is empty, the team loses!
+              River and gives a River Bonus. With no bonus left, the team loses!
             </li>
             <li>
               <strong>Trigger an Eternal Ability:</strong> Play an Ability Card from your hand (Stage Cards count toward
@@ -474,12 +585,29 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
         </div>
       </div>
 
+      <div className="ed-help-stage-list">
+        {STAGES.map((stage) => (
+          <div key={stage.id} className={game && game.stage === stage.id ? 'is-now' : ''}>
+            <strong>
+              Stage {stage.id} · {stage.name}
+            </strong>
+            <span>{stage.goal}</span>
+            {stage.plus && (
+              <small>
+                {stage.id}+: {stage.plus}
+              </small>
+            )}
+          </div>
+        ))}
+      </div>
+      {game?.stage && <div className="ed-help-callout is-gold ed-help-stage-rules">{STAGE_RULES[game.stage]!.map((line) => <p key={line}>{line}</p>)}</div>}
+
       <div className="ed-help-rules-footer">
         <div className="ed-help-tip-chip">
           <Waves size={14} color="#38bdf8" />
           <span>
-            <strong>Awakening:</strong> Filling a lane&apos;s 4th slot wakes a sleeping Eternal — adding their 8-card
-            deck to your draw pile, but activating their Curse until sealed!
+            <strong>Awakening:</strong> A lane needs 4 cards on its first lap, then 5, 6 and 7. Filling it wakes an
+            Eternal: its 8 cards go under your deck and its Curse starts.
           </span>
         </div>
         <div className="ed-help-tip-chip">
@@ -512,10 +640,10 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
                     {et.code} · {et.name}
                   </strong>
                   <span className={`ed-help-mini-badge is-${status.tone}`}>
-                    {status.tone === 'sealed' ? 'Sealed ✓' : status.tone === 'cursed' ? 'CURSE' : et.row.toUpperCase()}
+                    {status.tone === 'sealed' ? (et.power ? 'Awake' : 'Sealed ✓') : status.tone === 'cursed' ? 'CURSE' : et.family}
                   </span>
                 </div>
-                <div className="ed-help-et-curse">Curse: {et.curse}</div>
+                <div className="ed-help-et-curse">{et.power ? et.curse : `Curse: ${et.curse}`}</div>
                 <div className="ed-help-et-ability">{et.abilityDesc}</div>
               </div>
             </button>
@@ -618,7 +746,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
                 ? `${ETERNAL_BY_ID[target.card.eternal].name} Ability`
                 : target.card.kind === 'rare'
                 ? 'Wild Rare'
-                : `${suitLabel(target.card.suit)} ${target.card.n}`}
+                : cardTitle(target.card)}
             </button>
           )}
           <button
@@ -639,7 +767,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
             onClick={() => onSelectTarget({ kind: 'guide', tab: 'eternals' })}
           >
             <Layers size={13} />
-            {isPhone ? ' Eternals' : ' All 9 Eternals'}
+            {isPhone ? ' Eternals' : ' All Eternals'}
           </button>
           <button
             type="button"

@@ -5,6 +5,7 @@ import {
   BONUS_BACK_URL,
   IDOL_BACK_URL,
   PLAYER_COLOR_HEX,
+  assistantUrl,
   bonusUrl,
   cardImageUrl,
   guardianUrl,
@@ -16,19 +17,19 @@ import {
 } from '../assets';
 import {
   DISCOVER_COST,
-  RESEARCH_ROWS,
-  RESEARCH_SPACES,
-  SITE_SLOTS,
   SITE_TILES,
   TEMPLE_POINTS,
   TEMPLE_STACKS,
+  boardSide,
+  researchSpace,
 } from '../data/board';
 import { ARNAK_DELUXE_ASSETS } from '../arnakCutoutAssets';
-import { TEMPLE_TILES } from '../boardLayout';
+import { BOARD_LAYOUTS, type BoardLayout, type Box, type ResearchSpaceLayout } from '../boardLayout';
 import { cardDef } from '../data/cards';
-import { guardianDef, siteName } from '../engine/arnakEngine';
+import { assistantDef, guardianDef, siteName } from '../engine/arnakEngine';
 import type {
   ArnakState,
+  BoardSide,
   PlayerColor,
   Res,
   ResBag,
@@ -103,18 +104,92 @@ const L0_REWARD_ICONS: { res?: Res[]; prefix?: string }[] = [
   { prefix: '🃏→', res: ['jewel'] },
 ];
 
-/** Exact pixel crop box in board.webp (2000 x 2815) for the Bird Temple cliff + 6 outlines + 3 cost plaques. */
-const TEMPLE_HEADER_CROP = { x: 1332, y: 865, w: 668, h: 395 };
+/** The temple picture printed at the top of the research track. */
+export const TempleArt: React.FC<{ side: BoardSide; fit?: 'meet' | 'slice' }> = ({ side, fit = 'slice' }) => {
+  const { image, templeCrop: c } = BOARD_LAYOUTS[side];
+  return (
+    <svg viewBox={`${c.x} ${c.y} ${c.w} ${c.h}`} preserveAspectRatio={`xMidYMid ${fit}`} aria-hidden="true">
+      <image href={image} width="2000" height="2815" />
+    </svg>
+  );
+};
 
-export const BirdTempleArt: React.FC<{ fit?: 'meet' | 'slice' }> = ({ fit = 'slice' }) => (
-  <svg
-    viewBox={`${TEMPLE_HEADER_CROP.x} ${TEMPLE_HEADER_CROP.y} ${TEMPLE_HEADER_CROP.w} ${TEMPLE_HEADER_CROP.h}`}
-    preserveAspectRatio={`xMidYMid ${fit}`}
-    aria-hidden="true"
-  >
-    <image href={BOARD_URL} width="2000" height="2815" />
-  </svg>
-);
+/** Percent box of something printed inside `paper`, for pieces snapped onto the art. */
+const inPaper = (box: Box, paper: Box): React.CSSProperties => ({
+  left: `${((box.x - paper.x) / paper.w) * 100}%`,
+  top: `${((box.y - paper.y) / paper.h) * 100}%`,
+  width: `${(box.w / paper.w) * 100}%`,
+  height: `${(box.h / paper.h) * 100}%`,
+});
+
+/** One research space drawn from the printed board, with its tiles and tokens in their printed places. */
+const PrintedSpace: React.FC<{
+  state: ArnakState;
+  layout: BoardLayout;
+  spot: ResearchSpaceLayout;
+  bonus: React.ReactNode;
+  tokens: React.ReactNode;
+  onHover: (img: string | null, caption?: string) => () => void;
+}> = ({ state, layout, spot, bonus, tokens, onHover }) => {
+  const paper = spot.paper!;
+  const survivors = state.board.rescueStack ?? [];
+  const top = spot.rescue && survivors[0] ? assistantDef(survivors[0]) : null;
+  return (
+    <div className="arnak-track-paper">
+      <svg
+        viewBox={`${paper.x * 20} ${paper.y * 28.15} ${paper.w * 20} ${paper.h * 28.15}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <image href={layout.image} width="2000" height="2815" preserveAspectRatio="none" />
+      </svg>
+      {spot.bonus && bonus && (
+        <div className="arnak-track-snap" style={inPaper(spot.bonus, paper)}>
+          {bonus}
+        </div>
+      )}
+      {spot.bonusRow?.map((box, i) => {
+        const b = state.board.rowBonus?.[i];
+        return (
+          b && (
+            <div key={i} className="arnak-track-snap" style={inPaper(box, paper)}>
+              <img
+                className="arnak-track-bonus"
+                src={bonusUrl(b)}
+                alt={b}
+                onMouseEnter={onHover(bonusUrl(b), 'Choose one of these bonus tiles when you arrive')}
+                onMouseLeave={onHover(null)}
+              />
+            </div>
+          )
+        );
+      })}
+      {spot.rescue && top && (
+        <div className="arnak-track-snap is-rescue" style={inPaper(spot.rescue, paper)}>
+          <img
+            src={assistantUrl(top.id, false)}
+            alt={`Survivors: ${top.name} on top, ${survivors.length} in all`}
+            onMouseEnter={onHover(
+              assistantUrl(top.id, false),
+              `${top.name} waits here (${survivors.length} in the stack). Silver: ${top.silver.labels.join(' / ')} • Gold: ${top.gold.labels.join(' / ')}`
+            )}
+            onMouseLeave={onHover(null)}
+          />
+          <span className="arnak-asst-count">{survivors.length}</span>
+        </div>
+      )}
+      <div
+        className="arnak-track-tokens is-snapped"
+        style={{
+          left: `${((spot.token.x - paper.x) / paper.w) * 100}%`,
+          top: `${((spot.token.y - paper.y) / paper.h) * 100}%`,
+        }}
+      >
+        {tokens}
+      </div>
+    </div>
+  );
+};
 
 export const IslandVistaBg: React.FC = () => (
   <svg viewBox="0 960 1330 1400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -169,11 +244,12 @@ export const Meeple: React.FC<{ color: string; size?: number; title?: string; pl
   );
 };
 
-const ResIcons: React.FC<{ bag: ResBag }> = ({ bag }) => {
+const ResIcons: React.FC<{ bag: ResBag; idol?: boolean }> = ({ bag, idol }) => {
   const entries = (Object.entries(bag) as [Res, number][]).filter(([, n]) => n > 0);
-  if (entries.length === 0) return null;
+  if (entries.length === 0 && !idol) return null;
   return (
     <span className="arnak-track-cost">
+      {idol && <img src={IDOL_BACK_URL} alt="1 idol" title="1 idol from your supply crates" />}
       {entries.flatMap(([k, n]) =>
         Array.from({ length: n }).map((_, i) => (
           <img key={`${k}-${i}`} src={resourceUrl(k)} alt={k} title={k} />
@@ -290,7 +366,7 @@ export const ArnakBoard: React.FC<{
   const hover = (img: string | null, caption?: string) => () => handlers.onHover?.(img, caption);
 
   const renderSite = (site: SiteState) => {
-    const slotDef = SITE_SLOTS[site.index];
+    const slotDef = boardSide(state).sites[site.index];
     const discovered = site.level === 0 || site.tile !== null;
     const fresh = freshSite === site.index;
     const canDiscover = !discovered && discoverSet.has(site.index);
@@ -510,16 +586,6 @@ export const ArnakBoard: React.FC<{
 
 // ---------------------------------------------------------------- Right Column Vertical Research Track
 
-const TRACK_LAYOUT: { row: number; spaces: ResearchSpaceId[] }[] = [
-  { row: 7, spaces: ['r7L', 'r7R'] },
-  { row: 6, spaces: ['r6L', 'r6R'] },
-  { row: 5, spaces: ['r5'] },
-  { row: 4, spaces: ['r4L', 'r4M', 'r4R'] },
-  { row: 3, spaces: ['r3'] },
-  { row: 2, spaces: ['r2L', 'r2R'] },
-  { row: 1, spaces: ['r1L', 'r1R'] },
-];
-
 export const ArnakResearchTrack: React.FC<{
   state: ArnakState;
   targets: BoardTargets;
@@ -527,6 +593,9 @@ export const ArnakResearchTrack: React.FC<{
   setupClassName?: string;
 }> = ({ state, targets, handlers, setupClassName }) => {
   const b = state.board;
+  const side = boardSide(state);
+  const layout = BOARD_LAYOUTS[side.side];
+  const crop = layout.templeCrop;
   const researchTargets = targets.research ?? [];
   const templeSet = new Set(targets.temple ?? []);
   const hover = (img: string | null, caption?: string) => () => handlers.onHover?.(img, caption);
@@ -564,18 +633,18 @@ export const ArnakResearchTrack: React.FC<{
 
   return (
     <div
-      className={`arnak-research-panel${setupClassName ? ` ${setupClassName}` : ''}`}
-      aria-label="Bird Temple Research Track"
+      className={`arnak-research-panel is-${side.side}${setupClassName ? ` ${setupClassName}` : ''}`}
+      aria-label={`${side.name} Research Track`}
     >
       {/* Temple Header Artwork + Pixel-Aligned 11 / 6 / 2 Temple Tiles */}
       <div className="arnak-temple-header">
-        <BirdTempleArt fit="meet" />
+        <TempleArt side={side.side} fit="meet" />
         <div className="arnak-temple-tiles-overlay">
-          {TEMPLE_TILES.map((box, idx) => {
-            const left = (((box.x / 100) * 2000 - TEMPLE_HEADER_CROP.x) / TEMPLE_HEADER_CROP.w) * 100;
-            const top = (((box.y / 100) * 2815 - TEMPLE_HEADER_CROP.y) / TEMPLE_HEADER_CROP.h) * 100;
-            const width = (((box.w / 100) * 2000) / TEMPLE_HEADER_CROP.w) * 100;
-            const height = (((box.h / 100) * 2815) / TEMPLE_HEADER_CROP.h) * 100;
+          {layout.templeTiles.map((box, idx) => {
+            const left = (((box.x / 100) * 2000 - crop.x) / crop.w) * 100;
+            const top = (((box.y / 100) * 2815 - crop.y) / crop.h) * 100;
+            const width = (((box.w / 100) * 2000) / crop.w) * 100;
+            const height = (((box.h / 100) * 2815) / crop.h) * 100;
             return (
               <TempleTileButton
                 key={idx}
@@ -624,7 +693,7 @@ export const ArnakResearchTrack: React.FC<{
                 </div>
               );
             })}
-            <ResIcons bag={RESEARCH_SPACES.temple.cost} />
+            <ResIcons bag={researchSpace(side, 'temple').cost} />
           </div>
           <div className="arnak-track-margin" title={`Lost Temple Bonus Tiles remaining: ${b.lostTempleBonus.length}`}>
             {b.lostTempleBonus.length > 0 ? (
@@ -643,21 +712,39 @@ export const ArnakResearchTrack: React.FC<{
         </div>
 
         {/* Rows 7 down to 1 */}
-        {TRACK_LAYOUT.map(({ row, spaces }) => {
-          const rowDef = RESEARCH_ROWS[row];
+        {layout.trackRows.map(({ row, spaces }) => {
+          const rowDef = side.rows[row];
           return (
             <div key={row} className="arnak-track-row">
               <div className="arnak-track-cells">
                 {spaces.map((spaceId) => {
-                  const def = RESEARCH_SPACES[spaceId];
+                  const def = researchSpace(side, spaceId);
+                  const spot = layout.research[spaceId];
                   const bonus = b.researchBonus[spaceId];
                   const toks = tokensAt.get(spaceId) ?? [];
                   const matchingTargets = researchTargets.filter((t) => t.dest === spaceId);
                   const isTarget = matchingTargets.length > 0;
+                  const bonusTile = bonus && (
+                    <img
+                      className="arnak-track-bonus"
+                      src={bonusUrl(bonus)}
+                      alt={bonus}
+                      onMouseEnter={hover(bonusUrl(bonus), 'Research bonus — first token claims it')}
+                      onMouseLeave={hover(null)}
+                    />
+                  );
+                  const tokens = toks.map((tok, ti) =>
+                    tok.url ? (
+                      <img key={ti} className="arnak-track-tok" src={tok.url} alt={tok.title} title={tok.title} />
+                    ) : (
+                      <span key={ti} className="arnak-track-rival-tok" title={tok.title} />
+                    )
+                  );
                   return (
                     <div
                       key={spaceId}
-                      className={`arnak-track-cell ${isTarget ? 'target' : ''}`}
+                      className={`arnak-track-cell ${spot?.paper ? 'is-printed' : ''} ${isTarget ? 'target' : ''}`}
+                      style={spot?.paper && { flexGrow: spot.paper.w }}
                       onClick={() => {
                         if (!isTarget) return;
                         handlers.onResearch?.(spaceId, matchingTargets[0].token);
@@ -684,33 +771,22 @@ export const ArnakResearchTrack: React.FC<{
                           ))}
                         </div>
                       )}
-                      <div className="arnak-track-mid">
-                        {bonus && (
-                          <img
-                            className="arnak-track-bonus"
-                            src={bonusUrl(bonus)}
-                            alt={bonus}
-                            onMouseEnter={hover(bonusUrl(bonus), 'Research bonus — first token claims it')}
-                            onMouseLeave={hover(null)}
-                          />
-                        )}
-                        <div className="arnak-track-tokens">
-                          {toks.map((tok, ti) =>
-                            tok.url ? (
-                              <img
-                                key={ti}
-                                className="arnak-track-tok"
-                                src={tok.url}
-                                alt={tok.title}
-                                title={tok.title}
-                              />
-                            ) : (
-                              <span key={ti} className="arnak-track-rival-tok" title={tok.title} />
-                            )
-                          )}
+                      {spot?.paper ? (
+                        <PrintedSpace
+                          state={state}
+                          layout={layout}
+                          spot={spot}
+                          bonus={bonusTile}
+                          tokens={tokens}
+                          onHover={hover}
+                        />
+                      ) : (
+                        <div className="arnak-track-mid">
+                          {bonusTile}
+                          <div className="arnak-track-tokens">{tokens}</div>
                         </div>
-                      </div>
-                      <ResIcons bag={def.cost} />
+                      )}
+                      <ResIcons bag={def.cost} idol={def.idol} />
                     </div>
                   );
                 })}

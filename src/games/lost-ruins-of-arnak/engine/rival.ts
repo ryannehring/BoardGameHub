@@ -1,5 +1,5 @@
 import { cardDef } from '../data/cards';
-import { RESEARCH_SPACES, RIVAL_TILES, SITE_SLOTS, SITE_TILES, rivalTile } from '../data/board';
+import { RIVAL_TILES, SITE_SLOTS, SITE_TILES, boardSide, researchSpace, rivalTile } from '../data/board';
 import type { ArnakState, Effect, Res } from '../types';
 import { addLog, artifactSlots, freeSpaces, isDiscovered, itemSlots, shuffle, siteEffect, siteName } from './core';
 
@@ -62,7 +62,8 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
       addLog(state, -1, 'The rival takes a 6-point temple tile.');
     }
   } else {
-    const next = RESEARCH_SPACES[r.glass].next;
+    const side = boardSide(state);
+    const next = researchSpace(side, r.glass).next;
     const dest = next.length > 1 ? (dir === 'left' ? next[0] : next[next.length - 1]) : next[0];
     r.glass = dest;
     if (dest === 'temple') {
@@ -70,10 +71,25 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
       state.board.lostTempleBonus.shift();
       addLog(state, -1, 'The rival reaches the Lost Temple!');
     } else {
-      addLog(state, -1, `The rival advances its magnifying glass to row ${RESEARCH_SPACES[dest].row}.`);
+      addLog(state, -1, `The rival advances its magnifying glass to row ${researchSpace(side, dest).row}.`);
       if (state.board.researchBonus[dest]) {
         delete state.board.researchBonus[dest];
         addLog(state, -1, 'The rival removes a research bonus tile.');
+      }
+      // Snake Temple top row: several tiles, so the decision arrow picks the one that goes.
+      const rowTiles = state.board.rowBonus ?? [];
+      const slot = researchSpace(side, dest).bonusRow
+        ? pickByArrow(rowTiles.map((_, i) => i).filter((i) => rowTiles[i]), (i) => i, dir)
+        : undefined;
+      if (slot !== undefined) {
+        rowTiles[slot] = null;
+        addLog(state, -1, 'The rival removes a research bonus tile.');
+      }
+      // Snake Temple rescue space: the top survivor, on top of any assistant from the supply board.
+      if (researchSpace(side, dest).idol && state.board.rescueStack?.length) {
+        state.board.rescueStack.shift();
+        r.assistantsTaken += 1;
+        addLog(state, -1, 'The rival rescues the top assistant from the research track.');
       }
     }
   }

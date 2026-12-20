@@ -1,11 +1,12 @@
 import { cardDef } from '../data/cards';
-import { IDOL_SLOT_OPTIONS, IDOL_SLOT_POINTS, SITE_SLOTS, TEMPLE_STACKS } from '../data/board';
+import { IDOL_SLOT_OPTIONS, IDOL_SLOT_POINTS, SITE_SLOTS, TEMPLE_STACKS, boardSide } from '../data/board';
 import type { AnswerValue, ArnakAction, ArnakState, CardInst, PlayerState, Pending, TravelIcon } from '../types';
 import {
   applyArnakAction,
   assistantDef,
   availableArchaeologists,
   canAfford,
+  canPayResearch,
   canPlayCard,
   cardPrice,
   digTargets,
@@ -18,6 +19,7 @@ import {
   isDiscovered,
   placedArchaeologists,
   researchOptions,
+  researchRow,
   scorePlayer,
   templeTileCost,
   discountBag,
@@ -33,6 +35,7 @@ export const AI_WEIGHTS = {
   bookRow: 1.6,
 };
 const RES_KEYS_AI = ['coin', 'compass', 'tablet', 'arrowhead', 'jewel'] as const;
+const ASSISTANT_PREFERENCE = ['a611', 'a610', 'a607', 'a608', 'a603', 'a601', 'a602', 'a606', 'a604', 'a703', 'a605', 'a609'];
 const ROUND_RES_FACTOR = [1, 1, 0.95, 0.8, 0.35];
 
 function cardKeepValue(c: CardInst): number {
@@ -45,7 +48,7 @@ function cardKeepValue(c: CardInst): number {
 /** Heuristic position value for a player: final-score points plus the worth of resources and engine. */
 export function evaluate(state: ArnakState, pi: number): number {
   const p = state.players[pi];
-  const s = scorePlayer(p);
+  const s = scorePlayer(p, state);
   const round = state.round;
   const left = Math.max(0, 5 - round);
   const rf = state.gameOver ? 0 : ROUND_RES_FACTOR[round - 1] ?? 0.3;
@@ -75,6 +78,11 @@ export function evaluate(state: ArnakState, pi: number): number {
   for (const a of p.assistants) v += (a.gold ? 1.6 : 1.2) * (left + 0.8) + (a.exhausted ? 0 : 0.5);
   for (const g of p.guardians) if (!g.boonUsed) v += 1.0;
   v += p.idols * 0.6 * Math.min(1, left);
+  // Snake Temple: a token still below the rescue bridge needs an idol from the crates to cross it.
+  if (boardSide(state).rescue && left > 0) {
+    const waiting = [p.glass, p.book].filter((t) => researchRow(t) < 4).length;
+    v += Math.min(p.idols, waiting) * 1.6;
+  }
   // Archaeologists sitting with an awake guardian will bring Fear home.
   if (!p.noGuardianFear) {
     for (const site of state.board.sites) {
@@ -152,13 +160,13 @@ export function quickAnswer(state: ArnakState): AnswerValue {
       if (pend.token !== 'book' && p.glass === 'temple') {
         for (let s = 0; s < TEMPLE_STACKS.length; s++) {
           for (let d = 0; d < Math.max(1, pend.discounts.length); d++) {
-            if (state.board.templeStacks[s] > 0 && canAfford(p, discountBag(templeTileCost(s), pend.discounts[d]))) return { kind: 'temple', stack: s, discount: d };
+            if (state.board.templeStacks[s] > 0 && canAfford(p, discountBag(templeTileCost(s, state), pend.discounts[d]))) return { kind: 'temple', stack: s, discount: d };
           }
         }
       }
       for (const o of researchOptions(state, p, pend.token)) {
         for (let d = 0; d < Math.max(1, pend.discounts.length); d++) {
-          if (pend.free || canAfford(p, discountBag(o.cost, pend.discounts[d]))) return { kind: 'research', token: o.token, dest: o.dest, discount: d };
+          if (canPayResearch(p, o, pend.discounts[d], pend.free)) return { kind: 'research', token: o.token, dest: o.dest, discount: d };
         }
       }
       return { kind: 'skip' };
@@ -166,7 +174,12 @@ export function quickAnswer(state: ArnakState): AnswerValue {
     case 'lostTempleBonus':
       return { kind: 'bonus', index: 0 };
     case 'researchBonusChoice':
-      return { kind: 'bonus', index: 0 };
+      return { kind: 'bonus', index: Math.max(0, (state.board.rowBonus ?? []).findIndex(Boolean)) };
+    case 'rescueAssistant': {
+      const stack = state.board.rescueStack ?? [];
+      const best = [...stack].sort((a, b) => ASSISTANT_PREFERENCE.indexOf(a) - ASSISTANT_PREFERENCE.indexOf(b))[0];
+      return { kind: 'assistant', index: stack.indexOf(best) };
+    }
     case 'overcome': {
       const t = eligibleOvercome(state, pi, pend.notOccupiedByOthers);
       return t.length ? { kind: 'site', site: t[0] } : { kind: 'skip' };
@@ -177,9 +190,8 @@ export function quickAnswer(state: ArnakState): AnswerValue {
       return affordable.length ? { kind: 'site', site: affordable[affordable.length - 1] } : { kind: 'skip' };
     }
     case 'pickAssistant': {
-      const pref = ['a611', 'a610', 'a607', 'a608', 'a603', 'a601', 'a602', 'a606', 'a604', 'a703', 'a605', 'a609'];
       const stacks = state.board.assistantStacks.map((s, i) => ({ id: s[0], i })).filter((x) => x.id);
-      stacks.sort((a, b) => pref.indexOf(a.id) - pref.indexOf(b.id));
+      stacks.sort((a, b) => ASSISTANT_PREFERENCE.indexOf(a.id) - ASSISTANT_PREFERENCE.indexOf(b.id));
       return stacks[0] ? { kind: 'assistant', index: stacks[0].i } : { kind: 'skip' };
     }
     case 'pickOwnAssistant': {
@@ -318,6 +330,9 @@ function smartAnswer(state: ArnakState, depth = 0): AnswerValue {
       break;
     case 'idolSlotEffect':
       IDOL_SLOT_OPTIONS.forEach((_, i) => candidates.push({ kind: 'option', index: i }));
+      break;
+    case 'researchBonusChoice':
+      (state.board.rowBonus ?? []).forEach((b, i) => b && candidates.push({ kind: 'bonus', index: i }));
       break;
     case 'lostTempleBonus':
       state.board.lostTempleBonus.forEach((_, i) => candidates.push({ kind: 'bonus', index: i }));

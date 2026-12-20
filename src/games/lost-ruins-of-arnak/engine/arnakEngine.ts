@@ -9,18 +9,18 @@ import {
   IDOL_POOL,
   IDOL_REWARD,
   IDOL_SLOT_OPTIONS,
-  RESEARCH_ROWS,
-  RESEARCH_SPACES,
-  SITE_SLOTS,
   SITE_TILES,
   STARTING_RESOURCES,
-  TEMPLE_COST_GROUPS,
   TEMPLE_STACKS,
+  boardSide,
+  researchSpace,
+  type BonusSlot,
 } from '../data/board';
 import type {
   AnswerValue,
   ArnakAction,
   ArnakState,
+  BoardSide,
   BonusType,
   CardInst,
   Effect,
@@ -42,6 +42,7 @@ import {
   assistantDef,
   availableArchaeologists,
   canAfford,
+  canPayResearch,
   checkPayment,
   clone,
   cur,
@@ -87,6 +88,8 @@ export interface CreateOptions {
   seed?: number;
   /** Solo game against the rival expedition; 0-5 red tiles. */
   soloDifficulty?: number;
+  /** Side of the main board; the Bird Temple unless chosen. */
+  side?: BoardSide;
 }
 
 const COLOR_ORDER: PlayerColor[] = ['red', 'blue', 'yellow', 'green'];
@@ -99,6 +102,7 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
   const seed = opts.seed !== undefined ? resolveGameSeed(opts.seed) : generateCryptoSeed();
   const state: ArnakState = {
     version: 1,
+    ...(opts.side === 'snake' ? { boardSide: 'snake' as const } : {}),
     seed,
     players: [],
     round: 1,
@@ -134,12 +138,14 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
     lastEvent: null,
   };
 
+  const side = boardSide(state);
+
   // Sites, idols and stacks
   const idols = shuffle(state, IDOL_POOL);
   const blockedSecond: boolean[] = [false, false, false, false, false];
   if (n <= 2) blockedSecond.fill(true);
   else if (n === 3) shuffle(state, [0, 1, 2, 3, 4]).slice(0, 3).forEach((i) => (blockedSecond[i] = true));
-  state.board.sites = SITE_SLOTS.map((slot) => {
+  state.board.sites = side.sites.map((slot) => {
     const site: SiteState = {
       index: slot.index,
       level: slot.level,
@@ -157,7 +163,11 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
   state.board.siteStacks[2] = shuffle(state, SITE_TILES.filter((t) => t.level === 2).map((t) => t.id));
   state.board.guardianStack = shuffle(state, GUARDIANS.map((g) => g.id));
   const assistants = shuffle(state, ASSISTANTS.map((a) => a.id));
-  state.board.assistantStacks = [assistants.slice(0, 4), assistants.slice(4, 8), assistants.slice(8, 12)];
+  if (side.rescue) {
+    // One survivor per player waits on the research track; the supply gets two stacks of 3 and the rest.
+    state.board.rescueStack = assistants.splice(0, stackCount);
+    state.board.assistantStacks = [assistants.slice(0, 3), assistants.slice(3, 6), assistants.slice(6)];
+  } else state.board.assistantStacks = [assistants.slice(0, 4), assistants.slice(4, 8), assistants.slice(8, 12)];
 
   // Card decks and row
   state.board.itemDeck = shuffle(state, ITEMS.map((c) => c.id));
@@ -168,10 +178,12 @@ export function createArnakGame(opts: CreateOptions): ArnakState {
   // Research bonus tiles
   const bonus = shuffle(state, BONUS_POOL);
   state.board.lostTempleBonus = bonus.splice(0, stackCount);
-  for (const space of Object.values(RESEARCH_SPACES)) {
-    if (!space.bonus) continue;
-    if (space.bonus === '3+' && n < 3) continue;
-    if (space.bonus === '4' && n < 4) continue;
+  const getsTile = (slot: BonusSlot) => slot === 'all' || n >= (slot === '4' ? 4 : 3);
+  for (const space of Object.values(side.spaces)) {
+    if (space.bonusRow) {
+      state.board.rowBonus = space.bonusRow.map((slot) => (getsTile(slot) ? bonus.shift()! : null));
+    }
+    if (!space.bonus || !getsTile(space.bonus)) continue;
     state.board.researchBonus[space.id] = bonus.shift() as BonusType;
   }
 
@@ -275,7 +287,7 @@ export function digTargets(state: ArnakState): { site: number; space: number; co
   const out: { site: number; space: number; cost: TravelIcon[] }[] = [];
   for (const s of state.board.sites) {
     if (!isDiscovered(s)) continue;
-    for (const sp of freeSpaces(s)) out.push({ site: s.index, space: sp, cost: SITE_SLOTS[s.index].spaces[sp] });
+    for (const sp of freeSpaces(s)) out.push({ site: s.index, space: sp, cost: boardSide(state).sites[s.index].spaces[sp] });
   }
   return out;
 }
@@ -283,7 +295,7 @@ export function digTargets(state: ArnakState): { site: number; space: number; co
 export function discoverTargets(state: ArnakState): { site: number; cost: TravelIcon[]; compasses: number }[] {
   return state.board.sites
     .filter((s) => s.level > 0 && !isDiscovered(s) && state.board.siteStacks[s.level as 1 | 2].length > 0)
-    .map((s) => ({ site: s.index, cost: SITE_SLOTS[s.index].spaces[0], compasses: DISCOVER_COST[s.level as 1 | 2] }));
+    .map((s) => ({ site: s.index, cost: boardSide(state).sites[s.index].spaces[0], compasses: DISCOVER_COST[s.level as 1 | 2] }));
 }
 
 function applyEffect(state: ArnakState, e: Effect): void {
@@ -583,6 +595,16 @@ function applyEffect(state: ArnakState, e: Effect): void {
         addLog(state, pi, `${p.name} returns an idol from slot ${e.slot + 1} to the supply crates.`);
       }
       return;
+    case 'rescueAssistant':
+      if (!state.board.rescueStack?.length || p.assistants.length >= 2) return;
+      setPending(state, { type: 'rescueAssistant' });
+      return;
+    case 'rowBonus': {
+      const left = (state.board.rowBonus ?? []).flatMap((b, i) => (b ? [i] : []));
+      if (left.length === 1) takeRowBonus(state, pi, left[0]);
+      else if (left.length) setPending(state, { type: 'researchBonusChoice', space: e.space });
+      return;
+    }
     case 'noGuardianFear':
       p.noGuardianFear = true;
       return;
@@ -602,7 +624,7 @@ function doDig(state: ArnakState, pi: number, siteIdx: number, space: number, pa
   if (availableArchaeologists(state, pi) <= 0) return 'Both of your archaeologists are already on sites.';
   if (!freeSpaces(site).includes(space)) return 'That space is not available.';
   if (pay) {
-    const check = checkPayment(state, p, pay, SITE_SLOTS[siteIdx].spaces[space], discount);
+    const check = checkPayment(state, p, pay, boardSide(state).sites[siteIdx].spaces[space], discount);
     if (!check.ok) return check.error ?? 'Invalid payment.';
     applyPayment(state, p, pay);
   }
@@ -622,7 +644,7 @@ function doDiscover(state: ArnakState, pi: number, siteIdx: number, pay: Payment
   if (!state.board.siteStacks[level].length) return 'No site tiles left for that level.';
   const compasses = Math.max(0, DISCOVER_COST[level] - compassDiscount);
   if (p.res.compass < compasses) return `You need ${compasses} compasses to discover this site.`;
-  const check = checkPayment(state, p, pay, SITE_SLOTS[siteIdx].spaces[0], travelDiscount);
+  const check = checkPayment(state, p, pay, boardSide(state).sites[siteIdx].spaces[0], travelDiscount);
   if (!check.ok) return check.error ?? 'Invalid payment.';
   applyPayment(state, p, pay);
   p.res.compass -= compasses;
@@ -652,17 +674,31 @@ function overcomeGuardian(state: ArnakState, pi: number, siteIdx: number): void 
   site.guardian = null;
 }
 
+/** Snake Temple top row: take one bonus tile and leave the others. */
+function takeRowBonus(state: ArnakState, pi: number, slot: number): string | null {
+  const b = state.board.rowBonus?.[slot];
+  if (!b) return 'Choose one of the bonus tiles left in this row.';
+  state.board.rowBonus![slot] = null;
+  addLog(state, pi, `${state.players[pi].name} takes the research bonus: ${BONUS_EFFECT[b].text}.`);
+  enqueueFront(state, BONUS_EFFECT[b].effect);
+  return null;
+}
+
 function doResearch(state: ArnakState, pi: number, token: ResearchToken, dest: ResearchSpaceId, discount: ResBag | undefined, free: boolean): string | null {
   const p = state.players[pi];
   const opt = researchOptions(state, p).find((o) => o.token === token && o.dest === dest);
   if (!opt) return 'You cannot move that research token there.';
   const cost = free ? {} : discountBag(opt.cost, discount);
-  if (!canAfford(p, cost)) return `You need ${describeBag(cost)} to research there.`;
+  if (!canPayResearch(p, opt, discount, free)) {
+    return opt.idol ? 'You need an idol in your supply crates to cross this bridge.' : `You need ${describeBag(cost)} to research there.`;
+  }
   spend(p, cost);
+  const idolPaid = opt.idol && !free;
+  if (idolPaid) p.idols -= 1;
   p[token] = dest;
   const row = researchRow(dest);
   const effects: Effect[] = [];
-  addLog(state, pi, `${p.name} researches with the ${token === 'glass' ? 'magnifying glass' : 'notebook'}${Object.keys(cost).length ? ` (paying ${describeBag(cost)})` : ''}.`);
+  addLog(state, pi, `${p.name} researches with the ${token === 'glass' ? 'magnifying glass' : 'notebook'}${idolPaid ? ' (paying an idol)' : Object.keys(cost).length ? ` (paying ${describeBag(cost)})` : ''}.`);
   state.lastEvent = `research:${token}:${dest}`;
   if (dest === 'temple') {
     p.templeOrder = state.board.templeArrivals++;
@@ -673,27 +709,32 @@ function doResearch(state: ArnakState, pi: number, token: ResearchToken, dest: R
     }
     return null;
   }
-  const rowDef = RESEARCH_ROWS[row];
+  const side = boardSide(state);
+  const rowDef = side.rows[row];
   effects.push(...(token === 'glass' ? rowDef.glass : rowDef.book));
   const bonus = state.board.researchBonus[dest];
   if (bonus) {
     delete state.board.researchBonus[dest];
     addLog(state, pi, `${p.name} takes the research bonus: ${BONUS_EFFECT[bonus].text}.`);
-    effects.push(...BONUS_EFFECT[bonus].effect);
+    // Resolving either first is allowed. A drawn card can also be exiled, so it comes before the row's exile.
+    if (bonus === 'draw' && effects.some((e) => e.k === 'exile')) effects.unshift(...BONUS_EFFECT[bonus].effect);
+    else effects.push(...BONUS_EFFECT[bonus].effect);
   }
+  if (researchSpace(side, dest).bonusRow) effects.push({ k: 'rowBonus', space: dest });
   enqueueFront(state, effects);
   return null;
 }
 
-export function templeTileCost(stack: number): ResBag {
-  return TEMPLE_STACKS[stack].groups.reduce<ResBag>((acc, g) => addBags(acc, TEMPLE_COST_GROUPS[g]), {});
+export function templeTileCost(stack: number, state: Pick<ArnakState, 'boardSide'>): ResBag {
+  const costs = boardSide(state).templeCosts;
+  return TEMPLE_STACKS[stack].groups.reduce<ResBag>((acc, g) => addBags(acc, costs[g]), {});
 }
 
 function doTempleTile(state: ArnakState, pi: number, stack: number, discount: ResBag | undefined): string | null {
   const p = state.players[pi];
   if (p.glass !== 'temple') return 'Reach the Lost Temple with your magnifying glass first.';
   if (!TEMPLE_STACKS[stack] || state.board.templeStacks[stack] <= 0) return 'That temple stack is empty.';
-  const cost = discountBag(templeTileCost(stack), discount);
+  const cost = discountBag(templeTileCost(stack, state), discount);
   if (!canAfford(p, cost)) return `You need ${describeBag(cost)} for that temple tile.`;
   spend(p, cost);
   state.board.templeStacks[stack] -= 1;
@@ -876,7 +917,7 @@ function finishGame(state: ArnakState): void {
   state.gameOver = true;
   state.pending = null;
   state.queue = [];
-  state.finalScores = state.players.map((p) => scorePlayer(p));
+  state.finalScores = state.players.map((p) => scorePlayer(p, state));
   state.rivalScore = scoreRival(state);
   const scores = state.finalScores;
   let best: number[] = [];
@@ -1302,6 +1343,23 @@ function resolvePending(state: ArnakState, pi: number, v: AnswerValue): string |
       enqueueFront(state, BONUS_EFFECT[b].effect);
       return null;
     }
+    case 'researchBonusChoice': {
+      if (v.kind !== 'bonus') return 'Choose a bonus tile.';
+      done();
+      const e = takeRowBonus(state, pi, v.index);
+      if (e) state.pending = pend;
+      return e;
+    }
+    case 'rescueAssistant': {
+      if (v.kind !== 'assistant') return 'Choose an assistant to rescue.';
+      const stack = state.board.rescueStack ?? [];
+      const [id] = stack[v.index] ? stack.splice(v.index, 1) : [];
+      if (!id) return 'Choose an assistant to rescue.';
+      p.assistants.push({ id, gold: false, exhausted: true });
+      addLog(state, pi, `${p.name} rescues the ${assistantDef(id).name}, exhausted until refreshed.`);
+      done();
+      return null;
+    }
     case 'overcome': {
       if (v.kind === 'skip') {
         done();
@@ -1500,9 +1558,11 @@ export function pendingSummary(p: Pending | null): string {
     case 'research':
       return p.free ? 'Research with your notebook for free.' : 'Research with a discount.';
     case 'researchBonusChoice':
-      return 'Choose a research bonus.';
+      return 'Choose one research bonus tile. The others stay for later arrivals.';
     case 'lostTempleBonus':
       return 'Choose a Lost Temple bonus tile.';
+    case 'rescueAssistant':
+      return 'Rescue one assistant from the research track. They arrive exhausted.';
     case 'overcome':
       return 'Overcome a guardian for free.';
     case 'activate':

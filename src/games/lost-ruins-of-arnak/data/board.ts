@@ -1,4 +1,4 @@
-import type { BonusType, Effect, IdolType, ResBag, ResearchSpaceId, SiteLevel, TravelIcon } from '../types';
+import type { BirdSpaceId, BoardSide, BonusType, Effect, IdolType, ResBag, ResearchSpaceId, SiteLevel, SnakeSpaceId, TravelIcon } from '../types';
 
 const g = (r: ResBag): Effect => ({ k: 'gain', r });
 
@@ -36,6 +36,17 @@ export const SITE_SLOTS: SiteSlotDef[] = [
   { index: 15, level: 2, row: 3, col: 2, spaces: [['ship', 'ship']] },
   { index: 16, level: 2, row: 3, col: 3, spaces: [['ship', 'ship']] },
 ];
+
+/** Snake Temple main board: the same sites, but four of them have different travel costs. */
+const SNAKE_TRAVEL: Record<number, TravelIcon[]> = {
+  10: ['boot', 'boot'],
+  11: ['plane'],
+  14: ['boot', 'plane'],
+  15: ['car', 'ship'],
+};
+export const SNAKE_SITE_SLOTS: SiteSlotDef[] = SITE_SLOTS.map((s) =>
+  SNAKE_TRAVEL[s.index] ? { ...s, spaces: [SNAKE_TRAVEL[s.index]] } : s
+);
 
 export const DISCOVER_COST: Record<1 | 2, number> = { 1: 3, 2: 6 };
 
@@ -159,11 +170,16 @@ export interface ResearchSpaceDef {
   /** Cost to move into this space. */
   cost: ResBag;
   next: ResearchSpaceId[];
+  /** Crossing this bridge also costs an idol from the supply crates. */
+  idol?: boolean;
   /** Which player counts get a bonus tile here: 'all' | '3+' | '4'. */
-  bonus?: 'all' | '3+' | '4';
+  bonus?: BonusSlot;
+  /** Several bonus tiles share this space and each arrival chooses one (left to right). */
+  bonusRow?: BonusSlot[];
 }
+export type BonusSlot = 'all' | '3+' | '4';
 
-export const RESEARCH_SPACES: Record<ResearchSpaceId, ResearchSpaceDef> = {
+export const RESEARCH_SPACES: Record<BirdSpaceId, ResearchSpaceDef> = {
   start: { id: 'start', row: 0, cost: {}, next: ['r1L', 'r1R'] },
   r1L: { id: 'r1L', row: 1, cost: { compass: 1, arrowhead: 1 }, next: ['r2L', 'r2R'] },
   r1R: { id: 'r1R', row: 1, cost: { jewel: 1 }, next: ['r2R'] },
@@ -179,6 +195,24 @@ export const RESEARCH_SPACES: Record<ResearchSpaceId, ResearchSpaceDef> = {
   r7L: { id: 'r7L', row: 7, cost: { coin: 1, tablet: 1, arrowhead: 1 }, next: ['temple'], bonus: '3+' },
   r7R: { id: 'r7R', row: 7, cost: { tablet: 1, jewel: 1 }, next: ['temple'], bonus: '3+' },
   temple: { id: 'temple', row: 8, cost: { coin: 1, compass: 1, jewel: 1 }, next: [] },
+};
+
+export const SNAKE_RESEARCH_SPACES: Record<SnakeSpaceId, ResearchSpaceDef> = {
+  start: { id: 'start', row: 0, cost: {}, next: ['r1L', 'r1R'] },
+  r1L: { id: 'r1L', row: 1, cost: { compass: 1, tablet: 2 }, next: ['r2L', 'r2M'] },
+  r1R: { id: 'r1R', row: 1, cost: { jewel: 1 }, next: ['r2M', 'r2R'] },
+  r2L: { id: 'r2L', row: 2, cost: { coin: 1, compass: 1, arrowhead: 1 }, next: ['r3L'], bonus: 'all' },
+  r2M: { id: 'r2M', row: 2, cost: { tablet: 1, jewel: 1 }, next: ['r3L', 'r3R'], bonus: '3+' },
+  r2R: { id: 'r2R', row: 2, cost: { arrowhead: 2 }, next: ['r3R'], bonus: 'all' },
+  r3L: { id: 'r3L', row: 3, cost: { tablet: 2, arrowhead: 1 }, next: ['r4'], bonus: 'all' },
+  r3R: { id: 'r3R', row: 3, cost: { coin: 1, jewel: 1 }, next: ['r4'], bonus: 'all' },
+  r4: { id: 'r4', row: 4, cost: {}, idol: true, next: ['r5L', 'r5R'] },
+  r5L: { id: 'r5L', row: 5, cost: { arrowhead: 2 }, next: ['r6L', 'r6R'], bonus: '4' },
+  r5R: { id: 'r5R', row: 5, cost: { tablet: 1, jewel: 1 }, next: ['r6R'], bonus: '4' },
+  r6L: { id: 'r6L', row: 6, cost: { tablet: 1, jewel: 1 }, next: ['r7'], bonus: 'all' },
+  r6R: { id: 'r6R', row: 6, cost: { compass: 1, tablet: 3 }, next: ['r7'], bonus: 'all' },
+  r7: { id: 'r7', row: 7, cost: { coin: 1, tablet: 1, arrowhead: 1 }, next: ['temple'], bonusRow: ['all', '3+', 'all'] },
+  temple: { id: 'temple', row: 8, cost: { compass: 1, arrowhead: 1, jewel: 1 }, next: [] },
 };
 
 export interface ResearchRowDef {
@@ -202,6 +236,17 @@ export const RESEARCH_ROWS: ResearchRowDef[] = [
   { row: 7, glassPoints: 16, bookPoints: 10, glass: [g({ compass: 1 })], book: [{ k: 'overcomeFree' }], glassText: 'Gain a compass', bookText: 'Overcome a guardian (free)' },
 ];
 
+export const SNAKE_RESEARCH_ROWS: ResearchRowDef[] = [
+  { row: 0, glassPoints: 0, bookPoints: 0, glass: [], book: [], glassText: '', bookText: '' },
+  { row: 1, glassPoints: 1, bookPoints: 0, glass: [g({ coin: 1 })], book: [{ k: 'gainAssistant' }], glassText: 'Gain a coin', bookText: 'Gain an assistant' },
+  { row: 2, glassPoints: 2, bookPoints: 3, glass: [g({ coin: 2 })], book: [{ k: 'exile' }], glassText: 'Gain 2 coins', bookText: 'Exile a card' },
+  { row: 3, glassPoints: 3, bookPoints: 4, glass: [{ k: 'draw', n: 1 }], book: [{ k: 'upgradeAssistant' }], glassText: 'Draw a card', bookText: 'Upgrade an assistant' },
+  { row: 4, glassPoints: 4, bookPoints: 5, glass: [{ k: 'rescueAssistant' }], book: [{ k: 'gainCard', kind: 'artifact' }], glassText: 'Rescue an assistant (exhausted)', bookText: 'Gain an artifact (free)' },
+  { row: 5, glassPoints: 5, bookPoints: 8, glass: [{ k: 'upgradeAssistant' }], book: [{ k: 'refresh', n: 1 }], glassText: 'Upgrade an assistant', bookText: 'Refresh an assistant' },
+  { row: 6, glassPoints: 10, bookPoints: 12, glass: [{ k: 'fear' }], book: [{ k: 'draw', n: 1 }], glassText: 'Gain a Fear card', bookText: 'Draw a card' },
+  { row: 7, glassPoints: 15, bookPoints: 15, glass: [{ k: 'fear' }], book: [g({ jewel: 1 })], glassText: 'Gain a Fear card', bookText: 'Gain a jewel' },
+];
+
 export const TEMPLE_POINTS = [23, 21, 20, 19];
 
 export const BONUS_POOL: BonusType[] = ([] as BonusType[]).concat(
@@ -219,6 +264,8 @@ export const BONUS_EFFECT: Record<BonusType, { effect: Effect[]; text: string }>
 
 /** Temple tile stacks: points and the cost groups needed. Cost groups: A = coin + 2 tablets, B = jewel, C = compass + arrowhead. */
 export const TEMPLE_COST_GROUPS: ResBag[] = [{ coin: 1, tablet: 2 }, { jewel: 1 }, { compass: 1, arrowhead: 1 }];
+/** Snake Temple: coin and compass swap places on the outer two costs. */
+export const SNAKE_TEMPLE_COST_GROUPS: ResBag[] = [{ compass: 1, tablet: 2 }, { jewel: 1 }, { coin: 1, arrowhead: 1 }];
 export const TEMPLE_STACKS: { points: number; groups: number[] }[] = [
   { points: 11, groups: [0, 1, 2] },
   { points: 6, groups: [0, 1] },
@@ -227,6 +274,33 @@ export const TEMPLE_STACKS: { points: number; groups: number[] }[] = [
   { points: 2, groups: [1] },
   { points: 2, groups: [2] },
 ];
+
+/** Everything printed differently on the two sides of the main board. */
+export interface BoardSideDef {
+  side: BoardSide;
+  name: string;
+  sites: SiteSlotDef[];
+  spaces: Partial<Record<ResearchSpaceId, ResearchSpaceDef>>;
+  rows: ResearchRowDef[];
+  templeCosts: ResBag[];
+  /** The side has the assistant rescue space. */
+  rescue: boolean;
+}
+
+export const BOARD_SIDES: Record<BoardSide, BoardSideDef> = {
+  bird: { side: 'bird', name: 'Bird Temple', sites: SITE_SLOTS, spaces: RESEARCH_SPACES, rows: RESEARCH_ROWS, templeCosts: TEMPLE_COST_GROUPS, rescue: false },
+  snake: { side: 'snake', name: 'Snake Temple', sites: SNAKE_SITE_SLOTS, spaces: SNAKE_RESEARCH_SPACES, rows: SNAKE_RESEARCH_ROWS, templeCosts: SNAKE_TEMPLE_COST_GROUPS, rescue: true },
+};
+
+export function boardSide(state: { boardSide?: BoardSide }): BoardSideDef {
+  return BOARD_SIDES[state.boardSide ?? 'bird'];
+}
+
+export function researchSpace(side: BoardSideDef, id: ResearchSpaceId): ResearchSpaceDef {
+  const def = side.spaces[id];
+  if (!def) throw new Error(`No research space ${id} on the ${side.name} side`);
+  return def;
+}
 
 export const STARTING_RESOURCES: ResBag[] = [
   { coin: 2 },

@@ -10,6 +10,7 @@ import type { BonusType, IdolType, PlayerColor } from './types';
 const BASE = import.meta.env.BASE_URL + 'assets/arnak/';
 
 export const BOARD_URL = BASE + 'board.webp';
+export const SNAKE_BOARD_URL = BASE + 'board-snake.webp';
 export const CARD_BACK_URL = BASE + 'card-back.webp';
 export const RULEBOOK_URL = BASE + 'rulebook.pdf';
 export const GUARDIAN_BACK_URL = BASE + 'guardians/back.webp';

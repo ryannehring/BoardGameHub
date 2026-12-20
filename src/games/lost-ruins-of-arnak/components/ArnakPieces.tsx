@@ -17,8 +17,8 @@ import {
   DISCOVER_COST,
   IDOL_SLOT_OPTIONS,
   IDOL_SLOT_POINTS,
-  SITE_SLOTS,
   SITE_TILES,
+  boardSide,
   rivalTile,
 } from '../data/board';
 import { cardDef } from '../data/cards';
@@ -137,7 +137,7 @@ export const PlayerHudCard: React.FC<{
 }) => {
   const [idolMenu, setIdolMenu] = useState(false);
   const [assistantMenu, setAssistantMenu] = useState<number | null>(null);
-  const sc = scorePlayer(player);
+  const sc = scorePlayer(player, state);
   const archAvail = availableArchaeologists(state, playerIdx);
   const nextIdolSlot = player.idolSlots.findIndex((u) => !u);
   const canPlaceIdol = interactive && player.idols > 0 && nextIdolSlot >= 0 && !state.pending;
@@ -717,7 +717,7 @@ export const FocusActionOverlay: React.FC<{
 
   // Site inspection & action overlay (ss_4!)
   const site = state.board.sites[target.site];
-  const slotDef = SITE_SLOTS[site.index];
+  const slotDef = boardSide(state).sites[site.index];
   const discovered = site.level === 0 || site.tile !== null;
   const tileDef = site.tile ? SITE_TILES.find((t) => t.id === site.tile) ?? null : null;
   const gDef = site.guardian ? guardianDef(site.guardian) : null;

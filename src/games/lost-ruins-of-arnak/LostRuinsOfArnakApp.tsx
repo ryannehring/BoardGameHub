@@ -56,7 +56,7 @@ import {
   ArnakBoard,
   ArnakMarketRow,
   ArnakResearchTrack,
-  BirdTempleArt,
+  TempleArt,
   type BoardHandlers,
   type BoardTargets,
 } from './components/ArnakBoard';
@@ -78,13 +78,14 @@ import {
   type FocusTarget,
   type PayRequest,
 } from './components/ArnakPieces';
-import { DISCOVER_COST, SITE_SLOTS, TEMPLE_STACKS } from './data/board';
+import { BOARD_SIDES, DISCOVER_COST, TEMPLE_STACKS, boardSide } from './data/board';
 import { cardDef } from './data/cards';
 import { chooseAiAction } from './engine/ai';
 import {
   applyArnakAction,
   availableArchaeologists,
   canAfford,
+  canPayResearch,
   canPlayCard,
   cardPrice,
   createArnakGame,
@@ -110,6 +111,7 @@ import type {
   AnswerValue,
   ArnakAction,
   ArnakState,
+  BoardSide,
   PaymentSpec,
   PlayerColor,
   ResearchSpaceId,
@@ -124,7 +126,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const ARNAK_HOTKEYS: HotkeySpec[] = [
   { keys: ['1', '–', '9'], label: 'Inspect / play card from your Hand' },
   { keys: ['E'], label: 'End Turn (when Main Action is done)' },
-  { keys: ['P'], label: 'Peek Board during Guardian / Discovery cutscene' },
+  { keys: ['P'], label: 'Peek Board during a cutscene or choice' },
   { keys: ['L'], label: 'Toggle Expedition Journal drawer' },
   { keys: ['G'], label: 'Open Quick Guide & Rules' },
   { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
@@ -145,11 +147,39 @@ interface ArnakClashEvent {
 }
 
 const ARNAK_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Charting Bird Temple & Island Vista…', delayMs: 0 },
+  { id: 'board', label: 'Charting the Temple & Island Vista…', delayMs: 0 },
   { id: 'tracks', label: 'Preparing Research Track, Temple & Supply…', delayMs: 360 },
   { id: 'market', label: 'Dealing Card Row & Expedition Assistants…', delayMs: 900 },
   { id: 'player', label: 'Pitching Player Camp, HUD & Opening Hand…', delayMs: 1520 },
 ];
+
+const lobbySide = (settings?: Record<string, unknown>): BoardSide =>
+  settings?.boardSide === 'snake' ? 'snake' : 'bird';
+
+/** Bird Temple or Snake Temple, with a picture of each temple. */
+const BoardSidePicker: React.FC<{ value: BoardSide; onPick?: (side: BoardSide) => void }> = ({ value, onPick }) => (
+  <div>
+    <span className="arnak-field-label">Main Board Side</span>
+    <div className="arnak-side-picker" role="group" aria-label="Main board side">
+      {(['bird', 'snake'] as const).map((s) => (
+        <button
+          key={s}
+          type="button"
+          className={`arnak-side-btn ${value === s ? 'on' : ''}`}
+          aria-pressed={value === s}
+          disabled={!onPick}
+          onClick={() => onPick?.(s)}
+        >
+          <TempleArt side={s} />
+          <span>
+            <strong>{BOARD_SIDES[s].name}</strong>
+            <small>{s === 'bird' ? 'Best for a first game' : 'New track, travel costs and survivors to rescue'}</small>
+          </span>
+        </button>
+      ))}
+    </div>
+  </div>
+);
 
 type PayCallback = (pay: PaymentSpec) => void;
 
@@ -166,6 +196,9 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   // Seed input (optional — blank generates a fresh cryptographic seed)
   const [seedInput, setSeedInput] = useState('');
+
+  // Side of the main board (the lobby's setting decides in LAN rooms)
+  const [boardChoice, setBoardChoice] = useState<BoardSide>('bird');
 
   // Solo Rival setup
   const [soloName, setSoloName] = useState('Professor Kutil');
@@ -269,7 +302,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     };
   }, [gameState, lan.phase]);
 
-  // Staged tabletop setup waves: Bird Temple & Island Vista -> Research Track & Supply -> Card Row & Assistants -> Player Tent, HUD & Opening Hand
+  // Staged tabletop setup waves: Temple & Island Vista -> Research Track & Supply -> Card Row & Assistants -> Player Tent, HUD & Opening Hand
   const setupAnim = useSetupChoreography({
     matchKey:
       gameState && lan.phase !== 'lobby'
@@ -478,6 +511,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     const fresh = createArnakGame({
       players: [{ name: soloName.trim() || 'Explorer', color: soloColor, isAi: false }],
       soloDifficulty: soloDiff,
+      side: boardChoice,
       seed: resolveGameSeed(seedInput),
     });
     setSetupRunSeq((n) => n + 1);
@@ -498,6 +532,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           isAi: true,
         })),
       ],
+      side: boardChoice,
       seed: resolveGameSeed(seedInput),
     });
     setSetupRunSeq((n) => n + 1);
@@ -513,6 +548,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         color: p.color,
         isAi: false,
       })),
+      side: boardChoice,
       seed: resolveGameSeed(seedInput),
     });
     setSetupRunSeq((n) => n + 1);
@@ -543,6 +579,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     const lobbySeed = lan.lobby.settings?.seed;
     const fresh = createArnakGame({
       players,
+      side: lobbySide(lan.lobby.settings),
       seed:
         typeof lobbySeed === 'string' || typeof lobbySeed === 'number'
           ? resolveGameSeed(lobbySeed)
@@ -737,14 +774,14 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       if (id && canAfford(activePlayer, cardPrice(id, 0))) rowSlots.push(i);
     });
     const research = researchOptions(gameState, activePlayer)
-      .filter((o) => canAfford(activePlayer, o.cost))
+      .filter((o) => canPayResearch(activePlayer, o))
       .map((o) => ({ token: o.token, dest: o.dest }));
     const temple =
       activePlayer.glass === 'temple'
         ? TEMPLE_STACKS.map((_, i) => i).filter(
             (i) =>
               gameState.board.templeStacks[i] > 0 &&
-              canAfford(activePlayer, templeTileCost(i))
+              canAfford(activePlayer, templeTileCost(i, gameState))
           )
         : [];
 
@@ -787,7 +824,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       setRelocateFrom(null);
       return;
     }
-    const cost = SITE_SLOTS[site].spaces[space];
+    const cost = boardSide(gameState).sites[site].spaces[space];
     const discount = pend?.type === 'arch' ? pend.travelDiscount : [];
     openTravelModal(
       {
@@ -810,7 +847,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   const triggerDiscoverSite = (site: number) => {
     if (!gameState || !activePlayer) return;
     const pend = gameState.pending;
-    const slot = SITE_SLOTS[site];
+    const slot = boardSide(gameState).sites[site];
     const level = slot.level as 1 | 2;
     const compassDiscount = pend?.type === 'arch' ? pend.compassDiscount : 0;
     const travelDiscount = pend?.type === 'arch' ? pend.travelDiscount : [];
@@ -955,11 +992,11 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             <div className="arnak-polaroid">
               <div className="arnak-polaroid-pin" />
               <div className="arnak-polaroid-img">
-                <BirdTempleArt />
+                <TempleArt side={lobbySide(lan.lobby.settings)} />
               </div>
               <div className="arnak-polaroid-caption">
                 <small>RESEARCH TRACK</small>
-                <strong>Bird Temple</strong>
+                <strong>{BOARD_SIDES[lobbySide(lan.lobby.settings)].name}</strong>
               </div>
             </div>
             <div className="arnak-polaroid-note">
@@ -1029,6 +1066,11 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                 })}
               </div>
             </div>
+
+            <BoardSidePicker
+              value={lobbySide(lan.lobby.settings)}
+              onPick={isHost ? (s) => void lan.updateSettings({ boardSide: s }) : undefined}
+            />
 
             <div>
               <span className="arnak-field-label">Your Camp Color</span>
@@ -1133,11 +1175,11 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             <div className="arnak-polaroid">
               <div className="arnak-polaroid-pin" />
               <div className="arnak-polaroid-img">
-                <BirdTempleArt />
+                <TempleArt side={boardChoice} />
               </div>
               <div className="arnak-polaroid-caption">
                 <small>RESEARCH TRACK</small>
-                <strong>Bird Temple</strong>
+                <strong>{BOARD_SIDES[boardChoice].name}</strong>
               </div>
             </div>
 
@@ -1145,7 +1187,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
               <h4>Uncharted Island Expedition</h4>
               <div>
                 Equip items &amp; ancient artifacts, explore hidden ruins, overcome legendary
-                Guardians, and race up the Bird Temple track across 5 rounds.
+                Guardians, and race up the {BOARD_SIDES[boardChoice].name} track across 5 rounds.
               </div>
               <div style={{ marginTop: 8, fontSize: 11.5, opacity: 0.85 }}>
                 <strong>Base Set:</strong> 40 Items • 35 Artifacts • 16 Sites • 15 Guardians • 12
@@ -1199,6 +1241,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                 <span>2–4 Network</span>
               </button>
             </div>
+
+            <BoardSidePicker value={boardChoice} onPick={setBoardChoice} />
 
             {/* VS AI MODE */}
             {setupMode === 'ai' && (
@@ -1509,7 +1553,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                       type="button"
                       className="arnak-btn emerald small"
                       style={{ flex: 1 }}
-                      onClick={() => lan.createLobby(roomCodeInput, lanName)}
+                      onClick={() => lan.createLobby(roomCodeInput, lanName, { boardSide: boardChoice })}
                     >
                       <Play size={13} /> Host ({sanitizeRoomCode(roomCodeInput)})
                     </button>
@@ -1537,7 +1581,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           </button>
         </footer>
 
-        {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+        {showRules && <RulesModal side={boardChoice} onClose={() => setShowRules(false)} />}
       </div>
     );
   }
@@ -1870,7 +1914,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           </div>
         </main>
 
-        {/* RIGHT COLUMN: Bird Temple Research Track + Assistants Dock + END TURN */}
+        {/* RIGHT COLUMN: Research Track + Assistants Dock + END TURN */}
         <aside className="arnak-right-col">
           <ArnakResearchTrack
             state={gameState}
@@ -2156,7 +2200,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         />
       )}
 
-      {showRules && <RulesModal onClose={() => setShowRules(false)} />}
+      {showRules && <RulesModal side={gameState.boardSide ?? 'bird'} onClose={() => setShowRules(false)} />}
     </div>
   );
 };

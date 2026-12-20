@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { isTypingInInput } from '../../../hub/useTabletopPreferences';
 import { X } from 'lucide-react';
 import {
   BONUS_BACK_URL,
@@ -13,14 +14,14 @@ import {
 import {
   BONUS_EFFECT,
   IDOL_SLOT_OPTIONS,
-  RESEARCH_ROWS,
-  RESEARCH_SPACES,
+  BOARD_SIDES,
   TEMPLE_STACKS,
 } from '../data/board';
 import { cardDef } from '../data/cards';
 import {
   assistantDef,
   canAfford,
+  canPayResearch,
   cardPrice,
   describeBag,
   discountBag,
@@ -31,7 +32,7 @@ import {
   scoreRival,
   templeTileCost,
 } from '../engine/arnakEngine';
-import type { AnswerValue, ArnakState, Pending, PlayerState, TravelIcon } from '../types';
+import type { AnswerValue, ArnakState, BoardSide, Pending, PlayerState, ScoreBreakdown, TravelIcon } from '../types';
 import { AstrolabeRingsSvg, TravelChip } from './ArnakPieces';
 
 // ---------------------------------------------------------------- Pending Decision Overlay
@@ -45,6 +46,15 @@ export const PendingDecisionPanel: React.FC<{
 }> = ({ state, player, onAnswer, onOpenPayModal, onHover }) => {
   const pend = state.pending;
   const [discountIdx, setDiscountIdx] = useState(0);
+  const [peek, setPeek] = useState(false);
+  useEffect(() => {
+    setPeek(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'p' && !e.defaultPrevented && !isTypingInInput(e) && !e.ctrlKey && !e.metaKey && !e.altKey) setPeek((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pend?.type]);
   if (!pend) return null;
 
   const summary = pendingSummary(pend);
@@ -106,7 +116,8 @@ export const PendingDecisionPanel: React.FC<{
                 ))}
               {researchOptions(state, player, pend.token).map((o) => {
                 const cost = pend.free ? {} : discountBag(o.cost, pend.discounts[discountIdx]);
-                const ok = canAfford(player, cost);
+                const ok = canPayResearch(player, o, pend.discounts[discountIdx], pend.free);
+                const price = [o.idol && !pend.free ? '1 idol' : '', Object.keys(cost).length ? describeBag(cost) : ''];
                 return (
                   <button
                     key={`${o.token}-${o.dest}`}
@@ -118,7 +129,7 @@ export const PendingDecisionPanel: React.FC<{
                     }
                   >
                     {o.token === 'glass' ? '🔍' : '📓'} {o.dest} (
-                    {Object.keys(cost).length ? describeBag(cost) : 'Free'})
+                    {price.filter(Boolean).join(', ') || 'Free'})
                   </button>
                 );
               })}
@@ -126,7 +137,7 @@ export const PendingDecisionPanel: React.FC<{
                 player.glass === 'temple' &&
                 TEMPLE_STACKS.map((st, idx) => {
                   if (state.board.templeStacks[idx] <= 0) return null;
-                  const cost = discountBag(templeTileCost(idx), pend.discounts[discountIdx]);
+                  const cost = discountBag(templeTileCost(idx, state), pend.discounts[discountIdx]);
                   const ok = canAfford(player, cost);
                   return (
                     <button
@@ -194,6 +205,13 @@ export const PendingDecisionPanel: React.FC<{
       </div>
     );
   }
+
+  const peekButton = (
+    <button type="button" className="arnak-btn emerald arnak-peek-btn" onClick={() => setPeek((v) => !v)}>
+      {peek ? 'Return to Choice' : 'Peek Board'}
+    </button>
+  );
+  if (peek) return peekButton;
 
   // All other interactive choices appear in a centered Steam Folio Decision Dialog
   return (
@@ -340,6 +358,47 @@ export const PendingDecisionPanel: React.FC<{
           </div>
         )}
 
+        {pend.type === 'researchBonusChoice' && (
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {(state.board.rowBonus ?? []).map(
+              (b, idx) =>
+                b && (
+                  <button
+                    key={idx}
+                    type="button"
+                    className="arnak-btn primary"
+                    style={{ flexDirection: 'column', padding: 10, minWidth: 110 }}
+                    onClick={() => onAnswer({ kind: 'bonus', index: idx })}
+                  >
+                    <img src={bonusUrl(b)} alt={b} style={{ width: 48, height: 48, borderRadius: 6 }} />
+                    <span style={{ fontSize: 11 }}>{BONUS_EFFECT[b].text}</span>
+                  </button>
+                )
+            )}
+          </div>
+        )}
+
+        {pend.type === 'rescueAssistant' && (
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            {(state.board.rescueStack ?? []).map((id, idx) => {
+              const def = assistantDef(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="arnak-btn primary"
+                  style={{ flexDirection: 'column', padding: 8, width: 136 }}
+                  onClick={() => onAnswer({ kind: 'assistant', index: idx })}
+                  title={`Silver: ${def.silver.labels.join(' / ')} • Gold: ${def.gold.labels.join(' / ')}`}
+                >
+                  <img src={assistantUrl(id, false)} alt={def.name} style={{ width: '100%', borderRadius: 5 }} />
+                  <span style={{ fontSize: 11.5 }}>{def.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {pend.type === 'pickAssistant' && (
           <div>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -456,6 +515,7 @@ export const PendingDecisionPanel: React.FC<{
           </div>
         )}
       </div>
+      {peekButton}
     </div>
   );
 };
@@ -640,7 +700,7 @@ export const ScoreModal: React.FC<{
   onNewGame: () => void;
   onBackHome: () => void;
 }> = ({ state, onNewGame, onBackHome }) => {
-  const scores = state.finalScores ?? state.players.map((p) => scorePlayer(p));
+  const scores = state.finalScores ?? state.players.map((p) => scorePlayer(p, state));
   const rivalSc = state.rivalScore ?? scoreRival(state);
   const soloWon = rivalSc ? scores[0].total > rivalSc.total : false;
   const soloTie = rivalSc ? scores[0].total === rivalSc.total : false;
@@ -740,7 +800,7 @@ export const ScoreModal: React.FC<{
 
 // ---------------------------------------------------------------- Rules & Reference Modal
 
-export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+export const RulesModal: React.FC<{ side: BoardSide; onClose: () => void }> = ({ side, onClose }) => (
   <div
     className="arnak-modal-backdrop"
     role="dialog"
@@ -787,15 +847,22 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
               <strong>Buy a Card:</strong> Artifacts (left of the glowing blue Moon Staff) cost Compasses and trigger immediately for free; Items (right) cost Coins and go to the bottom of your deck.
             </li>
             <li>
-              <strong>Research:</strong> Pay bridge resources to advance your Magnifying Glass (🔍) or Notebook (📓) up the Bird Temple track on the right.
+              <strong>Research:</strong> Pay bridge resources to advance your Magnifying Glass (🔍) or Notebook (📓) up the {BOARD_SIDES[side].name} track on the right.
             </li>
           </ul>
         </div>
         <div>
           <strong>Travel Hierarchy:</strong> 🥾 Boot is covered by any icon. 🚙 Car and ⛴️ Ship do not substitute for each other. ✈️ Plane covers anything (or hire a Plane for 2 Coins).
         </div>
+        {side === 'snake' && (
+          <div>
+            <strong>Assistant Rescue (row 4):</strong> Survivors wait on this space. Crossing the bridge to it costs 1
+            idol from your supply crates, never one in a slot. Your 🔍 then takes 1 assistant of your choice, exhausted
+            until refreshed. In row 7 you choose 1 of the bonus tiles left there.
+          </div>
+        )}
         <div>
-          <strong>Bird Temple Research Row Rewards:</strong>
+          <strong>{BOARD_SIDES[side].name} Research Row Rewards:</strong>
           <div
             style={{
               display: 'grid',
@@ -805,7 +872,7 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
               fontSize: 12,
             }}
           >
-            {RESEARCH_ROWS.slice(1).map((r) => (
+            {BOARD_SIDES[side].rows.slice(1).map((r) => (
               <div
                 key={r.row}
                 style={{ background: 'rgba(44,27,14,0.08)', padding: '4px 7px', borderRadius: 4 }}
@@ -826,5 +893,5 @@ export const RulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   </div>
 );
 
-export { BONUS_BACK_URL, CARD_BACK_URL, RESEARCH_SPACES, guardianDef };
+export { BONUS_BACK_URL, CARD_BACK_URL, guardianDef };
 export type { Pending };

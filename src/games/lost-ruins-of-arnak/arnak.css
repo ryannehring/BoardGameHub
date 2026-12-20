@@ -1609,6 +1609,80 @@
   justify-content: center;
 }
 
+/* Snake Temple: research spaces cut from the printed board, with tiles and tokens snapped onto the art */
+.arnak-track-cell.is-printed {
+  flex-basis: 0;
+  padding: 0 0 2px;
+  gap: 2px;
+  background: linear-gradient(180deg, #4a3222, #33221a);
+  justify-content: flex-start;
+}
+.arnak-track-cell.is-printed.target { background: linear-gradient(180deg, #ffe066, #b98525); }
+.arnak-track-paper {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.arnak-track-paper > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+}
+.arnak-track-snap {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.arnak-track-snap > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6));
+}
+.arnak-track-tokens.is-snapped {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 56px;
+  pointer-events: none;
+}
+.arnak-side-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.arnak-side-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(231, 194, 115, 0.28);
+  background: rgba(12, 8, 6, 0.72);
+  color: #f4e8cf;
+  text-align: left;
+  cursor: pointer;
+}
+.arnak-side-btn > svg { flex: 0 0 76px; height: 46px; border-radius: 3px; }
+.arnak-side-btn strong { display: block; font-size: 13.5px; }
+.arnak-side-btn small { font-size: 11px; opacity: 0.8; }
+.arnak-side-btn.on { border-color: #ffe066; background: linear-gradient(180deg, rgba(162, 114, 62, 0.55), rgba(92, 58, 28, 0.68)); }
+.arnak-side-btn.on:disabled { cursor: default; opacity: 1; }
+.arnak-side-btn:disabled:not(.on) { opacity: 0.5; }
+.arnak-peek-btn {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 71;
+}
+
 .arnak-track-margin {
   display: flex;
   flex-direction: column;
@@ -2146,10 +2220,19 @@
   .arnak-left-hud { flex-direction: row; flex-wrap: wrap; }
   .arnak-center-col { grid-template-rows: auto auto auto; }
   .arnak-hover-preview { display: none; }
+  /* The printed Snake spaces keep their proportions when the board stacks full width */
+  .is-snake .arnak-track-rows { grid-template-rows: 46px repeat(7, 124px) 32px; width: 100%; max-width: 560px; margin: 0 auto; }
+  .is-snake .arnak-track-tokens.is-snapped { max-width: 84px; }
 }
 
 @media (max-width: 860px) {
   .arnak-setup-stage { grid-template-columns: 1fr; }
   .arnak-polaroid-col { padding: 16px; }
   .arnak-seg-tabs { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .arnak-side-btn { flex-direction: column; align-items: stretch; gap: 5px; }
+  .arnak-side-btn > svg { flex-basis: 62px; width: 100%; }
+  .arnak-side-btn small { font-size: 12px; }
 }

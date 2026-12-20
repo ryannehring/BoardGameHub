@@ -162,7 +162,7 @@ describe('main actions', () => {
     p.idols = 2;
     p.idolSlots = [true, false, false, false];
     p.guardians = [{ id: 'g1301', boonUsed: true }];
-    const sc = scorePlayer(p);
+    const sc = scorePlayer(p, s);
     expect(sc.idols).toBe(3 * 3 + 2 + 3 + 4);
     expect(sc.guardians).toBe(5);
     expect(sc.fear).toBe(-2);
@@ -195,11 +195,11 @@ describe('main actions', () => {
       s.rival!.templeOrder = rivalOrder;
 
       // Equalize total VP using templeTiles so total scores match cleanly
-      const hBase = scorePlayer(s.players[0]).total;
+      const hBase = scorePlayer(s.players[0], s).total;
       const rBase = scoreRival(s)!.total;
       if (hBase < rBase) s.players[0].templeTiles.push(rBase - hBase);
       else if (rBase < hBase) s.rival!.templeTiles.push(hBase - rBase);
-      expect(scorePlayer(s.players[0]).total).toBe(scoreRival(s)!.total);
+      expect(scorePlayer(s.players[0], s).total).toBe(scoreRival(s)!.total);
 
       return act(s, { t: 'pass' });
     };

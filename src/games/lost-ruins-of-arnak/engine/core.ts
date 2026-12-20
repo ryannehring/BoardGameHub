@@ -3,12 +3,13 @@ import { cardDef } from '../data/cards';
 import {
   ASSISTANTS,
   GUARDIANS,
-  RESEARCH_ROWS,
-  RESEARCH_SPACES,
   SITE_SLOTS,
   SITE_TILES,
   TEMPLE_POINTS,
   IDOL_SLOT_POINTS,
+  boardSide,
+  researchSpace,
+  type BoardSideDef,
 } from '../data/board';
 import type {
   ArnakState,
@@ -392,41 +393,53 @@ export function findPayment(
 // ---------------------------------------------------------------- research
 
 export function researchRow(space: ResearchSpaceId): number {
-  return RESEARCH_SPACES[space].row;
+  // Space ids carry their row on both sides of the board.
+  return space === 'start' ? 0 : space === 'temple' ? 8 : Number(space[1]);
 }
 
 export interface ResearchOption {
   token: 'glass' | 'book';
   dest: ResearchSpaceId;
   cost: ResBag;
+  /** The bridge also costs an idol from the supply crates (Snake Temple). */
+  idol?: boolean;
 }
 
 export function researchOptions(state: ArnakState, p: PlayerState, tokenFilter?: 'glass' | 'book'): ResearchOption[] {
   const out: ResearchOption[] = [];
+  const side = boardSide(state);
   for (const token of ['glass', 'book'] as const) {
     if (tokenFilter && token !== tokenFilter) continue;
     const from = p[token];
-    for (const dest of RESEARCH_SPACES[from].next) {
+    for (const dest of researchSpace(side, from).next) {
       if (token === 'book') {
         if (dest === 'temple') continue;
         if (researchRow(dest) > researchRow(p.glass)) continue;
       }
-      out.push({ token, dest, cost: RESEARCH_SPACES[dest].cost });
+      const def = researchSpace(side, dest);
+      out.push(def.idol ? { token, dest, cost: def.cost, idol: true } : { token, dest, cost: def.cost });
     }
   }
   return out;
 }
 
-export function researchPoints(space: ResearchSpaceId, token: 'glass' | 'book', templeOrder: number | null): number {
+/** Can the player pay for this step? Discounts never cover the idol; a free move waives the whole cost. */
+export function canPayResearch(p: PlayerState, o: ResearchOption, discount?: ResBag, free = false): boolean {
+  return free || ((!o.idol || p.idols > 0) && canAfford(p, discountBag(o.cost, discount)));
+}
+
+export function researchPoints(space: ResearchSpaceId, token: 'glass' | 'book', templeOrder: number | null, side: BoardSideDef): number {
   if (space === 'temple') return templeOrder !== null ? TEMPLE_POINTS[Math.min(templeOrder, 3)] : 0;
-  const row = RESEARCH_ROWS[researchRow(space)];
+  const row = side.rows[researchRow(space)];
   return token === 'glass' ? row.glassPoints : row.bookPoints;
 }
 
 // ---------------------------------------------------------------- scoring
 
-export function scorePlayer(p: PlayerState): ScoreBreakdown {
-  const research = researchPoints(p.glass, 'glass', p.templeOrder) + researchPoints(p.book, 'book', null);
+/** `state` supplies the board side, whose research rows score differently. */
+export function scorePlayer(p: PlayerState, state: Pick<ArnakState, 'boardSide'>): ScoreBreakdown {
+  const side = boardSide(state);
+  const research = researchPoints(p.glass, 'glass', p.templeOrder, side) + researchPoints(p.book, 'book', null, side);
   const temple = p.templeTiles.reduce((a, b) => a + b, 0);
   const slotted = p.idolSlots.filter(Boolean).length;
   const emptySlotPts = p.idolSlots.reduce((s, used, i) => s + (used ? 0 : IDOL_SLOT_POINTS[i]), 0);
@@ -439,7 +452,7 @@ export function scorePlayer(p: PlayerState): ScoreBreakdown {
     if (d.kind === 'fear') fearCards++;
     else cards += d.points;
   }
-  const fear = -fearCards - p.fearTiles * 2;
+  const fear = 0 - fearCards - p.fearTiles * 2;
   const total = research + temple + idols + guardians + cards + fear;
   return { research, temple, idols, guardians, cards, fear, total };
 }
@@ -447,7 +460,7 @@ export function scorePlayer(p: PlayerState): ScoreBreakdown {
 export function scoreRival(state: ArnakState): ScoreBreakdown | null {
   const r = state.rival;
   if (!r) return null;
-  const research = researchPoints(r.glass, 'glass', r.templeOrder);
+  const research = researchPoints(r.glass, 'glass', r.templeOrder, boardSide(state));
   const temple = r.templeTiles.reduce((a, b) => a + b, 0);
   const idols = r.idolsUnique.length * 3 + r.idolsDupes * 2;
   const guardians = r.guardians.length * 5;

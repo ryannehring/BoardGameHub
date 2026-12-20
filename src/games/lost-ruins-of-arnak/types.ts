@@ -9,10 +9,17 @@ export type TravelIcon = 'boot' | 'car' | 'ship' | 'plane';
 export type PlayerColor = 'red' | 'blue' | 'yellow' | 'green';
 export type SiteLevel = 0 | 1 | 2;
 export type ResearchToken = 'glass' | 'book';
-export type ResearchSpaceId =
+/** Which side of the main board is in play. */
+export type BoardSide = 'bird' | 'snake';
+export type BirdSpaceId =
   | 'start'
   | 'r1L' | 'r1R' | 'r2L' | 'r2R' | 'r3' | 'r4L' | 'r4M' | 'r4R' | 'r5' | 'r6L' | 'r6R' | 'r7L' | 'r7R'
   | 'temple';
+export type SnakeSpaceId =
+  | 'start'
+  | 'r1L' | 'r1R' | 'r2L' | 'r2M' | 'r2R' | 'r3L' | 'r3R' | 'r4' | 'r5L' | 'r5R' | 'r6L' | 'r6R' | 'r7'
+  | 'temple';
+export type ResearchSpaceId = BirdSpaceId | SnakeSpaceId;
 export type BonusType = 'draw' | 'compass' | 'trade' | 'tablet' | 'exile' | 'coin';
 export type IdolType = 'coin' | 'compass' | 'tablet' | 'exile' | 'trade' | 'refresh';
 
@@ -54,6 +61,10 @@ export type Effect =
   | { k: 'relocate'; levels: SiteLevel[] }
   | { k: 'stoneKey' }
   | { k: 'noGuardianFear' }
+  /** Snake Temple: take one of the survivors waiting on the research track. */
+  | { k: 'rescueAssistant' }
+  /** Snake Temple: choose one of the bonus tiles left in the top row. */
+  | { k: 'rowBonus'; space: ResearchSpaceId }
   // ---- internal steps (created by the engine while resolving choices) ----
   | { k: 'spend'; r: ResBag }
   | { k: 'returnArch'; site: number; space: number }
@@ -156,6 +167,10 @@ export interface BoardState {
   assistantStacks: string[][];
   /** Face-up research bonus tiles by research space. */
   researchBonus: Partial<Record<ResearchSpaceId, BonusType>>;
+  /** Snake Temple: bonus tiles left to right in the row where each arrival chooses one; null = empty slot. */
+  rowBonus?: (BonusType | null)[];
+  /** Snake Temple: survivors on the assistant rescue space, top first. */
+  rescueStack?: string[];
   lostTempleBonus: BonusType[];
   /** Remaining temple tiles per stack: [11, 6L, 6R, 2L, 2M, 2R]. */
   templeStacks: number[];
@@ -173,6 +188,7 @@ export type Pending =
   | { type: 'research'; discounts: ResBag[]; token?: ResearchToken; free: boolean }
   | { type: 'researchBonusChoice'; space: ResearchSpaceId }
   | { type: 'lostTempleBonus' }
+  | { type: 'rescueAssistant' }
   | { type: 'overcome'; free: boolean; notOccupiedByOthers: boolean }
   | { type: 'activate'; levels: SiteLevel[]; unoccupied: boolean; mine: boolean; l2Surcharge?: ResBag; remaining: number; used: number[] }
   | { type: 'pickAssistant'; purpose: 'gain' | 'silverEffect' | 'goldEffect' | 'swapIn'; swapOut?: number }
@@ -214,6 +230,8 @@ export interface LogEntry {
 
 export interface ArnakState {
   version: 1;
+  /** Absent on games from before the Snake Temple side: those use the Bird Temple. */
+  boardSide?: BoardSide;
   seed: number;
   players: PlayerState[];
   round: number;

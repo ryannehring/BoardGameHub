@@ -1,6 +1,10 @@
-// Overlay coordinate map for board.webp (2000 x 2815, Bird Temple side).
+// Overlay coordinate maps for board.webp (Bird Temple side) and board-snake.webp (Snake Temple side), both 2000 x 2815.
+// The two sides are printed identically outside the research track, so the maps above RESEARCH serve both.
 // All values are percentages of the board image width (x, w) and height (y, h).
 // Generated empirically by measuring the board image (see layout verification overlay).
+
+import { BOARD_URL, SNAKE_BOARD_URL } from './assets';
+import type { BirdSpaceId, BoardSide, ResearchSpaceId, SnakeSpaceId } from './types';
 
 export interface Pt { x: number; y: number }
 export interface Box { x: number; y: number; w: number; h: number }
@@ -12,6 +16,19 @@ export interface SiteLayout {
 }
 
 export const BOARD_ASPECT = 2000 / 2815;
+
+export interface ResearchSpaceLayout {
+  /** Open parchment where the research tokens stand. */
+  token: Pt;
+  /** Printed frame of the (first) bonus tile. */
+  bonus?: Box;
+  /** The whole sheet of parchment, when the track is drawn from the printed art. */
+  paper?: Box;
+  /** Frames of a space that holds several bonus tiles, left to right. */
+  bonusRow?: Box[];
+  /** Frame of the assistant rescue stack. */
+  rescue?: Box;
+}
 
 /** 6 card slots in the row below the moon track, left to right. */
 export const CARD_ROW: Box[] = [
@@ -161,7 +178,7 @@ export const SITES: SiteLayout[] = [
   },
 ];
 
-export const RESEARCH: Record<'r1L' | 'r1R' | 'r2L' | 'r2R' | 'r3' | 'r4L' | 'r4M' | 'r4R' | 'r5' | 'r6L' | 'r6R' | 'r7L' | 'r7R', { token: Pt; bonus: Box }> = {
+export const RESEARCH: Record<Exclude<BirdSpaceId, 'start' | 'temple'>, ResearchSpaceLayout> = {
   r1L: { token: { x: 74.7, y: 95.28 }, bonus: { x: 72.2, y: 93.5, w: 5.0, h: 3.55 } },
   r1R: { token: { x: 88.5, y: 95.28 }, bonus: { x: 86.0, y: 93.5, w: 5.0, h: 3.55 } },
   r2L: { token: { x: 72.35, y: 87.82 }, bonus: { x: 68.75, y: 86.04, w: 5.0, h: 3.55 } },
@@ -208,3 +225,120 @@ export const RESEARCH_REWARD_ROWS: { row: 1 | 2 | 3 | 4 | 5 | 6 | 7; glass: Pt; 
   { row: 6, glass: { x: 96.25, y: 57.83 }, book: { x: 96.15, y: 60.92 } },
   { row: 7, glass: { x: 96.15, y: 50.87 }, book: { x: 96.15, y: 54.0 } },
 ];
+
+/** Snake Temple side, measured on board-snake.webp. */
+export const SNAKE_RESEARCH: Record<Exclude<SnakeSpaceId, 'start' | 'temple'>, ResearchSpaceLayout> = {
+  r1L: {
+    token: { x: 76.45, y: 95.64 },
+    paper: { x: 67.31, y: 93.38, w: 12.49, h: 4.59 },
+  },
+  r1R: {
+    token: { x: 84.59, y: 95.64 },
+    paper: { x: 81.12, y: 93.38, w: 12.51, h: 4.59 },
+  },
+  r2L: {
+    token: { x: 74.54, y: 88.75 },
+    paper: { x: 67.17, y: 86.24, w: 8.14, h: 5.03 },
+    bonus: { x: 68.72, y: 86.98, w: 5.05, h: 3.63 },
+  },
+  r2M: {
+    token: { x: 77.29, y: 88.75 },
+    paper: { x: 76.36, y: 86.24, w: 8.37, h: 5.03 },
+    bonus: { x: 78.32, y: 86.98, w: 5.07, h: 3.63 },
+  },
+  r2R: {
+    token: { x: 92.96, y: 89.77 },
+    paper: { x: 85.69, y: 86.24, w: 7.99, h: 5.03 },
+    bonus: { x: 87.05, y: 86.98, w: 5.08, h: 3.63 },
+  },
+  r3L: {
+    token: { x: 76.69, y: 82.04 },
+    paper: { x: 67.07, y: 79.32, w: 12.54, h: 4.93 },
+    bonus: { x: 68.72, y: 79.95, w: 5.05, h: 3.57 },
+  },
+  r3R: {
+    token: { x: 84.11, y: 82.04 },
+    paper: { x: 81.0, y: 79.32, w: 12.68, h: 4.93 },
+    bonus: { x: 87.13, y: 79.95, w: 5.05, h: 3.57 },
+  },
+  r4: {
+    token: { x: 89.38, y: 74.13 },
+    paper: { x: 67.24, y: 71.1, w: 26.56, h: 6.09 },
+    rescue: { x: 75.02, y: 71.24, w: 10.29, h: 5.8 },
+  },
+  r5L: {
+    token: { x: 77.17, y: 66.65 },
+    paper: { x: 67.07, y: 64.27, w: 14.36, h: 4.85 },
+    bonus: { x: 68.72, y: 64.95, w: 5.05, h: 3.54 },
+  },
+  r5R: {
+    token: { x: 85.07, y: 66.65 },
+    paper: { x: 82.91, y: 64.27, w: 10.77, h: 4.85 },
+    bonus: { x: 87.15, y: 64.95, w: 5.05, h: 3.54 },
+  },
+  r6L: {
+    token: { x: 74.78, y: 59.85 },
+    paper: { x: 67.41, y: 57.38, w: 8.37, h: 4.93 },
+    bonus: { x: 68.72, y: 58.08, w: 5.03, h: 3.64 },
+  },
+  r6R: {
+    token: { x: 80.52, y: 59.85 },
+    paper: { x: 77.36, y: 57.38, w: 15.96, h: 4.93 },
+    bonus: { x: 83.44, y: 58.08, w: 5.03, h: 3.64 },
+  },
+  r7: {
+    token: { x: 75.98, y: 52.71 },
+    paper: { x: 67.36, y: 50.29, w: 26.08, h: 4.97 },
+    bonusRow: [
+      { x: 68.72, y: 50.92, w: 5.1, h: 3.62 },
+      { x: 78.13, y: 50.92, w: 5.05, h: 3.62 },
+      { x: 87.05, y: 50.92, w: 5.08, h: 3.62 },
+    ],
+  },
+};
+
+/** Pixel crop of the temple picture, its 6 tile outlines and the 3 cost plaques (2000 x 2815 board). */
+const TEMPLE_CROP: Box = { x: 1332, y: 865, w: 668, h: 395 };
+
+/** What the table needs to draw one side of the board. */
+export interface BoardLayout {
+  image: string;
+  templeCrop: Box;
+  templeTiles: Box[];
+  research: Partial<Record<ResearchSpaceId, ResearchSpaceLayout>>;
+  /** Research rows from the top down, spaces left to right. */
+  trackRows: { row: number; spaces: ResearchSpaceId[] }[];
+}
+
+export const BOARD_LAYOUTS: Record<BoardSide, BoardLayout> = {
+  bird: {
+    image: BOARD_URL,
+    templeCrop: TEMPLE_CROP,
+    templeTiles: TEMPLE_TILES,
+    research: RESEARCH,
+    trackRows: [
+      { row: 7, spaces: ['r7L', 'r7R'] },
+      { row: 6, spaces: ['r6L', 'r6R'] },
+      { row: 5, spaces: ['r5'] },
+      { row: 4, spaces: ['r4L', 'r4M', 'r4R'] },
+      { row: 3, spaces: ['r3'] },
+      { row: 2, spaces: ['r2L', 'r2R'] },
+      { row: 1, spaces: ['r1L', 'r1R'] },
+    ],
+  },
+  snake: {
+    image: SNAKE_BOARD_URL,
+    templeCrop: TEMPLE_CROP,
+    templeTiles: TEMPLE_TILES,
+    research: SNAKE_RESEARCH,
+    trackRows: [
+      { row: 7, spaces: ['r7'] },
+      { row: 6, spaces: ['r6L', 'r6R'] },
+      { row: 5, spaces: ['r5L', 'r5R'] },
+      { row: 4, spaces: ['r4'] },
+      { row: 3, spaces: ['r3L', 'r3R'] },
+      { row: 2, spaces: ['r2L', 'r2M', 'r2R'] },
+      { row: 1, spaces: ['r1L', 'r1R'] },
+    ],
+  },
+};

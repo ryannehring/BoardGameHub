@@ -23,6 +23,9 @@ import { fateOfTheFellowshipModule } from './fate-of-the-fellowship';
 import { patchworkModule } from './patchwork';
 import { bloodOnTheClocktowerModule } from './blood-on-the-clocktower';
 import { feedTheKrakenModule } from './feed-the-kraken';
+import { cascadiaModule } from './cascadia';
+import { forestShuffleModule } from './forest-shuffle';
+import { everdellModule } from './everdell';
 import { magicalAthleteModule } from './magical-athlete';
 
 /**
@@ -58,6 +61,9 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   fateOfTheFellowshipModule,
   feedTheKrakenModule,
   duneImperiumUprisingModule,
+  cascadiaModule,
+  forestShuffleModule,
+  everdellModule,
   magicalAthleteModule,
 ];
 

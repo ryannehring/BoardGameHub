@@ -192,6 +192,27 @@ const BOARD_PROFILES = {
     piecePattern: /DIU_TOKEN_ASSETS|diuPieceShadow|drop-shadow/,
     upgradeNote: 'Benchmark — painted 16:9 Arrakis relief board, 4 house terraces, Shield Wall ridge, 12 Spy Observation Posts & sculpted 3D miniatures.',
   },
+  cascadia: {
+    tier: 1,
+    material: 'Pacific Northwest dark playmat (`bg-tabletop.webp`) with real transparent Workshop habitat hex tiles & wooden wildlife discs',
+    liveBoardPattern: /cascadia\/bg-tabletop\.webp/,
+    piecePattern: /CASCADIA_ASSETS|drop-shadow|feDropShadow/,
+    upgradeNote: 'Real Steam Workshop mod 2297447892 assets — 85 habitat tiles, 5 starters, 26 scoring cards, 6 tokens.',
+  },
+  'forest-shuffle': {
+    tier: 1,
+    material: 'Official Clearing board (`clearing-board.webp`) over forest playmat (`bg-tabletop.webp`) with real card art & peeking tucked dwellers',
+    liveBoardPattern: /forest-shuffle\/bg-tabletop\.webp|clearing-board\.webp/,
+    piecePattern: /FS_ASSETS|FOREST_CARD_MAP/,
+    upgradeNote: 'Real Steam Workshop mod 3527256518 assets — Base + Alpine + Woodland Edge + Collector’s Caves.',
+  },
+  everdell: {
+    tier: 1,
+    material: 'Official illustrated Everdell Valley board (`base-board.webp`) & Ever Trees with real cards, Forest Locations & 2D resource tokens',
+    liveBoardPattern: /everdell\/base-board\.webp|EV_ASSETS/,
+    piecePattern: /EV_ASSETS|ev-meeple|drop-shadow/,
+    upgradeNote: 'Real Steam Workshop mod 1929354615 assets — 128 cards, 11 Forest Locations, 20 Events, real resource crops.',
+  },
   'magical-athlete': {
     tier: 1,
     material: 'Official CMYK / Angela Kirkwood folding U-track boards (`board-mild-mile.webp`, `board-wild-wilds.webp`, `board-twisty-twirl.webp`, `board-whirly-world.webp`) + 72 official cards & die-cut standees',

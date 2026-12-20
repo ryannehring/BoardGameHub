@@ -1,0 +1,19 @@
+/* Dune: Imperium – Uprising, printed 1–4 player game (.dst-). Builds on six.css. */
+.dst-options { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin: 4px 0 8px; color: #e7d8bd; }
+.dst-count { display: flex; align-items: center; gap: 6px; }
+.dst-count > span { font-weight: 700; margin-right: 4px; }
+.dst-check { display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+.dst-check small { font-weight: 400; color: #b8a684; }
+.dst-check input { width: 18px; height: 18px; accent-color: #f5b942; }
+.dst-options > .dsx-note { flex-basis: 100%; margin: 0; }
+.dst-seat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 10px 0; }
+.dst-seat-grid > .dsx-setup-seat { padding: 8px; border-radius: 8px; border-top: 0; border-left: 4px solid var(--seat); background: rgba(35, 26, 17, 0.8); }
+.dst-conflict { flex: none; display: flex; gap: 10px; align-items: center; padding: 6px 8px; text-align: left; border-radius: 8px; border: 1px solid rgba(245, 185, 66, 0.25); background: rgba(20, 15, 11, 0.9); color: #f3e7d0; cursor: pointer; }
+.dst-conflict > img { width: 54px; border-radius: 4px; }
+.dst-conflict span { min-width: 0; display: grid; gap: 2px; }
+.dst-conflict em { font-style: normal; font-size: 12px; color: #cdbb9c; }
+.dst-conflict small { font-size: 11px; color: #9a8a6d; }
+@media (max-width: 760px) {
+  .dst-seat-grid { grid-template-columns: 1fr; }
+}
+.is-phone .dst-seats .dsx-seat { flex: 1 0 118px; }

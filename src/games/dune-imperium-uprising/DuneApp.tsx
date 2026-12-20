@@ -162,8 +162,8 @@ export const DuneApp: React.FC<
     maxPlayers: 4,
     setLocalState: setGameState,
     onStateSync: (synced, payload) => {
-      // A room code can belong to the six-player game, which has its own table.
-      if (payload.lobby?.settings?.mode === 'six') {
+      // A room code can belong to the six-player game or the printed 1–4 player game, which have their own tables.
+      if (payload.lobby?.settings?.mode === 'six' || payload.lobby?.settings?.mode === 'std') {
         onOpenTeams?.(payload.roomId);
         return;
       }

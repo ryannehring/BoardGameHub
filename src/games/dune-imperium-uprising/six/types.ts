@@ -134,7 +134,8 @@ export interface IntrigueDef {
 export interface ConflictDef {
   id: string;
   name: string;
-  level: 2 | 3;
+  /** Conflict I cards are used only in the 1–4 player game. */
+  level: 1 | 2 | 3;
   icon: BattleIcon;
   at?: ControlSpace;
   first: Eff[];

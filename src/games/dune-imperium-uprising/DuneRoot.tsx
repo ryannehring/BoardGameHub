@@ -1,33 +1,50 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { fetchRoomState } from '../../hub/lanSync';
 import type { GameAppProps } from '../../hub/types';
 import { DuneApp } from './DuneApp';
 
 const SixApp = React.lazy(() => import('./six/SixApp').then((m) => ({ default: m.SixApp })));
+const StdApp = React.lazy(() => import('./std/StdApp').then((m) => ({ default: m.StdApp })));
 
-/** Chooses between the 1–4 player game and the six-player team game. */
+/**
+ * Chooses the table: the printed 1–4 player game (`std`), the six-player team game, or the earlier
+ * 1–4 player version, which rooms created before the printed game (no `mode` setting) still use.
+ */
+type Table = 'std' | 'six' | 'legacy';
+const tableFor = (mode: unknown): Table => (mode === 'six' ? 'six' : mode === 'std' ? 'std' : 'legacy');
+const loading = <p role="status" style={{ padding: 24 }}>Loading…</p>;
+
 export const DuneRoot: React.FC<GameAppProps> = (props) => {
   const { initialRoomCode, onBackHome } = props;
-  const [view, setView] = useState<{ six: boolean; room: string | null } | null>(
-    initialRoomCode ? null : { six: false, room: null }
+  const [view, setView] = useState<{ table: Table; room: string | null } | null>(
+    initialRoomCode ? null : { table: 'std', room: null }
   );
 
-  // An invite link can lead to either game, so look at the room first.
-  useEffect(() => {
-    if (!initialRoomCode) return;
-    let alive = true;
-    const open = (six: boolean) => alive && setView({ six, room: initialRoomCode });
-    fetchRoomState(initialRoomCode).then((r) => open(r?.lobby?.settings?.mode === 'six'), () => open(false));
-    return () => { alive = false; };
-  }, [initialRoomCode]);
+  // A room code can lead to any of the tables, so look at the room first.
+  const openRoom = useCallback((room: string) => {
+    setView(null);
+    fetchRoomState(room).then((r) => setView({ table: tableFor(r?.lobby?.settings?.mode), room }), () => setView({ table: 'legacy', room }));
+  }, []);
+  useEffect(() => { if (initialRoomCode) openRoom(initialRoomCode); }, [initialRoomCode, openRoom]);
 
   if (!view) return <p role="status" style={{ padding: 24 }}>Opening the room…</p>;
-  if (view.six) {
+  if (view.table === 'six') {
     return (
-      <React.Suspense fallback={<p role="status" style={{ padding: 24 }}>Loading…</p>}>
-        <SixApp initialRoomCode={view.room} onBackHome={onBackHome} onStandardGame={(room = null) => setView({ six: false, room })} />
+      <React.Suspense fallback={loading}>
+        <SixApp initialRoomCode={view.room} onBackHome={onBackHome} onStandardGame={(room = null) => (room ? openRoom(room) : setView({ table: 'std', room: null }))} />
       </React.Suspense>
     );
   }
-  return <DuneApp {...props} initialRoomCode={view.room} onOpenTeams={(room = null) => setView({ six: true, room })} />;
+  if (view.table === 'std') {
+    return (
+      <React.Suspense fallback={loading}>
+        <StdApp
+          initialRoomCode={view.room} onBackHome={onBackHome} onOtherRoom={openRoom}
+          onSixGame={(room = null) => (room ? openRoom(room) : setView({ table: 'six', room: null }))}
+          onLegacy={() => setView({ table: 'legacy', room: null })}
+        />
+      </React.Suspense>
+    );
+  }
+  return <DuneApp {...props} initialRoomCode={view.room} onOpenTeams={(room = null) => (room ? openRoom(room) : setView({ table: 'six', room: null }))} />;
 };

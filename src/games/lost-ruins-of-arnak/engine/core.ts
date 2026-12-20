@@ -457,6 +457,22 @@ export function scorePlayer(p: PlayerState, state: Pick<ArnakState, 'boardSide'>
   return { research, temple, idols, guardians, cards, fear, total };
 }
 
+/**
+ * Solo result. The rulebook: more points wins; ties go to whoever reached the Lost Temple first,
+ * then to the higher research score; otherwise it stays a tie.
+ */
+export function soloOutcome(
+  you: { total: number; research: number; templeOrder: number | null },
+  rival: { total: number; research: number; templeOrder: number | null },
+): 'won' | 'lost' | 'tie' {
+  const temple = (order: number | null) => (order === null ? Infinity : order);
+  const cmp =
+    you.total - rival.total ||
+    temple(rival.templeOrder) - temple(you.templeOrder) ||
+    you.research - rival.research;
+  return cmp > 0 ? 'won' : cmp < 0 ? 'lost' : 'tie';
+}
+
 export function scoreRival(state: ArnakState): ScoreBreakdown | null {
   const r = state.rival;
   if (!r) return null;

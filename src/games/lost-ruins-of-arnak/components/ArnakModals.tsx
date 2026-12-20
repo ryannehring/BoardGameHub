@@ -30,6 +30,7 @@ import {
   researchOptions,
   scorePlayer,
   scoreRival,
+  soloOutcome,
   templeTileCost,
 } from '../engine/arnakEngine';
 import type { AnswerValue, ArnakState, BoardSide, Pending, PlayerState, ScoreBreakdown, TravelIcon } from '../types';
@@ -718,8 +719,14 @@ export const ScoreModal: React.FC<{
 }> = ({ state, onNewGame, onBackHome, phone, onViewBoard }) => {
   const scores = state.finalScores ?? state.players.map((p) => scorePlayer(p, state));
   const rivalSc = state.rivalScore ?? scoreRival(state);
-  const soloWon = rivalSc ? scores[0].total > rivalSc.total : false;
-  const soloTie = rivalSc ? scores[0].total === rivalSc.total : false;
+  const solo = rivalSc
+    ? soloOutcome(
+        { ...scores[0], templeOrder: state.players[0].templeOrder },
+        { ...rivalSc, templeOrder: state.rival?.templeOrder ?? null },
+      )
+    : null;
+  const soloWon = solo === 'won';
+  const soloTie = solo === 'tie';
 
   return (
     <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Complete — Final Scoring">
@@ -728,10 +735,14 @@ export const ScoreModal: React.FC<{
         <p style={{ margin: '0 0 14px', fontSize: 14.5, fontWeight: 600 }}>
           {rivalSc
             ? soloWon
-              ? `Victory! ${state.players[0].name} outscored the Rival Expedition (${scores[0].total} to ${rivalSc.total}).`
+              ? scores[0].total > rivalSc.total
+                ? `Victory! ${state.players[0].name} outscored the Rival Expedition (${scores[0].total} to ${rivalSc.total}).`
+                : `Victory! ${state.players[0].name} wins the tiebreak (${scores[0].total} points each).`
               : soloTie
               ? `Tie game (${scores[0].total} points each)!`
-              : `The Rival Expedition prevails (${rivalSc.total} to ${scores[0].total}).`
+              : rivalSc.total > scores[0].total
+              ? `The Rival Expedition prevails (${rivalSc.total} to ${scores[0].total}).`
+              : `The Rival Expedition wins the tiebreak (${rivalSc.total} points each).`
             : state.winners.length === 1
             ? `🏆 ${state.players[state.winners[0]].name} leads the most successful expedition with ${scores[state.winners[0]].total} points!`
             : `🏆 Tie between ${state.winners.map((i) => state.players[i].name).join(' & ')}!`}

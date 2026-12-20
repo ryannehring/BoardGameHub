@@ -9,6 +9,7 @@ import {
   scorePlayer,
   scoreRival,
   travelCovers,
+  soloOutcome,
 } from './engine/arnakEngine';
 import { chooseAiAction } from './engine/ai';
 import type { ArnakState, PlayerColor } from './types';
@@ -204,11 +205,12 @@ describe('main actions', () => {
       return act(s, { t: 'pass' });
     };
 
-    // Case 1: Neither reached Lost Temple -> Rival wins tie
+    // Case 1: Neither reached the Lost Temple -> higher research score wins; equal research stays a tie (you share the win)
     const neither = setupSoloTie(null, null);
     expect(neither.gameOver).toBe(true);
     expect(neither.finalScores![0].total).toBe(neither.rivalScore!.total);
-    expect(neither.winners).toEqual([]);
+    const research = neither.finalScores![0].research - neither.rivalScore!.research;
+    expect(neither.winners).toEqual(research < 0 ? [] : [0]);
 
     // Case 2: Human reached Lost Temple earlier (order 0 vs 1) -> Human wins tie
     const humanFirst = setupSoloTie(0, 1);
@@ -221,6 +223,25 @@ describe('main actions', () => {
     expect(rivalFirst.gameOver).toBe(true);
     expect(rivalFirst.finalScores![0].total).toBe(rivalFirst.rivalScore!.total);
     expect(rivalFirst.winners).toEqual([]);
+  });
+});
+
+describe('solo tiebreak (rulebook: Lost Temple first, then research, else tied)', () => {
+  const side = (total: number, research: number, templeOrder: number | null) => ({ total, research, templeOrder });
+  it('more points wins outright', () => {
+    expect(soloOutcome(side(40, 0, null), side(39, 30, 0))).toBe('won');
+    expect(soloOutcome(side(39, 30, 0), side(40, 0, null))).toBe('lost');
+  });
+  it('a tie goes to whoever reached the Lost Temple first', () => {
+    expect(soloOutcome(side(40, 0, 1), side(40, 30, 2))).toBe('won');
+    expect(soloOutcome(side(40, 30, null), side(40, 0, 3))).toBe('lost');
+  });
+  it('without the Lost Temple, the higher research score wins the tie', () => {
+    expect(soloOutcome(side(40, 12, null), side(40, 9, null))).toBe('won');
+    expect(soloOutcome(side(40, 9, null), side(40, 12, null))).toBe('lost');
+  });
+  it('otherwise it stays a tie', () => {
+    expect(soloOutcome(side(40, 9, null), side(40, 9, null))).toBe('tie');
   });
 });
 

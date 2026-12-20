@@ -68,6 +68,7 @@ import {
   scorePlayer,
   scoreRival,
   shuffle,
+  soloOutcome,
   siteEffect,
   siteName,
   siteOccupied,
@@ -935,13 +936,11 @@ function finishGame(state: ArnakState): void {
   }
   state.winners = best;
   if (state.rivalScore) {
-    if (scores[0].total < state.rivalScore.total) {
-      state.winners = [];
-    } else if (scores[0].total === state.rivalScore.total) {
-      const humanOrder = state.players[0].templeOrder ?? 99;
-      const rivalOrder = state.rival?.templeOrder ?? 98; // Rival wins tie if neither reached Temple
-      state.winners = humanOrder < rivalOrder ? [0] : [];
-    }
+    const outcome = soloOutcome(
+      { ...scores[0], templeOrder: state.players[0].templeOrder },
+      { ...state.rivalScore, templeOrder: state.rival?.templeOrder ?? null },
+    );
+    state.winners = outcome === 'lost' ? [] : [0];
   }
   addLog(state, null, 'The moon is full — the expedition is over!');
   state.lastEvent = 'gameOver';

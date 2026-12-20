@@ -103,7 +103,9 @@ const DEFAULT_SEATS: SetupPlayerConfig[] = [
   { name: 'Shaddam IV AI', isAi: true, leaderId: 'shaddam-iv' },
 ];
 
-export const DuneApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
+export const DuneApp: React.FC<
+  GameAppProps & { /** Opens the six-player team game, optionally in a room. */ onOpenTeams?: (room?: string | null) => void }
+> = ({ initialRoomCode, onBackHome, onOpenTeams }) => {
   // ── Setup & Mode State ──
   const [setupMode, setSetupMode] = useState<'ai' | 'local' | 'lan'>(
     initialRoomCode ? 'lan' : 'ai'
@@ -153,7 +155,12 @@ export const DuneApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
     initialRoomCode,
     maxPlayers: 4,
     setLocalState: setGameState,
-    onStateSync: (synced) => {
+    onStateSync: (synced, payload) => {
+      // A room code can belong to the six-player game, which has its own table.
+      if (payload.lobby?.settings?.mode === 'six') {
+        onOpenTeams?.(payload.roomId);
+        return;
+      }
       if (synced) {
         setGameState(synced);
         setSelectedCardUid(null);
@@ -673,6 +680,11 @@ export const DuneApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
               >
                 <Wifi size={15} /> LAN Multiplayer
               </button>
+              {onOpenTeams && !lan.roomId && (
+                <button type="button" onClick={() => onOpenTeams()}>
+                  <Users size={15} /> Six Players (Teams)
+                </button>
+              )}
             </div>
 
             {setupMode !== 'lan' ? (

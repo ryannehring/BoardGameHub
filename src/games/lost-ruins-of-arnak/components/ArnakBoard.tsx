@@ -3,6 +3,7 @@ import {
   BLOCKING_URL,
   BOARD_URL,
   BONUS_BACK_URL,
+  FEAR_TILE_URL,
   IDOL_BACK_URL,
   PLAYER_COLOR_HEX,
   assistantUrl,
@@ -30,6 +31,7 @@ import { assistantDef, guardianDef, siteName } from '../engine/arnakEngine';
 import type {
   ArnakState,
   BoardSide,
+  Effect,
   PlayerColor,
   Res,
   ResBag,
@@ -63,6 +65,10 @@ export interface BoardHandlers {
   onInspectMarket?: (slot: number) => void;
   onInspectPiles?: () => void;
   onHover?: (img: string | null, caption?: string) => void;
+  /** Phones: any tap on a site, research space or temple stack opens its sheet instead of acting at once. */
+  onTapSite?: (site: number) => void;
+  onTapResearch?: (dest: ResearchSpaceId) => void;
+  onTapTemple?: (stack: number) => void;
 }
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
@@ -103,6 +109,21 @@ const L0_REWARD_ICONS: { res?: Res[]; prefix?: string }[] = [
   { res: ['arrowhead'] },
   { prefix: '🃏→', res: ['jewel'] },
 ];
+
+/** Phones: the reward strip printed on a site tile is too small to read there, so it is redrawn. */
+const tileRewardIcons = (effects: Effect[]): string[] =>
+  effects.flatMap((e) => {
+    if (e.k === 'fear') return [FEAR_TILE_URL];
+    if (e.k === 'draw') return ['🃏'];
+    if (e.k === 'choose') return e.options.flatMap((o, i) => (i ? ['/', ...tileRewardIcons(o)] : tileRewardIcons(o)));
+    if (e.k === 'gainCard') return ['🧰'];
+    if (e.k === 'gain') {
+      return (Object.entries(e.r) as [Res, number][]).flatMap(([k, n]) =>
+        Array.from({ length: n }, () => resourceUrl(k))
+      );
+    }
+    return [];
+  });
 
 /** The temple picture printed at the top of the research track. */
 export const TempleArt: React.FC<{ side: BoardSide; fit?: 'meet' | 'slice' }> = ({ side, fit = 'slice' }) => {
@@ -268,7 +289,17 @@ export const ArnakMarketRow: React.FC<{
   setupClassName?: string;
   cardSetupClassName?: string;
   getCardSetupStyle?: (slotIdx: number) => React.CSSProperties | undefined;
-}> = ({ state, targets, handlers, setupClassName, cardSetupClassName, getCardSetupStyle }) => {
+  /** Phones: print each card's price under its art, which is too small to read there. */
+  priceLabel?: (id: string) => React.ReactNode;
+}> = ({
+  state,
+  targets,
+  handlers,
+  setupClassName,
+  cardSetupClassName,
+  getCardSetupStyle,
+  priceLabel,
+}) => {
   const b = state.board;
   const rowSlotSet = new Set(targets.rowSlots ?? []);
   const staffIndex = Math.min(Math.max(state.round, 1), 5);
@@ -290,15 +321,17 @@ export const ArnakMarketRow: React.FC<{
         )}
         onMouseLeave={hover(null)}
         onClick={() => {
-          if (state.pending?.type === 'buy' && isBuyable) {
+          if (!priceLabel && state.pending?.type === 'buy' && isBuyable) {
             handlers.onRowSlot?.(slotIdx);
           } else {
             handlers.onInspectMarket?.(slotIdx);
           }
         }}
+        {...(priceLabel ? { role: 'button', 'aria-label': def.name, 'data-slot': slotIdx } : {})}
         title={`${def.name} — click to inspect${isBuyable ? ' or buy' : ''}`}
       >
         <img src={cardImageUrl(id)} alt={def.name} draggable={false} />
+        {priceLabel?.(id)}
       </div>
     );
   };
@@ -365,6 +398,9 @@ export const ArnakBoard: React.FC<{
     (targets.archaeologists ?? []).some((s) => s.site === site && s.space === space);
   const hover = (img: string | null, caption?: string) => () => handlers.onHover?.(img, caption);
 
+  const siteTapProps = (site: number, label: string) =>
+    handlers.onTapSite ? { role: 'button', 'aria-label': label, 'data-site': site } : {};
+
   const renderSite = (site: SiteState) => {
     const slotDef = boardSide(state).sites[site.index];
     const discovered = site.level === 0 || site.tile !== null;
@@ -381,8 +417,10 @@ export const ArnakBoard: React.FC<{
         <div
           key={`site-${site.index}`}
           className={`arnak-undisc-site ${canDiscover ? 'target' : ''}`}
+          {...siteTapProps(site.index, `Undiscovered level-${level} site`)}
           onClick={() => {
-            if (canDiscover) handlers.onDiscover?.(site.index);
+            if (handlers.onTapSite) handlers.onTapSite(site.index);
+            else if (canDiscover) handlers.onDiscover?.(site.index);
             else handlers.onInspectSite?.(site.index);
           }}
           onMouseEnter={
@@ -417,6 +455,10 @@ export const ArnakBoard: React.FC<{
     const hasTargetSpace = slotDef.spaces.some((_, si) => isSpaceTarget(site.index, si));
 
     const handleCardClick = () => {
+      if (handlers.onTapSite) {
+        handlers.onTapSite(site.index);
+        return;
+      }
       if (canPickSite) {
         handlers.onSite?.(site.index);
         return;
@@ -439,6 +481,7 @@ export const ArnakBoard: React.FC<{
         className={`arnak-site-card level-${site.level} ${fresh ? 'ab-fresh' : ''} ${
           canPickSite || hasTargetSpace ? 'target' : ''
         }`}
+        {...siteTapProps(site.index, siteName(site))}
         onClick={handleCardClick}
         onMouseEnter={
           site.tile
@@ -466,6 +509,13 @@ export const ArnakBoard: React.FC<{
           ) : (
             site.tile && <img src={siteTileUrl(site.tile)} alt={siteName(site)} draggable={false} />
           )}
+          {handlers.onTapSite && tileDef && (
+            <div className="arnak-l0-reward-bar is-tile">
+              {tileRewardIcons(tileDef.effect).map((ic, i) =>
+                ic.length > 2 ? <img key={i} src={ic} alt="" /> : <span key={i}>{ic}</span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Guardian Banner */}
@@ -482,7 +532,8 @@ export const ArnakBoard: React.FC<{
             onMouseLeave={hover(null)}
             onClick={(e) => {
               e.stopPropagation();
-              if (canOvercome) handlers.onGuardian?.(site.index);
+              if (handlers.onTapSite) handlers.onTapSite(site.index);
+              else if (canOvercome) handlers.onGuardian?.(site.index);
               else if (canPickSite) handlers.onSite?.(site.index);
               else handlers.onInspectSite?.(site.index);
             }}
@@ -507,7 +558,8 @@ export const ArnakBoard: React.FC<{
                 }`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (archTarget) handlers.onArch?.(site.index, si);
+                  if (handlers.onTapSite) handlers.onTapSite(site.index);
+                  else if (archTarget) handlers.onArch?.(site.index, si);
                   else if (spaceTarget) handlers.onSpace?.(site.index, si);
                   else handlers.onInspectSite?.(site.index);
                 }}
@@ -535,7 +587,7 @@ export const ArnakBoard: React.FC<{
                   <div
                     className={`arnak-space-meeple ${archTarget ? 'clickable' : ''}`}
                     onClick={
-                      archTarget
+                      archTarget && !handlers.onTapSite
                         ? (e) => {
                             e.stopPropagation();
                             handlers.onArch?.(site.index, si);
@@ -629,6 +681,9 @@ export const ArnakResearchTrack: React.FC<{
     templeArrivals.push({ order: state.rival.templeOrder, url: '', title: 'Rival' });
   }
 
+  const researchTapProps = (space: ResearchSpaceId, label: string) =>
+    handlers.onTapResearch ? { role: 'button', 'aria-label': label, 'data-space': space } : {};
+
   const templeTarget = researchTargets.find((t) => t.dest === 'temple');
 
   return (
@@ -652,7 +707,11 @@ export const ArnakResearchTrack: React.FC<{
                 left={b.templeStacks[idx]}
                 isTarget={templeSet.has(idx)}
                 style={{ left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` }}
-                onClick={() => templeSet.has(idx) && handlers.onTemple?.(idx)}
+                onClick={() =>
+                  handlers.onTapTemple
+                    ? handlers.onTapTemple(idx)
+                    : templeSet.has(idx) && handlers.onTemple?.(idx)
+                }
                 onHover={hover}
               />
             );
@@ -666,7 +725,12 @@ export const ArnakResearchTrack: React.FC<{
         <div className="arnak-track-row">
           <div
             className={`arnak-track-cell temple-row ${templeTarget ? 'target' : ''}`}
-            onClick={() => templeTarget && handlers.onResearch?.('temple', templeTarget.token)}
+            {...researchTapProps('temple', 'Lost Temple')}
+            onClick={() =>
+              handlers.onTapResearch
+                ? handlers.onTapResearch('temple')
+                : templeTarget && handlers.onResearch?.('temple', templeTarget.token)
+            }
             title="Lost Temple — First 4 researchers score 23 / 21 / 20 / 19 VP"
           >
             {TEMPLE_POINTS.map((pts, slotIdx) => {
@@ -745,7 +809,12 @@ export const ArnakResearchTrack: React.FC<{
                       key={spaceId}
                       className={`arnak-track-cell ${spot?.paper ? 'is-printed' : ''} ${isTarget ? 'target' : ''}`}
                       style={spot?.paper && { flexGrow: spot.paper.w }}
+                      {...researchTapProps(spaceId, `Research row ${row}`)}
                       onClick={() => {
+                        if (handlers.onTapResearch) {
+                          handlers.onTapResearch(spaceId);
+                          return;
+                        }
                         if (!isTarget) return;
                         handlers.onResearch?.(spaceId, matchingTargets[0].token);
                       }}
@@ -762,7 +831,8 @@ export const ArnakResearchTrack: React.FC<{
                               key={t.token}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handlers.onResearch?.(spaceId, t.token);
+                                if (handlers.onTapResearch) handlers.onTapResearch(spaceId);
+                                else handlers.onResearch?.(spaceId, t.token);
                               }}
                               style={{ cursor: 'pointer', marginLeft: 1 }}
                             >

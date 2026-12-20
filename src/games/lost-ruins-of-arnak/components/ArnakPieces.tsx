@@ -29,7 +29,7 @@ import {
   scoreRival,
   siteName,
 } from '../engine/arnakEngine';
-import { assistantDef, checkPayment, findPayment, guardianDef } from '../engine/core';
+import { assistantDef, cardTravel, checkPayment, findPayment, guardianDef } from '../engine/core';
 import type {
   ArnakAction,
   ArnakState,
@@ -874,6 +874,8 @@ export interface PayRequest {
   coinsReserved?: number;
   needsUseUp?: boolean;
   extraNote?: string;
+  /** What the action gives. Printed on phones, where the site art is too small to read. */
+  reward?: string;
   ctaLabel?: string;
 }
 
@@ -884,7 +886,8 @@ export const PaymentModal: React.FC<{
   onConfirm: (pay: PaymentSpec) => void;
   onCancel: () => void;
   onAction: (a: ArnakAction) => void;
-}> = ({ state, player, req, onConfirm, onCancel, onAction }) => {
+  phone?: boolean;
+}> = ({ state, player, req, onConfirm, onCancel, onAction, phone }) => {
   const suggestion = useMemo(
     () => findPayment(state, player, req.cost, req.discount, req.coinsReserved ?? 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -923,7 +926,7 @@ export const PaymentModal: React.FC<{
 
   return (
     <div
-      className="arnak-focus-backdrop"
+      className={`arnak-focus-backdrop${phone ? ' is-payment' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={req.title}
@@ -1022,6 +1025,8 @@ export const PaymentModal: React.FC<{
             </span>
           </div>
 
+          {phone && req.reward && <div className="arnak-ph-reward">{req.reward}</div>}
+
           {player.allPlanes && (
             <div style={{ fontSize: 12, color: '#93c5fd', fontWeight: 700 }}>
               Guardian's Ocarina active: all your travel icons count as ✈️ Planes this round.
@@ -1043,6 +1048,13 @@ export const PaymentModal: React.FC<{
                       title={cardDef(c.id).name}
                     >
                       <img src={cardImageUrl(c.id, player.color)} alt={cardDef(c.id).name} />
+                      {phone && (
+                        <span className="arnak-ph-paychip">
+                          {cardTravel(player, c.id)
+                            .map((ic) => TRAVEL_GLYPH[ic])
+                            .join('')}
+                        </span>
+                      )}
                     </div>
                   ))}
                   {player.hand.length === 0 && (
@@ -1084,6 +1096,7 @@ export const PaymentModal: React.FC<{
                 {state.turn.pool.map((icon, i) => (
                   <span
                     key={i}
+                    className="arnak-pay-pool"
                     onClick={() =>
                       setPool((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]))
                     }

@@ -621,7 +621,8 @@ export const PilesDrawer: React.FC<{
   player: PlayerState;
   onHover: (img: string | null, caption?: string) => void;
   onClose: () => void;
-}> = ({ state, player, onHover, onClose }) => (
+  onInspectCard?: (id: string) => void;
+}> = ({ state, player, onHover, onClose, onInspectCard }) => (
   <div className="arnak-drawer" role="dialog" aria-modal="false" aria-label="Expedition Cards and Piles">
     <div className="arnak-drawer-head">
       <h3>Expedition Cards &amp; Piles</h3>
@@ -646,6 +647,7 @@ export const PilesDrawer: React.FC<{
                 style={{ width: 66, borderRadius: 5, cursor: 'pointer' }}
                 onMouseEnter={() => onHover(cardImageUrl(c.id, player.color), cardDef(c.id).text)}
                 onMouseLeave={() => onHover(null)}
+                onClick={() => onInspectCard?.(c.id)}
               />
             ))}
           </div>
@@ -684,6 +686,7 @@ export const PilesDrawer: React.FC<{
                 style={{ width: 58, borderRadius: 4, opacity: 0.85 }}
                 onMouseEnter={() => onHover(cardImageUrl(id), cardDef(id).name)}
                 onMouseLeave={() => onHover(null)}
+                onClick={() => onInspectCard?.(id)}
               />
             ))}
           </div>
@@ -695,11 +698,24 @@ export const PilesDrawer: React.FC<{
 
 // ---------------------------------------------------------------- Final Score Modal
 
+const SCORE_ROWS: [keyof ScoreBreakdown, string][] = [
+  ['research', 'Research'],
+  ['temple', 'Temple'],
+  ['idols', 'Idols'],
+  ['guardians', 'Guardians'],
+  ['cards', 'Cards'],
+  ['fear', 'Fear'],
+  ['total', 'Total'],
+];
+
 export const ScoreModal: React.FC<{
   state: ArnakState;
   onNewGame: () => void;
   onBackHome: () => void;
-}> = ({ state, onNewGame, onBackHome }) => {
+  /** Phones: one column per expedition, and a way back to the finished table. */
+  phone?: boolean;
+  onViewBoard?: () => void;
+}> = ({ state, onNewGame, onBackHome, phone, onViewBoard }) => {
   const scores = state.finalScores ?? state.players.map((p) => scorePlayer(p, state));
   const rivalSc = state.rivalScore ?? scoreRival(state);
   const soloWon = rivalSc ? scores[0].total > rivalSc.total : false;
@@ -721,6 +737,34 @@ export const ScoreModal: React.FC<{
             : `🏆 Tie between ${state.winners.map((i) => state.players[i].name).join(' & ')}!`}
         </p>
 
+        {phone && (
+          <table className="arnak-score-table">
+            <thead>
+              <tr>
+                <th>VP</th>
+                {state.players.map((p) => (
+                  <th key={p.id}>
+                    <span className="arnak-dot" style={{ background: PLAYER_COLOR_HEX[p.color] }} />
+                    <div className="arnak-ph-score-name">{p.name}</div>
+                  </th>
+                ))}
+                {rivalSc && <th>Rival</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {SCORE_ROWS.map(([key, label]) => (
+                <tr key={key} className={key === 'total' ? 'winner' : ''}>
+                  <td>{label}</td>
+                  {scores.map((s, i) => (
+                    <td key={i}>{s[key]}</td>
+                  ))}
+                  {rivalSc && <td>{rivalSc[key]}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {!phone && (
         <table className="arnak-score-table">
           <thead>
             <tr>
@@ -779,8 +823,22 @@ export const ScoreModal: React.FC<{
             )}
           </tbody>
         </table>
+        )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+        <div
+          className="arnak-modal-foot"
+          style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}
+        >
+          {onViewBoard && (
+            <button
+              type="button"
+              className="arnak-btn ghost"
+              style={{ color: '#2c1b0e', borderColor: 'rgba(91,58,26,0.45)' }}
+              onClick={onViewBoard}
+            >
+              View Board
+            </button>
+          )}
           <button
             type="button"
             className="arnak-btn ghost"
@@ -884,7 +942,10 @@ export const RulesModal: React.FC<{ side: BoardSide; onClose: () => void }> = ({
           </div>
         </div>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+      <div
+        className="arnak-modal-foot"
+        style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}
+      >
         <button type="button" className="arnak-btn emerald" onClick={onClose}>
           Got It
         </button>

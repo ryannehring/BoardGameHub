@@ -416,6 +416,8 @@ export interface FatePhoneDockProps {
   /** The seat whose hand this phone shows (its own one while somebody else plays). */
   handSeat: PlayerSeat;
   canAct: boolean;
+  /** Online: the choice in front of the table belongs to someone else. */
+  waitingOn?: string | null;
   isAiTurn: boolean;
   locks: PhoneLocks;
   readyObjectives: ObjectiveId[];
@@ -542,7 +544,7 @@ export const FatePhoneDock: React.FC<FatePhoneDockProps> = (p) => {
       return (
         <div className="fotf-ph-panel">
           <div className="fotf-ph-prompt">
-            <strong>Your choice is waiting. Look around, then go back to it.</strong>
+            <strong>{p.waitingOn ?? 'Your choice is waiting. Look around, then go back to it.'}</strong>
           </div>
           {recentLog}
         </div>

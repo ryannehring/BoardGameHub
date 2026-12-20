@@ -37,6 +37,7 @@ import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPr
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -68,6 +69,7 @@ import {
   ScoreModal,
   SupplyAssistantsBox,
 } from './components/ArnakModals';
+import { ArnakPhoneTable, siteRewardText } from './components/ArnakPhone';
 import {
   ExpeditionTent,
   FocusActionOverlay,
@@ -245,6 +247,11 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     img: string;
     caption?: string;
   } | null>(null);
+  // Phones get a fixed shell with tabs, a pinch / drag map and tap-to-confirm sheets.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phoneCardId, setPhoneCardId] = useState<string | null>(null);
+  const [scoresHidden, setScoresHidden] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
@@ -257,6 +264,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   const [openDrawer, setOpenDrawer] = useState<'journal' | 'piles' | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A tap fires mouseenter too, and iOS swallows the tap itself if that changes the page.
+  const handleHover = useCallback(
+    (img: string | null, caption?: string) => {
+      if (!isTouch) setHovered(img ? { img, caption } : null);
+    },
+    [isTouch]
+  );
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -359,6 +373,10 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       setViewedPlayerIdx(gameState.turn.player);
     }
   }, [gameState?.turn.player, gameState?.round, lan.roomId]);
+
+  useEffect(() => {
+    if (!gameState?.gameOver) setScoresHidden(false);
+  }, [gameState?.gameOver]);
 
   // Clear hover tooltip whenever a pending decision opens/closes so tooltips never stick
   useEffect(() => {
@@ -599,6 +617,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     setPayModal(null);
     setFocusTarget(null);
     setOpenDrawer(null);
+    setPhoneCardId(null);
   };
 
   const handleCopyLink = () => {
@@ -830,6 +849,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       {
         title: `Dig at ${siteName(gameState.board.sites[site])}`,
         siteIndex: site,
+        reward: siteRewardText(gameState.board.sites[site]),
         ctaLabel: 'Dig at This Site',
         cost,
         discount,
@@ -857,6 +877,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         title: `Discover Level-${level} Site`,
         subtitle: 'Claim its idol(s), reveal a new site tile, and awaken a guardian.',
         siteIndex: site,
+        reward: siteRewardText(gameState.board.sites[site]),
         ctaLabel: 'Discover This Site',
         cost: slot.spaces[0],
         discount: travelDiscount,
@@ -902,8 +923,14 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     );
   };
 
+  const openAssistantTravel = (icons: TravelIcon[]) =>
+    openTravelModal(
+      { title: 'Pay Assistant Travel Cost', ctaLabel: 'Pay Travel', cost: icons, discount: [] },
+      (pay) => handleAnswer({ kind: 'pay', pay })
+    );
+
   const boardHandlers: BoardHandlers = {
-    onHover: (img, caption) => setHovered(img ? { img, caption } : null),
+    onHover: handleHover,
     onSpace: triggerDigSpace,
     onDiscover: triggerDiscoverSite,
     onGuardian: triggerOvercomeGuardian,
@@ -1484,12 +1511,15 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
             {/* LAN MULTIPLAYER MODE */}
             {setupMode === 'lan' && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, flex: 1 }}>
+              <div
+                className="arnak-lan-grid"
+                style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, flex: 1 }}
+              >
                 <div className="arnak-party-card">
                   <span className="arnak-field-label">Active LAN Rooms</span>
                   {activeRooms.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 12.5, opacity: 0.78 }}>
-                      No active Arnak rooms yet. Create one on the right!
+                      No active Arnak rooms yet. Create one {isPhone ? 'above' : 'on the right'}!
                     </p>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1628,8 +1658,67 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   const focusSiteCanOvercome =
     focusSiteIdx !== null && (boardTargets.guardians ?? []).includes(focusSiteIdx);
 
+  const gameMenu = (
+    <GameMenu
+      theme="temple"
+      lan={
+        lan.roomId
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+            }
+          : null
+      }
+      seed={gameState.seed}
+      actions={[
+        {
+          id: 'cutscenes',
+          label: 'Action Cutscenes',
+          icon: <Swords size={15} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: toggleCutscenes,
+        },
+        ...(isTouch
+          ? []
+          : [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+            ]),
+        {
+          id: 'guide',
+          label: 'Quick Guide & Rules',
+          icon: <HelpCircle size={15} />,
+          onClick: () => setShowRules(true),
+        },
+        {
+          id: 'rulebook',
+          label: 'Official Rulebook PDF',
+          icon: <BookOpen size={15} />,
+          href: RULEBOOK_URL,
+        },
+      ]}
+      onNewGame={handleExitToSetup}
+      newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
+      onBackHome={onBackHome}
+    />
+  );
+
+  // Phones always show the player's own camp and hand; opponents open in a sheet from the top bar.
+  const phoneMeIdx = myPlayerIdx ?? viewedPlayerIdx;
+  const soleLocalHuman = gameState.players.filter((p) => !p.isAi).length === 1;
+  const phoneCanSeeHand = lan.roomId
+    ? myPlayerIdx !== null
+    : !gameState.players[phoneMeIdx].isAi && (soleLocalHuman || phoneMeIdx === activeIdx);
+
   return (
-    <div className="arnak-shell arnak-game">
+    <div className={`arnak-shell ${isPhone ? 'arnak-phone' : 'arnak-game'}`}>
       <SetupStageToast setup={setupAnim} />
 
       {/* Lush Atmospheric Arnak Tabletop Backdrop */}
@@ -1639,6 +1728,38 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
       {toast && <div className="arnak-toast">{toast}</div>}
 
+      {isPhone && (
+        <ArnakPhoneTable
+          state={gameState}
+          meIdx={phoneMeIdx}
+          canAct={canAct}
+          canSeeHand={phoneCanSeeHand}
+          targets={boardTargets}
+          freshSite={freshSite}
+          relocateFrom={relocateFrom}
+          moveGuardFrom={moveGuardFrom}
+          board={boardHandlers}
+          dispatch={dispatchAction}
+          answer={handleAnswer}
+          onStepBack={() => {
+            setRelocateFrom(null);
+            setMoveGuardFrom(null);
+          }}
+          onPayTravel={openAssistantTravel}
+          covered={Boolean(payModal || openDrawer || showRules || needsSeatClaim)}
+          menu={gameMenu}
+          logOpen={openDrawer === 'journal'}
+          onToggleLog={() => setOpenDrawer((d) => (d === 'journal' ? null : 'journal'))}
+          onInspectPiles={() => setOpenDrawer('piles')}
+          inspectCardId={phoneCardId}
+          onInspectCard={setPhoneCardId}
+          onShowScores={() => setScoresHidden(false)}
+          waveClass={setupAnim.waveClass}
+        />
+      )}
+
+      {!isPhone && (
+        <>
       {/* Slim Obsidian Top Status Bar (ss_0 & ss_1) */}
       <header className="arnak-topbar">
         <div className="arnak-topbar-left">
@@ -1685,51 +1806,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             <BookOpen size={16} />
           </button>
 
-          <GameMenu
-            theme="temple"
-            lan={
-              lan.roomId
-                ? {
-                    roomId: lan.roomId,
-                    connected: lan.connected,
-                    clientsCount: lan.clientsCount,
-                  }
-                : null
-            }
-            seed={gameState.seed}
-            actions={[
-              {
-                id: 'cutscenes',
-                label: 'Action Cutscenes',
-                icon: <Swords size={15} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: toggleCutscenes,
-              },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
-              {
-                id: 'guide',
-                label: 'Quick Guide & Rules',
-                icon: <HelpCircle size={15} />,
-                onClick: () => setShowRules(true),
-              },
-              {
-                id: 'rulebook',
-                label: 'Official Rulebook PDF',
-                icon: <BookOpen size={15} />,
-                href: RULEBOOK_URL,
-              },
-            ]}
-            onNewGame={handleExitToSetup}
-            newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
-            onBackHome={onBackHome}
-          />
+          {gameMenu}
         </div>
       </header>
 
@@ -1750,13 +1827,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                 interactive={false}
                 onSelect={() => setViewedPlayerIdx(idx)}
                 onAction={dispatchAction}
-                onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+                onHover={handleHover}
               />
             ))}
             {gameState.rival && (
               <RivalHudCard
                 state={gameState}
-                onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+                onHover={handleHover}
               />
             )}
           </div>
@@ -1771,7 +1848,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             interactive={canAct && viewedPlayerIdx === activeIdx}
             onSelect={() => setViewedPlayerIdx(viewedPlayerIdx)}
             onAction={dispatchAction}
-            onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+            onHover={handleHover}
           />
         </aside>
 
@@ -1927,7 +2004,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             state={gameState}
             canPick={canAct && gameState.pending?.type === 'pickAssistant'}
             onPick={(idx) => handleAnswer({ kind: 'assistant', index: idx })}
-            onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+            onHover={handleHover}
             setupClassName={setupAnim.waveClass('market', 'slide')}
             setupStyle={setupAnim.itemStyle('market', 6, 65)}
           />
@@ -1977,6 +2054,9 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         </aside>
       </div>
 
+        </>
+      )}
+
       {/* Seat Claim Modal (LAN mid-match join) */}
       {needsSeatClaim && (
         <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Pass Device">
@@ -2005,18 +2085,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       )}
 
       {/* Pending Decision Banner / Folio Dialog */}
-      {canAct && gameState.pending && activePlayer && (
+      {!isPhone && canAct && gameState.pending && activePlayer && (
         <PendingDecisionPanel
           state={gameState}
           player={activePlayer}
           onAnswer={handleAnswer}
-          onOpenPayModal={(icons: TravelIcon[]) =>
-            openTravelModal(
-              { title: 'Pay Assistant Travel Cost', ctaLabel: 'Pay Travel', cost: icons, discount: [] },
-              (pay) => handleAnswer({ kind: 'pay', pay })
-            )
-          }
-          onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+          onOpenPayModal={openAssistantTravel}
+          onHover={handleHover}
         />
       )}
 
@@ -2027,9 +2102,10 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       {openDrawer === 'piles' && (
         <PilesDrawer
           state={gameState}
-          player={viewedPlayer}
-          onHover={(img, caption) => setHovered(img ? { img, caption } : null)}
+          player={isPhone ? gameState.players[phoneMeIdx] : viewedPlayer}
+          onHover={handleHover}
           onClose={() => setOpenDrawer(null)}
+          onInspectCard={isPhone ? setPhoneCardId : undefined}
         />
       )}
 
@@ -2042,7 +2118,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       )}
 
       {/* Steam Celestial Focus Action Overlay (ss_3 & ss_4) */}
-      {focusTarget && activePlayer && !payModal && (
+      {!isPhone && focusTarget && activePlayer && !payModal && (
         <FocusActionOverlay
           state={gameState}
           player={viewedPlayer}
@@ -2076,14 +2152,17 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           onConfirm={payModal.onConfirm}
           onCancel={() => setPayModal(null)}
           onAction={dispatchAction}
+          phone={isPhone}
         />
       )}
 
-      {gameState.gameOver && (
+      {gameState.gameOver && !(isPhone && scoresHidden) && (
         <ScoreModal
           state={gameState}
           onNewGame={handleExitToSetup}
           onBackHome={onBackHome}
+          phone={isPhone}
+          onViewBoard={isPhone ? () => setScoresHidden(true) : undefined}
         />
       )}
 

@@ -21,6 +21,7 @@ import {
   Shield,
   Sparkles,
   Swords,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -71,6 +72,7 @@ import {
 import { FateBoard, fateLocationsRect } from './FateBoard';
 import { FatePhoneDock, FatePhoneSheet, FatePhoneStatus, type PhoneLocks, type PhoneSheet } from './FatePhone';
 import { FateHelpCard, type InspectTarget } from './FateHelpCard';
+import { assignLanSeats, FateLobbyCard, FateSeatDialog, readLobbyPlan } from './FateLobby';
 import type {
   BattleDieFace,
   CharacterId,
@@ -136,6 +138,14 @@ function makeDefaultSeats(mode: GameMode, playerCount: number): SetupSeatDraft[]
   }));
 }
 
+// A fresh code per room, so two groups never collide on the same room.
+function randomRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'FOTF';
+  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
 export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   // Setup state
   const [setupMode, setSetupMode] = useState<GameMode>('coop');
@@ -178,6 +188,8 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
   const lastFocusRef = useRef<PanZoomRect | null>(null);
   const [phoneSheet, setPhoneSheet] = useState<PhoneSheet | null>(null);
   const [discardPick, setDiscardPick] = useState<string | null>(null);
+  // Online: someone in a running room with no seat chose to just watch.
+  const [watchOnly, setWatchOnly] = useState<boolean>(false);
   const aiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // LAN multiplayer room sync
@@ -264,33 +276,65 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
 
+  // The host opens a lobby first. Friends join it, then the host begins and everyone gets a seat.
+  const lobbyPlan = useMemo(
+    () => ({ mode: setupMode, difficulty: setupDifficulty, seats: setupSeats }),
+    [setupMode, setupDifficulty, setupSeats]
+  );
+
   const handleCreateLanRoom = async () => {
-    const seed = resolveGameSeed(seedText);
-    const config: SetupConfig = {
-      seed,
+    await lan.createLobby(randomRoomCode(), setupSeats[0]?.name || 'Host', lobbyPlan);
+  };
+
+  // Keep the lobby's seat plan current, so friends see which heroes they will play.
+  const publishPlan = lan.updateSettings;
+  const isLobbyHost = Boolean(lan.roomId && lan.phase === 'lobby' && lan.lobby && lan.lobby.hostClientId === lan.clientId);
+  useEffect(() => {
+    if (isLobbyHost) void publishPlan(lobbyPlan);
+  }, [isLobbyHost, lobbyPlan, publishPlan]);
+
+  const handleStartLanQuest = async () => {
+    if (!lan.lobby) return;
+    const { seats, owners } = assignLanSeats(setupSeats, lan.lobby.members);
+    const initial = createInitialGame({
+      seed: resolveGameSeed(seedText),
       mode: setupMode,
       difficulty: setupDifficulty,
-      playerCount: setupSeats.length,
-      seats: setupSeats,
-    };
-    const roomCode = `FOTF${String(seed % 9000 + 1000)}`;
-    const created = await lan.createLobby(roomCode, setupSeats[0]?.name || 'Host');
-    if (created) {
-      const initial = createInitialGame(config);
-      await lan.startGame(initial, { '0': lan.clientId });
+      playerCount: seats.length,
+      seats,
+    });
+    const started = await lan.startGame(initial, owners);
+    if (started) {
+      setSelectedCharId(initial.players[0]?.characterIds[0] ?? 'frodo-sam');
+      setTargeting(null);
+      setPeekBoard(false);
+      setInspectTarget(null);
+      setDismissedEventId(null);
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   };
 
   const handleJoinLanRoom = async () => {
     if (!joinCodeInput.trim()) return;
-    await lan.joinRoom(joinCodeInput.trim(), 'Fellowship Guest');
+    // No name yet: the room numbers newcomers, and they can rename themselves in the lobby.
+    await lan.joinRoom(joinCodeInput.trim(), '');
+  };
+
+  const handleLeaveLanRoom = () => {
+    void lan.leaveRoom();
+  };
+
+  const handleClaimSeat = async (seatIdx: number) => {
+    // A forced claim lets a player whose tab closed take their own seat back.
+    await lan.claimSeat(String(seatIdx), true);
+    setWatchOnly(false);
   };
 
   const handleNewGame = () => {
     if (isLanActive) {
       void lan.leaveRoom();
     }
+    setWatchOnly(false);
     setGameState(null);
     setTargeting(null);
     setPeekBoard(false);
@@ -317,9 +361,58 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
     if (isAiControllingNow) return false;
     if (!isLanActive) return true;
     const controlled = lan.controlledPlayerId;
-    if (!controlled) return true;
+    if (!controlled) return false;
     return Number(controlled) === gameState.activePlayerIndex;
   }, [gameState, isAiControllingNow, isLanActive, lan.controlledPlayerId]);
+
+  // A pending decision belongs to one seat. Online, only that seat's owner answers it;
+  // everyone else sees who the table is waiting for.
+  const promptSeatIdx = useMemo<number | null>(() => {
+    const p = gameState?.pendingPrompt;
+    if (!p) return null;
+    if (p.kind === 'battle-mitigate') return p.battle.actorPlayerIndex;
+    if (p.kind === 'search-mitigate') return p.search.actorPlayerIndex;
+    return p.playerIndex;
+  }, [gameState?.pendingPrompt]);
+  const canAnswerPrompt =
+    !isAiControllingNow &&
+    (!isLanActive || (lan.controlledPlayerId !== null && Number(lan.controlledPlayerId) === promptSeatIdx));
+  const waitingOnText = (() => {
+    const p = gameState?.pendingPrompt;
+    if (!isLanActive || !p || promptSeatIdx === null || isAiControllingNow || canAnswerPrompt) return null;
+    const who = gameState?.players[promptSeatIdx]?.name ?? 'another player';
+    const what =
+      p.kind === 'battle-mitigate'
+        ? 'finish the battle'
+        : p.kind === 'search-mitigate'
+          ? 'finish the search'
+          : p.kind === 'discard-to-limit'
+            ? `discard down to ${HAND_LIMIT} cards`
+            : p.kind === 'mirror-reorder'
+              ? 'reorder the Mirror cards'
+              : 'choose a target';
+    return `Waiting for ${who} to ${what}…`;
+  })();
+  const needsSeat = Boolean(isLanActive && lan.phase === 'playing' && gameState && !lan.controlledPlayerId);
+
+  // Someone who took over an AI companion's seat plays it from now on: the AI stops.
+  // This runs once the room confirms the seat, with fresh state (a retry happens on the next update).
+  const { mutateShared } = lan;
+  const takeoverRef = useRef<{ seat: string; at: number } | null>(null);
+  useEffect(() => {
+    const seat = lan.controlledPlayerId;
+    if (!isLanActive || !gameState || seat === null) return;
+    const idx = Number(seat);
+    if (!gameState.players[idx]?.isAi) return;
+    // One request at a time: room updates can arrive before the room has answered the first one.
+    const last = takeoverRef.current;
+    if (last && last.seat === seat && Date.now() - last.at < 3000) return;
+    takeoverRef.current = { seat, at: Date.now() };
+    mutateShared((prev) => ({
+      ...prev,
+      players: prev.players.map((pl, i) => (i === idx ? { ...pl, isAi: false } : pl)),
+    }));
+  }, [isLanActive, gameState, lan.controlledPlayerId, mutateShared]);
 
   // Keep selectedCharId synced with active seat
   useEffect(() => {
@@ -715,35 +808,78 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
         icon: <ScrollText size={15} />,
         onClick: () => setLogOpen((o) => !o),
       },
+      ...(needsSeat
+        ? [{ id: 'seat', label: 'Take a Seat', icon: <UserPlus size={15} />, onClick: () => setWatchOnly(false) }]
+        : []),
     ],
-    [cutscenesEnabled, toggleCutscenes, isTouch]
+    [cutscenesEnabled, toggleCutscenes, isTouch, needsSeat]
   );
 
   // =========================================================================
   // PRE-GAME SETUP LOBBY
   // =========================================================================
   if (!gameState) {
+    const handleBackFromSetup = () => {
+      if (lan.roomId) void lan.leaveRoom();
+      onBackHome();
+    };
+    const setupBanner = (
+      <div className="fotf-setup-banner">
+        <img src={FOTF_ASSETS.hubCover} alt="The Lord of the Rings: Fate of the Fellowship" />
+        <div className="fotf-setup-banner-overlay">
+          <div className="fotf-setup-top-actions">
+            <button type="button" className="fotf-btn-ghost" onClick={handleBackFromSetup}>
+              ← Back to Hub
+            </button>
+            <span className="fotf-kicker-badge">PANDEMIC SYSTEM · COOPERATIVE MIDDLE-EARTH</span>
+          </div>
+          <h1>The Lord of the Rings: Fate of the Fellowship</h1>
+          <p>
+            Guide Frodo & Sam through the shadow of Mordor, defend Free Peoples Havens along Shadow battle lines, complete story objectives, and destroy the One Ring before Hope falls to zero.
+          </p>
+        </div>
+      </div>
+    );
+    const inLobby = Boolean(lan.roomId && lan.phase === 'lobby' && lan.lobby);
+    const lobbyCard =
+      inLobby && lan.roomId && lan.lobby ? (
+        <FateLobbyCard
+          roomId={lan.roomId}
+          lobby={lan.lobby}
+          clientId={lan.clientId}
+          isHost={isLanHost}
+          connected={lan.connected}
+          plan={isLanHost ? setupSeats : readLobbyPlan(lan.lobby)}
+          difficultyLabel={
+            DIFFICULTY_CONFIG[(isLanHost ? setupDifficulty : lan.lobby.settings?.difficulty) as DifficultyId]?.label ?? null
+          }
+          error={lan.error}
+          onRename={(name) => void lan.updateMember({ name })}
+          onKick={isLanHost ? (cid) => void lan.kickMember(cid) : undefined}
+          onStart={() => void handleStartLanQuest()}
+          onLeave={handleLeaveLanRoom}
+        />
+      ) : null;
+
+    // A friend in the lobby waits here; the host keeps the setup below to shape the fellowship.
+    if (inLobby && !isLanHost) {
+      return (
+        <div className="fotf-root fotf-setup-screen" style={{ backgroundImage: `url(${FOTF_ASSETS.playmat})` }}>
+          <div className="fotf-setup-shell">
+            {setupBanner}
+            <div className="fotf-lobby-solo">{lobbyCard}</div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className="fotf-root fotf-setup-screen"
         style={{ backgroundImage: `url(${FOTF_ASSETS.playmat})` }}
       >
         <div className="fotf-setup-shell">
-          <div className="fotf-setup-banner">
-            <img src={FOTF_ASSETS.hubCover} alt="The Lord of the Rings: Fate of the Fellowship" />
-            <div className="fotf-setup-banner-overlay">
-              <div className="fotf-setup-top-actions">
-                <button type="button" className="fotf-btn-ghost" onClick={onBackHome}>
-                  ← Back to Hub
-                </button>
-                <span className="fotf-kicker-badge">PANDEMIC SYSTEM · COOPERATIVE MIDDLE-EARTH</span>
-              </div>
-              <h1>The Lord of the Rings: Fate of the Fellowship</h1>
-              <p>
-                Guide Frodo & Sam through the shadow of Mordor, defend Free Peoples Havens along Shadow battle lines, complete story objectives, and destroy the One Ring before Hope falls to zero.
-              </p>
-            </div>
-          </div>
+          {setupBanner}
 
           <div className="fotf-setup-grid">
             {/* Mode & Difficulty */}
@@ -828,7 +964,8 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
                           );
                         }}
                       />
-                      {setupMode === 'coop' && (
+                      {/* Online, people take the seats in the order they join and AI fills the rest */}
+                      {setupMode === 'coop' && !inLobby && (
                         <button
                           type="button"
                           className={`fotf-ai-toggle${seat.isAi ? ' is-ai' : ''}`}
@@ -870,28 +1007,32 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
           </div>
 
           <div className="fotf-setup-footer">
-            <button type="button" className="fotf-btn-primary fotf-start-btn" onClick={handleStartLocalGame}>
-              <Flame size={17} /> Begin the Quest
-            </button>
-
-            <div className="fotf-lan-strip">
-              <button type="button" className="fotf-btn-secondary" onClick={handleCreateLanRoom}>
-                <Users size={15} /> Host LAN Co-op Room
-              </button>
-              <div className="fotf-lan-join">
-                <input
-                  type="text"
-                  className="fotf-lan-input"
-                  placeholder="Room Code"
-                  value={joinCodeInput}
-                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                />
-                <button type="button" className="fotf-btn-secondary" onClick={handleJoinLanRoom}>
-                  Join
+            {lobbyCard ?? (
+              <>
+                <button type="button" className="fotf-btn-primary fotf-start-btn" onClick={handleStartLocalGame}>
+                  <Flame size={17} /> Begin the Quest
                 </button>
-              </div>
-              {lan.error && <span className="fotf-text-danger">{lan.error}</span>}
-            </div>
+
+                <div className="fotf-lan-strip">
+                  <button type="button" className="fotf-btn-secondary" onClick={handleCreateLanRoom}>
+                    <Users size={15} /> Host LAN Co-op Room
+                  </button>
+                  <div className="fotf-lan-join">
+                    <input
+                      type="text"
+                      className="fotf-lan-input"
+                      placeholder="Room Code"
+                      value={joinCodeInput}
+                      onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                    />
+                    <button type="button" className="fotf-btn-secondary" onClick={handleJoinLanRoom}>
+                      Join
+                    </button>
+                  </div>
+                  {lan.error && <span className="fotf-text-danger">{lan.error}</span>}
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1212,6 +1353,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
         curCharId={curCharId}
         handSeat={handSeat}
         canAct={canActLocally}
+        waitingOn={waitingOnText}
         isAiTurn={isAiControllingNow}
         locks={phoneLocks}
         readyObjectives={readyObjectivesHere.map((o) => o.id)}
@@ -1410,13 +1552,17 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
           <div className="fotf-ribbon-phase">
             <span className="fotf-phase-kicker">PHASE 2 · DRAW</span>
             <strong>{curSeat.name}: Draw 2 Player Cards from the Quest Deck</strong>
-            <button
-              type="button"
-              className="fotf-btn-primary"
-              onClick={() => dispatchAction({ type: 'DRAW_PLAYER_CARDS' })}
-            >
-              Draw 2 Cards <ArrowRight size={14} />
-            </button>
+            {canActLocally ? (
+              <button
+                type="button"
+                className="fotf-btn-primary"
+                onClick={() => dispatchAction({ type: 'DRAW_PLAYER_CARDS' })}
+              >
+                Draw 2 Cards <ArrowRight size={14} />
+              </button>
+            ) : (
+              <span className="fotf-ribbon-wait">Waiting for {curSeat.name}…</span>
+            )}
           </div>
         ) : gameState.phase === 'shadow' ? (
           <div className="fotf-ribbon-phase is-shadow-phase">
@@ -1426,13 +1572,17 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
               {gameState.shadowCardsRemainingToDraw === 1 ? 'card' : 'cards'} remaining · Next Mode:{' '}
               {nextShadowBanner === 'march' ? 'CRIMSON MARCH' : 'OBSIDIAN HUNT'}
             </strong>
-            <button
-              type="button"
-              className="fotf-btn-danger"
-              onClick={() => dispatchAction({ type: 'DRAW_NEXT_SHADOW_CARD' })}
-            >
-              Draw Next Shadow Card <ArrowRight size={14} />
-            </button>
+            {canActLocally ? (
+              <button
+                type="button"
+                className="fotf-btn-danger"
+                onClick={() => dispatchAction({ type: 'DRAW_NEXT_SHADOW_CARD' })}
+              >
+                Draw Next Shadow Card <ArrowRight size={14} />
+              </button>
+            ) : (
+              <span className="fotf-ribbon-wait">Waiting for {curSeat.name}…</span>
+            )}
           </div>
         ) : (
           <div className="fotf-ribbon-actions-wrap">
@@ -1632,13 +1782,17 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
                 </button>
               ))}
 
-              <button
-                type="button"
-                className={totalActionsLeft === 0 ? 'fotf-btn-primary' : 'fotf-btn-secondary'}
-                onClick={() => dispatchAction({ type: 'END_ACTIONS' })}
-              >
-                {totalActionsLeft === 0 ? 'Draw 2 Cards' : 'End Actions'} <ArrowRight size={14} />
-              </button>
+              {canActLocally ? (
+                <button
+                  type="button"
+                  className={totalActionsLeft === 0 ? 'fotf-btn-primary' : 'fotf-btn-secondary'}
+                  onClick={() => dispatchAction({ type: 'END_ACTIONS' })}
+                >
+                  {totalActionsLeft === 0 ? 'Draw 2 Cards' : 'End Actions'} <ArrowRight size={14} />
+                </button>
+              ) : (
+                <span className="fotf-ribbon-wait">Waiting for {curSeat.name}…</span>
+              )}
             </div>
           </div>
         )}
@@ -1992,6 +2146,26 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
         </div>
       )}
 
+      {/* ONLINE: WHO THE TABLE IS WAITING FOR (non-blocking) */}
+      {waitingOnText && !logOpen && !(isPhone && canActLocally) && (
+        <div className="fotf-ai-toast fotf-wait-toast" role="status" aria-live="polite">
+          <span className="fotf-ai-toast-kicker">ONLINE ROOM</span>
+          <p>{waitingOnText}</p>
+        </div>
+      )}
+
+      {/* ONLINE: NO SEAT YET (joined late, or this tab lost its seat) */}
+      {needsSeat && !watchOnly && lan.roomId && (
+        <FateSeatDialog
+          state={gameState}
+          roomId={lan.roomId}
+          lobby={lan.lobby}
+          seatOwners={lan.seatOwners}
+          onClaim={(i) => void handleClaimSeat(i)}
+          onWatch={() => setWatchOnly(true)}
+        />
+      )}
+
       {/* NON-BLOCKING BOTTOM-RIGHT AI SPOTLIGHT TOAST (Suppressed when Chronicle open) */}
       {aiToast && !logOpen && !isPhone && (
         <div className="fotf-ai-toast" role="status" aria-live="polite">
@@ -2003,7 +2177,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       {/* =================================================================== */}
       {/* INTERACTIVE BATTLE CUTSCENE MODAL (CombatCutsceneModal + Peek Board) */}
       {/* =================================================================== */}
-      {gameState.pendingPrompt?.kind === 'battle-mitigate' && !isAiControllingNow && (() => {
+      {gameState.pendingPrompt?.kind === 'battle-mitigate' && canAnswerPrompt && (() => {
         const b = gameState.pendingPrompt.battle;
         const loc = gameState.locations[b.locationId];
         const seat = gameState.players[b.actorPlayerIndex];
@@ -2126,7 +2300,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       {/* =================================================================== */}
       {/* INTERACTIVE SEARCH ROLL CUTSCENE (Eye of Sauron & Frodo & Sam)       */}
       {/* =================================================================== */}
-      {gameState.pendingPrompt?.kind === 'search-mitigate' && !isAiControllingNow && (() => {
+      {gameState.pendingPrompt?.kind === 'search-mitigate' && canAnswerPrompt && (() => {
         const s = gameState.pendingPrompt.search;
         const seat = gameState.players[s.actorPlayerIndex];
         const canSamAid = !gameState.characters['frodo-sam'].abilityUsedThisTurn && !s.samAidUsed;
@@ -2291,7 +2465,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       {/* =================================================================== */}
       {/* DISCARD TO HAND LIMIT MODAL (Explicit Player Agency + Peek Board)   */}
       {/* =================================================================== */}
-      {gameState.pendingPrompt?.kind === 'discard-to-limit' && !isAiControllingNow && (
+      {gameState.pendingPrompt?.kind === 'discard-to-limit' && canAnswerPrompt && (
         peekBoard ? (
           <div className="bgh-cs-peek-bar" role="status">
             <span className="bgh-cs-peek-label">
@@ -2363,7 +2537,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       {/* =================================================================== */}
       {/* MIRROR OF GALADRIEL MODAL (Reorder Top 3 Shadow Cards + Peek Board) */}
       {/* =================================================================== */}
-      {gameState.pendingPrompt?.kind === 'mirror-reorder' && !isAiControllingNow && (
+      {gameState.pendingPrompt?.kind === 'mirror-reorder' && canAnswerPrompt && (
         peekBoard ? (
           <div className="bgh-cs-peek-bar" role="status">
             <span className="bgh-cs-peek-label">

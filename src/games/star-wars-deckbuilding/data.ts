@@ -1,4 +1,5 @@
-import type { BaseDef, CardDef, Faction } from './types';
+import type { BaseDef, CardDef, Edition, Faction, FactionId } from './types';
+import { EXPANSION_BASES, EXPANSION_CARDS, FACTION_STARTERS } from './expansionData';
 
 export function cardImageUrl(id: string): string {
   return `/assets/star-wars-deckbuilding/cards/${id}.webp`;
@@ -62,7 +63,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 0,
     resources: 0,
     force: 0,
-    traits: ['Force User'],
+    traits: [],
     copiesInGalaxy: 0,
     effect: 'choice-inquisitor',
     abilityText: 'Choose: Gain 1 Attack, 1 Resource, or 1 Force.',
@@ -111,7 +112,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 0,
     resources: 0,
     force: 0,
-    traits: ['Force User'],
+    traits: [],
     copiesInGalaxy: 0,
     effect: 'choice-inquisitor',
     abilityText: 'Choose: Gain 1 Attack, 1 Resource, or 1 Force.',
@@ -392,7 +393,7 @@ const RAW_CARDS: CardDef[] = [
     force: 0,
     traits: ['Vehicle'],
     copiesInGalaxy: 1,
-    targetValue: 6,
+    targetValue: 9,
     reward: { freeFactionPurchase: true, summary: 'Free faction card' },
     effect: 'at-at-recover-trooper',
     abilityText: 'Add a Trooper from your discard pile to your hand.',
@@ -407,9 +408,9 @@ const RAW_CARDS: CardDef[] = [
     attack: 2,
     resources: 2,
     force: 2,
-    traits: ['Officer', 'Imperial Leader'],
+    traits: ['Officer'],
     copiesInGalaxy: 1,
-    targetValue: 6,
+    targetValue: 9,
     reward: { resources: 3, force: 3, summary: 'Gain 3 Res, 3 Force' },
     effect: 'tarkin-borrow-empire',
     abilityText:
@@ -441,7 +442,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 6,
     resources: 0,
     force: 2,
-    traits: ['Force User', 'Imperial Leader'],
+    traits: ['Sith'],
     copiesInGalaxy: 1,
     targetValue: 8,
     reward: { resources: 4, force: 4, summary: 'Gain 4 Res, 4 Force' },
@@ -463,7 +464,7 @@ const RAW_CARDS: CardDef[] = [
     resources: 0,
     force: 0,
     traits: ['Fighter'],
-    copiesInGalaxy: 3,
+    copiesInGalaxy: 2,
     targetValue: 1,
     reward: { resources: 1, summary: 'Gain 1 Res' },
     effect: 'exile-self-deal-2',
@@ -480,7 +481,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 2,
     resources: 0,
     force: 0,
-    traits: ['Vehicle', 'Fighter'],
+    traits: ['Vehicle'],
     copiesInGalaxy: 2,
     targetValue: 2,
     reward: { exileUpTo: 1, summary: 'Exile 1 card' },
@@ -497,7 +498,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 0,
     resources: 2,
     force: 0,
-    traits: ['Spy'],
+    traits: ['Trooper'],
     copiesInGalaxy: 2,
     targetValue: 2,
     reward: { exileUpTo: 1, summary: 'Exile 1 card' },
@@ -533,8 +534,8 @@ const RAW_CARDS: CardDef[] = [
     resources: 0,
     force: 0,
     hp: 2,
-    traits: ['Capital Ship', 'Transport'],
-    copiesInGalaxy: 3,
+    traits: ['Capital Ship'],
+    copiesInGalaxy: 2,
     effect: 'choice-res-or-repair',
     choiceResources: 1,
     choiceRepair: 2,
@@ -585,7 +586,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 0,
     resources: 0,
     force: 2,
-    traits: ['Force User'],
+    traits: ['Trooper'],
     copiesInGalaxy: 1,
     targetValue: 3,
     reward: { force: 2, summary: 'Gain 2 Force' },
@@ -636,7 +637,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 4,
     resources: 0,
     force: 0,
-    traits: ['Scoundrel', 'Spy'],
+    traits: ['Scoundrel'],
     copiesInGalaxy: 1,
     targetValue: 4,
     reward: { force: 3, summary: 'Gain 3 Force' },
@@ -672,7 +673,7 @@ const RAW_CARDS: CardDef[] = [
     resources: 0,
     force: 0,
     traits: ['Fighter'],
-    copiesInGalaxy: 1,
+    copiesInGalaxy: 2,
     targetValue: 5,
     reward: { exileUpTo: 2, summary: 'Exile up to 2 cards' },
     effect: 'opp-choice-discard-or-atk2',
@@ -689,7 +690,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 5,
     resources: 0,
     force: 0,
-    traits: ['Officer', 'Spy'],
+    traits: ['Trooper'],
     copiesInGalaxy: 1,
     targetValue: 5,
     reward: { resources: 3, force: 2, summary: 'Gain 3 Res, 2 Force' },
@@ -724,7 +725,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 2,
     resources: 2,
     force: 2,
-    traits: ['Rebel Leader'],
+    traits: ['Officer'],
     copiesInGalaxy: 1,
     targetValue: 6,
     reward: { resources: 3, force: 3, summary: 'Gain 3 Res, 3 Force' },
@@ -744,7 +745,7 @@ const RAW_CARDS: CardDef[] = [
     force: 0,
     hp: 6,
     traits: ['Capital Ship'],
-    copiesInGalaxy: 1,
+    copiesInGalaxy: 2,
     effect: 'none',
     abilityText: 'Heavy Rebel capital ship. 3 Attack, 6 HP.',
   },
@@ -775,7 +776,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 6,
     resources: 0,
     force: 2,
-    traits: ['Force User', 'Rebel Leader'],
+    traits: ['Jedi'],
     copiesInGalaxy: 1,
     targetValue: 8,
     reward: { resources: 4, force: 4, summary: 'Gain 4 Res, 4 Force' },
@@ -829,8 +830,8 @@ const RAW_CARDS: CardDef[] = [
     force: 0,
     traits: ['Bounty Hunter'],
     copiesInGalaxy: 2,
-    effect: 'rodian-exile-1',
-    abilityText: 'Exile 1 card from your hand or discard pile.',
+    effect: 'row-attack-atk-2',
+    abilityText: 'This unit gains 2 Attack while attacking a target in the galaxy row.',
   },
   {
     id: 'neu-kel-dor',
@@ -890,7 +891,7 @@ const RAW_CARDS: CardDef[] = [
     force: 0,
     hp: 3,
     traits: ['Capital Ship'],
-    copiesInGalaxy: 3,
+    copiesInGalaxy: 2,
     effect: 'croc-discard-repair',
     abilityText: 'Discard 1 card from your hand to repair 3 damage from your base.',
   },
@@ -919,7 +920,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 0,
     resources: 0,
     force: 0,
-    traits: ['Droid', 'Officer'],
+    traits: ['Officer'],
     copiesInGalaxy: 1,
     effect: 'choice-lobot',
     abilityText: 'When you play Lobot, choose: He gains 2 Attack, 2 Resources, or 2 Force this turn.',
@@ -934,7 +935,7 @@ const RAW_CARDS: CardDef[] = [
     attack: 4,
     resources: 0,
     force: 0,
-    traits: ['Bounty Hunter'],
+    traits: ['Trooper'],
     copiesInGalaxy: 2,
     effect: 'on-purchase-exile-1-or-2',
     abilityText:
@@ -966,7 +967,7 @@ const RAW_CARDS: CardDef[] = [
     resources: 1,
     force: 0,
     hp: 4,
-    traits: ['Capital Ship', 'Transport'],
+    traits: ['Capital Ship'],
     copiesInGalaxy: 3,
     effect: 'none',
     abilityText: 'Versatile neutral capital ship. 1 Attack, 1 Resource, 4 HP.',
@@ -998,7 +999,7 @@ const RAW_CARDS: CardDef[] = [
     force: 0,
     hp: 5,
     traits: ['Capital Ship'],
-    copiesInGalaxy: 1,
+    copiesInGalaxy: 2,
     effect: 'choice-res-or-repair',
     choiceResources: 3,
     choiceRepair: 3,
@@ -1069,7 +1070,7 @@ const RAW_CARDS: CardDef[] = [
   },
 ];
 
-export const CARDS: CardDef[] = RAW_CARDS.map((c) => ({
+export const CARDS: CardDef[] = [...RAW_CARDS, ...EXPANSION_CARDS].map((c) => ({
   ...c,
   imageUrl: cardImageUrl(c.id),
 }));
@@ -1225,7 +1226,7 @@ const RAW_BASES: BaseDef[] = [
     faction: 'rebel',
     hp: 14,
     isStarting: false,
-    isStarterPool: true,
+    isStarterPool: false,
     abilityId: 'reveal-force-4',
     abilityText: 'When revealed, gain 4 Force.',
     planetColor: '#0284c7',
@@ -1312,7 +1313,7 @@ const RAW_BASES: BaseDef[] = [
     faction: 'rebel',
     hp: 16,
     isStarting: false,
-    isStarterPool: false,
+    isStarterPool: true,
     abilityId: 'sullust-first-buy-top',
     abilityText: 'Place the first card you purchase each turn on top of your deck.',
     planetColor: '#52525b',
@@ -1333,7 +1334,7 @@ const RAW_BASES: BaseDef[] = [
   },
 ];
 
-export const BASES: BaseDef[] = RAW_BASES.map((b) => ({
+export const BASES: BaseDef[] = [...RAW_BASES, ...EXPANSION_BASES].map((b) => ({
   ...b,
   imageUrl: baseImageUrl(b.id),
 }));
@@ -1357,38 +1358,26 @@ export function getBaseDef(id: string): BaseDef {
   return def;
 }
 
-export function getStarterDeckIds(faction: Faction): string[] {
-  if (faction === 'empire') {
-    return [
-      'emp-shuttle',
-      'emp-shuttle',
-      'emp-shuttle',
-      'emp-shuttle',
-      'emp-shuttle',
-      'emp-shuttle',
-      'emp-shuttle',
-      'emp-stormtrooper',
-      'emp-stormtrooper',
-      'emp-inquisitor',
-    ];
-  }
-  return [
-    'reb-shuttle',
-    'reb-shuttle',
-    'reb-shuttle',
-    'reb-shuttle',
-    'reb-shuttle',
-    'reb-shuttle',
-    'reb-shuttle',
-    'reb-trooper',
-    'reb-trooper',
-    'reb-guardian',
-  ];
+export function getStarterDeckIds(faction: FactionId): string[] {
+  const [shuttle, trooper, special] = FACTION_STARTERS[faction];
+  return [...Array(7).fill(shuttle), trooper, trooper, special];
 }
 
-export function getGalaxyDeckTemplateIds(): string[] {
+/**
+ * Galaxy deck: 30 cards of each seat's faction plus 30 neutral cards of the chosen edition.
+ * With no arguments this is the original 90-card deck.
+ */
+export function getGalaxyDeckTemplateIds(
+  factions: [FactionId, FactionId] = ['empire', 'rebel'],
+  edition: Edition = 'og'
+): string[] {
   const ids: string[] = [];
   for (const card of CARDS) {
+    const include =
+      card.affiliation === 'neutral'
+        ? (card.set ?? 'og') === (edition === 'cw' ? 'cw' : 'og')
+        : factions.includes(card.affiliation);
+    if (!include) continue;
     for (let i = 0; i < card.copiesInGalaxy; i++) {
       ids.push(card.id);
     }
@@ -1396,7 +1385,7 @@ export function getGalaxyDeckTemplateIds(): string[] {
   return ids;
 }
 
-export function getBasePoolIds(faction: Faction, pool: 'full' | 'starter'): string[] {
+export function getBasePoolIds(faction: FactionId, pool: 'full' | 'starter'): string[] {
   return BASES.filter(
     (b) => b.faction === faction && !b.isStarting && (pool === 'full' || b.isStarterPool)
   ).map((b) => b.id);

@@ -9,7 +9,9 @@ export const SwdbCombatCutsceneModal: React.FC<{
   onTogglePeek: () => void;
   onDisableCutscenes: () => void;
   onClose: () => void;
-}> = ({ event, peekBoard, onTogglePeek, onDisableCutscenes, onClose }) => {
+  /** Overrides the faction headline (expansion factions) */
+  kicker?: string;
+}> = ({ event, peekBoard, onTogglePeek, onDisableCutscenes, onClose, kicker }) => {
   const attackers = (event.attackerCardDefIds ?? []).slice(0, 3);
   const primaryAttackerDef = attackers[0] ? getCardDef(attackers[0]) : null;
   const targetCardDef = event.targetCardDefId ? getCardDef(event.targetCardDefId) : null;
@@ -51,7 +53,7 @@ export const SwdbCombatCutsceneModal: React.FC<{
           <div>
             <span className="sw-cutscene-kicker">
               <Swords size={12} />{' '}
-              {event.faction === 'empire' ? 'IMPERIAL STRIKE' : 'REBEL ASSAULT'}
+              {kicker ?? (event.faction === 'empire' ? 'IMPERIAL STRIKE' : 'REBEL ASSAULT')}
             </span>
             <h2 className="sw-cutscene-title">{event.title}</h2>
             <p className="sw-cutscene-sub">{event.detail}</p>

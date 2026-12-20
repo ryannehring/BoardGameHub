@@ -29,7 +29,9 @@ import type {
   CardDef,
   CardInstance,
   Faction,
+  FactionId,
 } from './types';
+import { factionPlural } from './factions';
 
 export const FactionEmblem: React.FC<{ affiliation: CardAffiliation; size?: number }> = ({
   affiliation,
@@ -53,6 +55,38 @@ export const FactionEmblem: React.FC<{ affiliation: CardAffiliation; size?: numb
             transform={`rotate(${deg} 12 12)`}
           />
         ))}
+      </svg>
+    );
+  }
+  if (affiliation === 'republic') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="sw-emblem sw-emblem-republic">
+        <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="2.6" fill="currentColor" />
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+          <path key={deg} d="M11 5.2 L13 5.2 L12.4 9.4 L11.6 9.4 Z" fill="currentColor" transform={`rotate(${deg} 12 12)`} />
+        ))}
+      </svg>
+    );
+  }
+  if (affiliation === 'separatist') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="sw-emblem sw-emblem-separatist">
+        <polygon points="12,2.2 20.5,7.1 20.5,16.9 12,21.8 3.5,16.9 3.5,7.1" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        {[30, 90, 150, 210, 270, 330].map((deg) => (
+          <line key={deg} x1="12" y1="3.6" x2="12" y2="7.6" stroke="currentColor" strokeWidth="1.6" transform={`rotate(${deg} 12 12)`} />
+        ))}
+      </svg>
+    );
+  }
+  if (affiliation === 'mandalorian') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="sw-emblem sw-emblem-mandalorian">
+        <path
+          d="M12 2.5C7.4 2.5 5 5.6 5 10v6.2l2.6 3.3h3V14H9.2V9.6h5.6V14h-1.4v5.5h3l2.6-3.3V10c0-4.4-2.4-7.5-7-7.5Z"
+          fill="currentColor"
+        />
       </svg>
     );
   }
@@ -116,6 +150,9 @@ export interface ForceTrackBarProps {
   forceTrack: number;
   activeFaction: Faction;
   onInspectForce?: () => void;
+  /** Factions played by the first (negative side) and second (positive side) seat */
+  leftId?: FactionId;
+  rightId?: FactionId;
 }
 
 /**
@@ -125,13 +162,17 @@ export const CompactForceMeter: React.FC<ForceTrackBarProps> = ({
   forceTrack,
   activeFaction,
   onInspectForce,
+  leftId = 'empire',
+  rightId = 'rebel',
 }) => {
   const nodes = [-3, -2, -1, 0, 1, 2, 3];
+  const leftName = factionPlural(leftId);
+  const rightName = factionPlural(rightId);
   const ownerShort =
     forceTrack < 0
-      ? `Empire${forceTrack === -3 ? ' +1' : ''}`
+      ? `${leftName}${forceTrack === -3 ? ' +1' : ''}`
       : forceTrack > 0
-      ? `Rebels${forceTrack === 3 ? ' +1' : ''}`
+      ? `${rightName}${forceTrack === 3 ? ' +1' : ''}`
       : 'Balanced';
   const activeHasForce =
     (activeFaction === 'empire' && forceTrack < 0) ||
@@ -146,15 +187,15 @@ export const CompactForceMeter: React.FC<ForceTrackBarProps> = ({
       onClick={onInspectForce}
       title={`Balance of the Force: ${
         forceTrack < 0
-          ? `Empire (${Math.abs(forceTrack)}/3)${forceTrack === -3 ? ' · +1 Res/turn' : ''}`
+          ? `${leftName} (${Math.abs(forceTrack)}/3)${forceTrack === -3 ? ' · +1 Res/turn' : ''}`
           : forceTrack > 0
-          ? `Rebels (${forceTrack}/3)${forceTrack === 3 ? ' · +1 Res/turn' : ''}`
+          ? `${rightName} (${forceTrack}/3)${forceTrack === 3 ? ' · +1 Res/turn' : ''}`
           : 'Balanced (0)'
       } — click for Force rules`}
       aria-label={`Balance of the Force: ${ownerShort}`}
     >
       <span className={`sw-cf-side is-empire ${forceTrack === -3 ? 'is-max' : ''}`}>
-        <FactionEmblem affiliation="empire" size={13} />
+        <FactionEmblem affiliation={leftId} size={13} />
       </span>
 
       <span className="sw-cf-track" aria-hidden="true">
@@ -195,7 +236,7 @@ export const CompactForceMeter: React.FC<ForceTrackBarProps> = ({
       </span>
 
       <span className={`sw-cf-side is-rebel ${forceTrack === 3 ? 'is-max' : ''}`}>
-        <FactionEmblem affiliation="rebel" size={13} />
+        <FactionEmblem affiliation={rightId} size={13} />
       </span>
 
       <span
@@ -210,20 +251,27 @@ export const CompactForceMeter: React.FC<ForceTrackBarProps> = ({
   );
 };
 
-export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({ forceTrack, activeFaction }) => {
+export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({
+  forceTrack,
+  activeFaction,
+  leftId = 'empire',
+  rightId = 'rebel',
+}) => {
   const nodes = [-3, -2, -1, 0, 1, 2, 3];
+  const leftName = factionPlural(leftId);
+  const rightName = factionPlural(rightId);
   const ownerLabel =
     forceTrack < 0
-      ? `Empire holds the Force${forceTrack === -3 ? ' (+1 Res/turn)' : ''}`
+      ? `${leftName} ${leftName.endsWith('s') ? 'hold' : 'holds'} the Force${forceTrack === -3 ? ' (+1 Res/turn)' : ''}`
       : forceTrack > 0
-      ? `Rebels hold the Force${forceTrack === 3 ? ' (+1 Res/turn)' : ''}`
+      ? `${rightName} ${rightName.endsWith('s') ? 'hold' : 'holds'} the Force${forceTrack === 3 ? ' (+1 Res/turn)' : ''}`
       : 'Force is Balanced';
 
   return (
     <div className="sw-force-bar">
       <div className="sw-force-side sw-force-side-empire">
-        <FactionEmblem affiliation="empire" size={16} />
-        <span>EMPIRE</span>
+        <FactionEmblem affiliation={leftId} size={16} />
+        <span>{leftName.toUpperCase()}</span>
         <span className={`sw-force-bonus-tag ${forceTrack === -3 ? 'active' : ''}`}>+1 RES</span>
       </div>
 
@@ -250,14 +298,14 @@ export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({ forceTrack, active
               }`}
               title={
                 n === -3
-                  ? 'Empire Max Force (+1 Res at start of turn)'
+                  ? `${leftName} Max Force (+1 Res at start of turn)`
                   : n === 3
-                  ? 'Rebel Max Force (+1 Res at start of turn)'
+                  ? `${rightName} Max Force (+1 Res at start of turn)`
                   : n === 0
                   ? 'Balanced (Neither side holds the Force)'
                   : n < 0
-                  ? `Empire Force ${Math.abs(n)}`
-                  : `Rebel Force ${n}`
+                  ? `${leftName} Force ${Math.abs(n)}`
+                  : `${rightName} Force ${n}`
               }
             >
               {isCurrent ? (
@@ -280,8 +328,8 @@ export const ForceTrackBar: React.FC<ForceTrackBarProps> = ({ forceTrack, active
 
       <div className="sw-force-side sw-force-side-rebel">
         <span className={`sw-force-bonus-tag ${forceTrack === 3 ? 'active' : ''}`}>+1 RES</span>
-        <span>REBELS</span>
-        <FactionEmblem affiliation="rebel" size={16} />
+        <span>{rightName.toUpperCase()}</span>
+        <FactionEmblem affiliation={rightId} size={16} />
       </div>
 
       <div
@@ -627,7 +675,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
 
 export interface BaseCardViewProps {
   baseState: ActiveBaseState | null;
-  faction: Faction;
+  faction: FactionId;
   playerName: string;
   destroyedCount: number;
   basesToWin: number;

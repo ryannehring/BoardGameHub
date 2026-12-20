@@ -6820,3 +6820,232 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 }
+
+/* ===================================================================
+   Expansions: Clone Wars factions, Mandalorians, pick dialogs
+   =================================================================== */
+
+.sw-emblem-republic {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.sw-emblem-separatist {
+  color: #a78bfa;
+  flex-shrink: 0;
+}
+
+.sw-emblem-mandalorian {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.sw-faction-chip.is-republic {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+.sw-faction-chip.is-separatist {
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+}
+
+.sw-faction-chip.is-mandalorian {
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.sw-card.sw-aff-republic {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(180deg, #2b2214 0%, #17130e 100%);
+}
+
+.sw-card.sw-aff-separatist {
+  border-color: rgba(139, 92, 246, 0.45);
+  background: linear-gradient(180deg, #211a33 0%, #12101d 100%);
+}
+
+.sw-card.sw-aff-mandalorian {
+  border-color: rgba(148, 163, 184, 0.5);
+  background: linear-gradient(180deg, #1e252e 0%, #11151b 100%);
+}
+
+.sw-base-card.sw-aff-republic {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: linear-gradient(135deg, rgba(92, 62, 12, 0.45), rgba(12, 18, 30, 0.96));
+}
+
+.sw-base-card.sw-aff-separatist {
+  border-color: rgba(139, 92, 246, 0.48);
+  background: linear-gradient(135deg, rgba(60, 30, 100, 0.45), rgba(12, 18, 30, 0.96));
+}
+
+.sw-base-card.sw-aff-mandalorian {
+  border-color: rgba(148, 163, 184, 0.5);
+  background: linear-gradient(135deg, rgba(60, 70, 84, 0.45), rgba(12, 18, 30, 0.96));
+}
+
+.sw-fan-card.playable.sw-aff-republic {
+  box-shadow:
+    0 12px 24px rgba(0, 0, 0, 0.82),
+    0 0 0 1.5px rgba(252, 211, 77, 0.55),
+    0 0 14px rgba(245, 158, 11, 0.24);
+}
+
+.sw-fan-card.playable.sw-aff-separatist {
+  box-shadow:
+    0 12px 24px rgba(0, 0, 0, 0.82),
+    0 0 0 1.5px rgba(196, 181, 253, 0.55),
+    0 0 14px rgba(139, 92, 246, 0.24);
+}
+
+.sw-fan-card.playable.sw-aff-mandalorian {
+  box-shadow:
+    0 12px 24px rgba(0, 0, 0, 0.82),
+    0 0 0 1.5px rgba(226, 232, 240, 0.5),
+    0 0 14px rgba(148, 163, 184, 0.24);
+}
+
+.sw-help-sheet.sw-aff-republic,
+.sw-help-catalog-item.sw-aff-republic {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.sw-help-sheet.sw-aff-separatist,
+.sw-help-catalog-item.sw-aff-separatist {
+  border-color: rgba(139, 92, 246, 0.45);
+}
+
+.sw-help-sheet.sw-aff-mandalorian,
+.sw-help-catalog-item.sw-aff-mandalorian {
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+/* Setup: edition and faction picks */
+.sw-exp-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sw-exp-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-soft, #b8c2d4);
+}
+
+/* Galaxy row: Trask / Hijacker attack and pay-off buttons float over the card art
+   so the row keeps its height */
+.sw-galaxy-slot {
+  position: relative;
+}
+
+.sw-row-extra-actions {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 12px);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+/* Ships are short: one row, just below the corner inspect button */
+.sw-galaxy-slot:has(> .sw-card-is-ship) > .sw-row-extra-actions {
+  top: 32px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+}
+
+.sw-galaxy-slot:has(> .sw-card-is-ship) .sw-row-extra-btn {
+  font-size: 10px;
+  padding: 2px 4px;
+}
+
+
+.sw-row-extra-btn {
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 3px 6px;
+  white-space: normal;
+  background: rgba(10, 16, 26, 0.92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.sw-row-extra-btn:disabled {
+  opacity: 1;
+  color: #fca5a5;
+  background: rgba(40, 14, 18, 0.92);
+}
+
+/* Generic pick dialog */
+.sw-pick-modal {
+  max-width: 860px;
+}
+
+.sw-pick-shown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 4px;
+}
+
+.sw-pick-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.sw-pick-option.is-disabled {
+  opacity: 0.75;
+}
+
+.sw-pick-btn {
+  min-width: 84px;
+}
+
+.sw-pick-reason {
+  max-width: 140px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  color: #fca5a5;
+}
+
+@media (max-width: 720px) {
+  .sw-modal-card-grid > .sw-pick-option {
+    min-width: 0;
+  }
+
+  .sw-modal-card-grid > .sw-pick-option > .sw-card,
+  .sw-modal-card-grid > .sw-pick-option > .sw-card.sw-card-has-img {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .sw-modal-card-grid > .sw-pick-option:has(> .sw-card-is-ship) {
+    grid-column: span 2;
+  }
+
+  .sw-pick-shown-card > .sw-card {
+    min-width: 0;
+  }
+
+  .sw-pick-reason {
+    max-width: none;
+  }
+
+  .sw-row-extra-btn {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+}

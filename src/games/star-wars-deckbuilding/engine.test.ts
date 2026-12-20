@@ -43,8 +43,8 @@ describe('Star Wars: The Deckbuilding Game Engine', () => {
     expect(empireBases).toHaveLength(10);
     expect(rebelBases).toHaveLength(10);
 
-    const galaxyCounts = { empire: 0, rebel: 0, neutral: 0 };
-    for (const def of CARDS) {
+    const galaxyCounts: Record<string, number> = { empire: 0, rebel: 0, neutral: 0 };
+    for (const def of CARDS.filter((c) => !c.set)) {
       galaxyCounts[def.affiliation] += def.copiesInGalaxy;
     }
     expect(galaxyCounts.empire).toBe(30);

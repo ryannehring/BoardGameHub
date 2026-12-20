@@ -19,6 +19,36 @@ import type {
   RecoverFilter,
   StarWarsDeckState,
 } from './types';
+import {
+  canSeatBuyAffiliation,
+  enemyFaction,
+  factionPlural,
+  gameEdition,
+  isEnemyAffiliation,
+  seatFaction,
+  seatFactionFromSettings,
+} from './factions';
+import { FACTION_STARTING_BASE } from './expansionData';
+import {
+  activateExpansionAbility,
+  activateExpansionBaseAbility,
+  afterAttackExpansion,
+  expansionAttackBonus,
+  expansionPurchaseDiscount,
+  getExpansionAbility,
+  getExpansionBaseAbility,
+  onAcquireExpansion,
+  onBaseDestroyedExpansion,
+  onBaseRevealedExpansion,
+  onBeginTurnExpansion,
+  onCapitalShipDestroyed,
+  onCardPlayedExpansion,
+  onEndTurnExpansion,
+  onRowCardAddedExpansion,
+  onRowTargetDefeatedExpansion,
+  purchaseDestinationExpansion,
+  usedExpansionDiscounts,
+} from './expansionEngine';
 
 export const GALAXY_ROW_SIZE = 6;
 export const HAND_SIZE = 5;
@@ -30,7 +60,7 @@ export const DEFAULT_SETTINGS: MatchSettings = {
   allowAttackNeutral: false,
 };
 
-function nextStateRandom(state: StarWarsDeckState): number {
+export function nextStateRandom(state: StarWarsDeckState): number {
   let t = (state.rngState + 0x6d2b79f5) | 0;
   state.rngState = t;
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -38,7 +68,7 @@ function nextStateRandom(state: StarWarsDeckState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-function shuffle<T>(items: T[], rand: () => number): T[] {
+export function shuffle<T>(items: T[], rand: () => number): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -47,7 +77,7 @@ function shuffle<T>(items: T[], rand: () => number): T[] {
   return arr;
 }
 
-function cloneState(state: StarWarsDeckState): StarWarsDeckState {
+export function cloneState(state: StarWarsDeckState): StarWarsDeckState {
   return structuredClone(state);
 }
 
@@ -67,7 +97,7 @@ export function hasMaxForce(state: StarWarsDeckState, faction: Faction): boolean
   return faction === 'empire' ? state.forceTrack === -3 : state.forceTrack === 3;
 }
 
-function addLog(
+export function addLog(
   state: StarWarsDeckState,
   faction: Faction | 'system',
   category: StarWarsDeckState['log'][number]['category'],
@@ -85,7 +115,7 @@ function addLog(
   }
 }
 
-function pushActionEvent(
+export function pushActionEvent(
   state: StarWarsDeckState,
   event: Omit<GameActionEvent, 'id'>
 ): void {
@@ -97,17 +127,18 @@ function pushActionEvent(
   }
 }
 
-function resetCardInstance(card: CardInstance, preserveExileEot = false): void {
+export function resetCardInstance(card: CardInstance, preserveExileEot = false): void {
   card.damage = 0;
   card.attacked = false;
   card.abilityUsed = false;
   card.bonusAttack = 0;
   if (!preserveExileEot) {
     card.exileAtEndOfTurn = false;
+    if (card.rowBonusAttack) delete card.rowBonusAttack;
   }
 }
 
-function makeCardInstance(state: StarWarsDeckState, defId: string): CardInstance {
+export function makeCardInstance(state: StarWarsDeckState, defId: string): CardInstance {
   return {
     uid: `c-${state.nextUid++}`,
     defId,
@@ -118,7 +149,7 @@ function makeCardInstance(state: StarWarsDeckState, defId: string): CardInstance
   };
 }
 
-function queuePrompt(state: StarWarsDeckState, prompt: PendingPrompt): void {
+export function queuePrompt(state: StarWarsDeckState, prompt: PendingPrompt): void {
   if (!state.prompt) {
     state.prompt = prompt;
   } else {
@@ -126,7 +157,7 @@ function queuePrompt(state: StarWarsDeckState, prompt: PendingPrompt): void {
   }
 }
 
-function flushPendingPrompts(state: StarWarsDeckState): void {
+export function flushPendingPrompts(state: StarWarsDeckState): void {
   if (state.prompt || state.winner) return;
   while (state.pendingStartPrompts.length > 0) {
     const nextPrompt = state.pendingStartPrompts.shift()!;
@@ -135,7 +166,7 @@ function flushPendingPrompts(state: StarWarsDeckState): void {
   }
 }
 
-function moveForce(
+export function moveForce(
   state: StarWarsDeckState,
   faction: Faction,
   amount: number,
@@ -149,22 +180,22 @@ function moveForce(
   if (after !== before) {
     const side =
       after < 0
-        ? `Empire ${Math.abs(after)}`
+        ? `${factionPlural(seatFaction(state, 'empire'))} ${Math.abs(after)}`
         : after > 0
-        ? `Rebels ${after}`
+        ? `${factionPlural(seatFaction(state, 'rebel'))} ${after}`
         : 'Balanced (0)';
     addLog(
       state,
       faction,
       'force',
-      `${sourceLabel ? `${sourceLabel}: ` : ''}Force shifts +${amount} toward ${
-        faction === 'empire' ? 'Empire' : 'Rebels'
-      } (${side}).`
+      `${sourceLabel ? `${sourceLabel}: ` : ''}Force shifts +${amount} toward ${factionPlural(
+        seatFaction(state, faction)
+      )} (${side}).`
     );
   }
 }
 
-function drawCards(state: StarWarsDeckState, faction: Faction, count: number): number {
+export function drawCards(state: StarWarsDeckState, faction: Faction, count: number): number {
   const player = getPlayer(state, faction);
   let drawn = 0;
   for (let i = 0; i < count; i++) {
@@ -184,7 +215,35 @@ function drawCards(state: StarWarsDeckState, faction: Faction, count: number): n
   return drawn;
 }
 
-function replenishGalaxyRow(state: StarWarsDeckState): void {
+/**
+ * Exile a card for a seat: into that player's own exile pile (Clone Wars rules) when they have one,
+ * otherwise into the shared exile pile (original rules).
+ */
+export function exileCard(state: StarWarsDeckState, seat: Faction, card: CardInstance): void {
+  resetCardInstance(card);
+  const player = getPlayer(state, seat);
+  if (player.exile) {
+    player.exile.push(card);
+  } else {
+    state.exiled.push(card);
+  }
+  if (seat === state.activeFaction) {
+    state.turnPool.exiledThisTurn = (state.turnPool.exiledThisTurn ?? 0) + 1;
+  }
+}
+
+/** Printed hit points plus Naboo's +2 while it is the owner's base. */
+export function getShipHp(state: StarWarsDeckState, ownerSeat: Faction | null, card: CardInstance): number {
+  const hp = getCardDef(card.defId).hp ?? 3;
+  if (!ownerSeat) return hp;
+  const owner = getPlayer(state, ownerSeat);
+  if (owner.activeBase && getBaseDef(owner.activeBase.defId).abilityId === 'naboo-ship-hp-2') {
+    return hp + 2;
+  }
+  return hp;
+}
+
+export function replenishGalaxyRow(state: StarWarsDeckState): void {
   while (state.galaxyRow.length < GALAXY_ROW_SIZE) {
     if (state.galaxyDeck.length === 0) {
       if (state.galaxyDiscard.length === 0) break;
@@ -195,10 +254,11 @@ function replenishGalaxyRow(state: StarWarsDeckState): void {
     const nextCard = state.galaxyDeck.pop();
     if (!nextCard) break;
     state.galaxyRow.push(nextCard);
+    onRowCardAddedExpansion(state, nextCard);
   }
 }
 
-function repairBase(
+export function repairBase(
   state: StarWarsDeckState,
   faction: Faction,
   amount: number,
@@ -220,7 +280,7 @@ function repairBase(
   return healed;
 }
 
-function dealDirectDamageToBase(
+export function dealDirectDamageToBase(
   state: StarWarsDeckState,
   attackerFaction: Faction,
   rawDamage: number,
@@ -272,6 +332,7 @@ function dealDirectDamageToBase(
 
   if (opp.activeBase.damage >= baseDef.hp) {
     opp.destroyedBaseIds.push(baseDef.id);
+    onBaseDestroyedExpansion(state, opp.faction, opp.activeBase);
     opp.activeBase = null;
     addLog(
       state,
@@ -326,7 +387,7 @@ function aiDiscardPriority(defId: string): number {
   return Math.max(1, 40 - def.cost * 4 - (def.unique ? 10 : 0));
 }
 
-function forceOpponentDiscard(
+export function forceOpponentDiscard(
   state: StarWarsDeckState,
   activeFaction: Faction,
   count: number,
@@ -435,14 +496,15 @@ function forceOpponentDiscard(
   );
 }
 
-export function getEffectivePurchaseCost(_state: StarWarsDeckState, cardDefId: string): number {
-  return getCardDef(cardDefId).cost;
+export function getEffectivePurchaseCost(state: StarWarsDeckState, cardDefId: string): number {
+  const def = getCardDef(cardDefId);
+  return Math.max(0, def.cost - expansionPurchaseDiscount(state, def));
 }
 
 export function getEffectiveCardAttack(
   state: StarWarsDeckState,
   card: CardInstance,
-  _isTargetGalaxyRow: boolean,
+  isTargetGalaxyRow: boolean,
   ownerFaction: Faction = state.activeFaction
 ): number {
   const def = getCardDef(card.defId);
@@ -464,7 +526,7 @@ export function getEffectiveCardAttack(
     atk += player.destroyedBaseIds.length;
   }
 
-  // Imperial Carrier aura: each of your Fighter units gains +1 Attack
+  // Imperial Carrier / Venator aura: each of your Fighter units gains +1 Attack
   if (def.type === 'unit' && def.traits.includes('Fighter')) {
     const carrierCount = player.capitalShips.filter(
       (s) => getCardDef(s.defId).effect === 'while-in-play-fighters-atk-1'
@@ -489,6 +551,9 @@ export function getEffectiveCardAttack(
   ) {
     atk += 1;
   }
+
+  // Clone Wars / Mandalorian passives and auras (and Rodian Gunslinger's row bonus)
+  atk += expansionAttackBonus(state, card, def, player, faction, isTargetGalaxyRow);
 
   return Math.max(0, atk);
 }
@@ -543,6 +608,26 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
     ...DEFAULT_SETTINGS,
     ...(options.settings ?? {}),
   };
+  // Expansion fields are only stored when used, so original games keep their exact old shape.
+  if (!settings.edition || settings.edition === 'og') delete settings.edition;
+  if (!settings.payOffNeutral) delete settings.payOffNeutral;
+  if (
+    !settings.factions ||
+    (settings.factions.empire === 'empire' && settings.factions.rebel === 'rebel')
+  ) {
+    delete settings.factions;
+  } else if (settings.factions.empire === settings.factions.rebel) {
+    throw new Error('Both seats cannot play the same faction');
+  }
+  const firstFaction = seatFactionFromSettings(settings, 'empire');
+  const secondFaction = seatFactionFromSettings(settings, 'rebel');
+  const edition = settings.edition ?? 'og';
+  const isStandardOg = !settings.factions && edition === 'og';
+  const isStandardCw = edition === 'cw' && firstFaction === 'separatist' && secondFaction === 'republic';
+  // Clone Wars rules: each player keeps a personal exile pile.
+  const personalExile =
+    edition === 'cw' ||
+    [firstFaction, secondFaction].some((f) => f === 'republic' || f === 'separatist');
 
   const state: StarWarsDeckState = {
     version: 1,
@@ -562,12 +647,12 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
         capitalShips: [],
         discard: [],
         activeBase: {
-          defId: 'base-lothal',
+          defId: FACTION_STARTING_BASE[firstFaction],
           damage: 0,
           abilityUsed: false,
           passiveUsedThisTurn: false,
         },
-        availableBaseIds: getBasePoolIds('empire', settings.basePool),
+        availableBaseIds: getBasePoolIds(firstFaction, settings.basePool),
         destroyedBaseIds: [],
         pendingDiscardNextTurn: 0,
         pendingYavin4FromDiscard: 0,
@@ -582,12 +667,12 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
         capitalShips: [],
         discard: [],
         activeBase: {
-          defId: 'base-dantooine',
+          defId: FACTION_STARTING_BASE[secondFaction],
           damage: 0,
           abilityUsed: false,
           passiveUsedThisTurn: false,
         },
-        availableBaseIds: getBasePoolIds('rebel', settings.basePool),
+        availableBaseIds: getBasePoolIds(secondFaction, settings.basePool),
         destroyedBaseIds: [],
         pendingDiscardNextTurn: 0,
         pendingYavin4FromDiscard: 0,
@@ -620,24 +705,36 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
     canUndo: true,
   };
 
+  if (personalExile) {
+    state.players[0].exile = [];
+    state.players[1].exile = [];
+  }
+
   // Build Galaxy Deck (90 cards)
-  const galaxyIds = shuffle(getGalaxyDeckTemplateIds(), rng);
+  const galaxyIds = shuffle(getGalaxyDeckTemplateIds([firstFaction, secondFaction], edition), rng);
   state.galaxyDeck = galaxyIds.map((id) => makeCardInstance(state, id));
 
   // Build 10 Outer Rim Pilots
+  const pilotId = edition === 'cw' ? 'cwn-outer-rim-pilot' : 'neu-outer-rim-pilot';
   for (let i = 0; i < OUTER_RIM_PILOT_COUNT; i++) {
-    state.outerRimPilots.push(makeCardInstance(state, 'neu-outer-rim-pilot'));
+    state.outerRimPilots.push(makeCardInstance(state, pilotId));
   }
 
   // Build Starter Decks & deal opening 5-card hands
   for (const faction of ['empire', 'rebel'] as const) {
     const player = getPlayer(state, faction);
-    const starterIds = shuffle(getStarterDeckIds(faction), rng);
+    const starterIds = shuffle(getStarterDeckIds(seatFactionFromSettings(settings, faction)), rng);
     player.deck = starterIds.map((id) => makeCardInstance(state, id));
     for (let i = 0; i < HAND_SIZE; i++) {
       const card = player.deck.pop();
       if (card) player.hand.push(card);
     }
+  }
+
+  // Original: Empire first. Clone Wars: Separatists first. Mandalorian / cross-edition: random.
+  let firstSeat: Faction = 'empire';
+  if (!isStandardOg && !isStandardCw) {
+    firstSeat = rng() < 0.5 ? 'empire' : 'rebel';
   }
 
   // Advance state.rngState using rng so future draws diverge cleanly from setup
@@ -646,12 +743,26 @@ export function createStarWarsDeckGame(options: CreateGameOptions = {}): StarWar
   // Deal initial 6-card Galaxy Row
   replenishGalaxyRow(state);
 
-  addLog(
-    state,
-    'system',
-    'system',
-    `Match started! Empire takes Turn 1; Rebels begin with Max Force (+3). First to destroy ${settings.basesToWin} Bases wins.`
-  );
+  if (isStandardOg) {
+    addLog(
+      state,
+      'system',
+      'system',
+      `Match started! Empire takes Turn 1; Rebels begin with Max Force (+3). First to destroy ${settings.basesToWin} Bases wins.`
+    );
+  } else {
+    // The other player starts with the Force all the way to their side.
+    state.activeFaction = firstSeat;
+    state.forceTrack = firstSeat === 'empire' ? 3 : -3;
+    const first = factionPlural(seatFaction(state, firstSeat));
+    const second = factionPlural(seatFaction(state, otherFaction(firstSeat)));
+    addLog(
+      state,
+      'system',
+      'system',
+      `Match started! ${first} take Turn 1; ${second} begin with Max Force. First to destroy ${settings.basesToWin} Bases wins.`
+    );
+  }
 
   beginTurn(state);
   return state;
@@ -710,6 +821,9 @@ function beginTurn(state: StarWarsDeckState): void {
       enqueueCoruscantScry(state, faction);
     }
   }
+
+  // Clone Wars / Mandalorian start-of-turn effects (Mygeeto, Arvala-VII, Coruscant reveal, Aurore exiles)
+  onBeginTurnExpansion(state, faction);
 
   // 2. Apply any forced start-of-turn discards (Local 2P privacy handoff)
   if (player.pendingDiscardNextTurn > 0) {
@@ -818,7 +932,7 @@ export function chooseNextBase(state: StarWarsDeckState, baseId: string): StarWa
       });
       break;
     case 'rodia-reveal-purge': {
-      const enemy = otherFaction(faction);
+      const enemy = enemyFaction(next, faction);
       const enemyCards = next.galaxyRow.filter((c) => getCardDef(c.defId).affiliation === enemy);
       const count = enemyCards.length;
       if (count > 0) {
@@ -847,6 +961,7 @@ export function chooseNextBase(state: StarWarsDeckState, baseId: string): StarWa
       enqueueCoruscantScry(next, faction);
       break;
     default:
+      onBaseRevealedExpansion(next, faction, baseDef);
       break;
   }
 
@@ -989,6 +1104,9 @@ export function playCard(state: StarWarsDeckState, cardUid: string): StarWarsDec
       });
     }
   }
+
+  // Clone Wars / Mandalorian on-play triggers (base passives, Jar Jar)
+  onCardPlayedExpansion(next, faction, card, def);
 
   // Card play effects
   switch (def.effect) {
@@ -1323,8 +1441,11 @@ export function getCardAbilityAvailability(
       case 'croc-discard-repair':
       case 'rodian-exile-1':
         return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
-      default:
+      default: {
+        const exp = getExpansionAbility(state, card, def);
+        if (exp) return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
         return { hasAbility: false, canUse: false, label: '' };
+      }
     }
   }
 
@@ -1472,7 +1593,7 @@ export function getCardAbilityAvailability(
       const eligible = state.galaxyDiscard.some((c) => {
         const d = getCardDef(c.defId);
         return (
-          (d.affiliation === faction || d.affiliation === 'neutral') &&
+          canSeatBuyAffiliation(state, faction, d.affiliation) &&
           state.turnPool.resources >= getEffectivePurchaseCost(state, c.defId)
         );
       });
@@ -1495,7 +1616,7 @@ export function getCardAbilityAvailability(
     }
 
     case 'exile-self-destroy-ship': {
-      const enemy = otherFaction(faction);
+      const enemy = enemyFaction(state, faction);
       const hasShipTarget =
         opp.capitalShips.length > 0 ||
         state.galaxyRow.some((c) => {
@@ -1586,11 +1707,11 @@ export function getCardAbilityAvailability(
     }
 
     default:
-      return { hasAbility: false, canUse: false, label: '' };
+      return getExpansionAbility(state, card, def) ?? { hasAbility: false, canUse: false, label: '' };
   }
 }
 
-function removeCardFromPlayZones(player: PlayerState, cardUid: string): CardInstance | null {
+export function removeCardFromPlayZones(player: PlayerState, cardUid: string): CardInstance | null {
   const uIdx = player.inPlay.findIndex((c) => c.uid === cardUid);
   if (uIdx !== -1) {
     return player.inPlay.splice(uIdx, 1)[0];
@@ -1756,7 +1877,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
     case 'exile-self-for-force-1': {
       const removed = removeCardFromPlayZones(player, card.uid);
       if (removed) {
-        next.exiled.push(removed);
+        exileCard(next, faction, removed);
         moveForce(next, faction, 1, `${def.name} exiled`);
         addLog(next, faction, 'play', `${player.name} exiles ${def.name} → +1 Force!`);
       }
@@ -1776,7 +1897,7 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
     case 'exile-self-repair-4': {
       const removed = removeCardFromPlayZones(player, card.uid);
       if (removed) {
-        next.exiled.push(removed);
+        exileCard(next, faction, removed);
         repairBase(next, faction, 4, `${def.name} exiled`);
       }
       break;
@@ -1837,7 +1958,8 @@ export function activateCardAbility(state: StarWarsDeckState, cardUid: string): 
       break;
 
     default:
-      return state;
+      if (!activateExpansionAbility(next, faction, card, def)) return state;
+      break;
   }
 
   next.version++;
@@ -1851,7 +1973,7 @@ export function getBaseAbilityAvailability(state: StarWarsDeckState): AbilityAva
   const baseDef = getBaseDef(player.activeBase.defId);
 
   if (player.activeBase.abilityUsed) {
-    if (baseDef.abilityId === 'death-star-laser') {
+    if (baseDef.abilityId === 'death-star-laser' || getExpansionBaseAbility(state, baseDef)) {
       return { hasAbility: true, canUse: false, label: 'Used', reason: 'Already used this turn' };
     }
     return { hasAbility: false, canUse: false, label: '' };
@@ -1874,7 +1996,7 @@ export function getBaseAbilityAvailability(state: StarWarsDeckState): AbilityAva
     };
   }
 
-  return { hasAbility: false, canUse: false, label: '' };
+  return getExpansionBaseAbility(state, baseDef) ?? { hasAbility: false, canUse: false, label: '' };
 }
 
 export function activateBaseAbility(state: StarWarsDeckState): StarWarsDeckState {
@@ -1902,6 +2024,11 @@ export function activateBaseAbility(state: StarWarsDeckState): StarWarsDeckState
       resourceCostToRefundOnCancel: 4,
       isBaseAbility: true,
     });
+    next.version++;
+    return next;
+  }
+
+  if (activateExpansionBaseAbility(next, faction, baseDef)) {
     next.version++;
     return next;
   }
@@ -2118,14 +2245,14 @@ export function resolveExileCards(
       }
     }
     if (!removed) return state;
-    next.exiled.push(removed);
+    exileCard(next, prompt.faction, removed);
     exiledNames.push(getCardDef(removed.defId).name);
   }
 
   if (exiledNames.length > 0 && prompt.selfCardUidToExile) {
     const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
     if (selfRemoved) {
-      next.exiled.push(selfRemoved);
+      exileCard(next, prompt.faction, selfRemoved);
       exiledNames.unshift(getCardDef(selfRemoved.defId).name);
     }
   }
@@ -2160,7 +2287,7 @@ export function resolveExileCards(
   return next;
 }
 
-function finishCardAcquisition(
+export function finishCardAcquisition(
   next: StarWarsDeckState,
   faction: Faction,
   card: CardInstance,
@@ -2177,6 +2304,8 @@ function finishCardAcquisition(
 
   let destLabel = 'discard';
 
+  const expansionDest = purchaseDestinationExpansion(next, faction, def, isPurchase, overrideDest);
+
   // Fang Fighter printed ability: "When you purchase this unit, add it to your hand (and draw 1 card if the Force is with you)."
   if (isPurchase && def.effect === 'on-purchase-to-hand-force-draw') {
     player.hand.push(card);
@@ -2185,6 +2314,10 @@ function finishCardAcquisition(
       const d = drawCards(next, faction, 1);
       if (d > 0) addLog(next, faction, 'buy', `Fang Fighter (Force) → drew 1 card!`);
     }
+  } else if (expansionDest) {
+    if (expansionDest.zone === 'hand') player.hand.push(card);
+    else player.deck.push(card);
+    destLabel = expansionDest.label;
   } else if (overrideDest === 'hand') {
     player.hand.push(card);
     destLabel = card.exileAtEndOfTurn ? 'hand (exile EOT)' : 'hand';
@@ -2240,6 +2373,9 @@ function finishCardAcquisition(
       reason: `Quarren Mercenary purchased: Exile up to ${maxExile} card${maxExile > 1 ? 's' : ''} from your hand or discard pile.`,
     });
   }
+
+  // Clone Wars / Mandalorian purchase triggers (Hondo, Swoop Rider, Jar Jar, Super Commando, ...)
+  onAcquireExpansion(next, faction, card, def, isPurchase);
 
   return destLabel;
 }
@@ -2338,7 +2474,7 @@ export function resolveRevealGalaxyTop(state: StarWarsDeckState): StarWarsDeckSt
   const prompt = state.prompt;
   const next = cloneState(state);
   const def = getCardDef(prompt.card.defId);
-  const enemy = otherFaction(prompt.faction);
+  const enemy = enemyFaction(next, prompt.faction);
   next.prompt = null;
 
   if (def.affiliation === 'empire') {
@@ -2524,6 +2660,7 @@ export function resolveDestroyCapitalShip(
       'combat',
       `💥 ${prompt.sourceName} destroys ${getCardDef(destroyed.defId).name}!`
     );
+    onCapitalShipDestroyed(next, destroyed);
     pushActionEvent(next, {
       faction: prompt.faction,
       kind: 'attack',
@@ -2536,12 +2673,13 @@ export function resolveDestroyCapitalShip(
     if (idx === -1) return state;
     const def = getCardDef(next.galaxyRow[idx].defId);
     if (def.type !== 'capital-ship') return state;
-    const enemy = otherFaction(prompt.faction);
+    const enemy = enemyFaction(next, prompt.faction);
     if (!prompt.allowAnyGalaxyShips && !(prompt.allowEnemyGalaxyShips && def.affiliation === enemy)) {
       return state;
     }
     const [destroyed] = next.galaxyRow.splice(idx, 1);
     next.galaxyDiscard.push(destroyed);
+    onCapitalShipDestroyed(next, destroyed);
     replenishGalaxyRow(next);
     next.canUndo = false;
     addLog(
@@ -2555,7 +2693,7 @@ export function resolveDestroyCapitalShip(
   if (prompt.selfCardUidToExile) {
     const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
     if (selfRemoved) {
-      next.exiled.push(selfRemoved);
+      exileCard(next, prompt.faction, selfRemoved);
     }
   }
   if (prompt.sourceCardUid) {
@@ -2594,12 +2732,13 @@ export function resolveChooseDamageTarget(
     if (idx === -1) return state;
     const ship = opp.capitalShips[idx];
     const shipDef = getCardDef(ship.defId);
-    const shipHp = shipDef.hp ?? 3;
+    const shipHp = getShipHp(next, opp.faction, ship);
     ship.damage += prompt.damage;
     if (ship.damage >= shipHp) {
       opp.capitalShips.splice(idx, 1);
       resetCardInstance(ship);
       opp.discard.push(ship);
+      onCapitalShipDestroyed(next, ship);
       addLog(
         next,
         prompt.faction,
@@ -2633,7 +2772,7 @@ export function resolveChooseDamageTarget(
   if (prompt.selfCardUidToExile) {
     const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
     if (selfRemoved) {
-      next.exiled.push(selfRemoved);
+      exileCard(next, prompt.faction, selfRemoved);
     }
   }
 
@@ -2656,23 +2795,31 @@ export function resolveJawaBuyDiscard(
     const idx = next.galaxyDiscard.findIndex((c) => c.uid === cardUid);
     if (idx === -1) return state;
     const def = getCardDef(next.galaxyDiscard[idx].defId);
-    if (def.affiliation !== prompt.faction && def.affiliation !== 'neutral') return state;
+    if (!canSeatBuyAffiliation(next, prompt.faction, def.affiliation)) return state;
     const cost = getEffectivePurchaseCost(next, def.id);
     if (next.turnPool.resources < cost) return state;
 
     const selfRemoved = removeCardFromPlayZones(player, prompt.selfCardUidToExile);
     if (selfRemoved) {
-      next.exiled.push(selfRemoved);
+      exileCard(next, prompt.faction, selfRemoved);
     }
     next.turnPool.resources -= cost;
+    usedExpansionDiscounts(next, def);
     const [card] = next.galaxyDiscard.splice(idx, 1);
     next.prompt = null;
-    const destLabel = finishCardAcquisition(next, prompt.faction, card, undefined, false, true);
+    const destLabel = finishCardAcquisition(
+      next,
+      prompt.faction,
+      card,
+      prompt.toHand ? 'hand' : undefined,
+      false,
+      true
+    );
     addLog(
       next,
       prompt.faction,
       'buy',
-      `Jawa Scavenger (exiled) purchases ${def.name} from Galaxy Discard (${cost} Res → ${destLabel})!`
+      `${prompt.sourceName ?? 'Jawa Scavenger'} (exiled) purchases ${def.name} from Galaxy Discard (${cost} Res → ${destLabel})!`
     );
   } else {
     next.prompt = null;
@@ -2768,7 +2915,7 @@ export function canPurchaseGalaxyCard(state: StarWarsDeckState, cardUid: string)
   const card = state.galaxyRow.find((c) => c.uid === cardUid);
   if (!card) return false;
   const def = getCardDef(card.defId);
-  if (def.affiliation !== state.activeFaction && def.affiliation !== 'neutral') return false;
+  if (!canSeatBuyAffiliation(state, state.activeFaction, def.affiliation)) return false;
   return state.turnPool.resources >= getEffectivePurchaseCost(state, card.defId);
 }
 
@@ -2784,6 +2931,7 @@ export function purchaseGalaxyCard(state: StarWarsDeckState, cardUid: string): S
   const def = getCardDef(card.defId);
   const cost = getEffectivePurchaseCost(next, card.defId);
   next.turnPool.resources -= cost;
+  usedExpansionDiscounts(next, def);
 
   const destLabel = finishCardAcquisition(next, faction, card, undefined, false, true);
 
@@ -2805,8 +2953,9 @@ export function purchaseGalaxyCard(state: StarWarsDeckState, cardUid: string): S
 
 export function canPurchaseOuterRimPilot(state: StarWarsDeckState): boolean {
   if (state.winner || state.prompt) return false;
-  if (state.outerRimPilots.length === 0) return false;
-  return state.turnPool.resources >= 2;
+  const top = state.outerRimPilots[state.outerRimPilots.length - 1];
+  if (!top) return false;
+  return state.turnPool.resources >= getEffectivePurchaseCost(state, top.defId);
 }
 
 export function purchaseOuterRimPilot(state: StarWarsDeckState): StarWarsDeckState {
@@ -2817,10 +2966,13 @@ export function purchaseOuterRimPilot(state: StarWarsDeckState): StarWarsDeckSta
   const card = next.outerRimPilots.pop();
   if (!card) return state;
 
-  next.turnPool.resources -= 2;
+  const pilotDef = getCardDef(card.defId);
+  const cost = getEffectivePurchaseCost(next, card.defId);
+  next.turnPool.resources -= cost;
+  usedExpansionDiscounts(next, pilotDef);
   const destLabel = finishCardAcquisition(next, faction, card, undefined, false, true);
 
-  addLog(next, faction, 'buy', `${player.name} purchases Outer Rim Pilot (2 Res → ${destLabel}).`);
+  addLog(next, faction, 'buy', `${player.name} purchases Outer Rim Pilot (${cost} Res → ${destLabel}).`);
   next.version++;
   return next;
 }
@@ -2856,12 +3008,72 @@ export function isOrdMantellNeutralBountyReady(state: StarWarsDeckState): boolea
 export function canTargetGalaxyCardAffiliation(state: StarWarsDeckState, def: CardDef): boolean {
   // Capital Ships in the Galaxy Row do NOT have a target value and cannot be bounty hunted/sabotaged!
   if (def.type === 'capital-ship') return false;
-  const enemyFaction = otherFaction(state.activeFaction);
-  if (def.affiliation === enemyFaction) return true;
+  if (isEnemyAffiliation(state, state.activeFaction, def.affiliation)) return true;
   if (def.affiliation === 'neutral') {
-    return state.settings.allowAttackNeutral || isOrdMantellNeutralBountyReady(state);
+    return (
+      isNeutralRowTargetOpen(state) ||
+      getSpecialNeutralAttackers(state).length > 0
+    );
   }
   return false;
+}
+
+/** Neutral row cards are targetable by everyone (optional rule or Ord Mantell). */
+export function isNeutralRowTargetOpen(state: StarWarsDeckState): boolean {
+  return state.settings.allowAttackNeutral || isOrdMantellNeutralBountyReady(state);
+}
+
+/** Ready Assassin Droids / Koska Reeves that may attack a neutral unit in the galaxy row. */
+export function getSpecialNeutralAttackers(state: StarWarsDeckState): CardInstance[] {
+  const player = getPlayer(state, state.activeFaction);
+  return player.inPlay.filter((c) => {
+    if (c.attacked) return false;
+    const e = getCardDef(c.defId).effect;
+    return e === 'assassin-neutral-attack' || e === 'koska-neutral-attack';
+  });
+}
+
+/**
+ * Legal attacker set for a neutral row unit that is only targetable through Assassin Droid / Koska Reeves:
+ * Assassin Droid lets other units join; Koska Reeves attacks alone.
+ */
+function isLegalSpecialNeutralSet(state: StarWarsDeckState, attackerUids: string[]): boolean {
+  const player = getPlayer(state, state.activeFaction);
+  const effects = attackerUids.map((uid) => {
+    const c = player.inPlay.find((u) => u.uid === uid) ?? player.capitalShips.find((u) => u.uid === uid);
+    return c ? getCardDef(c.defId).effect : null;
+  });
+  if (effects.includes('assassin-neutral-attack')) return true;
+  return attackerUids.length === 1 && effects[0] === 'koska-neutral-attack';
+}
+
+function selectSpecialNeutralAttackers(
+  state: StarWarsDeckState,
+  targetVal: number
+): { unitUids: string[]; useBonusAttack: boolean } | null {
+  const specials = getSpecialNeutralAttackers(state);
+  const bonus = state.turnPool.bonusAttack;
+  // Koska alone (no bonus attack joins her attack)
+  for (const k of specials) {
+    if (getCardDef(k.defId).effect !== 'koska-neutral-attack') continue;
+    if (getEffectiveCardAttack(state, k, true) >= targetVal) return { unitUids: [k.uid], useBonusAttack: false };
+  }
+  const droid = specials.find((c) => getCardDef(c.defId).effect === 'assassin-neutral-attack');
+  if (!droid) return null;
+  const player = getPlayer(state, state.activeFaction);
+  const others = [...player.inPlay, ...player.capitalShips]
+    .filter((c) => !c.attacked && c.uid !== droid.uid && getEffectiveCardAttack(state, c, true) > 0)
+    .sort((a, b) => getEffectiveCardAttack(state, b, true) - getEffectiveCardAttack(state, a, true));
+  const uids = [droid.uid];
+  let sum = getEffectiveCardAttack(state, droid, true);
+  for (const c of others) {
+    if (sum >= targetVal) break;
+    uids.push(c.uid);
+    sum += getEffectiveCardAttack(state, c, true);
+  }
+  if (sum >= targetVal) return { unitUids: uids, useBonusAttack: false };
+  if (sum + bonus >= targetVal) return { unitUids: uids, useBonusAttack: true };
+  return null;
 }
 
 export function canAttackGalaxyCard(
@@ -2877,6 +3089,26 @@ export function canAttackGalaxyCard(
 
   const targetVal = def.targetValue ?? def.cost;
   const player = getPlayer(state, state.activeFaction);
+
+  const needsSpecial = def.affiliation === 'neutral' && !isNeutralRowTargetOpen(state);
+  if (needsSpecial) {
+    if (!attackerUids || attackerUids.length === 0) {
+      return selectSpecialNeutralAttackers(state, targetVal) !== null;
+    }
+    if (!isLegalSpecialNeutralSet(state, attackerUids)) return false;
+    const soloKoska = attackerUids.length === 1 && getCardDef(
+      (player.inPlay.find((c) => c.uid === attackerUids[0]) ?? { defId: 'neu-outer-rim-pilot' }).defId
+    ).effect === 'koska-neutral-attack';
+    let total = 0;
+    for (const uid of attackerUids) {
+      const attacker =
+        player.inPlay.find((c) => c.uid === uid && !c.attacked) ??
+        player.capitalShips.find((c) => c.uid === uid && !c.attacked);
+      if (!attacker) return false;
+      total += getEffectiveCardAttack(state, attacker, true);
+    }
+    return total + (soloKoska ? 0 : state.turnPool.bonusAttack) >= targetVal;
+  }
 
   if (attackerUids && attackerUids.length > 0) {
     let total = 0;
@@ -3069,8 +3301,14 @@ export function attackGalaxyCard(
 
   let chosenUids: string[];
   let useBonus = false;
+  const specialNeutral = targetDef.affiliation === 'neutral' && !isNeutralRowTargetOpen(next);
 
-  if (explicitAttackerUids && explicitAttackerUids.length > 0) {
+  if (specialNeutral && (!explicitAttackerUids || explicitAttackerUids.length === 0)) {
+    const auto = selectSpecialNeutralAttackers(next, targetVal);
+    if (!auto) return state;
+    chosenUids = auto.unitUids;
+    useBonus = auto.useBonusAttack;
+  } else if (explicitAttackerUids && explicitAttackerUids.length > 0) {
     chosenUids = explicitAttackerUids;
     const sum = chosenUids.reduce((acc, uid) => {
       const attacker =
@@ -3121,10 +3359,21 @@ export function attackGalaxyCard(
     player.activeBase.passiveUsedThisTurn = true;
   }
 
-  const verb = faction === 'empire' ? 'Bounty Hunts' : 'Sabotages';
+  const myFaction = seatFaction(next, faction);
+  const verb = myFaction === 'empire' ? 'Bounty Hunts' : myFaction === 'rebel' ? 'Sabotages' : 'Defeats';
   const reward = targetDef.reward;
+  // Assassin Droid / Koska Reeves: "If you defeat that unit, gain Resources equal to its cost."
+  const specialBounty =
+    targetDef.affiliation === 'neutral' &&
+    !isOrdMantellHit &&
+    committedUnits.some((u) => {
+      const e = getCardDef(u.defId).effect;
+      return e === 'assassin-neutral-attack' || e === 'koska-neutral-attack';
+    });
   const rewardSummary = isOrdMantellHit
     ? `Ord Mantell: +${targetDef.cost} Res`
+    : specialBounty
+    ? `+${targetDef.cost} Res`
     : reward?.summary ?? (targetDef.affiliation === 'neutral' ? `+${Math.max(1, Math.floor(targetDef.cost / 2))} Res` : 'Cleared');
 
   addLog(
@@ -3149,7 +3398,7 @@ export function attackGalaxyCard(
   });
 
   // Grant printed reward (or Ord Mantell / optional neutral reward)
-  if (isOrdMantellHit) {
+  if (isOrdMantellHit || specialBounty) {
     next.turnPool.resources += targetDef.cost;
   } else if (reward) {
     if (reward.resources) next.turnPool.resources += reward.resources;
@@ -3166,15 +3415,30 @@ export function attackGalaxyCard(
         reason: `${targetDef.name} reward: Exile up to ${reward.exileUpTo} card${reward.exileUpTo > 1 ? 's' : ''} from your hand or discard pile.`,
       });
     }
+    if (reward.exileExactly && reward.exileExactly > 0) {
+      const available = player.hand.length + player.discard.length;
+      const count = Math.min(reward.exileExactly, available);
+      if (count > 0) {
+        queuePrompt(next, {
+          type: 'exile-cards',
+          faction,
+          maxCount: count,
+          exactCount: count,
+          fromHand: true,
+          fromDiscard: true,
+          reason: `${targetDef.name} reward: Exile ${count} card${count > 1 ? 's' : ''} from your hand or discard pile (rewards are optional).`,
+        });
+      }
+    }
     if (reward.freeFactionPurchase) {
       queuePrompt(next, {
         type: 'free-acquire',
         faction,
-        allowedAffiliations: [faction],
+        allowedAffiliations: [myFaction],
         destination: 'discard',
         maxCost: null,
         sourceName: `${targetDef.name} Reward`,
-        reason: `${targetDef.name} reward: Purchase a ${faction === 'empire' ? 'Empire' : 'Rebel'} card from the galaxy row for free!`,
+        reason: `${targetDef.name} reward: Purchase a ${factionPlural(myFaction)} card from the galaxy row for free!`,
       });
     }
   } else if (targetDef.affiliation === 'neutral') {
@@ -3187,7 +3451,7 @@ export function attackGalaxyCard(
     switch (uDef.effect) {
       case 'on-defeat-row-draw-1': {
         const d = drawCards(next, faction, 1);
-        if (d > 0) addLog(next, faction, 'play', `Boba Fett defeats a target → drew 1 card!`);
+        if (d > 0) addLog(next, faction, 'play', `${uDef.name} defeats a target → drew 1 card!`);
         break;
       }
       case 'on-defeat-row-opp-discard-1':
@@ -3214,6 +3478,11 @@ export function attackGalaxyCard(
         break;
     }
   }
+
+  // Clone Wars / Mandalorian defeat triggers (Grievous, Latts Razzi, The Mandalorian, Nevarro)
+  onRowTargetDefeatedExpansion(next, faction, targetDef, committedUnits);
+  // Vulture Droid: after it attacks, it must be exiled
+  afterAttackExpansion(next, faction, chosenUids);
 
   flushPendingPrompts(next);
   next.version++;
@@ -3242,7 +3511,7 @@ export function attackOpponent(
     const resolvedIdx = shipIdx !== -1 ? shipIdx : 0;
     const targetShip = opp.capitalShips[resolvedIdx];
     const shipDef = getCardDef(targetShip.defId);
-    const shipHp = shipDef.hp ?? 3;
+    const shipHp = getShipHp(next, opp.faction, targetShip);
     const neededHp = Math.max(1, shipHp - targetShip.damage);
 
     let totalAttack = 0;
@@ -3300,6 +3569,7 @@ export function attackOpponent(
       opp.capitalShips.splice(resolvedIdx, 1);
       resetCardInstance(targetShip);
       opp.discard.push(targetShip);
+      onCapitalShipDestroyed(next, targetShip);
       addLog(
         next,
         faction,
@@ -3344,6 +3614,8 @@ export function attackOpponent(
       });
     }
 
+    afterAttackExpansion(next, faction, committedUidsOf(player, committedDefIds, state));
+    flushPendingPrompts(next);
     next.version++;
     return next;
   }
@@ -3437,8 +3709,21 @@ export function attackOpponent(
     });
   }
 
+  afterAttackExpansion(next, faction, committedUidsOf(player, committedDefIds, state));
+  flushPendingPrompts(next);
   next.version++;
   return next;
+}
+
+/** Cards that attacked during this action (attacked now, not attacked before). */
+function committedUidsOf(player: PlayerState, _ids: string[], before: StarWarsDeckState): string[] {
+  const prev = getPlayer(before, player.faction);
+  const wasAttacked = new Set(
+    [...prev.inPlay, ...prev.capitalShips].filter((c) => c.attacked).map((c) => c.uid)
+  );
+  return [...player.inPlay, ...player.capitalShips]
+    .filter((c) => c.attacked && !wasAttacked.has(c.uid))
+    .map((c) => c.uid);
 }
 
 export function endTurn(state: StarWarsDeckState): StarWarsDeckState {
@@ -3458,7 +3743,7 @@ export function endTurn(state: StarWarsDeckState): StarWarsDeckState {
         c.abilityUsed = false;
         c.bonusAttack = 0;
         c.damage = 0;
-        next.exiled.push(c);
+        exileCard(next, faction, c);
         exiledEotNames.push(getCardDef(c.defId).name);
       } else {
         kept.push(c);
@@ -3493,6 +3778,9 @@ export function endTurn(state: StarWarsDeckState): StarWarsDeckState {
   }
   player.hand = [];
   player.inPlay = [];
+
+  // Mygeeto keeps unspent resources
+  onEndTurnExpansion(next, faction);
 
   // Draw fresh hand of 5 cards
   drawCards(next, faction, HAND_SIZE);

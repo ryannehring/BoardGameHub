@@ -1,5 +1,12 @@
+/** Seat key. 'empire' = first seat (players[0]), 'rebel' = second seat (players[1]). */
 export type Faction = 'empire' | 'rebel';
-export type CardAffiliation = Faction | 'neutral';
+/** The faction a seat plays. Original games use 'empire' / 'rebel' (same as the seat key). */
+export type FactionId = 'empire' | 'rebel' | 'republic' | 'separatist' | 'mandalorian';
+export type CardAffiliation = FactionId | 'neutral';
+/** Product a card or base comes from. Missing = original edition. */
+export type CardSet = 'og' | 'cw' | 'mando';
+/** Which edition's neutral galaxy cards and Outer Rim Pilots are used. */
+export type Edition = 'og' | 'cw';
 export type CardType = 'unit' | 'capital-ship';
 
 export type CardTrait =
@@ -16,7 +23,10 @@ export type CardTrait =
   | 'Rebel Leader'
   | 'Imperial Leader'
   | 'Pilot'
-  | 'Spy';
+  | 'Spy'
+  | 'Sith'
+  | 'Jedi'
+  | 'Outcast';
 
 export type CardEffectId =
   | 'none'
@@ -76,7 +86,78 @@ export type CardEffectId =
   | 'on-defeat-row-opp-discard-1'
   | 'on-defeat-row-force-1'
   | 'on-defeat-row-res-2'
-  | 'on-defeat-row-exile-1';
+  | 'on-defeat-row-exile-1'
+  // Clone Wars / Mandalorian expansion effects (see expansionEngine.ts)
+  | 'row-attack-atk-2'
+  | 'reveal-top-may-discard'
+  | 'other-trooper-repair-2'
+  | 'other-trooper-atk-2'
+  | 'aura-force-troopers-atk-1'
+  | 'jedi-or-trooper-deal-2'
+  | 'rex-unique-atk'
+  | 'reveal-top-jedi-draw-else-discard'
+  | 'ahsoka-reveal-swap'
+  | 'reveal-top-fighter-trooper-atk-2'
+  | 'cody-trooper-top'
+  | 'reveal-top-jedi-trooper-draw'
+  | 'while-force-atk-3'
+  | 'padme-draw'
+  | 'unit-to-deck-top'
+  | 'obi-wan-reveal'
+  | 'mace-reveal-atk'
+  | 'exile-sep-row-draw-1'
+  | 'nute-row-replace'
+  | 'stap-row-force-1'
+  | 'exiled-this-turn-atk-2'
+  | 'exile-sep-row-ship-dmg-3'
+  | 'wat-tambor-neutral-swap'
+  | 'aura-unique-atk'
+  | 'next-droid-to-top'
+  | 'exile-sep-row-force-2'
+  | 'trench-draw'
+  | 'grievous-double-reward'
+  | 'ventress-clear-neutrals'
+  | 'dooku-exile-swap'
+  | 'vulture-droid'
+  | 'jar-jar'
+  | 'protocol-droid-dig'
+  | 'other-neutral-draw-1'
+  | 'bh-in-row-atk-2'
+  | 'force-next-neutral-discount-2'
+  | 'spend-2-atk-2'
+  | 'latts-razzi-bounty'
+  | 'super-commando'
+  | 'assassin-neutral-attack'
+  | 'embo-neutral-atk'
+  | 'exile-self-buy-discard-to-hand'
+  | 'cad-bane-choose'
+  | 'firespray-recover-neutral'
+  | 'hondo-big-buy-draw'
+  | 'consular-swap-top'
+  | 'ship-next-buy-to-top'
+  | 'exile-sep-row-repair-2'
+  | 'buy-droid-from-exile'
+  | 'aurore-defeated-exile'
+  | 'aura-neutral-units-atk-1'
+  | 'aura-troopers-atk-1'
+  | 'foundling-next-to-hand'
+  | 'paz-spend-atk'
+  | 'swoop-buy-neutralize'
+  | 'neutral-deal-2'
+  | 'langskib-choose'
+  | 'hunter-neutralize-atk'
+  | 'axe-woves-neutralize'
+  | 'protectorate-fighter'
+  | 'hijacker-ship-attack'
+  | 'koska-neutral-attack'
+  | 'grogu-draw'
+  | 'mando-bounty-discard'
+  | 'dropship-reveal-5'
+  | 'armorer-repair'
+  | 'neutral-destroy-ship'
+  | 'next-bh-trooper-to-hand'
+  | 'bo-katan-recover'
+  | 'neutral-draw-1';
 
 export interface CardReward {
   resources?: number;
@@ -84,6 +165,8 @@ export interface CardReward {
   draw?: number;
   repair?: number;
   exileUpTo?: number;
+  /** "Exile N cards" (not "up to"): Gauntlet Dropship */
+  exileExactly?: number;
   freeFactionPurchase?: boolean;
   summary: string;
 }
@@ -109,6 +192,8 @@ export interface CardDef {
   choiceRepair?: number;
   abilityText: string;
   imageUrl?: string;
+  /** Product; missing = original edition */
+  set?: CardSet;
 }
 
 export type BaseAbilityId =
@@ -127,12 +212,30 @@ export type BaseAbilityId =
   | 'mon-cala-free-hand'
   | 'sullust-first-buy-top'
   | 'tatooine-reveal-swap'
-  | 'yavin4-discard-dmg';
+  | 'yavin4-discard-dmg'
+  // Clone Wars / Mandalorian bases
+  | 'reveal-free-own-or-neutral-hand'
+  | 'christophsis'
+  | 'turn-start-reveal-may-discard'
+  | 'kamino-trooper-recover'
+  | 'naboo-ship-hp-2'
+  | 'ryloth-reveal'
+  | 'cato-neimoidia-reveal'
+  | 'felucia-droid-atk-1'
+  | 'geonosis-droid-buyback'
+  | 'lola-sayu-reveal'
+  | 'mygeeto-keep-resources'
+  | 'nevarro-defeat-draw-1'
+  | 'arvala-turn-start'
+  | 'trask-reveal'
+  | 'tython-reveal-neutralize'
+  | 'kalevala-trooper-repair-1'
+  | 'glavis-mando-discount-1';
 
 export interface BaseDef {
   id: string;
   name: string;
-  faction: Faction;
+  faction: FactionId;
   hp: number;
   isStarting: boolean;
   isStarterPool: boolean; // True for the 5-base starter pool per faction
@@ -151,6 +254,8 @@ export interface CardInstance {
   abilityUsed: boolean; // Has this card's once-per-turn activated ability been used?
   bonusAttack: number; // Temporary attack bonus this turn (Inquisitor, Lobot, B-Wing, etc.)
   exileAtEndOfTurn?: boolean; // Set by Grand Moff Tarkin and Jedha
+  /** Extra attack only while attacking a galaxy-row target this turn (Fett's Firespray) */
+  rowBonusAttack?: number;
 }
 
 export interface ActiveBaseState {
@@ -158,6 +263,8 @@ export interface ActiveBaseState {
   damage: number;
   abilityUsed: boolean;
   passiveUsedThisTurn: boolean;
+  /** Lola Sayu: opponent's card held facedown under this base */
+  underCards?: CardInstance[];
 }
 
 export interface PlayerState {
@@ -174,6 +281,12 @@ export interface PlayerState {
   destroyedBaseIds: string[]; // Own bases destroyed by the opponent
   pendingDiscardNextTurn: number; // Forced discards from opponent's cards (in Local 2P privacy mode)
   pendingYavin4FromDiscard: number; // Yavin 4 triggers tied to deferred discards
+  /** Personal exile pile (Clone Wars rules). Missing = shared `state.exiled` pile (original rules). */
+  exile?: CardInstance[];
+  /** Mygeeto: resources kept from the end of this player's last turn */
+  carriedResources?: number;
+  /** Aurore-class Freighter exiles owed by this (human) player at the start of their turn */
+  pendingExileNextTurn?: number;
 }
 
 export interface TurnPool {
@@ -185,12 +298,35 @@ export interface TurnPool {
   /** Damage already prevented by Hoth Planetary Shield this turn (max 2 per turn across any damage source) */
   hothShieldUsedThisTurn: number;
   purchasedCountThisTurn: number;
+  // --- Expansion bookkeeping (all optional so older saves load unchanged) ---
+  /** Cards the active player exiled this turn (Droideka) */
+  exiledThisTurn?: number;
+  /** Capital ship in play when this turn began (Admiral Trench) */
+  hadShipAtStart?: boolean;
+  /** MTT: next Droid purchased goes on top of the deck */
+  nextDroidToTop?: number;
+  /** Foundling / Razorcrest: next Bounty Hunter or Trooper purchased goes to hand */
+  nextBhTrooperToHand?: number;
+  /** Underworld Contact: discount on the next neutral card purchased */
+  nextNeutralDiscount?: number;
+  /** Nute Gunray: the next card(s) to leave the galaxy row get replaced from the exile pile */
+  nuteReplace?: number;
+  /** Trask: galaxy-row capital ship your units may attack this turn */
+  traskTargetUid?: string | null;
+  /** Kamino: first Trooper played this turn has triggered */
+  firstTrooperPlayed?: boolean;
 }
 
 export interface MatchSettings {
   basePool: 'full' | 'starter';
   basesToWin: 3 | 4;
   allowAttackNeutral: boolean;
+  /** Neutral galaxy deck + Outer Rim Pilots. Missing = original edition. */
+  edition?: Edition;
+  /** Faction played by each seat. Missing = Empire (first seat) vs Rebels (second seat). */
+  factions?: { empire: FactionId; rebel: FactionId };
+  /** Clone Wars optional rule: pay a neutral row card's cost to discard it */
+  payOffNeutral?: boolean;
 }
 
 export type RecoverFilter = 'trooper' | 'bounty-hunter' | 'unique-unit';
@@ -315,6 +451,9 @@ export type PendingPrompt =
       type: 'jawa-buy-discard';
       faction: Faction;
       selfCardUidToExile: string;
+      /** Gauntlet Starfighter: the purchased card goes to hand */
+      toHand?: boolean;
+      sourceName?: string;
     }
   | {
       type: 'exile-galaxy-row';
@@ -327,7 +466,40 @@ export type PendingPrompt =
       type: 'tatooine-swap';
       faction: Faction;
       reason: string;
-    };
+    }
+  | PickPrompt;
+
+/** One choosable thing in a generic expansion prompt. */
+export interface PickOption {
+  id: string;
+  label: string;
+  /** Card shown for this option (row, hand, discard, exile, revealed...) */
+  defId?: string;
+  uid?: string;
+  /** Short reason shown when the option is disabled */
+  disabled?: string;
+}
+
+/** Generic choice used by the Clone Wars / Mandalorian content. */
+export interface PickPrompt {
+  type: 'pick';
+  faction: Faction;
+  /** Continuation handled by resolvePick in expansionEngine.ts */
+  kind: string;
+  title: string;
+  reason: string;
+  options: PickOption[];
+  min: number;
+  max: number;
+  /** Label of the "choose nothing" button when min is 0 */
+  skipLabel?: string;
+  /** Cards shown for information only (revealed cards) */
+  shownDefIds?: string[];
+  sourceUid?: string;
+  data?: Record<string, string | number | boolean | null | string[]>;
+  /** Cards held aside while the prompt is open (revealed from a deck) */
+  held?: CardInstance[];
+}
 
 export interface GameActionEvent {
   id: number;

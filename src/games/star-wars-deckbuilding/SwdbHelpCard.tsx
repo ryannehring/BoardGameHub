@@ -16,7 +16,10 @@ import {
 import { useIsTouch } from '../../hub/useViewport';
 import { FactionEmblem, PlanetOrb } from './CardView';
 import { BASES, CARDS } from './data';
-import type { BaseDef, CardDef, CardInstance } from './types';
+import { factionLong, factionShort } from './factions';
+
+const ALL_FACTION_IDS: FactionId[] = ['empire', 'rebel', 'republic', 'separatist', 'mandalorian'];
+import type { BaseDef, CardAffiliation, CardDef, CardInstance, FactionId } from './types';
 
 export type HelpInspectTarget =
   | { kind: 'card'; def: CardDef; instance?: CardInstance }
@@ -85,7 +88,14 @@ function extractContextNotes(target: NonNullable<HelpInspectTarget>): KeywordNot
     });
   }
   if (def.targetValue !== undefined && def.reward) {
-    const verb = def.affiliation === 'rebel' ? 'Bounty Hunt (Empire)' : def.affiliation === 'empire' ? 'Sabotage (Rebels)' : 'Galaxy Row Target';
+    const verb =
+      def.affiliation === 'rebel'
+        ? 'Bounty Hunt (Empire)'
+        : def.affiliation === 'empire'
+        ? 'Sabotage (Rebels)'
+        : def.affiliation === 'neutral'
+        ? 'Galaxy Row Target'
+        : `Enemy Target (${factionLong(def.affiliation)})`;
     notes.push({
       title: verb,
       body: `Opposing ready Units and Capital Ships with Attack ≥ ${def.targetValue} can defeat this card in the Galaxy Row to claim: ${def.reward.summary}.`,
@@ -103,8 +113,8 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
   const defaultTab: HelpTab = initialTab ?? (target ? 'inspect' : 'rules');
   const [tab, setTab] = useState<HelpTab>(defaultTab);
   const [fullArt, setFullArt] = useState(false);
-  const [baseFilter, setBaseFilter] = useState<'all' | 'empire' | 'rebel'>('all');
-  const [cardFilter, setCardFilter] = useState<'all' | 'empire' | 'rebel' | 'neutral'>('all');
+  const [baseFilter, setBaseFilter] = useState<'all' | FactionId>('all');
+  const [cardFilter, setCardFilter] = useState<'all' | CardAffiliation>('all');
   // Touch-only devices: no key caps in the rules text, no keyboard cheat sheet.
   const isTouch = useIsTouch();
 
@@ -221,7 +231,7 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
             className={`sw-help-tab ${tab === 'bases' ? 'active' : ''}`}
             onClick={() => setTab('bases')}
           >
-            <Shield size={13} /> All 20 Bases
+            <Shield size={13} /> All {BASES.length} Bases
           </button>
           <button
             type="button"
@@ -262,11 +272,7 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                   <div className="sw-help-identity-row">
                     <span className={`sw-faction-chip is-${inspectAffiliation}`}>
                       <FactionEmblem affiliation={inspectAffiliation} size={13} />
-                      {inspectAffiliation === 'empire'
-                        ? 'Galactic Empire'
-                        : inspectAffiliation === 'rebel'
-                        ? 'Rebel Alliance'
-                        : 'Neutral'}
+                      {inspectAffiliation === 'neutral' ? 'Neutral' : factionLong(inspectAffiliation)}
                     </span>
                     <span className="sw-help-type-chip">
                       {target.kind === 'base'
@@ -394,7 +400,9 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                               ? 'EMPIRE BOUNTY TARGET'
                               : target.def.affiliation === 'empire'
                               ? 'REBEL SABOTAGE TARGET'
-                              : 'GALAXY ROW TARGET'}
+                              : target.def.affiliation === 'neutral'
+                              ? 'GALAXY ROW TARGET'
+                              : 'ENEMY TARGET'}
                           </span>
                         </div>
                         <div className="sw-help-bounty-body">
@@ -571,7 +579,7 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
           {tab === 'bases' && (
             <div>
               <div className="sw-filter-row">
-                {(['all', 'empire', 'rebel'] as const).map((f) => (
+                {(['all', ...ALL_FACTION_IDS] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -579,10 +587,8 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                     onClick={() => setBaseFilter(f)}
                   >
                     {f === 'all'
-                      ? 'All 20 Bases'
-                      : f === 'empire'
-                      ? 'Galactic Empire (10)'
-                      : 'Rebel Alliance (10)'}
+                      ? `All ${BASES.length} Bases`
+                      : `${factionShort(f)} (${BASES.filter((b) => b.faction === f).length})`}
                   </button>
                 ))}
               </div>
@@ -609,7 +615,7 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                       <div>
                         <strong>{base.name}</strong>
                         <span className="sw-base-hp-badge">
-                          {base.faction === 'empire' ? 'Empire' : 'Rebel'} · {base.hp} HP
+                          {factionShort(base.faction)} · {base.hp} HP
                         </span>
                       </div>
                     </div>
@@ -624,7 +630,7 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
           {tab === 'catalog' && (
             <div>
               <div className="sw-filter-row">
-                {(['all', 'empire', 'rebel', 'neutral'] as const).map((f) => (
+                {(['all', ...ALL_FACTION_IDS, 'neutral'] as const).map((f) => (
                   <button
                     key={f}
                     type="button"

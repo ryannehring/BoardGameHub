@@ -96,6 +96,31 @@ import {
   resolveTatooineSwap,
 } from './engine';
 import { SwdbHelpCard, type HelpInspectTarget, type HelpTab } from './SwdbHelpCard';
+import {
+  attackGalaxyShip,
+  canPayOffNeutral,
+  getRowShipAttack,
+  payOffNeutral,
+  resolvePick,
+} from './expansionEngine';
+import {
+  ExpansionSetupFields,
+  FactionArt,
+  normalizeLobbySettings,
+  PickPromptDialog,
+  settingsFactions,
+  startingBaseLabel,
+} from './ExpansionUI';
+import {
+  canSeatBuyAffiliation,
+  enemyFaction,
+  factionLong,
+  factionPlural,
+  factionShort,
+  isEnemyAffiliation,
+  isExpansionGame,
+  seatFaction,
+} from './factions';
 import { SWDB_CUTOUT_ASSETS } from './swdbCutoutAssets';
 import type {
   ActiveBaseState,
@@ -152,11 +177,13 @@ function getPromptSummary(prompt: PendingPrompt): string {
     case 'choose-damage-target':
       return `${prompt.sourceName}: choose enemy Base or Capital Ship to deal ${prompt.damage} damage.`;
     case 'jawa-buy-discard':
-      return 'Jawa Scavenger: exile to purchase an eligible card from Galaxy Discard.';
+      return `${prompt.sourceName ?? 'Jawa Scavenger'}: exile to purchase an eligible card from Galaxy Discard.`;
     case 'exile-galaxy-row':
       return `${prompt.sourceName}: discard 1 card from the Galaxy Row to replace it.`;
     case 'tatooine-swap':
       return 'Tatooine: swap a Galaxy Row card with a Rebel card from Galaxy Discard (or Skip).';
+    case 'pick':
+      return `${prompt.title}: ${prompt.reason}`;
   }
 }
 
@@ -220,8 +247,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   // Setup state
   const [setupMode, setSetupMode] = useState<SetupMode>(initialRoomCode ? 'lan' : 'ai');
   const [humanFaction, setHumanFaction] = useState<Faction>('rebel');
-  const [empireName, setEmpireName] = useState('Galactic Empire');
-  const [rebelName, setRebelName] = useState('Rebel Alliance');
+  // Empty callsign = use the seat's faction name
+  const [empireName, setEmpireName] = useState('');
+  const [rebelName, setRebelName] = useState('');
   const [settings, setSettings] = useState<MatchSettings>(DEFAULT_SETTINGS);
   const [usePrivacyCurtain, setUsePrivacyCurtain] = useState(true);
   const [privacyHandoffFor, setPrivacyHandoffFor] = useState<Faction | null>(null);
@@ -642,9 +670,22 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
   // Start local / vs-AI game
   const startOfflineGame = (freshRematch = false) => {
+    const seatIds = settingsFactions(settings);
+    // Default callsigns follow the chosen factions
+    const nameFor = (seat: Faction, typed: string) => typed.trim() || factionLong(seatIds[seat]);
     const state = createStarWarsDeckGame({
-      empireName: setupMode === 'ai' ? (humanFaction === 'empire' ? empireName : 'Empire AI') : empireName,
-      rebelName: setupMode === 'ai' ? (humanFaction === 'rebel' ? rebelName : 'Rebel AI') : rebelName,
+      empireName:
+        setupMode === 'ai'
+          ? humanFaction === 'empire'
+            ? nameFor('empire', empireName)
+            : `${factionPlural(seatIds.empire)} AI`
+          : nameFor('empire', empireName),
+      rebelName:
+        setupMode === 'ai'
+          ? humanFaction === 'rebel'
+            ? nameFor('rebel', rebelName)
+            : `${factionPlural(seatIds.rebel)} AI`
+          : nameFor('rebel', rebelName),
       empireAI: setupMode === 'ai' && humanFaction !== 'empire',
       rebelAI: setupMode === 'ai' && humanFaction !== 'rebel',
       settings,
@@ -664,18 +705,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     const members = lan.lobby.members;
     const empMember = members.find((m) => m.meta?.faction === 'empire') ?? members[0];
     const rebMember = members.find((m) => m.clientId !== empMember.clientId) ?? members[1];
-    const lanSettings: MatchSettings = {
-      basePool: lan.lobby.settings?.basePool === 'starter' ? 'starter' : 'full',
-      basesToWin: lan.lobby.settings?.basesToWin === 4 ? 4 : 3,
-      allowAttackNeutral: Boolean(lan.lobby.settings?.allowAttackNeutral),
-    };
+    const lanSettings: MatchSettings = normalizeLobbySettings(lan.lobby.settings);
     const lobbySeed =
       typeof lan.lobby.settings?.seed === 'number' && Number.isFinite(lan.lobby.settings.seed)
         ? lan.lobby.settings.seed
         : resolveGameSeed(seedInput);
     const initial = createStarWarsDeckGame({
-      empireName: empMember.name || 'Empire',
-      rebelName: rebMember.name || 'Rebels',
+      empireName: empMember.name || factionPlural(settingsFactions(lanSettings).empire),
+      rebelName: rebMember.name || factionPlural(settingsFactions(lanSettings).rebel),
       empireAI: false,
       rebelAI: false,
       settings: lanSettings,
@@ -708,11 +745,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
         .map((m) => m.meta?.faction)
         .filter(Boolean)
     );
-    const lobbySettings: MatchSettings = {
-      basePool: lan.lobby.settings?.basePool === 'starter' ? 'starter' : 'full',
-      basesToWin: lan.lobby.settings?.basesToWin === 4 ? 4 : 3,
-      allowAttackNeutral: Boolean(lan.lobby.settings?.allowAttackNeutral),
-    };
+    const lobbySettings: MatchSettings = normalizeLobbySettings(lan.lobby.settings);
+    const lobbyFactions = settingsFactions(lobbySettings);
     const allReady = lan.lobby.members.length === 2 && lan.lobby.members.every((m) => m.ready);
 
     return (
@@ -733,8 +767,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             <div className="sw-hero-kicker">LAN GALACTIC LOBBY</div>
             <h1>STAR WARS: THE DECKBUILDING GAME</h1>
             <p>
-              Share room code <strong>{lan.roomId}</strong> on your local network. Choose Empire or
-              Rebels and ready up.
+              Share room code <strong>{lan.roomId}</strong> on your local network. Choose{' '}
+              {factionPlural(lobbyFactions.empire)} or {factionPlural(lobbyFactions.rebel)} and ready up.
             </p>
           </div>
 
@@ -754,7 +788,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     </div>
                     <div className="sw-lobby-member-meta">
                       <span className={`sw-faction-chip ${fac ? `is-${fac}` : ''}`}>
-                        {fac === 'empire' ? 'Galactic Empire' : fac === 'rebel' ? 'Rebel Alliance' : 'Unassigned'}
+                        {fac === 'empire' || fac === 'rebel' ? factionLong(lobbyFactions[fac]) : 'Unassigned'}
                       </span>
                       <span className={`sw-ready-chip ${m.ready ? 'ready' : ''}`}>
                         {m.ready ? 'Ready' : 'Not Ready'}
@@ -775,18 +809,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     lan.updateMember({ meta: { faction: 'empire' }, uniqueMetaKey: 'faction' })
                   }
                 >
-                  <div className="sw-fv-art">
-                    <img src={baseImageUrl('base-lothal')} alt="Lothal" className="sw-fv-base-img" />
-                    <img src={cardImageUrl('emp-darth-vader')} alt="Darth Vader" className="sw-fv-hero-img" />
-                  </div>
+                  <FactionArt faction={lobbyFactions.empire} />
                   <div className="sw-fv-info">
                     <div className="sw-fv-title">
-                      <FactionEmblem affiliation="empire" size={18} />
-                      <strong>Galactic Empire</strong>
+                      <FactionEmblem affiliation={lobbyFactions.empire} size={18} />
+                      <strong>{factionLong(lobbyFactions.empire)}</strong>
                     </div>
                     <div className="sw-fv-badges">
-                      <span>Turn 1 Initiative</span>
-                      <span>Lothal (8 HP)</span>
+                      <span>First seat</span>
+                      <span>{startingBaseLabel(lobbyFactions.empire)}</span>
                     </div>
                   </div>
                 </button>
@@ -798,24 +829,26 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     lan.updateMember({ meta: { faction: 'rebel' }, uniqueMetaKey: 'faction' })
                   }
                 >
-                  <div className="sw-fv-art">
-                    <img src={baseImageUrl('base-dantooine')} alt="Dantooine" className="sw-fv-base-img" />
-                    <img src={cardImageUrl('reb-luke')} alt="Luke Skywalker" className="sw-fv-hero-img" />
-                  </div>
+                  <FactionArt faction={lobbyFactions.rebel} />
                   <div className="sw-fv-info">
                     <div className="sw-fv-title">
-                      <FactionEmblem affiliation="rebel" size={18} />
-                      <strong>Rebel Alliance</strong>
+                      <FactionEmblem affiliation={lobbyFactions.rebel} size={18} />
+                      <strong>{factionLong(lobbyFactions.rebel)}</strong>
                     </div>
                     <div className="sw-fv-badges">
-                      <span>Max Force (+3)</span>
-                      <span>Dantooine (8 HP)</span>
+                      <span>Second seat</span>
+                      <span>{startingBaseLabel(lobbyFactions.rebel)}</span>
                     </div>
                   </div>
                 </button>
               </div>
 
               <div className="sw-lobby-settings">
+                <ExpansionSetupFields
+                  settings={lobbySettings}
+                  disabled={!isHost}
+                  onChange={(next) => lan.updateSettings({ ...lan.lobby?.settings, ...next })}
+                />
                 <label className="sw-toggle-row">
                   <input
                     type="checkbox"
@@ -890,6 +923,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
   // === RENDER SETUP SCREEN ===
   if (!gameState) {
+    const setupFactions = settingsFactions(settings);
     return (
       <div className="setup-screen sw-setup-bg">
         <div className="setup-container" style={{ maxWidth: 920 }}>
@@ -902,12 +936,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               className="btn btn-ghost btn-sm"
               onClick={() => openGuide('rules')}
             >
-              <BookOpen size={14} /> HoloNet Guide &amp; 20 Bases
+              <BookOpen size={14} /> HoloNet Guide &amp; Bases
             </button>
           </div>
 
           <div className="sw-hero">
-            <div className="sw-hero-kicker">ORIGINAL TRILOGY CORE SET · 90 CARDS · 20 BASES</div>
+            <div className="sw-hero-kicker">
+              {(settings.edition ?? 'og') === 'cw' ? 'CLONE WARS EDITION' : 'ORIGINAL TRILOGY'} · 90-CARD GALAXY DECK
+            </div>
             <h1>STAR WARS: THE DECKBUILDING GAME</h1>
             <p className="sw-hero-sub">
               Contest the Force, deploy Capital Ships, and destroy 3 enemy Bases.
@@ -956,19 +992,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     className={`sw-faction-visual-card is-empire ${humanFaction === 'empire' ? 'active' : ''}`}
                     onClick={() => setHumanFaction('empire')}
                   >
-                    <div className="sw-fv-art">
-                      <img src={baseImageUrl('base-lothal')} alt="Lothal Base" className="sw-fv-base-img" />
-                      <img src={cardImageUrl('emp-darth-vader')} alt="Darth Vader" className="sw-fv-hero-img" />
-                    </div>
+                    <FactionArt faction={setupFactions.empire} />
                     <div className="sw-fv-info">
                       <div className="sw-fv-title">
-                        <FactionEmblem affiliation="empire" size={20} />
-                        <strong>Galactic Empire</strong>
+                        <FactionEmblem affiliation={setupFactions.empire} size={20} />
+                        <strong>{factionLong(setupFactions.empire)}</strong>
                       </div>
                       <div className="sw-fv-badges">
-                        <span>Turn 1</span>
-                        <span>Lothal · 8 HP</span>
-                        <span>Star Destroyers &amp; Bounty</span>
+                        <span>First seat</span>
+                        <span>{startingBaseLabel(setupFactions.empire)}</span>
                       </div>
                     </div>
                   </button>
@@ -978,19 +1010,15 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     className={`sw-faction-visual-card is-rebel ${humanFaction === 'rebel' ? 'active' : ''}`}
                     onClick={() => setHumanFaction('rebel')}
                   >
-                    <div className="sw-fv-art">
-                      <img src={baseImageUrl('base-dantooine')} alt="Dantooine Base" className="sw-fv-base-img" />
-                      <img src={cardImageUrl('reb-luke')} alt="Luke Skywalker" className="sw-fv-hero-img" />
-                    </div>
+                    <FactionArt faction={setupFactions.rebel} />
                     <div className="sw-fv-info">
                       <div className="sw-fv-title">
-                        <FactionEmblem affiliation="rebel" size={20} />
-                        <strong>Rebel Alliance</strong>
+                        <FactionEmblem affiliation={setupFactions.rebel} size={20} />
+                        <strong>{factionLong(setupFactions.rebel)}</strong>
                       </div>
                       <div className="sw-fv-badges">
-                        <span>Max Force +3</span>
-                        <span>Dantooine · 8 HP</span>
-                        <span>Heroes &amp; Sabotage</span>
+                        <span>Second seat</span>
+                        <span>{startingBaseLabel(setupFactions.rebel)}</span>
                       </div>
                     </div>
                   </button>
@@ -1001,6 +1029,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     <span>Commander Callsign</span>
                     <input
                       value={humanFaction === 'empire' ? empireName : rebelName}
+                      placeholder={factionLong(setupFactions[humanFaction])}
                       onChange={(e) =>
                         humanFaction === 'empire'
                           ? setEmpireName(e.target.value)
@@ -1017,34 +1046,36 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 <h3 className="sw-panel-heading">Local 2-Player Matchup</h3>
                 <div className="sw-faction-visual-grid is-preview">
                   <div className="sw-faction-visual-card is-empire active">
-                    <div className="sw-fv-art">
-                      <img src={baseImageUrl('base-lothal')} alt="Lothal Base" className="sw-fv-base-img" />
-                      <img src={cardImageUrl('emp-darth-vader')} alt="Darth Vader" className="sw-fv-hero-img" />
-                    </div>
+                    <FactionArt faction={setupFactions.empire} />
                     <div className="sw-fv-info">
                       <div className="sw-fv-title">
-                        <FactionEmblem affiliation="empire" size={18} />
-                        <strong>Galactic Empire</strong>
+                        <FactionEmblem affiliation={setupFactions.empire} size={18} />
+                        <strong>{factionLong(setupFactions.empire)}</strong>
                       </div>
                       <label className="sw-field" style={{ marginTop: 6 }}>
-                        <span>Commander (Turn 1)</span>
-                        <input value={empireName} onChange={(e) => setEmpireName(e.target.value)} />
+                        <span>Commander (first seat)</span>
+                        <input
+                          value={empireName}
+                          placeholder={factionLong(setupFactions.empire)}
+                          onChange={(e) => setEmpireName(e.target.value)}
+                        />
                       </label>
                     </div>
                   </div>
                   <div className="sw-faction-visual-card is-rebel active">
-                    <div className="sw-fv-art">
-                      <img src={baseImageUrl('base-dantooine')} alt="Dantooine Base" className="sw-fv-base-img" />
-                      <img src={cardImageUrl('reb-luke')} alt="Luke Skywalker" className="sw-fv-hero-img" />
-                    </div>
+                    <FactionArt faction={setupFactions.rebel} />
                     <div className="sw-fv-info">
                       <div className="sw-fv-title">
-                        <FactionEmblem affiliation="rebel" size={18} />
-                        <strong>Rebel Alliance</strong>
+                        <FactionEmblem affiliation={setupFactions.rebel} size={18} />
+                        <strong>{factionLong(setupFactions.rebel)}</strong>
                       </div>
                       <label className="sw-field" style={{ marginTop: 6 }}>
-                        <span>Commander (Max Force +3)</span>
-                        <input value={rebelName} onChange={(e) => setRebelName(e.target.value)} />
+                        <span>Commander (second seat)</span>
+                        <input
+                          value={rebelName}
+                          placeholder={factionLong(setupFactions.rebel)}
+                          onChange={(e) => setRebelName(e.target.value)}
+                        />
                       </label>
                     </div>
                   </div>
@@ -1105,6 +1136,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             {setupMode !== 'lan' && (
               <>
                 <div className="sw-settings-divider" />
+                <ExpansionSetupFields settings={settings} onChange={setSettings} />
                 <div className="sw-options-grid">
                   <label className="sw-field">
                     <span>Base Pool</span>
@@ -1182,6 +1214,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   // === ACTIVE GAME TABLE ===
   const myFaction = viewerFaction;
   const oppFaction = otherFaction(myFaction);
+  const empireId = seatFaction(gameState, 'empire');
+  const rebelId = seatFaction(gameState, 'rebel');
+  const myId = seatFaction(gameState, myFaction);
+  const oppId = seatFaction(gameState, oppFaction);
   const myPlayer = getPlayer(gameState, myFaction);
   const oppPlayer = getPlayer(gameState, oppFaction);
   const empirePlayer = gameState.players[0];
@@ -1237,10 +1273,13 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     setSelectedAttackers(allReady);
   };
 
+  const exiledTotal =
+    gameState.exiled.length + (gameState.players[0].exile?.length ?? 0) + (gameState.players[1].exile?.length ?? 0);
+
   const myBaseAbility = isMyTurn
     ? getBaseAbilityAvailability(gameState)
     : { hasAbility: false, canUse: false, label: '' };
-  const attackVerb = myFaction === 'empire' ? 'Bounty' : 'Sabotage';
+  const attackVerb = myId === 'empire' ? 'Bounty' : myId === 'rebel' ? 'Sabotage' : 'Defeat';
   const handCount = myPlayer.hand.length;
 
   const canBuyAnyRow =
@@ -1306,7 +1345,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       return {
         badge: 'VICTORY',
         tone: 'gold',
-        text: `${gameState.winner === 'empire' ? 'Galactic Empire' : 'Rebel Alliance'} has claimed victory!`,
+        text: `${factionLong(seatFaction(gameState, gameState.winner))} has claimed victory!`,
       };
     }
     if (gameState.prompt) {
@@ -1406,7 +1445,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           <span className="sw-brand-title">STAR WARS: DBG</span>
           <span className="turn-badge sw-turn-pill">T{gameState.turn}</span>
           <span className={`sw-active-pill is-${gameState.activeFaction}`}>
-            <FactionEmblem affiliation={gameState.activeFaction} size={13} />
+            <FactionEmblem affiliation={seatFaction(gameState, gameState.activeFaction)} size={13} />
             <span className="sw-active-name">{activePlayer.name}</span>
             {activePlayer.isAI && <span className="sw-ai-dots">AI</span>}
           </span>
@@ -1416,6 +1455,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           <CompactForceMeter
             forceTrack={gameState.forceTrack}
             activeFaction={gameState.activeFaction}
+            leftId={empireId}
+            rightId={rebelId}
             onInspectForce={() => openGuide('keywords')}
           />
 
@@ -1424,7 +1465,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
             title={`Destroyed Bases Score — First to ${basesToWin} wins`}
           >
             <div className="sw-score-side is-empire">
-              <FactionEmblem affiliation="empire" size={12} />
+              <FactionEmblem affiliation={empireId} size={12} />
               <div className="sw-score-pips">
                 {Array.from({ length: basesToWin }).map((_, i) => (
                   <span
@@ -1452,7 +1493,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   />
                 ))}
               </div>
-              <FactionEmblem affiliation="rebel" size={12} />
+              <FactionEmblem affiliation={rebelId} size={12} />
             </div>
           </div>
         </div>
@@ -1487,14 +1528,14 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                           className="btn btn-sm btn-ghost"
                           onClick={() => lan.claimSeat('empire')}
                         >
-                          Claim Empire
+                          Claim {factionPlural(empireId)}
                         </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-ghost"
                           onClick={() => lan.claimSeat('rebel')}
                         >
-                          Claim Rebels
+                          Claim {factionPlural(rebelId)}
                         </button>
                       </>
                     ) : undefined,
@@ -1614,7 +1655,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               >
                 <BaseCardView
                   baseState={oppPlayer.activeBase}
-                  faction={oppFaction}
+                  faction={oppId}
                   playerName={oppPlayer.name}
                   destroyedCount={oppPlayer.destroyedBaseIds.length}
                   basesToWin={basesToWin}
@@ -1843,7 +1884,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   </button>{' '}
                   ·{' '}
                   <button type="button" className="sw-pile-link" onClick={() => setPileView('exiled')}>
-                    Exiled: {gameState.exiled.length}
+                    Exiled: {exiledTotal}
                   </button>
                 </small>
               </span>
@@ -1854,6 +1895,20 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 {gameState.turnPool.nextBuyToTop && (
                   <span className="sw-buff-pill">Next buy → Top of Deck!</span>
                 )}
+                {(gameState.turnPool.nextDroidToTop ?? 0) > 0 && (
+                  <span className="sw-buff-pill">Next Droid → Top of Deck</span>
+                )}
+                {(gameState.turnPool.nextBhTrooperToHand ?? 0) > 0 && (
+                  <span className="sw-buff-pill">Next Bounty Hunter/Trooper → Hand</span>
+                )}
+                {(gameState.turnPool.nextNeutralDiscount ?? 0) > 0 && (
+                  <span className="sw-buff-pill">
+                    Next neutral −{gameState.turnPool.nextNeutralDiscount} Res
+                  </span>
+                )}
+                {(gameState.turnPool.nuteReplace ?? 0) > 0 && (
+                  <span className="sw-buff-pill">Nute Gunray: replace from exile</span>
+                )}
               </div>
             </div>
 
@@ -1861,10 +1916,12 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               {gameState.galaxyRow.map((card, rowIdx) => {
                 const def = getCardDef(card.defId);
                 const effCost = getEffectivePurchaseCost(gameState, card.defId);
-                const isBuyableFaction = def.affiliation === myFaction || def.affiliation === 'neutral';
+                const isBuyableFaction = canSeatBuyAffiliation(gameState, myFaction, def.affiliation);
                 const isAttackableFaction = isMyTurn
                   ? canTargetGalaxyCardAffiliation(gameState, def)
-                  : def.type !== 'capital-ship' && def.affiliation === oppFaction;
+                  : def.type !== 'capital-ship' && isEnemyAffiliation(gameState, myFaction, def.affiliation);
+                const shipAttack = isMyTurn ? getRowShipAttack(gameState, card.uid) : null;
+                const canPayOff = isMyTurn && canPayOffNeutral(gameState, card.uid);
                 const canBuy = isMyTurn && canPurchaseGalaxyCard(gameState, card.uid);
                 const canAtk =
                   isMyTurn &&
@@ -1916,6 +1973,36 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                       }
                       onExpand={(d, inst) => openInspector({ kind: 'card', def: d, instance: inst })}
                     />
+                    {(shipAttack || canPayOff) && (
+                      <div className="sw-row-extra-actions">
+                        {shipAttack && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost sw-row-extra-btn"
+                            disabled={!shipAttack.canAttack}
+                            title={shipAttack.reason ?? `Attack with ${shipAttack.attack} vs ${shipAttack.hp} HP`}
+                            onClick={() => {
+                              commitMove((s) => attackGalaxyShip(s, card.uid), false);
+                              setSelectedAttackers([]);
+                              triggerCombatFeedback(`Attacked ${def.name}`, 'combat');
+                            }}
+                          >
+                            {shipAttack.mode === 'trask' ? 'Trask attack' : 'Hijack'}
+                            {shipAttack.canAttack ? ` (${shipAttack.attack})` : `: needs ${shipAttack.hp} Atk`}
+                          </button>
+                        )}
+                        {canPayOff && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost sw-row-extra-btn"
+                            title={`Pay ${def.cost} Res to put ${def.name} in the galaxy discard`}
+                            onClick={() => commitMove((s) => payOffNeutral(s, card.uid), false)}
+                          >
+                            Pay off {def.cost}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1926,7 +2013,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 style={setupAnim.itemStyle('tracks', 1, 90)}
               >
                 <DeckCardView
-                  def={getCardDef('neu-outer-rim-pilot')}
+                  def={getCardDef(gameState.outerRimPilots[0]?.defId ?? (gameState.settings.edition === 'cw' ? 'cwn-outer-rim-pilot' : 'neu-outer-rim-pilot'))}
                   variant="galaxy"
                   canBuy={isMyTurn && canPurchaseOuterRimPilot(gameState)}
                   onBuy={() => {
@@ -2018,7 +2105,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               >
                 <BaseCardView
                   baseState={myPlayer.activeBase}
-                  faction={myFaction}
+                  faction={myId}
                   playerName={myPlayer.name}
                   destroyedCount={myPlayer.destroyedBaseIds.length}
                   basesToWin={basesToWin}
@@ -2395,7 +2482,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
           aria-label={`Pass device to ${getPlayer(gameState, privacyHandoffFor).name}`}
         >
           <div className="modal-card sw-handoff-modal">
-            <FactionEmblem affiliation={privacyHandoffFor} size={42} />
+            <FactionEmblem affiliation={seatFaction(gameState, privacyHandoffFor)} size={42} />
             <h2 className="modal-title">
               Pass Device to {getPlayer(gameState, privacyHandoffFor).name}
             </h2>
@@ -2418,6 +2505,11 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       {activeClash && !gameState.winner && (
         <SwdbCombatCutsceneModal
           event={activeClash}
+          kicker={
+            isExpansionGame(gameState)
+              ? `${factionShort(seatFaction(gameState, activeClash.faction)).toUpperCase()} ASSAULT`
+              : undefined
+          }
           peekBoard={clashPeekBoard}
           onTogglePeek={() => setClashPeekBoard((v) => !v)}
           onDisableCutscenes={() => {
@@ -2485,7 +2577,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               <Trophy size={44} />
             </div>
             <h2 className="modal-title">
-              {gameState.winner === 'empire' ? 'GALACTIC EMPIRE' : 'REBEL ALLIANCE'} VICTORY!
+              {factionLong(seatFaction(gameState, gameState.winner)).toUpperCase()} VICTORY!
             </h2>
             <p className="modal-subtitle">{gameState.winReason}</p>
             <div className="sw-victory-stats">
@@ -2585,6 +2677,8 @@ const PromptModal: React.FC<PromptModalProps> = ({
       ? 'Tatooine Swap'
       : prompt.type === 'coruscant-scry'
       ? 'Coruscant Intel'
+      : prompt.type === 'pick'
+      ? prompt.title
       : 'Resolve Card Choice';
 
   if (peekBoard) {
@@ -2621,6 +2715,19 @@ const PromptModal: React.FC<PromptModalProps> = ({
       return [...prev, uid];
     });
   };
+
+  if (prompt.type === 'pick') {
+    return (
+      <PickPromptDialog
+        prompt={prompt}
+        label={promptLabel}
+        peekTrigger={peekTrigger}
+        tapWord={tapWord}
+        onResolve={(ids) => commitMove((s) => resolvePick(s, ids), false)}
+        onExpand={(d, inst) => onExpand({ kind: 'card', def: d, instance: inst })}
+      />
+    );
+  }
 
   if (prompt.type === 'choose-base') {
     return (
@@ -3022,7 +3129,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'reveal-galaxy-top') {
     const revDef = getCardDef(prompt.card.defId);
-    const enemy = otherFaction(prompt.faction);
+    const enemy = enemyFaction(state, prompt.faction);
     const outcomeText =
       revDef.affiliation === 'empire'
         ? prompt.kind === 'scout-trooper'
@@ -3210,7 +3317,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
   }
 
   if (prompt.type === 'destroy-capital-ship') {
-    const enemy = otherFaction(prompt.faction);
+    const enemy = enemyFaction(state, prompt.faction);
     const galaxyShips = state.galaxyRow.filter((c) => {
       const d = getCardDef(c.defId);
       return (
@@ -3360,17 +3467,18 @@ const PromptModal: React.FC<PromptModalProps> = ({
   if (prompt.type === 'jawa-buy-discard') {
     const eligible = state.galaxyDiscard.filter((c) => {
       const d = getCardDef(c.defId);
-      return d.affiliation === prompt.faction || d.affiliation === 'neutral';
+      return canSeatBuyAffiliation(state, prompt.faction, d.affiliation);
     });
     return (
       <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
-            <h2 className="modal-title">Jawa Scavenger: Buy from Galaxy Discard</h2>
+            <h2 className="modal-title">{prompt.sourceName ?? 'Jawa Scavenger'}: Buy from Galaxy Discard</h2>
             {peekTrigger}
           </div>
           <p className="modal-subtitle">
-            Exile Jawa Scavenger and pay normal Resource cost (You have{' '}
+            Exile {prompt.sourceName ?? 'Jawa Scavenger'} and pay normal Resource cost
+            {prompt.toHand ? '; the card goes to your hand' : ''} (You have{' '}
             <strong>{state.turnPool.resources} Res</strong>):
           </p>
           {eligible.length === 0 ? (
@@ -3561,6 +3669,14 @@ const PileInspectorModal: React.FC<{
   } else if (kind === 'galaxy-discard') {
     title = `Galaxy Discard Pile (${state.galaxyDiscard.length})`;
     cards = [...state.galaxyDiscard].reverse();
+  } else if (me.exile || opp.exile) {
+    const mine = me.exile ?? [];
+    const theirs = opp.exile ?? [];
+    cards = [...[...mine].reverse(), ...[...theirs].reverse(), ...[...state.exiled].reverse()];
+    title = `Exiled Cards (${cards.length})`;
+    subtitle = `${me.name}: ${mine.length} · ${opp.name}: ${theirs.length}${
+      state.exiled.length > 0 ? ` · Shared: ${state.exiled.length}` : ''
+    }. Each player has their own exile pile; yours is listed first.`;
   } else {
     title = `Exiled Cards (${state.exiled.length})`;
     cards = [...state.exiled].reverse();

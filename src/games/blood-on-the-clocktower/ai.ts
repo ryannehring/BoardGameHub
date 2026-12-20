@@ -14,6 +14,12 @@ import {
   submitNightAction,
   tallyNominationVote,
 } from './engine';
+import {
+  runScriptChatter,
+  runScriptDayTurn,
+  runScriptNight,
+  runScriptVotes,
+} from './scriptAi';
 import type { BotcGameState, CharacterId, PlayerState } from './types';
 
 function hashPick<T>(seed: number, salt: number, items: readonly T[]): T {
@@ -88,6 +94,7 @@ function buildSuspicionMap(state: BotcGameState, ai: PlayerState): Record<string
 
 /** Automatically completes all pending AI actions for the current Night phase. */
 export function runAiNightStep(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return runScriptNight(prev);
   let state = prev;
 
   if (state.phase === 'night_actions') {
@@ -177,6 +184,7 @@ export function runAiNightStep(prev: BotcGameState): BotcGameState {
 
 /** Generates realistic AI villager claims & deduction messages once per Day. */
 export function runAiDayChatter(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return runScriptChatter(prev);
   if (prev.phase !== 'day_discussion' || prev.aiSpokeOnDay >= prev.day) return prev;
   let state = prev;
   const aiPlayers = state.players.filter((p) => p.isAI && p.alive);
@@ -265,6 +273,7 @@ export function runAiDayChatter(prev: BotcGameState): BotcGameState {
 
 /** Casts votes for all eligible AI players during an active Clocktower nomination. */
 export function runAiVotingStep(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return runScriptVotes(prev);
   if (prev.phase !== 'day_voting' || !prev.nomination) return prev;
   const nom = prev.nomination;
   let state = prev;
@@ -320,6 +329,7 @@ export function runAiVotingStep(prev: BotcGameState): BotcGameState {
  * "Let Town Nominate / Pass" or in deterministic AI self-play suites).
  */
 export function runAiDayTurn(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return runScriptDayTurn(prev);
   if (prev.phase !== 'day_discussion') return prev;
   let state = runAiDayChatter(prev);
 

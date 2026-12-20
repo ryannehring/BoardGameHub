@@ -1,4 +1,5 @@
-import type { CharacterDef, CharacterId, CharacterTeam } from './types';
+import { BMR_LIST, SNV_LIST, TRAVELLER_LIST, travellersFor, type ScriptDef } from './scriptData';
+import type { CharacterDef, CharacterId, CharacterTeam, ScriptId } from './types';
 
 export interface DistributionRow {
   townsfolk: number;
@@ -27,7 +28,7 @@ export function getDistribution(playerCount: number): DistributionRow {
   return PLAYER_DISTRIBUTION[clamped];
 }
 
-export const CHARACTERS: Record<CharacterId, CharacterDef> = {
+const TROUBLE_BREWING: Partial<Record<CharacterId, CharacterDef>> = {
   // ── TOWNSFOLK (13) ──
   washerwoman: {
     id: 'washerwoman',
@@ -347,7 +348,42 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
   },
 };
 
-export const CHARACTER_LIST: CharacterDef[] = Object.values(CHARACTERS);
+/** The 22 Trouble Brewing characters. */
+export const CHARACTER_LIST: CharacterDef[] = Object.values(TROUBLE_BREWING);
+
+/** Every character in the base box. */
+export const CHARACTERS = Object.fromEntries(
+  [...CHARACTER_LIST, ...BMR_LIST, ...SNV_LIST, ...TRAVELLER_LIST].map((c) => [c.id, c])
+) as Record<CharacterId, CharacterDef>;
+
+export const SCRIPTS: Record<ScriptId, ScriptDef> = {
+  'trouble-brewing': {
+    id: 'trouble-brewing',
+    name: 'Trouble Brewing',
+    short: 'Beginner',
+    blurb: 'Poison, secret identities and one Imp.',
+    characters: CHARACTER_LIST,
+    travellers: travellersFor('trouble-brewing'),
+  },
+  'bad-moon-rising': {
+    id: 'bad-moon-rising',
+    name: 'Bad Moon Rising',
+    short: 'Intermediate',
+    blurb: 'Many deaths a night, and players who refuse to die.',
+    characters: BMR_LIST,
+    travellers: travellersFor('bad-moon-rising'),
+  },
+  'sects-and-violets': {
+    id: 'sects-and-violets',
+    name: 'Sects & Violets',
+    short: 'Intermediate',
+    blurb: 'Plenty of information, madness and changing characters.',
+    characters: SNV_LIST,
+    travellers: travellersFor('sects-and-violets'),
+  },
+};
+
+export { TRAVELLER_LIST };
 export const TOWNSFOLK_IDS: CharacterId[] = CHARACTER_LIST.filter((c) => c.team === 'townsfolk').map((c) => c.id);
 export const OUTSIDER_IDS: CharacterId[] = CHARACTER_LIST.filter((c) => c.team === 'outsider').map((c) => c.id);
 export const MINION_IDS: CharacterId[] = CHARACTER_LIST.filter((c) => c.team === 'minion').map((c) => c.id);
@@ -374,6 +410,12 @@ export const TEAM_META: Record<
     color: '#fca5a5',
     bg: 'rgba(153, 27, 27, 0.28)',
     border: 'rgba(248, 113, 113, 0.5)',
+  },
+  traveller: {
+    label: 'Traveller',
+    color: '#d8b4fe',
+    bg: 'rgba(107, 60, 160, 0.26)',
+    border: 'rgba(216, 180, 254, 0.5)',
   },
   demon: {
     label: 'Demon',

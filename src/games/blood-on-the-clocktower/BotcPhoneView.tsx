@@ -22,7 +22,7 @@ import {
 import type { LobbyState } from '../../hub/lanSync';
 import { useIsTouch } from '../../hub/useViewport';
 import { BOTC_ASSETS, getTeamTokenAsset } from './assets';
-import { CHARACTER_LIST, CHARACTERS, TEAM_META } from './data';
+import { CHARACTERS, SCRIPTS, TEAM_META, TRAVELLER_LIST } from './data';
 import {
   advanceToDawn,
   canPlayerVote,
@@ -39,7 +39,10 @@ import {
   submitNightAction,
   tallyNominationVote,
 } from './engine';
-import type { BotcGameState, CharacterId, CharacterTeam } from './types';
+import { displayAlive } from './scriptCore';
+import { endDayBlock, nominationBlock, nomineeBlock, shownVotes } from './scriptEngine';
+import { cardAlignment, ScriptGrimoire, ScriptPlayerPanel, selfNote, TravellerOptions } from './ScriptPanels';
+import type { BotcGameState, CharacterId, CharacterTeam, ScriptId } from './types';
 
 type NoteTag = 'unknown' | 'good' | 'suspect' | 'evil';
 
@@ -160,6 +163,12 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
     );
     const storytellerMode = lobby?.settings?.storytellerMode === 'human' ? 'human' : 'auto';
     const isClaimedStoryteller = Boolean(myLobbyMember?.meta?.isStoryteller);
+    const lobbyScript = (lobby?.settings?.scriptId as ScriptId | undefined) ?? 'trouble-brewing';
+    const myTraveller = (myLobbyMember?.meta?.travellerId as CharacterId | undefined) ?? '';
+    const takenTravellers = seatedMembers
+      .filter((m) => m.clientId !== clientId)
+      .map((m) => m.meta?.travellerId as CharacterId | undefined)
+      .filter((c): c is CharacterId => Boolean(c));
 
     return (
       <div className="botc-phone-shell">
@@ -226,6 +235,33 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                   : 'Volunteer as Human Storyteller (Grimoire)'}
               </button>
             )}
+
+            {!isClaimedStoryteller && (
+              <div className="botc-sp-travellers">
+                <label>
+                  <span>Your character ({SCRIPTS[lobbyScript].name})</span>
+                  <select
+                    value={myTraveller}
+                    onChange={(e) =>
+                      onUpdateMember({
+                        ready: myLobbyMember?.ready,
+                        meta: {
+                          ...(myLobbyMember?.meta ?? {}),
+                          isScreen: false,
+                          travellerId: e.target.value || null,
+                        },
+                      })
+                    }
+                  >
+                    <option value="">Secret, from the script</option>
+                    <optgroup label="Join as a Traveller">
+                      <TravellerOptions scriptId={lobbyScript} taken={takenTravellers} />
+                    </optgroup>
+                  </select>
+                </label>
+                {myTraveller && <p>{CHARACTERS[myTraveller].ability}</p>}
+              </div>
+            )}
           </div>
 
           <div className="botc-phone-card">
@@ -241,6 +277,9 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                 >
                   <span>{m.name}</span>
                   {Boolean(m.meta?.isStoryteller) && <em>Storyteller</em>}
+                  {Boolean(m.meta?.travellerId) && !m.meta?.isStoryteller && (
+                    <em>{CHARACTERS[m.meta!.travellerId as CharacterId]?.name}</em>
+                  )}
                   {m.ready && <Check size={13} />}
                 </div>
               ))}
@@ -317,6 +356,14 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
   const voteCheck = me ? canPlayerVote(state, me) : { allowed: false, isGhostVote: false };
   const myCurrentVote = me && nom ? nom.votes[me.id] : undefined;
 
+  const script = state.v2;
+  const canNominate = me
+    ? script
+      ? !nominationBlock(state, me)
+      : me.alive && !me.nominatedToday && !state.executionOccurredToday
+    : false;
+  const endBlock = script && state.phase === 'day_discussion' ? endDayBlock(state) : null;
+
   const toggleNightTarget = (targetId: string) => {
     if (nightReq === 'single' || nightReq === 'single_other') {
       setSelectedTargets([targetId]);
@@ -362,8 +409,8 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
         </div>
         <div className="botc-phone-head-right">
           {me && (
-            <span className={`botc-status-chip${me.alive ? ' is-alive' : ' is-dead'}`}>
-              {me.alive ? 'Alive' : me.hasGhostVote ? 'Ghost Vote' : 'Dead'}
+            <span className={`botc-status-chip${displayAlive(state, me) ? ' is-alive' : ' is-dead'}`}>
+              {displayAlive(state, me) ? 'Alive' : me.hasGhostVote ? 'Ghost Vote' : 'Dead'}
             </span>
           )}
           <button
@@ -383,7 +430,12 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
         {error && <div className="botc-phone-error">{error}</div>}
 
         {/* ── TAB 1: MY ROLE & LIVE ACTIONS ── */}
-        {phoneTab === 'play' && me && perceivedDef && (
+        {phoneTab === 'play' && me && script && !script.ready && (
+          <div className="botc-phone-card">
+            <p className="botc-phone-muted">The Storyteller is setting up the game.</p>
+          </div>
+        )}
+        {phoneTab === 'play' && me && perceivedDef && (!script || script.ready) && (
           <>
             {/* Privacy-Protected Secret Role Card */}
             <div
@@ -423,18 +475,23 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                         }}
                       >
                         {TEAM_META[perceivedDef.team].label} ·{' '}
-                        {perceivedDef.alignment === 'good' ? 'Good' : 'Evil'}
+                        {cardAlignment(state, me) === 'good' ? 'Good' : 'Evil'}
                       </div>
                       <h2 className="botc-secret-name">{perceivedDef.name}</h2>
                     </div>
                   </div>
                   <p className="botc-secret-ability">{perceivedDef.ability}</p>
-                  {state.phase === 'game_over' && me.isDrunk && (
+                  {selfNote(state, me) && (
+                    <p className="botc-secret-ability">{selfNote(state, me)}</p>
+                  )}
+                  {state.phase === 'game_over' && (script ? me.roleId === 'drunk' : me.isDrunk) && (
                     <div className="botc-drunk-reveal">
                       Plot Twist: You were actually the <strong>Drunk</strong> all along!
                     </div>
                   )}
-                  <p className="botc-secret-tip">Tip: {perceivedDef.bluffTip}</p>
+                  {perceivedDef.bluffTip && (
+                    <p className="botc-secret-tip">Tip: {perceivedDef.bluffTip}</p>
+                  )}
                 </div>
               ) : (
                 <button
@@ -468,8 +525,15 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
               </div>
             )}
 
+            {/* PHASE PANEL: SCRIPT ENGINE (one decision at a time) */}
+            {script && state.phase === 'night_actions' && (
+              <div className="botc-phone-card botc-night-card">
+                <ScriptPlayerPanel state={state} me={me} mutate={onMutateState} />
+              </div>
+            )}
+
             {/* PHASE PANEL: NIGHT ACTIONS / RAVENKEEPER */}
-            {(state.phase === 'night_actions' || state.phase === 'night_ravenkeeper') && (
+            {!script && (state.phase === 'night_actions' || state.phase === 'night_ravenkeeper') && (
               <div className="botc-phone-card botc-night-card">
                 <div className="botc-kicker">
                   <Moon size={13} /> NIGHT {state.day} — SECRET ACTION
@@ -608,13 +672,13 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                   <Gavel size={13} /> CLOCKTOWER NOMINATION VOTE
                 </div>
                 <h2 className="botc-phone-h1">
-                  Execute {getPlayerById(state, nom.nomineeId)?.name}?
+                  {nom.exile ? 'Exile' : 'Execute'} {getPlayerById(state, nom.nomineeId)?.name}?
                 </h2>
                 <p className="botc-phone-muted">
-                  Nominated by {getPlayerById(state, nom.nominatorId)?.name} ·{' '}
+                  {nom.exile ? 'Called' : 'Nominated'} by{' '}
+                  {getPlayerById(state, nom.nominatorId)?.name ?? 'the Storyteller'} ·{' '}
                   <strong>
-                    {Object.values(nom.votes).filter((v) => v === 'yes').length} /{' '}
-                    {nom.votesRequired}
+                    {shownVotes(state)} / {nom.votesRequired}
                   </strong>{' '}
                   hands raised
                 </p>
@@ -641,7 +705,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                   >
                     <Hand size={24} />
                     <strong>RAISE HAND</strong>
-                    <span>Vote to Execute</span>
+                    <span>{nom.exile ? 'Vote to Exile' : 'Vote to Execute'}</span>
                   </button>
                   <button
                     type="button"
@@ -653,6 +717,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                     <span>Pass / Abstain</span>
                   </button>
                 </div>
+                {script && <ScriptPlayerPanel state={state} me={me} mutate={onMutateState} />}
               </div>
             )}
 
@@ -665,7 +730,8 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                 <p className="botc-phone-muted">{state.dawnAnnouncement}</p>
 
                 {/* Nominate a Suspect */}
-                {me.alive && !me.nominatedToday && !state.executionOccurredToday && (
+                {script && <ScriptPlayerPanel state={state} me={me} mutate={onMutateState} />}
+                {canNominate && (
                   <div className="botc-action-section">
                     <label htmlFor="botc-phone-nom">Nominate for Execution (1/day)</label>
                     <div className="botc-inline-row">
@@ -676,7 +742,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                       >
                         <option value="">Choose a villager…</option>
                         {state.players
-                          .filter((p) => !p.wasNominatedToday)
+                          .filter((p) => (script ? !nomineeBlock(state, p) : !p.wasNominatedToday))
                           .map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name}
@@ -701,7 +767,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                 )}
 
                 {/* Public Slayer Shot */}
-                {me.alive && !me.slayerAbilityUsed && (
+                {!script && me.alive && !me.slayerAbilityUsed && (
                   <div className="botc-action-section">
                     <label htmlFor="botc-phone-slayer">
                       Public Slayer Shot (Anyone may claim Slayer 1×/game)
@@ -747,7 +813,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                       onChange={(e) => setClaimRoleId(e.target.value as CharacterId | '')}
                     >
                       <option value="">No role badge</option>
-                      {CHARACTER_LIST.map((r) => (
+                      {SCRIPTS[state.scriptId].characters.map((r) => (
                         <option key={r.id} value={r.id}>
                           Claim {r.name}
                         </option>
@@ -831,7 +897,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                   <div key={p.id} className="botc-note-row">
                     <div className="botc-note-top">
                       <strong>
-                        {p.name} {!p.alive && '(Dead)'}
+                        {p.name} {!displayAlive(state, p) && '(Dead)'}
                       </strong>
                       <div className="botc-note-tags">
                         {(['unknown', 'good', 'suspect', 'evil'] as NoteTag[]).map((t) => (
@@ -862,11 +928,24 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
         {/* ── TAB 3: TROUBLE BREWING SCRIPT REFERENCE ── */}
         {phoneTab === 'script' && (
           <div className="botc-phone-card">
-            <div className="botc-kicker">TROUBLE BREWING SCRIPT</div>
-            {(['townsfolk', 'outsider', 'minion', 'demon'] as CharacterTeam[]).map((team) => (
+            <div className="botc-kicker">{SCRIPTS[state.scriptId].name.toUpperCase()} SCRIPT</div>
+            {(
+              [
+                ...(state.players.some((p) => CHARACTERS[p.roleId].team === 'traveller')
+                  ? ['traveller']
+                  : []),
+                'townsfolk',
+                'outsider',
+                'minion',
+                'demon',
+              ] as CharacterTeam[]
+            ).map((team) => (
               <div key={team} className="botc-phone-script-group">
                 <h3 style={{ color: TEAM_META[team].color }}>{TEAM_META[team].label}</h3>
-                {CHARACTER_LIST.filter((c) => c.team === team).map((r) => (
+                {(team === 'traveller'
+                  ? TRAVELLER_LIST.filter((c) => state.players.some((p) => p.roleId === c.id))
+                  : SCRIPTS[state.scriptId].characters.filter((c) => c.team === team)
+                ).map((r) => (
                   <div key={r.id} className="botc-phone-script-item">
                     <strong>{r.name}</strong>
                     <p>{r.ability}</p>
@@ -882,7 +961,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
           <div className="botc-phone-card">
             <div className="botc-kicker">STORYTELLER GRIMOIRE (PRIVATE)</div>
             <div className="botc-st-phase-bar">
-              {state.phase === 'night_actions' && (
+              {!script && state.phase === 'night_actions' && (
                 <button
                   type="button"
                   className="botc-phone-primary-btn"
@@ -913,9 +992,10 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                 <button
                   type="button"
                   className="botc-phone-danger-btn"
+                  disabled={Boolean(endBlock)}
                   onClick={() => onMutateState((s) => endDayToNight(s))}
                 >
-                  End Day → Dusk & Next Night
+                  {endBlock ?? 'End Day → Dusk & Next Night'}
                 </button>
               )}
             </div>
@@ -925,6 +1005,8 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
               <strong>{state.demonBluffs.map((b) => CHARACTERS[b].name).join(', ')}</strong>
             </div>
 
+            {script && <ScriptGrimoire state={state} mutate={onMutateState} />}
+            {!script && (
             <div className="botc-st-list">
               {state.players.map((p) => {
                 const def = CHARACTERS[p.roleId];
@@ -965,6 +1047,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                 );
               })}
             </div>
+            )}
 
             <div className="botc-action-section" style={{ marginTop: 12 }}>
               <label htmlFor="botc-st-whisper-target">Send Custom Whisper to Phone</label>
@@ -996,7 +1079,7 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                       storytellerSendWhisper(
                         s,
                         whisperTargetId,
-                        `Storyteller (Night ${s.day})`,
+                        `Storyteller (${s.v2 && !s.phase.startsWith('night') ? 'Day' : 'Night'} ${s.day})`,
                         whisperText
                       )
                     );

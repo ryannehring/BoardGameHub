@@ -54,7 +54,7 @@ import {
 import { BOTC_ASSETS, getTeamTokenAsset } from './assets';
 import { BotcHelpCard } from './BotcHelpCard';
 import { BotcPhoneView } from './BotcPhoneView';
-import { CHARACTER_LIST, CHARACTERS, DEFAULT_VILLAGER_NAMES, getDistribution, TEAM_META } from './data';
+import { CHARACTERS, DEFAULT_VILLAGER_NAMES, getDistribution, SCRIPTS, TEAM_META } from './data';
 import {
   advanceToDawn,
   canPlayerVote,
@@ -71,8 +71,28 @@ import {
   submitNightAction,
   tallyNominationVote,
 } from './engine';
+import { runScriptAiMove, skipPrompt } from './scriptAi';
+import { byId, displayAlive, isTraveller, teamOf } from './scriptCore';
+import {
+  callExile,
+  endDayBlock,
+  exileBlock,
+  nominationBlock,
+  nomineeBlock,
+  shownVotes,
+} from './scriptEngine';
+import {
+  cardAlignment,
+  ScriptGrimoire,
+  ScriptPicker,
+  ScriptPlayerPanel,
+  selfNote,
+  togglePick,
+  TravellerOptions,
+  TravellerPicker,
+} from './ScriptPanels';
 import { TownSquareBoard } from './TownSquareBoard';
-import type { BotcGameState, CharacterId, PlayerState, StorytellerMode } from './types';
+import type { BotcGameState, CharacterId, PlayerState, ScriptId, StorytellerMode } from './types';
 import './bloodOnTheClocktower.css';
 
 const GAME_ID = 'blood-on-the-clocktower';
@@ -89,9 +109,10 @@ function isScreenLobbyMember(
 
 const HOTKEYS: HotkeySpec[] = [
   { keys: ['Q'], label: 'Show / hide Phone Join QR code (TV Room)' },
-  { keys: ['G'], label: 'Open Trouble Brewing Script & Rules' },
+  { keys: ['G'], label: 'Open Script & Rules' },
   { keys: ['L'], label: 'Toggle Town Chronicle drawer' },
   { keys: ['P'], label: 'Peek Board during Cutscene' },
+  { keys: ['1–9', 'Enter'], label: 'Choose and confirm when the app asks you something' },
   { keys: ['Esc'], label: 'Close open modal or drawer' },
   { keys: ['?'], label: 'Show keyboard hotkeys guide' },
 ];
@@ -118,6 +139,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
   const [tvRoomCode, setTvRoomCode] = useState(() => generateShortRoomCode());
   const [tvAiFillCount, setTvAiFillCount] = useState(0);
   const [tvStorytellerMode, setTvStorytellerMode] = useState<StorytellerMode>('auto');
+  const [scriptId, setScriptId] = useState<ScriptId>('trouble-brewing');
+  const [aiTravellers, setAiTravellers] = useState<CharacterId[]>([]);
+  const [myTraveller, setMyTraveller] = useState<CharacterId | ''>('');
 
   // UI overlays & local inspection
   const [showHelp, setShowHelp] = useState(false);
@@ -149,7 +173,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
   const lan = useLanRoom<BotcGameState>({
     gameType: GAME_ID,
     initialRoomCode,
-    maxPlayers: 16,
+    maxPlayers: 20,
     setLocalState: setState,
     onStateSync: (synced) => {
       if (synced) setState(synced);
@@ -164,7 +188,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
   useEffect(() => {
     setSelectedTargets([]);
     setActionMode('inspect');
-  }, [state?.day, state?.phase]);
+  }, [state?.day, state?.phase, state?.v2?.prompt?.id]);
 
   // Reset peek when a fresh cutscene arrives
   const lastCutsceneId = state?.lastCutscene?.id ?? null;
@@ -192,12 +216,21 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     if (!state || state.phase === 'game_over') return;
     if (lan.roomId && !isHost) return;
 
+    // The script engine waits on one prompt at a time, by night or by day.
+    const asked = state.v2?.prompt;
+    if (asked) {
+      if (!byId(state, asked.to)?.isAI) return;
+      const timer = window.setTimeout(() => mutateGame((curr) => runAiNightStep(curr)), 420);
+      return () => window.clearTimeout(timer);
+    }
+
     const hasPendingAiNight =
+      !state.v2 && (
       (state.phase === 'night_actions' && state.players.some((p) => p.isAI && !p.nightReady)) ||
       (state.phase === 'night_ravenkeeper' &&
         state.players.some(
           (p) => p.isAI && state.tonightDeaths.includes(p.id) && p.perceivedRoleId === 'ravenkeeper'
-        ));
+        )));
 
     const hasPendingAiChatter =
       state.phase === 'day_discussion' &&
@@ -285,6 +318,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     const ok = await lan.createLobby(code, 'TV Main Screen', {
       storytellerMode: tvStorytellerMode,
       isJackboxScreen: true,
+      scriptId,
     });
     if (ok) {
       setViewMode('screen');
@@ -305,13 +339,28 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     }
   };
 
+  /** Seats AI Travellers evenly around the circle. */
+  const seatTravellers = <T extends { name: string; isAI: boolean }>(
+    seats: T[],
+    ids: CharacterId[]
+  ): Array<T & { travellerId?: CharacterId }> => {
+    const out: Array<T & { travellerId?: CharacterId }> = [...seats];
+    const names = ['Odette', 'Felix', 'Imogen', 'Caspar', 'Wren'];
+    ids.forEach((travellerId, i) => {
+      const guest = { id: `t${i + 1}`, name: names[i], isAI: true, travellerId };
+      out.splice(Math.round(((i + 1) * out.length) / (ids.length + 1)), 0, guest as unknown as T);
+    });
+    return out;
+  };
+
   const handleStartSolo = (mode: 'solo' | 'sandbox') => {
-    const seats: Array<{ name: string; isAI: boolean }> = [];
+    const seats: Array<{ name: string; isAI: boolean; travellerId?: CharacterId }> = [];
+    const asTraveller = mode === 'solo' && myTraveller ? myTraveller : undefined;
     if (mode === 'solo') {
-      seats.push({ name: soloName.trim() || 'You', isAI: false });
+      seats.push({ name: soloName.trim() || 'You', isAI: false, ...(asTraveller ? { travellerId: asTraveller } : {}) });
     }
     let idx = 0;
-    while (seats.length < soloPlayerCount) {
+    while (seats.length < soloPlayerCount + (asTraveller ? 1 : 0)) {
       const candidate = DEFAULT_VILLAGER_NAMES[idx % DEFAULT_VILLAGER_NAMES.length];
       idx++;
       if (!seats.some((s) => s.name === candidate)) {
@@ -321,7 +370,11 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     const fresh = createBotcGame({
       seed: resolveGameSeed(seedText),
       storytellerMode: mode === 'sandbox' ? 'human' : 'auto',
-      seats,
+      scriptId,
+      seats: seatTravellers(
+        seats,
+        aiTravellers.filter((c) => c !== asTraveller).slice(0, asTraveller ? 4 : 5)
+      ),
     });
     setLocalMode(mode);
     setViewMode(null);
@@ -339,16 +392,33 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
         : null;
     const humanPlayers = phoneMembers.filter((m) => m.clientId !== stMember?.clientId);
 
-    const seats: Array<{ id: string; name: string; isAI: boolean; clientId?: string }> =
-      humanPlayers.map((m, i) => ({
-        id: `p${i + 1}`,
-        name: m.name || `Player ${i + 1}`,
-        isAI: false,
-        clientId: m.clientId,
-      }));
+    const takenTravellers = new Set<CharacterId>();
+    const seats: Array<{
+      id: string;
+      name: string;
+      isAI: boolean;
+      clientId?: string;
+      travellerId?: CharacterId;
+    }> = humanPlayers.map((m, i) => {
+        const want = m.meta?.travellerId as CharacterId | undefined;
+        const travellerId =
+          want && teamOf(want) === 'traveller' && !takenTravellers.has(want) && takenTravellers.size < 5
+            ? want
+            : undefined;
+        if (travellerId) takenTravellers.add(travellerId);
+        return {
+          id: `p${i + 1}`,
+          name: m.name || `Player ${i + 1}`,
+          isAI: false,
+          clientId: m.clientId,
+          ...(travellerId ? { travellerId } : {}),
+        };
+      });
 
     // Fill to at least 5 players (plus any extra AI bots requested by host)
-    const targetCount = Math.max(5, Math.min(15, seats.length + tvAiFillCount));
+    const targetCount =
+      takenTravellers.size +
+      Math.max(5, Math.min(15, seats.length - takenTravellers.size + tvAiFillCount));
     let aiIdx = 0;
     while (seats.length < targetCount) {
       const name = DEFAULT_VILLAGER_NAMES[aiIdx % DEFAULT_VILLAGER_NAMES.length];
@@ -372,7 +442,16 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
       seed: generateCryptoSeed(),
       storytellerMode: stMember ? 'human' : 'auto',
       storytellerClientId: stMember?.clientId ?? null,
-      seats: seats.map((s) => ({ id: s.id, name: s.name, isAI: s.isAI })),
+      scriptId,
+      seats: seatTravellers(
+        seats.map((s) => ({
+          id: s.id,
+          name: s.name,
+          isAI: s.isAI,
+          ...(s.travellerId ? { travellerId: s.travellerId } : {}),
+        })),
+        aiTravellers.filter((c) => !takenTravellers.has(c)).slice(0, 5 - takenTravellers.size)
+      ),
     });
     setDismissedCutsceneId(null);
     await lan.startGame(fresh, seatOwners);
@@ -424,7 +503,15 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
       tvStorytellerMode === 'human'
         ? joinedPhones.find((m) => Boolean(m.meta?.isStoryteller)) ?? null
         : null;
-    const humanSeatCount = joinedPhones.length - (stMember ? 1 : 0);
+    const phoneTravellers = joinedPhones
+      .filter((m) => m.clientId !== stMember?.clientId)
+      .map((m) => m.meta?.travellerId as CharacterId | undefined)
+      .filter((c): c is CharacterId => Boolean(c));
+    const humanSeatCount = joinedPhones.length - (stMember ? 1 : 0) - phoneTravellers.length;
+    const guestCount = Math.min(
+      5,
+      phoneTravellers.length + aiTravellers.filter((c) => !phoneTravellers.includes(c)).length
+    );
     const totalSeats = Math.max(5, Math.min(15, humanSeatCount + tvAiFillCount));
     const autoAiNeeded = Math.max(0, totalSeats - humanSeatCount);
     const dist = getDistribution(totalSeats);
@@ -439,7 +526,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
             <img src={BOTC_ASSETS.tokens.demon} alt="" className="botc-brand-tok" />
             <div>
               <div className="botc-brand-title">Blood on the Clocktower</div>
-              <div className="botc-brand-sub">TV / Projector Main Screen · Trouble Brewing</div>
+              <div className="botc-brand-sub">TV / Projector Main Screen · {SCRIPTS[scriptId].name}</div>
             </div>
           </div>
 
@@ -489,6 +576,13 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
             />
 
             <div className="botc-lobby-settings-card">
+              <ScriptPicker
+                value={scriptId}
+                onChange={(id) => {
+                  setScriptId(id);
+                  void lan.updateSettings({ scriptId: id });
+                }}
+              />
               <div className="botc-setting-row">
                 <div>
                   <strong>Storyteller Mode</strong>
@@ -560,7 +654,18 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   {dist.minions} Minion{dist.minions === 1 ? '' : 's'}
                 </strong>
                 <strong style={{ color: TEAM_META.demon.color }}>{dist.demons} Demon</strong>
+                {guestCount > 0 && (
+                  <strong style={{ color: TEAM_META.traveller.color }}>
+                    + {guestCount} Traveller{guestCount === 1 ? '' : 's'}
+                  </strong>
+                )}
               </div>
+              <TravellerPicker
+                scriptId={scriptId}
+                value={aiTravellers}
+                onChange={setAiTravellers}
+                taken={phoneTravellers.filter((c) => !aiTravellers.includes(c))}
+              />
             </div>
           </section>
 
@@ -605,6 +710,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                         <span>
                           {m.meta?.isStoryteller
                             ? 'Storyteller'
+                            : m.meta?.travellerId
+                            ? `Traveller: ${CHARACTERS[m.meta.travellerId as CharacterId]?.name}`
                             : m.ready
                             ? 'Ready'
                             : 'Entering name…'}
@@ -634,7 +741,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 >
                   <Play size={18} />
                   <span>
-                    Ring the Midnight Bell — Start {totalSeats}-Player Game
+                    Ring the Midnight Bell — Start {totalSeats + guestCount}-Player Game
                   </span>
                 </button>
               </div>
@@ -642,7 +749,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
           </section>
         </main>
 
-        {showHelp && <BotcHelpCard onClose={() => setShowHelp(false)} initialTab="jackbox" />}
+        {showHelp && (
+          <BotcHelpCard onClose={() => setShowHelp(false)} initialTab="jackbox" scriptId={scriptId} />
+        )}
       </div>
     );
   }
@@ -660,7 +769,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
             <img src={BOTC_ASSETS.tokens.demon} alt="" className="botc-brand-tok" />
             <div>
               <div className="botc-brand-title">Blood on the Clocktower</div>
-              <div className="botc-brand-sub">Trouble Brewing · 5–15 Players · TV + Phone & Solo AI</div>
+              <div className="botc-brand-sub">3 Scripts · 5–20 Players · TV + Phone & Solo AI</div>
             </div>
           </div>
           <div className="botc-topbar-right">
@@ -691,6 +800,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
           </div>
 
           {lan.error && <div className="botc-setup-error">{lan.error}</div>}
+
+          <ScriptPicker value={scriptId} onChange={setScriptId} />
 
           <div className="botc-setup-cards">
             {/* CARD 1: JACKBOX TV / PROJECTOR SCREEN */}
@@ -777,7 +888,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 </div>
               </div>
               <p>
-                Draw a secret character in Ravenswood Bluff and deduce the Imp alongside AI
+                Draw a secret character in Ravenswood Bluff and find the Demon alongside AI
                 villagers who share claims, bluff, nominate, and vote on the brass clocktower!
               </p>
 
@@ -806,6 +917,34 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 {soloDist.townsfolk} Townsfolk · {soloDist.outsiders} Outsider · {soloDist.minions}{' '}
                 Minion · {soloDist.demons} Demon
               </div>
+              <details className="botc-sp-more">
+                <summary>
+                  Travellers
+                  {aiTravellers.length + (myTraveller ? 1 : 0) > 0 &&
+                    ` (${Math.min(5, aiTravellers.length + (myTraveller ? 1 : 0))})`}
+                </summary>
+              <div className="botc-sp-travellers">
+                <label>
+                  <span>Your character</span>
+                  <select
+                    value={myTraveller}
+                    onChange={(e) => setMyTraveller(e.target.value as CharacterId | '')}
+                  >
+                    <option value="">Secret, from the script</option>
+                    <optgroup label="Join as a Traveller">
+                      <TravellerOptions scriptId={scriptId} taken={aiTravellers} />
+                    </optgroup>
+                  </select>
+                </label>
+                {myTraveller && <p>{CHARACTERS[myTraveller].ability}</p>}
+              </div>
+              <TravellerPicker
+                scriptId={scriptId}
+                value={aiTravellers}
+                onChange={setAiTravellers}
+                taken={myTraveller ? [myTraveller] : []}
+              />
+              </details>
               <SeedInputRow value={seedText} onChange={setSeedText} />
               <div className="botc-solo-cta-row">
                 <button
@@ -833,7 +972,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
           </div>
         </main>
 
-        {showHelp && <BotcHelpCard onClose={() => setShowHelp(false)} />}
+        {showHelp && <BotcHelpCard onClose={() => setShowHelp(false)} scriptId={scriptId} />}
       </div>
     );
   }
@@ -866,7 +1005,29 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     : { allowed: false, isGhostVote: false };
   const myCurrentVote = localHuman && nom ? nom.votes[localHuman.id] : undefined;
 
+  // Script engine: one decision at a time, plus its own rules for who may nominate whom.
+  const script = state.v2;
+  const myPrompt = script?.prompt && localHuman && script.prompt.to === localHuman.id ? script.prompt : null;
+  const canNominate = localHuman
+    ? script
+      ? !nominationBlock(state, localHuman)
+      : localHuman.alive && !localHuman.nominatedToday && !state.executionOccurredToday
+    : false;
+  const canBeNominated = (p: PlayerState) => (script ? !nomineeBlock(state, p) : !p.wasNominatedToday);
+  const endBlock = script && state.phase === 'day_discussion' ? endDayBlock(state) : null;
+  const scriptHotkeys =
+    !activeCutscene && !showHelp && !showHotkeys && !showChronicle && !showQrModal && !inspectedPlayer;
+  const mySetupHidden = Boolean(script && !script.ready);
+  const publicWait = script?.prompt?.public
+    ? `Waiting for ${getPlayerById(state, script.prompt.to)?.name}: ${script.prompt.title}`
+    : null;
+
   const handleBoardPlayerClick = (target: PlayerState) => {
+    if (myPrompt?.players) {
+      setSelectedTargets((prev) => togglePick(myPrompt, prev, target.id));
+      return;
+    }
+
     if (localHuman && (state.phase === 'night_actions' || state.phase === 'night_ravenkeeper') && !localHuman.nightReady && myNightReq !== 'none') {
       if (myNightReq === 'single_other' && target.id === localHuman.id) return;
       if (myPerceivedDef?.id === 'imp' && !target.alive) return;
@@ -883,7 +1044,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     }
 
     if (localHuman && state.phase === 'day_discussion' && actionMode === 'nominate') {
-      if (!target.wasNominatedToday) {
+      if (canBeNominated(target)) {
         mutateGame((s) => openNomination(s, localHuman.id, target.id));
         setActionMode('inspect');
       }
@@ -1075,7 +1236,22 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
               </div>
             ) : isTvScreen ? (
               <div className="botc-ribbon-inner">
-                {state.phase === 'night_actions' && (
+                {script && state.phase === 'night_actions' && (
+                  <>
+                    <span>Night {state.day}. The app asks each player in turn, in secret.</span>
+                    <button
+                      type="button"
+                      className="botc-ghost-cta"
+                      disabled={!script.prompt}
+                      onClick={() =>
+                        mutateGame((s) => (s.v2?.prompt?.id === script.prompt?.id ? skipPrompt(s) : s))
+                      }
+                    >
+                      Skip a stuck player
+                    </button>
+                  </>
+                )}
+                {!script && state.phase === 'night_actions' && (
                   <>
                     <span>
                       Phones submitting secret night choices (
@@ -1113,8 +1289,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 {state.phase === 'day_voting' && nom && (
                   <>
                     <span>
-                      <strong>{getPlayerById(state, nom.nomineeId)?.name}</strong> is on trial!
-                      Tap <strong>Raise Hand</strong> on your phone to vote.
+                      <strong>{getPlayerById(state, nom.nomineeId)?.name}</strong>{' '}
+                      {nom.exile ? 'may be exiled.' : 'is on trial!'} Tap <strong>Raise Hand</strong> on
+                      your phone to vote.
                     </span>
                     <button
                       type="button"
@@ -1128,13 +1305,40 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 {state.phase === 'day_discussion' && (
                   <>
                     <span>
-                      {state.onTheBlock
+                      {publicWait ??
+                        (script?.prompt
+                          ? 'Waiting for a decision.'
+                          : endBlock) ??
+                        (state.onTheBlock
                         ? `${getPlayerById(state, state.onTheBlock.playerId)?.name} is ON THE BLOCK (${state.onTheBlock.votes} votes).`
-                        : 'Open discussion — nominate suspects from your phones!'}
+                        : 'Open discussion — nominate suspects from your phones!')}
                     </span>
+                    {script?.prompt ? (
+                      <button
+                        type="button"
+                        className="botc-ghost-cta"
+                        onClick={() =>
+                          mutateGame((s) => (s.v2?.prompt?.id === script.prompt?.id ? skipPrompt(s) : s))
+                        }
+                      >
+                        Skip a stuck player
+                      </button>
+                    ) : (
+                      script &&
+                      state.players.some((p) => p.isAI) && (
+                        <button
+                          type="button"
+                          className="botc-secondary-cta"
+                          onClick={() => mutateGame((s) => runScriptAiMove(s))}
+                        >
+                          <Bot size={15} /> Let an AI Act
+                        </button>
+                      )
+                    )}
                     <button
                       type="button"
                       className="botc-danger-cta"
+                      disabled={Boolean(endBlock)}
                       onClick={() => mutateGame((s) => endDayToNight(s))}
                     >
                       <Moon size={16} /> End Day → Dusk
@@ -1148,11 +1352,17 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 {state.phase === 'night_actions' && (
                   <>
                     <span>
-                      {localHuman && !localHuman.nightReady && myNightReq !== 'none'
+                      {script
+                        ? isSandbox
+                          ? 'Run the night from the Grimoire.'
+                          : myPrompt
+                          ? `Your turn: ${myPrompt.title}.`
+                          : 'The town sleeps.'
+                        : localHuman && !localHuman.nightReady && myNightReq !== 'none'
                         ? `${pressVerb} ${myNightReq === 'pair' ? '2 villagers' : '1 villager'} on the board for ${myPerceivedDef?.name}.`
                         : 'Resolve midnight actions.'}
                     </span>
-                    {isSandbox && (
+                    {isSandbox && !script && (
                       <button
                         type="button"
                         className="botc-primary-cta"
@@ -1180,8 +1390,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 {state.phase === 'day_voting' && nom && (
                   <>
                     <span>
-                      Vote on <strong>{getPlayerById(state, nom.nomineeId)?.name}</strong> (
-                      {Object.values(nom.votes).filter((v) => v === 'yes').length}/
+                      {nom.exile ? 'Exile' : 'Vote on'}{' '}
+                      <strong>{getPlayerById(state, nom.nomineeId)?.name}</strong> ({shownVotes(state)}/
                       {nom.votesRequired} needed)
                     </span>
                     <button
@@ -1196,7 +1406,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 {state.phase === 'day_discussion' && (
                   <>
                     <span>
-                      {actionMode === 'nominate'
+                      {script && (script.prompt || endBlock)
+                        ? publicWait ?? (script.prompt ? 'Waiting for a decision.' : endBlock)
+                        : actionMode === 'nominate'
                         ? `${pressVerb} a villager around the Town Square to nominate them!`
                         : actionMode === 'slayer'
                         ? `${pressVerb} a living villager to fire your public Slayer shot!`
@@ -1205,11 +1417,14 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                         : `${pressVerb} any villager to inspect, or nominate / let the town act.`}
                     </span>
                     <div className="botc-ribbon-btns">
-                      {!isSandbox && (
+                      {(!isSandbox || script) && (
                         <button
                           type="button"
                           className="botc-secondary-cta"
-                          onClick={() => mutateGame((s) => runAiDayTurn(s))}
+                          disabled={Boolean(script?.prompt)}
+                          onClick={() =>
+                            mutateGame((s) => (isSandbox ? runScriptAiMove(s) : runAiDayTurn(s)))
+                          }
                         >
                           <Bot size={15} /> Let Town Act
                         </button>
@@ -1217,6 +1432,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       <button
                         type="button"
                         className="botc-danger-cta"
+                        disabled={Boolean(endBlock)}
                         onClick={() => mutateGame((s) => endDayToNight(s))}
                       >
                         <Moon size={15} /> End Day → Dusk
@@ -1232,7 +1448,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
         {/* RIGHT COLUMN: TV Public Town Feed OR Solo Player Secret Role & Action Dock */}
         <aside className="botc-side-column">
           {/* Solo Player Secret Role + Live Night/Day Controls */}
-          {localHuman && myPerceivedDef && (
+          {localHuman && myPerceivedDef && !mySetupHidden && (
             <div className="botc-panel-card botc-my-role-panel">
               <div className="botc-panel-head">
                 <span className="botc-kicker">YOUR SECRET CHARACTER</span>
@@ -1245,6 +1461,17 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   <span>{roleRevealed ? 'Hide' : 'Peek'}</span>
                 </button>
               </div>
+
+              {script && (
+                <ScriptPlayerPanel
+                  state={state}
+                  me={localHuman}
+                  mutate={mutateGame}
+                  picked={selectedTargets}
+                  onPicked={setSelectedTargets}
+                  hotkeys={scriptHotkeys}
+                />
+              )}
 
               {roleRevealed ? (
                 <div className="botc-role-summary">
@@ -1267,10 +1494,11 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       }}
                     >
                       {TEAM_META[myPerceivedDef.team].label} ·{' '}
-                      {myPerceivedDef.alignment === 'good' ? 'Good' : 'Evil'}
+                      {cardAlignment(state, localHuman) === 'good' ? 'Good' : 'Evil'}
                     </div>
                     <h3>{myPerceivedDef.name}</h3>
                     <p>{myPerceivedDef.ability}</p>
+                    {selfNote(state, localHuman) && <p>{selfNote(state, localHuman)}</p>}
                   </div>
                 </div>
               ) : (
@@ -1280,7 +1508,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
               )}
 
               {/* Solo Night Action CTA */}
-              {(state.phase === 'night_actions' || state.phase === 'night_ravenkeeper') &&
+              {!script &&
+                (state.phase === 'night_actions' || state.phase === 'night_ravenkeeper') &&
                 !localHuman.nightReady && (
                   <div className="botc-dock-action-box">
                     {myNightReq !== 'none' ? (
@@ -1348,12 +1577,13 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
               )}
 
               {/* Solo Day Actions (Nominate / Slayer / Public Claim) */}
-              {state.phase === 'day_discussion' && localHuman.alive && (
+              {state.phase === 'day_discussion' && (localHuman.alive || script) && (
                 <div className="botc-dock-action-box">
                   <div className="botc-solo-day-btns">
                     <button
                       type="button"
-                      disabled={localHuman.nominatedToday || state.executionOccurredToday}
+                      disabled={!canNominate}
+                      title={script ? nominationBlock(state, localHuman) ?? undefined : undefined}
                       className={`botc-mini-action-btn${actionMode === 'nominate' ? ' is-active' : ''}`}
                       onClick={() =>
                         setActionMode((m) => (m === 'nominate' ? 'inspect' : 'nominate'))
@@ -1362,6 +1592,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       <Gavel size={14} />{' '}
                       {actionMode === 'nominate' ? 'Cancel Nominate' : 'Nominate'}
                     </button>
+                    {!script && (
                     <button
                       type="button"
                       disabled={localHuman.slayerAbilityUsed}
@@ -1373,6 +1604,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       <Crosshair size={14} />{' '}
                       {actionMode === 'slayer' ? 'Cancel Slayer' : 'Slayer Shot'}
                     </button>
+                    )}
                   </div>
                   <div className="botc-claim-inline">
                     <select
@@ -1381,7 +1613,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       onChange={(e) => setClaimRole(e.target.value as CharacterId | '')}
                     >
                       <option value="">Claim role…</option>
-                      {CHARACTER_LIST.map((r) => (
+                      {SCRIPTS[state.scriptId].characters.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.name}
                         </option>
@@ -1442,6 +1674,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 <span className="botc-kicker">STORYTELLER GRIMOIRE</span>
                 <span className="botc-count-badge">Bluffs: {state.demonBluffs.map((b) => CHARACTERS[b].name).join(', ')}</span>
               </div>
+              {script && <ScriptGrimoire state={state} mutate={mutateGame} hotkeys={scriptHotkeys} />}
+              {!script && (
               <div className="botc-sandbox-list">
                 {state.players.map((p) => {
                   const def = CHARACTERS[p.roleId];
@@ -1473,6 +1707,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   );
                 })}
               </div>
+              )}
             </div>
           )}
 
@@ -1483,7 +1718,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 <Users size={12} /> TOWN SQUARE CLAIMS & WHISPERS
               </span>
               <span className="botc-alive-stat">
-                {state.players.filter((p) => p.alive).length}/{state.players.length} Alive
+                {state.players.filter((p) => displayAlive(state, p)).length}/{state.players.length} Alive
               </span>
             </div>
 
@@ -1543,22 +1778,22 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
             </div>
             <div className="botc-inspect-body">
               <div className="botc-inspect-pills">
-                <span className={`botc-status-chip${inspectedPlayer.alive ? ' is-alive' : ' is-dead'}`}>
-                  {inspectedPlayer.alive ? 'Alive' : 'Shrouded (Dead)'}
+                <span className={`botc-status-chip${displayAlive(state, inspectedPlayer) ? ' is-alive' : ' is-dead'}`}>
+                  {displayAlive(state, inspectedPlayer) ? 'Alive' : 'Shrouded (Dead)'}
                 </span>
-                {!inspectedPlayer.alive && (
+                {!displayAlive(state, inspectedPlayer) && (
                   <span className="botc-status-chip">
                     {inspectedPlayer.hasGhostVote ? 'Ghost Vote Remaining' : 'Ghost Vote Spent'}
                   </span>
                 )}
-                {inspectedPlayer.publicClaim && (
+                {inspectedPlayer.publicClaim && !isTraveller(inspectedPlayer) && (
                   <span className="botc-status-chip">
                     Claimed: {CHARACTERS[inspectedPlayer.publicClaim].name}
                   </span>
                 )}
               </div>
 
-              {(isSandbox || state.phase === 'game_over') && (
+              {(isSandbox || state.phase === 'game_over' || isTraveller(inspectedPlayer)) && (
                 <div className="botc-inspect-true-role">
                   <img
                     src={getTeamTokenAsset(CHARACTERS[inspectedPlayer.roleId].team)}
@@ -1572,12 +1807,27 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 </div>
               )}
 
+              {localHuman && script && state.phase === 'day_discussion' && !exileBlock(state, inspectedPlayer) && (
+                <div className="botc-inspect-actions">
+                  <button
+                    type="button"
+                    className="botc-danger-cta"
+                    onClick={() => {
+                      mutateGame((s) => callExile(s, localHuman.id, inspectedPlayer.id));
+                      setInspectedPlayerId(null);
+                    }}
+                  >
+                    Call for Exile
+                  </button>
+                </div>
+              )}
+
               {localHuman &&
-                localHuman.alive &&
+                (localHuman.alive || canNominate) &&
                 state.phase === 'day_discussion' &&
-                !state.executionOccurredToday && (
+                (!state.executionOccurredToday || canNominate) && (
                   <div className="botc-inspect-actions">
-                    {!localHuman.nominatedToday && !inspectedPlayer.wasNominatedToday && (
+                    {canNominate && canBeNominated(inspectedPlayer) && (
                       <button
                         type="button"
                         className="botc-danger-cta"
@@ -1589,7 +1839,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                         <Gavel size={15} /> Nominate {inspectedPlayer.name}
                       </button>
                     )}
-                    {!localHuman.slayerAbilityUsed &&
+                    {!script &&
+                      !localHuman.slayerAbilityUsed &&
                       inspectedPlayer.alive &&
                       inspectedPlayer.id !== localHuman.id && (
                         <button
@@ -1742,6 +1993,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   primary:
                     activeCutscene.kind === 'slayer_hit'
                       ? 'SLAYER HIT!'
+                      : activeCutscene.kind === 'day_death'
+                      ? 'SHOT'
                       : activeCutscene.kind === 'virgin_trigger'
                       ? 'VIRGIN TRIGGER'
                       : 'NO EFFECT',
@@ -1772,7 +2025,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
         </CombatCutsceneModal>
       )}
 
-      {showHelp && <BotcHelpCard onClose={() => setShowHelp(false)} />}
+      {showHelp && <BotcHelpCard onClose={() => setShowHelp(false)} scriptId={state.scriptId} />}
       {showHotkeys && (
         <HotkeysGuideModal
           title="Blood on the Clocktower Controls"

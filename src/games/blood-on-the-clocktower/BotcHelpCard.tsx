@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Moon, Shield, Skull, Smartphone, Tv, Users, X } from 'lucide-react';
 import { getTeamTokenAsset } from './assets';
-import { CHARACTER_LIST, PLAYER_DISTRIBUTION, TEAM_META } from './data';
-import type { CharacterTeam } from './types';
+import { PLAYER_DISTRIBUTION, SCRIPTS, TEAM_META, TRAVELLER_LIST } from './data';
+import type { CharacterTeam, ScriptId } from './types';
 
 export interface BotcHelpCardProps {
   onClose: () => void;
   initialTab?: 'rules' | 'script' | 'jackbox';
+  /** Script to open on */
+  scriptId?: ScriptId;
 }
 
 const TEAM_ORDER: CharacterTeam[] = ['townsfolk', 'outsider', 'minion', 'demon'];
@@ -14,7 +16,10 @@ const TEAM_ORDER: CharacterTeam[] = ['townsfolk', 'outsider', 'minion', 'demon']
 export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
   onClose,
   initialTab = 'script',
+  scriptId = 'trouble-brewing',
 }) => {
+  const [list, setList] = useState<ScriptId | 'travellers'>(scriptId);
+  const characters = list === 'travellers' ? TRAVELLER_LIST : SCRIPTS[list].characters;
   const [tab, setTab] = useState<'rules' | 'script' | 'jackbox'>(initialTab);
 
   useEffect(() => {
@@ -42,7 +47,7 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
       <div className="botc-help-modal">
         <div className="botc-help-head">
           <div>
-            <div className="botc-kicker">TROUBLE BREWING · 5–15 PLAYERS</div>
+            <div className="botc-kicker">{SCRIPTS[scriptId].name.toUpperCase()} · 5–20 PLAYERS</div>
             <h2>Ravenswood Bluff Grimoire & Script</h2>
           </div>
           <button
@@ -63,7 +68,7 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
             className={`botc-tab-btn${tab === 'script' ? ' is-active' : ''}`}
             onClick={() => setTab('script')}
           >
-            <BookOpen size={14} /> Trouble Brewing (22 Roles)
+            <BookOpen size={14} /> Characters
           </button>
           <button
             type="button"
@@ -87,9 +92,24 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
 
         <div className="botc-help-body">
           {tab === 'script' && (
+            <div className="botc-seg-btns botc-sp-help-seg" role="group" aria-label="Characters from">
+              {[...Object.values(SCRIPTS), { id: 'travellers' as const, name: 'Travellers' }].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-pressed={list === s.id}
+                  className={list === s.id ? 'is-active' : ''}
+                  onClick={() => setList(s.id)}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          )}
+          {tab === 'script' && (
             <div className="botc-script-grid">
-              {TEAM_ORDER.map((team) => {
-                const roles = CHARACTER_LIST.filter((c) => c.team === team);
+              {(list === 'travellers' ? (['traveller'] as CharacterTeam[]) : TEAM_ORDER).map((team) => {
+                const roles = characters.filter((c) => c.team === team);
                 const meta = TEAM_META[team];
                 return (
                   <section key={team} className="botc-script-section">
@@ -177,7 +197,27 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
                 </div>
               </div>
 
-              <h4>Official Player Count Setup (Baron adds +2 Outsiders)</h4>
+              <div className="botc-rule-cards">
+                <div className="botc-rule-card">
+                  <h4>Travellers</h4>
+                  <p>
+                    Up to 5 Travellers can join. Everyone knows their character, but only they know
+                    if they are good or evil. They nominate and vote, but can only be exiled: any
+                    player may call for it, alive or dead, and half of all players must agree. An
+                    exile costs no vote. Travellers don’t count when only 2 players are left.
+                  </p>
+                </div>
+                <div className="botc-rule-card">
+                  <h4>Madness</h4>
+                  <p>
+                    A player who is “mad” about something must try to convince the town of it. A
+                    human Storyteller judges this with “Execute now”. The automatic Storyteller reads
+                    only the town feed: post the claim you were given before the day ends.
+                  </p>
+                </div>
+              </div>
+
+              <h4>Setup by number of players, not counting Travellers</h4>
               <div className="botc-dist-table-wrap">
                 <table className="botc-dist-table">
                   <thead>

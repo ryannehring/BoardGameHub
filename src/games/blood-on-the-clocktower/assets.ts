@@ -9,6 +9,7 @@ export const BOTC_ASSETS = {
     outsider: '/assets/blood-on-the-clocktower/tokens/token-outsider.webp',
     minion: '/assets/blood-on-the-clocktower/tokens/token-minion.webp',
     demon: '/assets/blood-on-the-clocktower/tokens/token-demon.webp',
+    traveller: '/assets/blood-on-the-clocktower/tokens/token-traveller.webp',
     shroud: '/assets/blood-on-the-clocktower/tokens/token-shroud.webp',
     ghostVote: '/assets/blood-on-the-clocktower/tokens/token-ghost-vote.webp',
     gallows: '/assets/blood-on-the-clocktower/tokens/token-gallows.webp',

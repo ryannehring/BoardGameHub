@@ -1,5 +1,6 @@
 export type Alignment = 'good' | 'evil';
-export type CharacterTeam = 'townsfolk' | 'outsider' | 'minion' | 'demon';
+export type CharacterTeam = 'townsfolk' | 'outsider' | 'minion' | 'demon' | 'traveller';
+export type ScriptId = 'trouble-brewing' | 'bad-moon-rising' | 'sects-and-violets';
 
 export type CharacterId =
   // Townsfolk (13)
@@ -27,7 +28,75 @@ export type CharacterId =
   | 'scarlet_woman'
   | 'baron'
   // Demon (1)
-  | 'imp';
+  | 'imp'
+  // Bad Moon Rising (25)
+  | 'grandmother'
+  | 'sailor'
+  | 'chambermaid'
+  | 'exorcist'
+  | 'innkeeper'
+  | 'gambler'
+  | 'gossip'
+  | 'courtier'
+  | 'professor'
+  | 'minstrel'
+  | 'tea_lady'
+  | 'pacifist'
+  | 'fool'
+  | 'tinker'
+  | 'moonchild'
+  | 'goon'
+  | 'lunatic'
+  | 'godfather'
+  | 'devils_advocate'
+  | 'assassin'
+  | 'mastermind'
+  | 'zombuul'
+  | 'pukka'
+  | 'shabaloth'
+  | 'po'
+  // Sects & Violets (25)
+  | 'clockmaker'
+  | 'dreamer'
+  | 'snake_charmer'
+  | 'mathematician'
+  | 'flowergirl'
+  | 'town_crier'
+  | 'oracle'
+  | 'savant'
+  | 'seamstress'
+  | 'philosopher'
+  | 'artist'
+  | 'juggler'
+  | 'sage'
+  | 'mutant'
+  | 'sweetheart'
+  | 'barber'
+  | 'klutz'
+  | 'evil_twin'
+  | 'witch'
+  | 'cerenovus'
+  | 'pit_hag'
+  | 'fang_gu'
+  | 'vigormortis'
+  | 'no_dashii'
+  | 'vortox'
+  // Travellers (15)
+  | 'bureaucrat'
+  | 'thief'
+  | 'gunslinger'
+  | 'scapegoat'
+  | 'beggar'
+  | 'apprentice'
+  | 'matron'
+  | 'judge'
+  | 'bishop'
+  | 'voudon'
+  | 'barista'
+  | 'harlot'
+  | 'butcher'
+  | 'bone_collector'
+  | 'deviant';
 
 export interface CharacterDef {
   id: CharacterId;
@@ -43,7 +112,7 @@ export interface CharacterDef {
   firstNightChoice: 'none' | 'single' | 'single_other' | 'pair';
   hasDayAbility?: boolean;
   setupMod?: string;
-  bluffTip: string;
+  bluffTip?: string;
 }
 
 export type StorytellerMode = 'auto' | 'human';
@@ -66,6 +135,8 @@ export interface NightMessage {
   revealCharacterIds?: CharacterId[];
   isEvilTeamInfo?: boolean;
   isGrimoireView?: boolean;
+  /** How much this message makes the AI player who read it suspect others */
+  suspicion?: Record<string, number>;
 }
 
 export interface PlayerState {
@@ -99,6 +170,8 @@ export interface PlayerState {
   nightInbox: NightMessage[];
   /** AI / tabletop public claim (optional, populated by AI or player quick-claim) */
   publicClaim: CharacterId | null;
+  /** Extra state used only by the script engine (other editions and Travellers) */
+  v?: ScriptPlayerState;
 }
 
 export interface ActiveNomination {
@@ -109,6 +182,8 @@ export interface ActiveNomination {
   votes: Record<string, 'yes' | 'no'>;
   /** Index into clockwise voting order for TV clock-hand presentation */
   clockOrder: string[];
+  /** True when this is a call to exile a Traveller rather than a nomination */
+  exile?: boolean;
 }
 
 export interface OnTheBlockState {
@@ -127,7 +202,7 @@ export interface PublicSpeechEntry {
 
 export interface ClocktowerEventCutscene {
   id: number;
-  kind: 'dawn_death' | 'dawn_peaceful' | 'execution' | 'virgin_trigger' | 'slayer_hit' | 'slayer_miss' | 'victory';
+  kind: 'dawn_death' | 'dawn_peaceful' | 'execution' | 'virgin_trigger' | 'slayer_hit' | 'slayer_miss' | 'victory' | 'day_death' | 'exile';
   kicker: string;
   title: string;
   subtitle: string;
@@ -148,7 +223,7 @@ export interface BotcGameState {
   seed: number;
   rngState: number;
   nextId: number;
-  scriptId: 'trouble-brewing';
+  scriptId: ScriptId;
   storytellerMode: StorytellerMode;
   storytellerClientId: string | null;
   day: number;
@@ -182,15 +257,189 @@ export interface BotcGameState {
   aiSpokeOnDay: number;
   /** Track AI nominations count today */
   aiNominationsToday: number;
+  /** Present when the game runs on the script engine (any script but plain Trouble Brewing) */
+  v2?: ScriptState;
 }
 
 export interface BotcSetupConfig {
   seed: number;
   storytellerMode: StorytellerMode;
   storytellerClientId?: string | null;
+  /** Defaults to Trouble Brewing */
+  scriptId?: ScriptId;
   seats: Array<{
     id?: string;
     name: string;
     isAI: boolean;
+    /** Seat joins as this Traveller instead of drawing a character */
+    travellerId?: CharacterId;
   }>;
+}
+
+// ── SCRIPT ENGINE (Bad Moon Rising, Sects & Violets, Travellers) ──
+
+export type StatusType =
+  | 'drunk'
+  | 'poisoned'
+  | 'sober'          // Barista: sober, healthy and gets true info
+  | 'twice'          // Barista: ability works twice
+  | 'safe'           // Innkeeper: can't die tonight
+  | 'monk'           // Monk: safe from the Demon
+  | 'survives'       // Devil's Advocate: survives execution
+  | 'exorcised'
+  | 'mad'
+  | 'cursed'
+  | 'votes3'
+  | 'negative'
+  | 'ability'        // Has their ability although dead
+  | 'vigor';         // Vigormortis: this dead Minion poisons the nearest Townsfolk on one side
+
+export interface Status {
+  id: string;
+  type: StatusType;
+  playerId: string;
+  sourceId: string | null;
+  sourceChar: CharacterId | null;
+  /** Null lasts for the rest of the game */
+  until: { day: number; at: 'dawn' | 'dusk' } | null;
+  /** True when the effect stops while its source has no ability */
+  tied: boolean;
+  character?: CharacterId;
+  side?: 1 | -1;
+}
+
+/** A claim the app can check against the Grimoire. */
+export type Statement =
+  | { t: 'alignment'; a: string; align: Alignment }
+  | { t: 'character'; a: string; c: CharacterId }
+  | { t: 'team'; a: string; team: CharacterTeam }
+  | { t: 'same'; a: string; b: string }
+  | { t: 'inplay'; c: CharacterId }
+  | { t: 'outsiders'; n: number }
+  | { t: 'impaired'; a: string }
+  | { t: 'free'; text: string };
+
+export interface PromptOption {
+  id: string;
+  label: string;
+  detail?: string;
+  /** Set when the option is not allowed */
+  reason?: string;
+}
+
+export interface ScriptPrompt {
+  id: string;
+  key: string;
+  /** Player id, or 'st' for the human Storyteller */
+  to: string;
+  title: string;
+  text: string;
+  note?: string;
+  char?: CharacterId;
+  /** True when the whole town may know who is choosing */
+  public?: boolean;
+  /** Choose between min and max players */
+  players?: { min: number; max: number; list: PromptOption[]; ordered?: boolean };
+  characters?: { list: PromptOption[] };
+  options?: PromptOption[];
+  texts?: { label: string; suggestion: string }[];
+  /** Label of the button that declines, when declining is legal */
+  pass?: string;
+  /** The app's own pick, offered to the Storyteller */
+  suggestion?: PromptAnswer;
+}
+
+export interface PromptAnswer {
+  players?: string[];
+  character?: CharacterId;
+  option?: string;
+  texts?: string[];
+  pass?: boolean;
+}
+
+export interface ScriptMemory {
+  last?: { night: number; id: string };
+  chosen?: string[];
+  charged?: boolean;
+  grandchild?: string;
+  twin?: string;
+  gossip?: { day: number; text: string; true: boolean };
+  juggle?: { day: number; correct: number };
+  moon?: { night: number; id: string; good: boolean };
+  killer?: string;
+  fell?: boolean;
+  day?: number;
+}
+
+export interface ScriptPlayerState {
+  /** Ability gained by the Philosopher or Apprentice */
+  gained: CharacterId | null;
+  /** The gained ability was chosen while drunk or poisoned, so it never works */
+  inert: boolean;
+  /** Times each once-per-game or once-per-day ability was used */
+  uses: Record<string, number>;
+  mem: ScriptMemory;
+  /** Zombuul: looks dead but still lives */
+  secretAlive: boolean;
+  /** Vote tokens given to the Beggar */
+  tokens: number;
+  /** Evil players this player was told about */
+  known: string[];
+  /** "You start knowing" ability still to resolve */
+  pendingFirst: boolean;
+  /** Night on which the current character was gained */
+  gainedDay: number;
+}
+
+export interface ScriptTask {
+  k: string;
+  p?: string;
+  q?: string;
+  c?: CharacterId;
+  first?: boolean;
+  ids?: string[];
+  chars?: CharacterId[];
+  st?: Statement;
+  why?: string;
+}
+
+export interface ScriptState {
+  tasks: ScriptTask[];
+  answers: Record<string, PromptAnswer>;
+  prompt: ScriptPrompt | null;
+  statuses: Status[];
+  /** Characters have been dealt and the Storyteller has finished setting up */
+  ready: boolean;
+  step: number;
+  /** Life as the town saw it at dusk; null by day */
+  shown: Record<string, boolean> | null;
+  raisedTonight: string[];
+  diedToday: string[];
+  outsiderDied: boolean;
+  demonVoted: boolean;
+  minionNominated: boolean;
+  woke: string[];
+  abnormal: string[];
+  goonUsed: boolean;
+  lunaticNote: string | null;
+  /** Pit-Hag made a Demon tonight */
+  arbitrary: 'none' | 'open' | 'no_deaths';
+  haircut: boolean;
+  fangGuJumped: boolean;
+  mastermindDay: number | null;
+  mourn: string[];
+  highVotes: number;
+  tallies: number;
+  lastNomination: {
+    nominatorId: string;
+    nomineeId: string;
+    votes: number;
+    previousBlock: OnTheBlockState | null;
+    previousHigh: number;
+  } | null;
+  /** Butcher may nominate once more today */
+  butcherOpen: boolean;
+  /** Alignment the Storyteller must still nominate today because of the Bishop */
+  bishopNeeds: Alignment | null;
+  exiledToday: string[];
 }

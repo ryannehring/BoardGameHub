@@ -1,5 +1,6 @@
 import { createSeededRng, shuffleArray } from '../../hub/random';
 import {
+  CHARACTER_LIST,
   CHARACTERS,
   DEFAULT_VILLAGER_NAMES,
   getDistribution,
@@ -7,6 +8,18 @@ import {
   OUTSIDER_IDS,
   TOWNSFOLK_IDS,
 } from './data';
+import {
+  createScriptGame,
+  scriptCanVote,
+  scriptDawn,
+  scriptEndDay,
+  scriptNominate,
+  scriptReady,
+  scriptSlayer,
+  scriptSpeech,
+  scriptTally,
+  scriptVote,
+} from './scriptEngine';
 import type {
   Alignment,
   BotcGameState,
@@ -98,6 +111,7 @@ export function getRequiredNightChoice(
   state: BotcGameState,
   player: PlayerState
 ): 'none' | 'single' | 'single_other' | 'pair' {
+  if (state.v2) return 'none';
   if (state.phase === 'night_ravenkeeper') {
     if (
       state.tonightDeaths.includes(player.id) &&
@@ -118,6 +132,7 @@ export function canPlayerVote(
   state: BotcGameState,
   player: PlayerState
 ): { allowed: boolean; isGhostVote: boolean; reason?: string } {
+  if (state.v2) return scriptCanVote(state, player);
   if (state.phase !== 'day_voting' || !state.nomination) {
     return { allowed: false, isGhostVote: false, reason: 'No active nomination' };
   }
@@ -145,6 +160,10 @@ export function canPlayerVote(
 }
 
 export function createBotcGame(config: BotcSetupConfig): BotcGameState {
+  // Plain Trouble Brewing keeps its own engine; everything else runs on the script engine.
+  if ((config.scriptId ?? 'trouble-brewing') !== 'trouble-brewing' || config.seats.some((s) => s.travellerId)) {
+    return createScriptGame(config);
+  }
   const rng = createSeededRng(config.seed);
   const seats = [...config.seats];
   // Pad to minimum 5 players with AI villagers if fewer seats were supplied
@@ -287,6 +306,7 @@ export function submitNightAction(
   playerId: string,
   targets: string[] = []
 ): BotcGameState {
+  if (prev.v2) return scriptReady(prev, playerId);
   if (
     prev.phase !== 'night_actions' &&
     prev.phase !== 'night_ravenkeeper' &&
@@ -320,7 +340,7 @@ export function submitNightAction(
     // Resolve Ravenkeeper inspection immediately
     let revealedRole: CharacterId = target.roleId;
     if (isImpaired(player)) {
-      const otherRoles = (Object.keys(CHARACTERS) as CharacterId[]).filter((r) => r !== target.roleId);
+      const otherRoles = CHARACTER_LIST.map((c) => c.id).filter((r) => r !== target.roleId);
       revealedRole = randPick(state, otherRoles);
     } else if (target.roleId === 'recluse' && nextRand(state) < 0.4) {
       revealedRole = randPick(state, [...MINION_IDS, 'imp']);
@@ -374,6 +394,7 @@ export function submitNightAction(
  * Poisoner -> Butler -> Monk -> Imp (with Soldier/Monk/Mayor/Starpass/Scarlet Woman) -> Ravenkeeper check -> Info delivery.
  */
 export function resolveNightActions(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return prev;
   if (prev.phase !== 'night_actions') return prev;
   const state = cloneState(prev);
 
@@ -757,7 +778,7 @@ function finalizeNightInfoPhase(state: BotcGameState): BotcGameState {
         const execPlayer = getPlayerById(state, state.executedTodayId);
         let shownRole: CharacterId = state.executedTodayRoleId;
         if (impaired) {
-          const alts = (Object.keys(CHARACTERS) as CharacterId[]).filter((r) => r !== shownRole);
+          const alts = CHARACTER_LIST.map((c) => c.id).filter((r) => r !== shownRole);
           shownRole = randPick(state, alts);
         } else if (shownRole === 'spy' && nextRand(state) < 0.45) {
           shownRole = randPick(state, TOWNSFOLK_IDS);
@@ -811,6 +832,7 @@ function finalizeNightInfoPhase(state: BotcGameState): BotcGameState {
 
 /** Transitions from Night Info to Day Discussion, announcing night casualties publicly. */
 export function advanceToDawn(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return scriptDawn(prev);
   const state = cloneState(prev);
 
   // Check if Evil already won at night (<= 2 alive and Demon alive)
@@ -882,6 +904,7 @@ export function postPublicSpeech(
   text: string,
   claimedRoleId?: CharacterId | null
 ): BotcGameState {
+  if (prev.v2) return scriptSpeech(prev, playerId, text, claimedRoleId);
   const trimmed = text.trim();
   if (!trimmed) return prev;
   const state = cloneState(prev);
@@ -907,6 +930,7 @@ export function declareSlayerShot(
   actorId: string,
   targetId: string
 ): BotcGameState {
+  if (prev.v2) return scriptSlayer(prev, actorId, targetId);
   if (prev.phase !== 'day_discussion') return prev;
   const state = cloneState(prev);
   const actor = getPlayerById(state, actorId);
@@ -1007,6 +1031,7 @@ export function openNomination(
   nominatorId: string,
   nomineeId: string
 ): BotcGameState {
+  if (prev.v2) return scriptNominate(prev, nominatorId, nomineeId);
   if (prev.phase !== 'day_discussion' || prev.executionOccurredToday) return prev;
   const state = cloneState(prev);
   const nominator = getPlayerById(state, nominatorId);
@@ -1089,6 +1114,7 @@ export function castVote(
   voterId: string,
   choice: 'yes' | 'no'
 ): BotcGameState {
+  if (prev.v2) return scriptVote(prev, voterId, choice);
   if (prev.phase !== 'day_voting' || !prev.nomination) return prev;
   const state = cloneState(prev);
   const voter = getPlayerById(state, voterId);
@@ -1117,6 +1143,7 @@ export function castVote(
 
 /** Tallies the current nomination vote, spending dead Ghost Votes and updating On The Block. */
 export function tallyNominationVote(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return scriptTally(prev);
   if (prev.phase !== 'day_voting' || !prev.nomination) return prev;
   const state = cloneState(prev);
   const nom = state.nomination!;
@@ -1178,6 +1205,7 @@ export function tallyNominationVote(prev: BotcGameState): BotcGameState {
 
 /** Ends the Day at Dusk: executes whoever is On the Block (if any), checks win conditions, and begins the next Night. */
 export function endDayToNight(prev: BotcGameState): BotcGameState {
+  if (prev.v2) return scriptEndDay(prev);
   if (prev.phase !== 'day_discussion') return prev;
   const state = cloneState(prev);
 

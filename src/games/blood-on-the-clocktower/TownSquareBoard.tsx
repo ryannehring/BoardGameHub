@@ -2,6 +2,8 @@ import React from 'react';
 import { Check, Crown, Hand, Moon, Skull, Sun } from 'lucide-react';
 import { BOTC_ASSETS, getTeamTokenAsset } from './assets';
 import { CHARACTERS, TEAM_META } from './data';
+import { displayAlive, isTraveller, living } from './scriptCore';
+import { shownVotes, votesNeeded } from './scriptEngine';
 import type { BotcGameState, PlayerState } from './types';
 
 export interface TownSquareBoardProps {
@@ -32,7 +34,9 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
   tvMode = false,
 }) => {
   const count = state.players.length;
-  const aliveCount = state.players.filter((p) => p.alive).length;
+  // Deaths in the night stay hidden from everyone but the Storyteller until dawn.
+  const isAlive = (p: PlayerState) => (revealGrimoire && state.v2 ? living(p) : displayAlive(state, p));
+  const aliveCount = state.players.filter(isAlive).length;
   const isNight =
     state.phase === 'night_actions' ||
     state.phase === 'night_ravenkeeper' ||
@@ -42,9 +46,7 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
   const nom = state.nomination;
   const nomineeIdx = nom ? state.players.findIndex((p) => p.id === nom.nomineeId) : -1;
   const nominatorIdx = nom ? state.players.findIndex((p) => p.id === nom.nominatorId) : -1;
-  const yesVotes = nom
-    ? Object.values(nom.votes).filter((v) => v === 'yes').length
-    : 0;
+  const yesVotes = shownVotes(state);
   const decidedVotes = nom ? Object.keys(nom.votes).length : 0;
 
   // Seat angle in radians: Seat 0 at 12 o'clock (-PI/2), moving clockwise
@@ -64,7 +66,9 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
 
   return (
     <div
-      className={`botc-board-stage${isNight ? ' is-night' : ' is-day'}${tvMode ? ' is-tv' : ''}`}
+      className={`botc-board-stage${isNight ? ' is-night' : ' is-day'}${tvMode ? ' is-tv' : ''}${
+        count > 15 ? ' is-crowded' : ''
+      }`}
       aria-label="Ravenswood Bluff Town Square"
     >
       {/* Physical Circular Painted Cobblestone & Brass Clock Bezel */}
@@ -164,7 +168,7 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
           </>
         ) : nom ? (
           <>
-            <div className="botc-dial-kicker">ON TRIAL</div>
+            <div className="botc-dial-kicker">{nom.exile ? 'EXILE' : 'ON TRIAL'}</div>
             <div className="botc-dial-title tone-evil">
               {state.players[nomineeIdx]?.name ?? 'Suspect'}
             </div>
@@ -183,7 +187,9 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
               {state.phase === 'night_info' ? 'Whispers Sent' : 'Town Sleeps'}
             </div>
             <div className="botc-dial-sub">
-              {readyCount} / {count} phones ready
+              {state.v2 && state.phase === 'night_actions'
+                ? 'Keep your choices secret'
+                : `${readyCount} / ${count} phones ready`}
             </div>
           </>
         ) : (
@@ -200,7 +206,8 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
               </div>
             ) : (
               <div className="botc-dial-sub">
-                {Math.ceil(aliveCount / 2)} votes to execute
+                {state.v2 ? votesNeeded(state) : Math.ceil(aliveCount / 2)}{' '}
+                {state.v2 && votesNeeded(state) === 1 ? 'vote' : 'votes'} to execute
               </div>
             )}
           </>
@@ -210,7 +217,7 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
       {/* Circular Ring of Villager Seat Medallions */}
       {state.players.map((player, idx) => {
         const angle = angleForIndex(idx);
-        const radiusPct = count >= 11 ? 37.8 : 35.8;
+        const radiusPct = count > 15 ? 41 : count >= 11 ? 37.8 : 35.8;
         const leftPct = 50 + Math.cos(angle) * radiusPct;
         const topPct = 50 + Math.sin(angle) * radiusPct;
 
@@ -220,23 +227,27 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
         const isOnBlock = state.onTheBlock?.playerId === player.id;
         const voteState = nom?.votes[player.id];
         const roleDef = CHARACTERS[player.roleId];
+        const alive = isAlive(player);
+        const guest = isTraveller(player);
         const claimDef = player.publicClaim ? CHARACTERS[player.publicClaim] : null;
 
         // Determine medallion emblem: ONLY show true alignment token if revealGrimoire/game_over or viewer's own seat (when not tvMode)
         let emblemSrc: string = BOTC_ASSETS.tokens.townsfolk;
-        if (!player.alive) {
+        if (!alive) {
           emblemSrc = BOTC_ASSETS.tokens.shroud;
         } else if (showGrim) {
           emblemSrc = getTeamTokenAsset(roleDef.team);
         } else if (isViewer && !tvMode) {
           emblemSrc = getTeamTokenAsset(CHARACTERS[player.perceivedRoleId].team);
+        } else if (guest) {
+          emblemSrc = BOTC_ASSETS.tokens.traveller;
         } else if (isOnBlock) {
           emblemSrc = BOTC_ASSETS.tokens.gallows;
         }
 
         const seatClasses = [
           'botc-seat-node',
-          !player.alive ? 'is-dead' : 'is-alive',
+          !alive ? 'is-dead' : 'is-alive',
           isSelected ? 'is-selected' : '',
           isViewer && !tvMode ? 'is-viewer' : '',
           isNominee ? 'is-nominee' : '',
@@ -262,13 +273,13 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
               className="botc-seat-btn"
               onClick={() => onSelectPlayer?.(player)}
               disabled={!onSelectPlayer}
-              aria-label={`${player.name}, ${player.alive ? 'Alive' : 'Dead'}${
+              aria-label={`${player.name}, ${guest ? `${roleDef.name}, ` : ''}${alive ? 'Alive' : 'Dead'}${
                 isOnBlock ? ', On the Block' : ''
               }${voteState === 'yes' ? ', Voted Yes' : ''}`}
             >
               <span className="botc-seat-medallion" aria-hidden="true">
                 <img src={emblemSrc} alt="" className="botc-seat-token-img" draggable={false} />
-                {!player.alive && player.hasGhostVote && (
+                {!alive && player.hasGhostVote && (
                   <img
                     src={BOTC_ASSETS.tokens.ghostVote}
                     alt="Ghost vote available"
@@ -276,12 +287,12 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
                     draggable={false}
                   />
                 )}
-                {!player.alive && !player.hasGhostVote && (
+                {!alive && !player.hasGhostVote && (
                   <span className="botc-seat-dead-skull" title="Ghost vote spent">
                     <Skull size={12} />
                   </span>
                 )}
-                {isOnBlock && player.alive && (
+                {isOnBlock && alive && (
                   <img
                     src={BOTC_ASSETS.tokens.gallows}
                     alt="On the block"
@@ -303,7 +314,7 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
 
               <span className="botc-seat-nameplate">
                 <span className="botc-seat-name">{player.name}</span>
-                {showGrim ? (
+                {showGrim || guest ? (
                   <span
                     className="botc-seat-role-tag"
                     style={{
@@ -312,8 +323,8 @@ export const TownSquareBoard: React.FC<TownSquareBoardProps> = ({
                     }}
                   >
                     {roleDef.name}
-                    {player.isDrunk ? ' (Drunk)' : ''}
-                    {player.isPoisoned ? ' ☠' : ''}
+                    {showGrim && player.isDrunk ? ' (Drunk)' : ''}
+                    {showGrim && player.isPoisoned ? ' ☠' : ''}
                   </span>
                 ) : claimDef ? (
                   <span className="botc-seat-claim-tag">“{claimDef.name}”</span>

@@ -20,8 +20,10 @@ import {
   journalById,
   rewardText,
   scenarioById,
+  scenarioFor,
   specialistById,
   zoneById,
+  zoneFor,
 } from './data';
 import { useIsTouch } from '../../hub/useViewport';
 import { ENDEAVOR_DELUXE_ASSETS } from './endeavorCutoutAssets';
@@ -193,8 +195,8 @@ export function journalZoom(def: JournalDef): ZoomSpec {
   };
 }
 
-export function zoneZoom(placed: PlacedZone): ZoomSpec {
-  const def = zoneById(placed.zoneId);
+export function zoneZoom(state: EndeavorState, placed: PlacedZone): ZoomSpec {
+  const def = zoneFor(state, placed.zoneId);
   const rules: string[] = [
     `Depth ${def.depth} · Column ${COLUMN_LETTERS[placed.col]}`,
     `Discovery Bonus: ${def.discoveryBonus.map(rewardText).join(', ') || 'None'}`,
@@ -462,7 +464,7 @@ export const OceanZoneTile: React.FC<{
   className,
   style,
 }) => {
-  const def = zoneById(placed.zoneId);
+  const def = zoneFor(state, placed.zoneId);
   const vesselsHere = state.players.flatMap((p) =>
     p.vessels.filter((v) => v.zoneId === placed.zoneId).map((v) => ({ vessel: v, player: p }))
   );
@@ -474,7 +476,7 @@ export const OceanZoneTile: React.FC<{
   const openConserve = def.conserveSites.filter((c) => placed.discs[c.id] === undefined).length;
   const openJournal = def.journalSites.filter((j) => placed.discs[j.id] === undefined).length;
 
-  const printedRules = scenarioById(state.scenarioId).printed;
+  const printedRules = scenarioFor(state).printed;
   const discoverer = printedRules?.markDiscoveries
     ? state.players[state.mission?.discoveredBy[placed.zoneId] ?? -1]
     : undefined;
@@ -524,7 +526,7 @@ export const OceanZoneTile: React.FC<{
           onClick={(e) => {
             e.stopPropagation();
             if (onInspect) onInspect();
-            else onZoom(zoneZoom(placed));
+            else onZoom(zoneZoom(state, placed));
           }}
         >
           {onInspect ? <Info size={11} /> : <ZoomIn size={11} />}
@@ -673,7 +675,7 @@ export const ImpactBoardView: React.FC<{
   onZoomMission: () => void;
   onInspectImpact?: () => void;
 }> = ({ state, canPick, legalHexIds, onPickHex, onZoomMission, onInspectImpact }) => {
-  const scenario = scenarioById(state.scenarioId);
+  const scenario = scenarioFor(state);
   const legalSet = new Set(legalHexIds);
 
   // Phones pan a wider board; bring a legal space into view when a pick is due.

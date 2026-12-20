@@ -295,7 +295,7 @@ export interface ScenarioGoalDef {
   secondBonus: number;
   fieldMajorityBonus?: number; // Mission 3 Goal 3
   coopThresholds: Record<1 | 2 | 3 | 4, number>;
-  /** Printed scoring of missions 4-10 (metric is 'rule') */
+  /** Printed scoring (metric is 'rule') */
   scoring?: GoalScoring;
   /** Scoring options: one is picked during play, for all players. None picked = no scoring. */
   options?: GoalOptionDef[];
@@ -332,7 +332,7 @@ export interface ScenarioDef {
   impactHexes: ImpactHexDef[];
   coopImpactThresholds: Record<1 | 2 | 3 | 4, number>;
   goals: ScenarioGoalDef[];
-  /** Missions 4-10: printed zones and full Impact placement rules */
+  /** Printed zones and full Impact placement rules (all missions of new games) */
   printed?: PrintedMissionRules;
 }
 
@@ -346,6 +346,8 @@ export interface PrintedMissionRules {
   shuffleStartColumns?: boolean;
   /** Mix a mission zone into a stack: all of it, or its top / bottom four boards */
   shuffleIn?: { zoneId: string; depth: 1 | 2 | 3 | 4 | 5; where: 'all' | 'top4-for-1-2p' };
+  /** Every Impact must be placed when a hex is open (no skipping) */
+  mustPlaceImpact?: boolean;
   /** Each player picks the first Launch zone in turn order */
   chooseInitialLaunch?: boolean;
   /** Later Vessels may launch at any depth-1 zone */
@@ -474,7 +476,7 @@ export interface EndeavorState {
   turnActivated: boolean;
   /** Track links shared between players for Fleet Coordinator scoring */
   sharedLinksCount: Record<number, number>;
-  /** Missions 4-10 only */
+  /** Games of printed missions only */
   mission?: {
     /** Goal id -> chosen option and who chose it */
     goalChoices: Record<string, { optionId: string; seat: number }>;
@@ -496,6 +498,8 @@ export interface EndeavorState {
   seed?: number;
   rngSeed: number;
   nextUid: number;
+  /** Data version at creation. Missions 1-3 games without it keep the legacy data. */
+  dataVersion?: number;
 }
 
 export type GameAction =

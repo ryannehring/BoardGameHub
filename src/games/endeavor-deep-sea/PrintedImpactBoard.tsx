@@ -1,19 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Info, ZoomIn } from 'lucide-react';
 import { IMPACT_ART, impactBoardArt } from './assets';
-import { rewardText, scenarioById, zoneById } from './data';
+import { rewardText, scenarioFor, zoneFor } from './data';
 import { impactClusters, impactHexBlock, impactHexVp, type ImpactMove } from './engine';
 import { ENDEAVOR_DELUXE_ASSETS } from './endeavorCutoutAssets';
 import type { EndeavorState, ImpactHexDef, ImpactSource } from './types';
 
 /** One sentence that says where the pending Impact came from, when the mission cares about it */
 export function impactSourceText(state: EndeavorState, source?: ImpactSource): string {
-  const matters = scenarioById(state.scenarioId).impactHexes.some(
+  const matters = scenarioFor(state).impactHexes.some(
     (h) => h.directConserve || h.onlyFromZone || h.depths
   );
   if (!matters) return '';
   if (!source) return 'This Impact does not come from an Ocean Zone.';
-  const zone = `${zoneById(source.zoneId).name} (depth ${source.depth})`;
+  const zone = `${zoneFor(state, source.zoneId).name} (depth ${source.depth})`;
   return source.direct === 'conserve' ? `Gained from a Conserve in ${zone}.` : `Gained in ${zone}.`;
 }
 
@@ -21,7 +21,7 @@ function hexText(state: EndeavorState, hex: ImpactHexDef, seat: number): string 
   const parts: string[] = [];
   if (hex.rewards.length > 0) parts.push(hex.rewards.map(rewardText).join(', '));
   if (hex.choosesGoal) {
-    const goal = scenarioById(state.scenarioId).goals.find((g) => g.id === hex.choosesGoal);
+    const goal = scenarioFor(state).goals.find((g) => g.id === hex.choosesGoal);
     parts.push(`Choose the scoring of ${goal?.title ?? 'the goal'}`);
   }
   const vp = impactHexVp(state, hex, seat);
@@ -30,7 +30,7 @@ function hexText(state: EndeavorState, hex: ImpactHexDef, seat: number): string 
   return parts.join(' · ');
 }
 
-/** Impact board of missions 4-10: the printed board with the hexes as buttons on top. */
+/** Printed Impact board: the board picture with the hexes as buttons on top. */
 export const PrintedImpactBoard: React.FC<{
   state: EndeavorState;
   seat: number;
@@ -41,7 +41,7 @@ export const PrintedImpactBoard: React.FC<{
   onZoomMission: () => void;
   onInspectImpact?: () => void;
 }> = ({ state, seat, canPick, moves, source, onPick, onZoomMission, onInspectImpact }) => {
-  const scenario = scenarioById(state.scenarioId);
+  const scenario = scenarioFor(state);
   const printed = scenario.printed!;
   const [fromId, setFromId] = useState<string | null>(null);
 
@@ -184,11 +184,13 @@ export const PrintedImpactBoard: React.FC<{
           })}
         </div>
       ) : null}
-      <ul className="eds-mission-rules">
-        {printed.rules.map((r) => (
-          <li key={r}>{r}</li>
-        ))}
-      </ul>
+      {printed.rules.length > 0 ? (
+        <ul className="eds-mission-rules">
+          {printed.rules.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 };

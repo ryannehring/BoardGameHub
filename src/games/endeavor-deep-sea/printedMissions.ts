@@ -9,7 +9,7 @@ import type {
   ScenarioGoalDef,
 } from './types';
 
-/* Missions 4-10, read from the printed English mission sheets. */
+/* Missions 1-10, read from the printed English mission sheets (retail TTS mod scans). */
 
 const ATTR: Record<string, AttributeId> = { R: 'reputation', I: 'inspiration', C: 'coordination', N: 'ingenuity' };
 const FIELD: Record<string, FieldSymbol> = { b: 'blue', y: 'yellow', o: 'brown', g: 'green' };
@@ -48,6 +48,121 @@ function hex(
 ): ImpactHexDef {
   return { id, x, y, neighbors, vp, rewards: rewards(code), ...more };
 }
+
+/* Missions 1-3: hex centres measured on the sheets; neighbours are the hexes that touch. */
+const IMPACT_1: ImpactHexDef[] = [
+  hex('m1-0', 12.66, 17.96, 0, 'R', ['m1-1', 'm1-7'], { entry: true }),
+  hex('m1-1', 21.86, 17.96, 0, 'R', ['m1-0', 'm1-2', 'm1-7', 'm1-8']),
+  hex('m1-2', 31.05, 17.96, 1, 'S', ['m1-1', 'm1-3', 'm1-8']),
+  hex('m1-3', 40.26, 17.96, 1, 'S', ['m1-2', 'm1-4']),
+  hex('m1-4', 49.45, 17.96, 1, 'S', ['m1-3', 'm1-5']),
+  hex('m1-5', 58.65, 17.96, 1, 'D', ['m1-4', 'm1-6']),
+  hex('m1-6', 67.84, 17.96, 2, '', ['m1-5', 'm1-9']),
+  hex('m1-7', 17.25, 29.02, 0, 'R', ['m1-0', 'm1-1', 'm1-8', 'm1-10', 'm1-11']),
+  hex('m1-8', 26.46, 29.02, 0, 'I', ['m1-1', 'm1-2', 'm1-7', 'm1-11']),
+  hex('m1-9', 72.45, 29.02, 2, '', ['m1-6', 'm1-12', 'm1-13']),
+  hex('m1-10', 12.66, 40.1, 0, 'I', ['m1-7', 'm1-11'], { entry: true }),
+  hex('m1-11', 21.86, 40.1, 0, 'I', ['m1-7', 'm1-8', 'm1-10']),
+  hex('m1-12', 67.84, 40.1, 1, 'S', ['m1-9', 'm1-13', 'm1-16', 'm1-17']),
+  hex('m1-13', 77.05, 40.1, 2, '', ['m1-9', 'm1-12', 'm1-17']),
+  hex('m1-14', 44.85, 51.16, 2, '', ['m1-15'], { infinite: true }),
+  hex('m1-15', 54.06, 51.16, 1, 'S', ['m1-14', 'm1-16']),
+  hex('m1-16', 63.25, 51.16, 1, 'D', ['m1-12', 'm1-15', 'm1-17', 'm1-20']),
+  hex('m1-17', 72.45, 51.16, 1, 'D', ['m1-12', 'm1-13', 'm1-16', 'm1-20', 'm1-21']),
+  hex('m1-18', 12.66, 62.23, 0, 'C', ['m1-19', 'm1-22'], { entry: true }),
+  hex('m1-19', 21.86, 62.23, 0, 'C', ['m1-18', 'm1-22', 'm1-23']),
+  hex('m1-20', 67.84, 62.23, 1, 'S', ['m1-16', 'm1-17', 'm1-21', 'm1-24']),
+  hex('m1-21', 77.05, 62.23, 2, '', ['m1-17', 'm1-20', 'm1-24']),
+  hex('m1-22', 17.25, 73.3, 0, 'N', ['m1-18', 'm1-19', 'm1-23', 'm1-25', 'm1-26']),
+  hex('m1-23', 26.46, 73.3, 0, 'C', ['m1-19', 'm1-22', 'm1-26', 'm1-27']),
+  hex('m1-24', 72.45, 73.3, 2, '', ['m1-20', 'm1-21', 'm1-31']),
+  hex('m1-25', 12.66, 84.36, 0, 'N', ['m1-22', 'm1-26'], { entry: true }),
+  hex('m1-26', 21.86, 84.36, 0, 'N', ['m1-22', 'm1-23', 'm1-25', 'm1-27']),
+  hex('m1-27', 31.05, 84.36, 1, 'D', ['m1-23', 'm1-26', 'm1-28']),
+  hex('m1-28', 40.26, 84.36, 1, 'S', ['m1-27', 'm1-29']),
+  hex('m1-29', 49.45, 84.36, 1, 'S', ['m1-28', 'm1-30']),
+  hex('m1-30', 58.65, 84.36, 1, 'S', ['m1-29', 'm1-31']),
+  hex('m1-31', 67.84, 84.36, 2, '', ['m1-24', 'm1-30']),
+];
+
+const IMPACT_2: ImpactHexDef[] = [
+  hex('m2-0', 20.63, 18.26, 0, 'I', ['m2-1', 'm2-2', 'm2-8'], { entry: true }),
+  hex('m2-1', 12.66, 24.65, 0, 'SS', ['m2-0', 'm2-2', 'm2-3'], { entry: true }),
+  hex('m2-2', 20.63, 31.04, 0, 'SS', ['m2-0', 'm2-1', 'm2-3', 'm2-8', 'm2-9']),
+  hex('m2-3', 12.66, 37.43, 0, 'C', ['m2-1', 'm2-2', 'm2-4'], { entry: true }),
+  hex('m2-4', 12.66, 50.22, 0, 'C', ['m2-3', 'm2-5']),
+  hex('m2-5', 12.66, 62.99, 1, 'S', ['m2-4', 'm2-6', 'm2-7']),
+  hex('m2-6', 12.66, 75.77, 2, '', ['m2-5', 'm2-7']),
+  hex('m2-7', 20.63, 69.38, 1, 'D', ['m2-5', 'm2-6', 'm2-11', 'm2-12']),
+  hex('m2-8', 28.59, 24.65, 2, '', ['m2-0', 'm2-2', 'm2-9', 'm2-13']),
+  hex('m2-9', 28.59, 37.43, 0, 'I', ['m2-2', 'm2-8', 'm2-10']),
+  hex('m2-10', 28.59, 50.22, 0, 'R', ['m2-9', 'm2-11', 'm2-14']),
+  hex('m2-11', 28.59, 62.99, 1, 'S', ['m2-7', 'm2-10', 'm2-12', 'm2-14']),
+  hex('m2-12', 28.59, 75.77, 2, '', ['m2-7', 'm2-11']),
+  hex('m2-13', 36.56, 18.26, 2, '', ['m2-8', 'm2-15']),
+  hex('m2-14', 36.56, 56.61, 0, 'I', ['m2-10', 'm2-11', 'm2-17', 'm2-18']),
+  hex('m2-15', 44.52, 24.65, 2, '', ['m2-13', 'm2-16', 'm2-20']),
+  hex('m2-16', 44.52, 37.43, 0, 'N', ['m2-15', 'm2-17']),
+  hex('m2-17', 44.52, 50.22, 0, 'R', ['m2-14', 'm2-16', 'm2-18']),
+  hex('m2-18', 44.52, 62.99, 1, 'S', ['m2-14', 'm2-17', 'm2-19', 'm2-21']),
+  hex('m2-19', 44.52, 75.77, 2, '', ['m2-18', 'm2-21']),
+  hex('m2-20', 52.49, 18.26, 2, '', ['m2-15', 'm2-22']),
+  hex('m2-21', 52.49, 69.38, 1, 'D', ['m2-18', 'm2-19', 'm2-25', 'm2-26']),
+  hex('m2-22', 60.46, 24.65, 0, 'C', ['m2-20', 'm2-23', 'm2-27']),
+  hex('m2-23', 60.46, 37.43, 0, 'N', ['m2-22', 'm2-24', 'm2-28']),
+  hex('m2-24', 60.46, 50.22, 0, 'C', ['m2-23', 'm2-25', 'm2-28']),
+  hex('m2-25', 60.46, 62.99, 1, 'S', ['m2-21', 'm2-24', 'm2-26']),
+  hex('m2-26', 60.46, 75.77, 2, '', ['m2-21', 'm2-25']),
+  hex('m2-27', 68.42, 18.26, 2, '', ['m2-22', 'm2-29']),
+  hex('m2-28', 68.42, 43.82, 0, 'I', ['m2-23', 'm2-24', 'm2-30', 'm2-31']),
+  hex('m2-29', 76.39, 24.65, 2, '', ['m2-27', 'm2-30']),
+  hex('m2-30', 76.39, 37.43, 2, '', ['m2-28', 'm2-29', 'm2-31']),
+  hex('m2-31', 76.39, 50.22, 1, 'D', ['m2-28', 'm2-30', 'm2-32']),
+  hex('m2-32', 76.39, 62.99, 1, 'D', ['m2-31', 'm2-33']),
+  hex('m2-33', 76.39, 75.77, 2, '', ['m2-32'], { infinite: true }),
+];
+
+const IMPACT_3: ImpactHexDef[] = [
+  hex('m3-0', 13.1, 9.3, 1, 'Fy', ['m3-1', 'm3-6']),
+  hex('m3-1', 22.29, 9.3, 1, 'Fg', ['m3-0', 'm3-2', 'm3-6', 'm3-7']),
+  hex('m3-2', 31.5, 9.3, 2, '', ['m3-1', 'm3-3', 'm3-7']),
+  hex('m3-3', 40.69, 9.3, 2, '', ['m3-2', 'm3-8']),
+  hex('m3-4', 68.29, 9.3, 2, '', ['m3-5', 'm3-10', 'm3-11']),
+  hex('m3-5', 77.48, 9.3, 0, 'P', ['m3-4', 'm3-11']),
+  hex('m3-6', 17.7, 21.82, 1, 'Fg', ['m3-0', 'm3-1', 'm3-7', 'm3-12', 'm3-13']),
+  hex('m3-7', 26.89, 21.82, 1, 'Fo', ['m3-1', 'm3-2', 'm3-6', 'm3-13']),
+  hex('m3-8', 45.29, 21.82, 0, 'N', ['m3-3', 'm3-9', 'm3-14', 'm3-15']),
+  hex('m3-9', 54.49, 21.82, 0, 'R', ['m3-8', 'm3-10', 'm3-15']),
+  hex('m3-10', 63.68, 21.82, 2, '', ['m3-4', 'm3-9', 'm3-11', 'm3-16']),
+  hex('m3-11', 72.89, 21.82, 2, '', ['m3-4', 'm3-5', 'm3-10', 'm3-16']),
+  hex('m3-12', 13.1, 34.34, 1, 'Fb', ['m3-6', 'm3-13', 'm3-17']),
+  hex('m3-13', 22.29, 34.34, 1, 'Fy', ['m3-6', 'm3-7', 'm3-12', 'm3-17', 'm3-18']),
+  hex('m3-14', 40.69, 34.34, 0, 'R', ['m3-8', 'm3-15', 'm3-19']),
+  hex('m3-15', 49.9, 34.34, 0, 'N', ['m3-8', 'm3-9', 'm3-14'], { entry: true }),
+  hex('m3-16', 68.29, 34.34, 0, 'R', ['m3-10', 'm3-11', 'm3-20', 'm3-21']),
+  hex('m3-17', 17.7, 46.87, 1, 'Fo', ['m3-12', 'm3-13', 'm3-18', 'm3-22']),
+  hex('m3-18', 26.89, 46.87, 2, '', ['m3-13', 'm3-17', 'm3-19']),
+  hex('m3-19', 36.09, 46.87, 2, '', ['m3-14', 'm3-18', 'm3-23']),
+  hex('m3-20', 63.68, 46.87, 0, 'R', ['m3-16', 'm3-21', 'm3-25'], { entry: true }),
+  hex('m3-21', 72.89, 46.87, 0, 'C', ['m3-16', 'm3-20', 'm3-25']),
+  hex('m3-22', 13.1, 59.39, 1, 'Fb', ['m3-17']),
+  hex('m3-23', 40.69, 59.39, 0, 'I', ['m3-19', 'm3-24', 'm3-26']),
+  hex('m3-24', 49.9, 59.39, 0, 'R', ['m3-23', 'm3-26', 'm3-27'], { entry: true }),
+  hex('m3-25', 68.29, 59.39, 0, 'C', ['m3-20', 'm3-21', 'm3-28', 'm3-29']),
+  hex('m3-26', 45.29, 71.93, 0, 'I', ['m3-23', 'm3-24', 'm3-27', 'm3-33', 'm3-34']),
+  hex('m3-27', 54.49, 71.93, 0, 'R', ['m3-24', 'm3-26', 'm3-28', 'm3-34', 'm3-35']),
+  hex('m3-28', 63.68, 71.93, 2, '', ['m3-25', 'm3-27', 'm3-29', 'm3-35', 'm3-36']),
+  hex('m3-29', 72.89, 71.93, 1, 'S', ['m3-25', 'm3-28', 'm3-30', 'm3-36', 'm3-37']),
+  hex('m3-30', 82.08, 71.93, 0, 'R', ['m3-29', 'm3-37', 'm3-38']),
+  hex('m3-31', 22.29, 84.45, 2, '', ['m3-32'], { infinite: true }),
+  hex('m3-32', 31.5, 84.45, 1, 'D', ['m3-31', 'm3-33']),
+  hex('m3-33', 40.69, 84.45, 1, 'S', ['m3-26', 'm3-32', 'm3-34']),
+  hex('m3-34', 49.9, 84.45, 1, 'D', ['m3-26', 'm3-27', 'm3-33', 'm3-35']),
+  hex('m3-35', 59.09, 84.45, 1, 'S', ['m3-27', 'm3-28', 'm3-34', 'm3-36']),
+  hex('m3-36', 68.29, 84.45, 1, 'D', ['m3-28', 'm3-29', 'm3-35', 'm3-37']),
+  hex('m3-37', 77.48, 84.45, 0, 'R', ['m3-29', 'm3-30', 'm3-36', 'm3-38']),
+  hex('m3-38', 86.69, 84.45, 0, 'P', ['m3-30', 'm3-37']),
+];
 
 const IMPACT_4: ImpactHexDef[] = [
   hex('m4-0', 21.76, 9.57, 2, 'I', ['m4-3', 'm4-4']),
@@ -353,6 +468,120 @@ function goal(
 const IMPACT_HEX_WIDTH = 8.4;
 
 export const PRINTED_MISSIONS: ScenarioDef[] = [
+  {
+    id: 'mission-1',
+    number: 1,
+    name: 'Mission 1: The Call of the Ocean',
+    subtitle: 'Learn the ropes — Sonar, Journals, and Conservation all shine equally.',
+    columns: 5,
+    startingZones: [
+      { col: 1, depth: 1, zoneId: 'volcanic-island' },
+      { col: 2, depth: 1, zoneId: 'sea-star' },
+      { col: 3, depth: 1, zoneId: 'random' },
+      { col: 2, depth: 2, zoneId: 'looking-glass' },
+    ],
+    launchZoneId: 'sea-star',
+    coopImpactThresholds: four([20, 30, 45, 65]),
+    impactHexes: IMPACT_1,
+    goals: [
+      goal('m1-g1', 'Goal 1: Discover', '1 VP per Sonar disc in the ocean (+5 / +3 leader)', [5, 3], [8, 12, 15, 18], {
+        kind: 'count', per: 'disc', sites: ['sonar'],
+      }),
+      goal('m1-g2', 'Goal 2: Journal', '1 VP per Journal disc in the ocean (+3 / +1 leader)', [3, 1], [5, 8, 11, 13], {
+        kind: 'count', per: 'disc', sites: ['journal'],
+      }),
+      goal('m1-g3', 'Goal 3: Conserve', '1 VP per Conservation disc in the ocean (+7 / +4 leader)', [7, 4], [6, 10, 14, 17], {
+        kind: 'count', per: 'disc', sites: ['conserve'],
+      }),
+    ],
+    printed: {
+      rules: [],
+      mustPlaceImpact: true,
+      impactBoard: { aspect: 1.3901, hexWidth: IMPACT_HEX_WIDTH },
+    },
+  },
+  {
+    id: 'mission-2',
+    number: 2,
+    name: 'Mission 2: Maps and Charts',
+    subtitle: 'Push east across the open ocean and chart the uncharted depths.',
+    columns: 5,
+    startingZones: [
+      { col: 0, depth: 1, zoneId: 'sea-star' },
+      { col: 1, depth: 1, zoneId: 'calm-seas' },
+      { col: 2, depth: 1, zoneId: 'remote-anchorage' },
+      { col: 0, depth: 2, zoneId: 'looking-glass' },
+    ],
+    launchZoneId: 'sea-star',
+    coopImpactThresholds: four([20, 30, 40, 50]),
+    impactHexes: IMPACT_2,
+    goals: [
+      goal('m2-g1', 'Goal 1: Map the Ocean Currents', '1 VP per Sonar disc in columns B & C (+4 / +2 leader)', [4, 2], [7, 11, 14, 17], {
+        kind: 'count', per: 'disc', sites: ['sonar'], cols: [1, 2],
+      }),
+      goal('m2-g2', 'Goal 2: Explore the Far Reaches', '1 VP per disc or Vessel in columns D & E (+7 / +4 leader)', [7, 4], [10, 14, 18, 22], {
+        kind: 'count', per: 'disc', vessels: true, cols: [3, 4],
+      }),
+      goal(
+        'm2-g3',
+        'Goal 3: Chart the Ocean Topography',
+        '1 VP per zone at depths 2/3/4 where you have a disc (+2 / +1 leader)',
+        [2, 1],
+        [8, 10, 11, 12],
+        { kind: 'count', per: 'zone', depths: [2, 3, 4] },
+        { coopCheck: 'distinct-zones' }
+      ),
+    ],
+    printed: {
+      rules: ['Co-op Goal 3 counts the zones at depths 2-4 where any player has a disc.'],
+      mustPlaceImpact: true,
+      impactBoard: { aspect: 1.3901, hexWidth: IMPACT_HEX_WIDTH },
+    },
+  },
+  {
+    id: 'mission-3',
+    number: 3,
+    name: 'Mission 3: The Oceanic Journal',
+    subtitle: 'Race to publish Journals and dominate scientific fields.',
+    columns: 5,
+    startingZones: [
+      { col: 2, depth: 1, zoneId: 'sea-star' },
+      { col: 3, depth: 1, zoneId: 'random' },
+      { col: 2, depth: 2, zoneId: 'looking-glass' },
+      { col: 2, depth: 3, zoneId: 'carbonate-spires' },
+    ],
+    launchZoneId: 'any-depth-1',
+    coopImpactThresholds: four([15, 30, 45, 60]),
+    impactHexes: IMPACT_3,
+    goals: [
+      goal('m3-g1', 'Goal 1: Survey the Shallows', '1 VP per Sonar disc at depths 1/2 (+6 / +3 leader)', [6, 3], [7, 11, 14, 17], {
+        kind: 'count', per: 'disc', sites: ['sonar'], depths: [1, 2],
+      }),
+      goal('m3-g2', 'Goal 2: Journal the Depths', '1 VP per Journal disc or Vessel at depths 3/4/5 (+4 / +2 leader)', [4, 2], [7, 13, 18, 22], {
+        kind: 'count', per: 'disc', sites: ['journal'], vessels: true, depths: [3, 4, 5],
+      }),
+      goal(
+        'm3-g3',
+        'Goal 3: Dedicated Research',
+        '1 VP per Field symbol of your most-owned type (+2 VP for the most of each Field)',
+        [2, 0],
+        [7, 6, 5, 4],
+        { kind: 'best-field' },
+        { coopCheck: 'each-player', fieldMajorityBonus: 2 }
+      ),
+    ],
+    printed: {
+      rules: [
+        'Each player picks a depth-1 Launch zone in turn order. Later Vessels may launch at any depth-1 zone.',
+        'Field symbols on the Impact board give no instant reward; they count as yours for Goal 3.',
+        'Co-op Goal 3: each player must reach the target on their own.',
+      ],
+      mustPlaceImpact: true,
+      chooseInitialLaunch: true,
+      laterLaunchAnywhere: true,
+      impactBoard: { aspect: 1.5717, hexWidth: IMPACT_HEX_WIDTH },
+    },
+  },
   {
     id: 'mission-4',
     number: 4,

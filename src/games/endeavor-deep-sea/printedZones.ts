@@ -1,8 +1,10 @@
 import type { AttributeId, Reward, ZoneDef } from './types';
 
 /*
- * Ocean Zones as printed, used by missions 4-10. Zones that differ from the data used by
- * missions 1-3 get their own "-printed" entry, so those missions and old saves stay the same.
+ * Ocean Zones as printed on the 37 boards of the base box (checked against the retail TTS mod
+ * scans and the official "Ocean Board Special Rule Clarifications" sheet).
+ * They are built from the first data set of this game (now LEGACY_ZONES in data.ts, still used by
+ * Missions 1-3 games created before the fix) plus the corrections below.
  */
 
 const a = (attr: AttributeId, n = 1): Reward => ({ kind: 'attr', attr, n });
@@ -10,9 +12,10 @@ const res = (n: number): Reward => ({ kind: 'research', n });
 const imp = (n = 1): Reward => ({ kind: 'impact', n });
 const disc = (n = 1): Reward => ({ kind: 'disc', n });
 
+/** Saves of Missions 4-10 from before the fix name corrected zones "<id>-printed" */
 export const PRINTED_SUFFIX = '-printed';
 
-/** Changes on top of the zone with the same id */
+/** Changes on top of the legacy zone with the same id */
 const PRINTED_CHANGES: Record<string, (base: ZoneDef) => Partial<ZoneDef>> = {
   atoll: () => ({ discoveryBonus: [a('inspiration'), disc()] }),
   'dolphin-pods': () => ({
@@ -214,23 +217,16 @@ const NEW_ZONES: ZoneDef[] = [
 /** Boards that are not among the 37 zones of the base box */
 const NOT_IN_BASE_BOX = new Set(['research-rover']);
 
-export interface PrintedZoneSet {
-  /** New zone entries that are not part of the missions 1-3 data */
-  extra: ZoneDef[];
-  /** All zones of the base box as printed */
-  all: ZoneDef[];
-}
-
-export function buildPrintedZones(base: ZoneDef[]): PrintedZoneSet {
-  const extra: ZoneDef[] = [];
-  const all = base
+/** All zones of the base box as printed, under their plain ids */
+export function buildPrintedZones(legacy: ZoneDef[]): ZoneDef[] {
+  const all = legacy
     .filter((z) => !NOT_IN_BASE_BOX.has(z.id))
     .map((z) => {
       const change = PRINTED_CHANGES[z.id];
-      if (!change) return z;
-      const printed: ZoneDef = { ...z, ...change(z), id: `${z.id}${PRINTED_SUFFIX}` };
-      extra.push(printed);
-      return printed;
+      return change ? { ...z, ...change(z) } : z;
     });
-  return { extra: [...extra, ...NEW_ZONES], all: [...all, ...NEW_ZONES] };
+  return [...all, ...NEW_ZONES];
 }
+
+/** Ids of the zones whose printed data differs from the legacy data */
+export const CORRECTED_ZONE_IDS: ReadonlySet<string> = new Set(Object.keys(PRINTED_CHANGES));

@@ -4,6 +4,7 @@ import type {
   AttributeId,
   BonusGoalDef,
   DiveTokenDef,
+  EndeavorState,
   FactionId,
   FieldSymbol,
   JournalDef,
@@ -428,9 +429,14 @@ export function diveTokenById(id: string): DiveTokenDef {
   return DIVE_TOKENS.find((t) => t.id === id) ?? DIVE_TOKENS[0]!;
 }
 
-/* ==================== OCEAN ZONES (Depths 1–5, Mapped to Real Retail Tiles) ==================== */
+/* ==================== OCEAN ZONES ==================== */
 
-export const ZONES: ZoneDef[] = [
+/**
+ * The first zone data of this game. Several boards differ from print (see printedZones.ts) and
+ * the Deep Sea Research Rover is not one of the base box boards. Kept only for Missions 1-3 games
+ * created before the fix (no dataVersion), so those saves and LAN rooms finish as they began.
+ */
+const LEGACY_ZONES: ZoneDef[] = [
   // ----- DEPTH 1 (Surface, 8 zones) -----
   {
     id: 'sea-star',
@@ -1183,17 +1189,47 @@ export const ZONES: ZoneDef[] = [
   },
 ];
 
-/** Ocean Zones of missions 4-10: the 37 boards of the base box as printed */
-const PRINTED_ZONE_SET = buildPrintedZones(ZONES);
-export const PRINTED_ZONES: ZoneDef[] = PRINTED_ZONE_SET.all;
+/** The 37 Ocean Zone boards of the base box, as printed */
+export const ZONES: ZoneDef[] = buildPrintedZones(LEGACY_ZONES);
 
+const ZONE_MAP = new Map(ZONES.map((z) => [z.id, z]));
+const LEGACY_ZONE_MAP = new Map(LEGACY_ZONES.map((z) => [z.id, z]));
+const aliasCache = new Map<string, ZoneDef>();
+
+/** A zone as printed. Old Missions 4-10 saves use "<id>-printed" ids for the same boards. */
 export function zoneById(id: string): ZoneDef {
-  return ZONES.find((z) => z.id === id) ?? PRINTED_ZONE_SET.extra.find((z) => z.id === id) ?? ZONES[0]!;
+  const def = ZONE_MAP.get(id);
+  if (def) return def;
+  if (id.endsWith(PRINTED_SUFFIX)) {
+    const base = ZONE_MAP.get(id.slice(0, -PRINTED_SUFFIX.length));
+    if (base) {
+      let alias = aliasCache.get(id);
+      if (!alias) aliasCache.set(id, (alias = { ...base, id }));
+      return alias;
+    }
+  }
+  return LEGACY_ZONE_MAP.get(id) ?? ZONES[0]!;
 }
 
-/** The entry of a zone that missions 4-10 use */
-export function printedZoneId(id: string): string {
-  return PRINTED_ZONES.some((z) => z.id === `${id}${PRINTED_SUFFIX}`) ? `${id}${PRINTED_SUFFIX}` : id;
+/** Current data version of new games. Missions 1-3 states without it use the legacy data. */
+export const DATA_VERSION = 2;
+
+const LEGACY_SCENARIO_IDS = new Set<string>(['mission-1', 'mission-2', 'mission-3']);
+
+/** A Missions 1-3 game created before the printed data was fixed */
+export function isLegacyState(state: Pick<EndeavorState, 'scenarioId' | 'dataVersion'>): boolean {
+  return state.dataVersion == null && LEGACY_SCENARIO_IDS.has(state.scenarioId);
+}
+
+/** The zone data this game uses */
+export function zoneFor(state: Pick<EndeavorState, 'scenarioId' | 'dataVersion'> | null | undefined, id: string): ZoneDef {
+  if (state && isLegacyState(state)) return LEGACY_ZONE_MAP.get(id) ?? zoneById(id);
+  return zoneById(id);
+}
+
+/** Every zone a game can meet, for galleries */
+export function zonesFor(state: Pick<EndeavorState, 'scenarioId' | 'dataVersion'> | null | undefined): ZoneDef[] {
+  return state && isLegacyState(state) ? LEGACY_ZONES : ZONES;
 }
 
 /* ==================== JOURNALS (8 Anchor + 24 Regular Official Cards) ==================== */
@@ -1668,7 +1704,11 @@ export const SETBACKS: SetbackDef[] = [
 
 /* ==================== 3 OFFICIAL SCENARIOS ==================== */
 
-export const SCENARIOS: ScenarioDef[] = [
+/**
+ * Missions 1-3 as first built (approximate Impact boards and goals). Kept only for games created
+ * before the fix; new games use the printed missions in printedMissions.ts.
+ */
+const LEGACY_SCENARIOS: ScenarioDef[] = [
   {
     id: 'mission-1',
     number: 1,
@@ -1896,9 +1936,16 @@ export const SCENARIOS: ScenarioDef[] = [
       },
     ],
   },
-  ...PRINTED_MISSIONS,
 ];
+
+export const SCENARIOS: ScenarioDef[] = PRINTED_MISSIONS;
 
 export function scenarioById(id: ScenarioDef['id']): ScenarioDef {
   return SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0]!;
+}
+
+/** The mission data this game uses */
+export function scenarioFor(state: Pick<EndeavorState, 'scenarioId' | 'dataVersion'>): ScenarioDef {
+  if (isLegacyState(state)) return LEGACY_SCENARIOS.find((s) => s.id === state.scenarioId)!;
+  return scenarioById(state.scenarioId);
 }

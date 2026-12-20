@@ -188,9 +188,9 @@ describe('Endeavor: Deep Sea engine', () => {
     state.players[1]!.attributes.reputation = 2;
     // Seat 1 has 2 zero-VP Impact markers while Seat 0 has 1 zero-VP Impact marker
     state.impactOccupancy = {
-      'h-r1': [1],
-      'h-i1': [1],
-      'h-c1': [0],
+      'm1-0': [1],
+      'm1-10': [1],
+      'm1-18': [0],
     };
     state.players[0]!.passed = true;
     state.players[1]!.passed = false;

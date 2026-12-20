@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { createSeededRng } from '../../hub/random';
 import { chooseAiAction, takeAiStep } from './ai';
-import { PRINTED_ZONES, SCENARIOS, scenarioById, zoneById } from './data';
+import { SCENARIOS, ZONES, isLegacyState, scenarioById, scenarioFor, zoneById, zoneFor } from './data';
 import {
   applyAction,
   availableImpactHexes,
@@ -78,21 +78,52 @@ function impact(s: EndeavorState, seat: number, source?: { zoneId: string; depth
   return next;
 }
 
-describe('missions 1-3 stay the same', () => {
-  it('plays the same seeded games as before missions 4-10 were added', () => {
-    const hash = createHash('sha1');
-    const games = [['mission-1', 1, 'solo'], ['mission-2', 2, 'competitive'], ['mission-3', 3, 'coop']] as const;
-    for (const [id, n, mode] of games) {
-      let s = createGame({
-        players: FACTIONS.slice(0, n).map((f) => ({ name: f, faction: f, ai: true })),
-        scenarioId: id,
-        mode,
-        seed: 1,
-      });
-      while (s.phase !== 'game-over') s = takeAiStep(s);
-      hash.update(createHash('sha1').update(JSON.stringify(s)).digest('hex').slice(0, 12));
+interface LegacySave {
+  state: EndeavorState;
+  expected: { totals: number[]; zones: string[]; coop: boolean | null };
+}
+const LEGACY_SAVES = (
+  JSON.parse(readFileSync(new URL('./legacySaves.fixture.json', import.meta.url), 'utf8')) as {
+    saves: Record<string, LegacySave>;
+  }
+).saves;
+
+describe('games saved before the printed-data fix', () => {
+  it.each(Object.keys(LEGACY_SAVES))('%s finishes exactly as it would have before', (key) => {
+    const save = LEGACY_SAVES[key]!;
+    let s = structuredClone(save.state);
+    expect(s.dataVersion).toBeUndefined();
+    for (const p of s.players) p.ai = true;
+    let steps = 0;
+    while (s.phase !== 'game-over') {
+      s = JSON.parse(JSON.stringify(takeAiStep(s))) as EndeavorState;
+      if (++steps > 3000) throw new Error('Game does not end');
     }
-    expect(hash.digest('hex')).toBe('2b7b22789bd1164e0980bf0d273a1291171f4d29');
+    expect(s.scores.map((r) => r.total)).toEqual(save.expected.totals);
+    expect(s.zones.map((z) => z.zoneId)).toEqual(save.expected.zones);
+    expect(s.coopResult?.won ?? null).toBe(save.expected.coop);
+  });
+
+  it('keeps the old zone and mission data for old Missions 1-3 games only', () => {
+    const old = LEGACY_SAVES['m3-competitive-4p']!.state;
+    expect(isLegacyState(old)).toBe(true);
+    expect(zoneFor(old, 'atoll').discoveryBonus).toEqual([{ kind: 'attr', attr: 'inspiration', n: 1 }, { kind: 'disc', n: 2 }]);
+    expect(zoneFor(old, 'research-rover').name).toBe('Deep Sea Research Rover');
+    expect(scenarioFor(old).printed).toBeUndefined();
+    const fresh = game('mission-3');
+    expect(fresh.dataVersion).toBe(2);
+    expect(isLegacyState(fresh)).toBe(false);
+    expect(zoneFor(fresh, 'atoll').discoveryBonus).toEqual([{ kind: 'attr', attr: 'inspiration', n: 1 }, { kind: 'disc', n: 1 }]);
+    expect(scenarioFor(fresh).printed?.chooseInitialLaunch).toBe(true);
+  });
+
+  it('reads the "-printed" zone ids of old Missions 4-10 games as the printed zones', () => {
+    const old = LEGACY_SAVES['m5-competitive-2p']!.state;
+    expect(isLegacyState(old)).toBe(false);
+    expect(old.zones.some((z) => z.zoneId === 'atoll-printed')).toBe(true);
+    const alias = zoneFor(old, 'ledge-elevator-printed');
+    expect(alias.id).toBe('ledge-elevator-printed');
+    expect(alias.links).toEqual(zoneById('ledge-elevator').links);
   });
 });
 
@@ -117,9 +148,9 @@ describe('mission data', () => {
   });
 
   it('uses the 37 printed zones of the base box', () => {
-    const perDepth = [1, 2, 3, 4, 5].map((d) => PRINTED_ZONES.filter((z) => z.depth === d).length);
+    const perDepth = [1, 2, 3, 4, 5].map((d) => ZONES.filter((z) => z.depth === d).length);
     expect(perDepth).toEqual([8, 9, 7, 6, 7]);
-    for (const z of PRINTED_ZONES) {
+    for (const z of ZONES) {
       const sites = new Set([
         ...z.sonarTracks.flatMap((t) => t.spaces.map((x) => x.id)),
         ...z.conserveSites.map((c) => c.id),
@@ -146,7 +177,7 @@ describe('full games', () => {
     const top = s.pending[0];
     if (top?.kind === 'impact') {
       const moves = legalImpactMoves(s, top.seat, top.source);
-      if (rng() < 0.05) return { type: 'choose-impact', hexId: null };
+      if (!scenarioById(s.scenarioId).printed?.mustPlaceImpact && rng() < 0.05) return { type: 'choose-impact', hexId: null };
       return { type: 'choose-impact', ...pick(moves) };
     }
     if (top?.kind === 'goal-option') {
@@ -188,6 +219,83 @@ describe('full games', () => {
       for (const row of s.scores) expect(Number.isInteger(row.total)).toBe(true);
       if (mode !== 'competitive') expect(s.coopResult!.details).toHaveLength(7);
     }
+  });
+});
+
+describe('missions 1-3 as printed', () => {
+  it('fixes the printed zone data of the base box', () => {
+    const z = zoneById;
+    expect(z('atoll').discoveryBonus).toEqual([{ kind: 'attr', attr: 'inspiration', n: 1 }, { kind: 'disc', n: 1 }]);
+    expect(z('dolphin-pods').conserveSites.map((c) => c.rewards.map((r) => (r.kind === 'attr' ? r.attr : r.kind)))).toEqual([
+      ['coordination', 'impact'],
+      ['inspiration'],
+      ['impact', 'inspiration'],
+      ['inspiration'],
+    ]);
+    expect(z('resupply-modules').discoveryBonus.map((r) => r.kind === 'attr' && r.attr)).toEqual(['coordination', 'ingenuity']);
+    expect(z('shipwreck')).toMatchObject({ diveCount: 8, diveKeepOneOfTwo: true });
+    expect(z('whale-calving').links.map((l) => `${l.a}-${l.b}`)).toEqual(['c1-c2', 'c3-c4', 'c5-c6']);
+    expect(z('whale-calving').conserveAgainWithDiscIn).toBe('j1');
+    expect(z('ledge-elevator').links.map((l) => `${l.a}-${l.b}`)).toEqual(['s2-s3']);
+    expect(z('jellyfish-bloom').discoveryBonus).toEqual([{ kind: 'attr', attr: 'coordination', n: 2 }]);
+    expect(z('rift-valley').links.map((l) => `${l.a}-${l.b}`)).toEqual(['s2-s4', 's5-j1']);
+    expect(z('black-smoker').discoveryBonus).toEqual([{ kind: 'attr', attr: 'reputation', n: 1 }, { kind: 'attr', attr: 'ingenuity', n: 2 }]);
+    expect(ZONES.some((x) => x.id === 'research-rover')).toBe(false);
+  });
+
+  it('uses the printed Impact boards', () => {
+    const counts = ['mission-1', 'mission-2', 'mission-3'].map((id) => {
+      const hexes = scenarioById(id as MissionId).impactHexes;
+      return [hexes.length, hexes.filter((h) => h.entry).length, hexes.filter((h) => h.infinite).length];
+    });
+    expect(counts).toEqual([[32, 4, 1], [34, 3, 1], [39, 3, 1]]);
+    // The two hexes the first Mission 1 board missed: Inspiration up top, Coordination below
+    const m1 = scenarioById('mission-1').impactHexes;
+    expect(m1.filter((h) => h.rewards[0]?.kind === 'attr' && h.rewards[0].attr === 'inspiration')).toHaveLength(3);
+    expect(m1.filter((h) => h.rewards[0]?.kind === 'attr' && h.rewards[0].attr === 'coordination')).toHaveLength(3);
+  });
+
+  it('Mission 1: an Impact must be placed and scores the printed frame', () => {
+    let s = impact(ready('mission-1'), 0);
+    expect(availableImpactHexes(s)).toEqual(['m1-0', 'm1-10', 'm1-18', 'm1-25']);
+    expect(() => applyAction(s, { type: 'choose-impact', hexId: null })).toThrow();
+    const rep = s.players[0]!.attributes.reputation;
+    s = applyAction(s, { type: 'choose-impact', hexId: 'm1-0' });
+    expect(s.players[0]!.attributes.reputation).toBe(rep + 1);
+    expect(availableImpactHexes(impact(s, 1))).toEqual(['m1-1', 'm1-7', 'm1-10', 'm1-18', 'm1-25']);
+  });
+
+  it('Mission 2: co-op Goal 3 counts each zone once', () => {
+    const s = ready('mission-2', 2, 7, 'coop');
+    const goal = scenarioById('mission-2').goals[2]!;
+    putZone(s, 'kelp-forest', 3);
+    const lg = s.zones.find((z) => z.zoneId === 'looking-glass')!;
+    lg.discs = { j1: 0, j2: 1 };
+    expect(goalValueForPlayer(s, 0, goal) + goalValueForPlayer(s, 1, goal)).toBe(2);
+    expect(coopGoalProgress(s, goal)).toMatchObject({ current: 1, target: 10 });
+  });
+
+  it('Mission 3: Carbonate Spires at C3 and every player picks a Launch zone', () => {
+    let s = game('mission-3', 3);
+    expect(s.zones.find((z) => z.depth === 3)).toMatchObject({ zoneId: 'carbonate-spires', col: 2 });
+    expect(s.players.every((p) => p.vessels.length === 0)).toBe(true);
+    expect(s.pending.map((p) => [p.kind, p.seat])).toEqual([['pick-launch', 0], ['pick-launch', 1], ['pick-launch', 2]]);
+    const d1 = s.zones.filter((z) => z.depth === 1).map((z) => z.zoneId);
+    s = applyAction(s, { type: 'choose-launch', zoneId: d1[1]! });
+    expect(s.players[0]!.vessels[0]!.zoneId).toBe(d1[1]);
+    expect(() => applyAction(s, { type: 'choose-launch', zoneId: 'looking-glass' })).toThrow();
+  });
+
+  it('Mission 3: Goal 3 gives 2 VP for the most of each Field, co-op needs every player', () => {
+    const s = ready('mission-3', 2);
+    const goal = scenarioById('mission-3').goals[2]!;
+    s.players[0]!.bonusFields = ['blue', 'blue', 'blue', 'green'];
+    s.players[1]!.bonusFields = ['blue', 'yellow', 'yellow'];
+    for (const p of s.players) p.journals = [];
+    // P0: 3 most-owned + most blue + most green; P1: 2 + most yellow
+    expect(computeAllScores(s).map((r) => r.goals[2])).toEqual([3 + 2 + 2, 2 + 2]);
+    s.mode = 'coop';
+    expect(coopGoalProgress(s, goal)).toMatchObject({ current: 2, target: 6, met: false });
   });
 });
 
@@ -287,8 +395,8 @@ describe('mission 6: moving markers', () => {
     let s = ready('mission-6');
     s.zones = s.zones.filter((z) => z.depth < 3);
     s.mission!.discoveredBy = {};
-    for (const id of ['vortex-printed', 'brine-pool']) putZone(s, id, 1);
-    s.mission!.discoveredBy = { 'vortex-printed': 0, 'brine-pool': 1 };
+    for (const id of ['vortex', 'brine-pool']) putZone(s, id, 1);
+    s.mission!.discoveredBy = { 'vortex': 0, 'brine-pool': 1 };
     s.mission!.goalChoices = {};
     // depth 3 to P0, depth 4 to P1, column B shared
     expect(computeAllScores(s).map((r) => r.goals[1])).toEqual([1 + 2 + 2, 1 + 2 + 2]);
@@ -365,7 +473,7 @@ describe('mission 8: goal hexes and clusters', () => {
     s.zones = s.zones.filter((z) => z.depth === 1);
     s.zones.forEach((z, i) => (z.col = i));
     const col = s.zones.find((z) => z.zoneId === 'sea-star')!.col;
-    putZone(s, 'ledge-elevator-printed', col, ['dive-4res']);
+    putZone(s, 'ledge-elevator', col, ['dive-4res']);
     s.zones.at(-1)!.discs = { j1: 1 };
     s.pending = [{ kind: 'discover-place', seat: 0, drawnIds: ['looking-glass'] }];
     expect(() => applyAction(s, { type: 'discover-place', zoneId: 'looking-glass', col: (col + 1) % 5 })).toThrow();
@@ -374,7 +482,7 @@ describe('mission 8: goal hexes and clusters', () => {
     expect(() => applyAction(s, { type: 'move-zone', col })).toThrow();
     s = applyAction(s, { type: 'move-zone', col: (col + 1) % 5 });
     expect(s.zones.find((z) => z.zoneId === 'looking-glass')!.col).toBe(col);
-    const moved = s.zones.find((z) => z.zoneId === 'ledge-elevator-printed')!;
+    const moved = s.zones.find((z) => z.zoneId === 'ledge-elevator')!;
     expect([moved.col, moved.discs.j1, moved.diveTokens.length]).toEqual([(col + 1) % 5, 1, 1]);
   });
 });
@@ -462,8 +570,8 @@ describe('printed zone rules', () => {
   const four = ['dive-4res', 'dive-disc', 'dive-impact', 'dive-dive'];
 
   it('Shipwreck: reveal two, keep one', () => {
-    const { s } = at('shipwreck-printed', 4, four);
-    let next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId: 'shipwreck-printed', stepIndex: 0 });
+    const { s } = at('shipwreck', 4, four);
+    let next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId: 'shipwreck', stepIndex: 0 });
     expect(next.pending[0]).toMatchObject({ kind: 'dive-keep', tokenIds: ['dive-4res', 'dive-disc'] });
     next = applyAction(next, { type: 'keep-dive', index: 1 });
     expect(next.pending[0]).toMatchObject({ kind: 'dive-resolve', tokenId: 'dive-disc' });
@@ -475,14 +583,14 @@ describe('printed zone rules', () => {
     const p = s.players[seat]!;
     s.zones = s.zones.filter((z) => z.depth === 1);
     putZone(s, 'cave-system', 2, four);
-    putZone(s, 'ledge-elevator-printed', 1);
+    putZone(s, 'ledge-elevator', 1);
     const cave = s.zones.find((z) => z.zoneId === 'cave-system')!;
     const choice: ActionChoice = { options: ['dive'] };
     expect(reachableZonesForVessel(s, p, 'v')).not.toContain('cave-system');
-    expect(openDiveSites(cave).map((d) => [d.id, d.tokens])).toEqual([['d1', 2], ['d2', 1], ['d3', 1]]);
+    expect(openDiveSites(s, cave).map((d) => [d.id, d.tokens])).toEqual([['d1', 2], ['d2', 1], ['d3', 1]]);
     expect(canReachSite(s, p, cave, 'd1', choice, 'dive')).toBe(true);
     expect(canReachSite(s, p, cave, 'd2', choice, 'dive')).toBe(false);
-    p.vessels[0]!.zoneId = 'ledge-elevator-printed';
+    p.vessels[0]!.zoneId = 'ledge-elevator';
     expect(canReachSite(s, p, cave, 'd2', choice, 'dive')).toBe(true);
     expect(canReachSite(s, p, cave, 'c1', { options: ['conserve'] }, 'conserve')).toBe(true);
     expect(canReachSite(s, p, cave, 'j2', { options: ['journal'] }, 'journal')).toBe(false);
@@ -491,44 +599,44 @@ describe('printed zone rules', () => {
   });
 
   it('Whale Calving Grounds: Conserve once more with your Journal disc', () => {
-    const { s, seat } = at('whale-calving-printed');
+    const { s, seat } = at('whale-calving');
     const go = (siteId: string): GameAction => ({
       type: 'do-conserve',
-      zoneId: 'whale-calving-printed',
+      zoneId: 'whale-calving',
       siteId,
       stepIndex: 0,
     });
     expect(act(s, { options: ['conserve'] }, go('c4')).pending).toEqual([]);
     s.zones.at(-1)!.discs = { j1: seat };
     const again = act(s, { options: ['conserve'] }, go('c4'));
-    expect(again.pending[0]).toMatchObject({ kind: 'action-step', remaining: [{ options: ['conserve'], onlyZone: 'whale-calving-printed' }] });
+    expect(again.pending[0]).toMatchObject({ kind: 'action-step', remaining: [{ options: ['conserve'], onlyZone: 'whale-calving' }] });
     expect(applyAction(again, go('c2')).pending).toEqual([]);
   });
 
   it('Jellyfish Bloom: 1 Impact when you leave with a disc there', () => {
-    const { s, seat } = at('jellyfish-bloom-printed', 4);
+    const { s, seat } = at('jellyfish-bloom', 4);
     putZone(s, 'brine-pool', 4);
     s.players[seat]!.attributes.ingenuity = 12;
     const leave: GameAction = { type: 'do-travel', vesselId: 'v', targetZoneId: 'brine-pool', stepIndex: 0 };
     expect(act(s, { options: ['travel'] }, leave).pending).toEqual([]);
-    s.zones.find((z) => z.zoneId === 'jellyfish-bloom-printed')!.discs = { j1: seat };
+    s.zones.find((z) => z.zoneId === 'jellyfish-bloom')!.discs = { j1: seat };
     expect(act(s, { options: ['travel'] }, leave).pending).toMatchObject([{ kind: 'impact', seat }]);
   });
 
   it('Abyssal Trench: only one Vessel per player', () => {
     const { s, seat } = at('whale-fall', 3);
-    putZone(s, 'abyssal-trench-printed', 4);
+    putZone(s, 'abyssal-trench', 4);
     const p = s.players[seat]!;
     p.attributes.ingenuity = 12;
-    expect(reachableZonesForVessel(s, p, 'v')).toContain('abyssal-trench-printed');
-    p.vessels.push({ id: 'w', zoneId: 'abyssal-trench-printed' });
-    expect(reachableZonesForVessel(s, p, 'v')).not.toContain('abyssal-trench-printed');
+    expect(reachableZonesForVessel(s, p, 'v')).toContain('abyssal-trench');
+    p.vessels.push({ id: 'w', zoneId: 'abyssal-trench' });
+    expect(reachableZonesForVessel(s, p, 'v')).not.toContain('abyssal-trench');
   });
 
   it('Vortex and Abyssal Plain: discover without a zone above', () => {
-    const { s } = at('abyssal-plain-printed', 4);
-    s.zoneDecks[5] = ['whale-fall', 'scaly-foot-snails-printed'];
-    let next = act(s, { options: ['sonar'] }, { type: 'do-sonar', zoneId: 'abyssal-plain-printed', trackId: 'st1', stepIndex: 0 });
+    const { s } = at('abyssal-plain', 4);
+    s.zoneDecks[5] = ['whale-fall', 'scaly-foot-snails'];
+    let next = act(s, { options: ['sonar'] }, { type: 'do-sonar', zoneId: 'abyssal-plain', trackId: 'st1', stepIndex: 0 });
     expect(next.pending[0]).toMatchObject({ kind: 'discover-place', ignoreAbove: true });
     next = applyAction(next, { type: 'discover-place', zoneId: 'whale-fall', col: 0 });
     expect(next.zones.at(-1)).toMatchObject({ zoneId: 'whale-fall', col: 0, depth: 5 });
@@ -544,26 +652,26 @@ describe('printed zone rules', () => {
       const next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId, stepIndex: 0, ...(siteId ? { siteId } : {}) });
       return next.players[seat]!;
     };
-    expect(dive('seamount-printed', {}).attributes.coordination).toBe(1);
-    expect(dive('seamount-printed', { c1: 0 }).attributes.coordination).toBe(2);
-    expect(dive('thermal-vents-printed', { j1: 0, j2: 0 }).research).toBe(2);
-    expect(dive('bioluminescent-fauna-printed', {}, 'd1').research).toBe(1);
-    expect(dive('bioluminescent-fauna-printed', {}, 'd2').stagingDiscs).toBe(6);
+    expect(dive('seamount', {}).attributes.coordination).toBe(1);
+    expect(dive('seamount', { c1: 0 }).attributes.coordination).toBe(2);
+    expect(dive('thermal-vents', { j1: 0, j2: 0 }).research).toBe(2);
+    expect(dive('bioluminescent-fauna', {}, 'd1').research).toBe(1);
+    expect(dive('bioluminescent-fauna', {}, 'd2').stagingDiscs).toBe(6);
   });
 
   it('Scaly-Foot Snails: the free Journal is limited to this zone', () => {
-    const { s } = at('scaly-foot-snails-printed', 4, four.slice(0, 3));
-    const next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId: 'scaly-foot-snails-printed', stepIndex: 0 });
+    const { s } = at('scaly-foot-snails', 4, four.slice(0, 3));
+    const next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId: 'scaly-foot-snails', stepIndex: 0 });
     expect(next.pending.find((p) => p.kind === 'action-step')).toMatchObject({
-      remaining: [{ options: ['journal'], onlyZone: 'scaly-foot-snails-printed' }],
+      remaining: [{ options: ['journal'], onlyZone: 'scaly-foot-snails' }],
     });
   });
 
   it('Sunken Ruins: an empty dive site lets every Vessel there travel', () => {
-    const { s, seat } = at('sunken-ruins-printed', 4, ['dive-4res']);
+    const { s, seat } = at('sunken-ruins', 4, ['dive-4res']);
     const other = 1 - seat;
-    s.players[other]!.vessels = [{ id: 'w', zoneId: 'sunken-ruins-printed' }];
-    const next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId: 'sunken-ruins-printed', stepIndex: 0 });
+    s.players[other]!.vessels = [{ id: 'w', zoneId: 'sunken-ruins' }];
+    const next = act(s, { options: ['dive'] }, { type: 'do-dive', zoneId: 'sunken-ruins', stepIndex: 0 });
     expect(next.pending.slice(1).map((p) => [p.kind, p.seat])).toEqual([['action-step', seat], ['action-step', other]]);
   });
 

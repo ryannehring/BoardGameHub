@@ -3,9 +3,9 @@ import {
   attributeLevel,
   diveTokenById,
   journalById,
-  scenarioById,
+  scenarioFor,
   specialistById,
-  zoneById,
+  zoneFor,
 } from './data';
 import {
   activeActor,
@@ -65,7 +65,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         return { type: 'choose-promote', uid: juniors[0]!.uid };
       }
       case 'impact': {
-        const scenario = scenarioById(state.scenarioId);
+        const scenario = scenarioFor(state);
         const moves = legalImpactMoves(state, seat, top.source);
         const ranked = moves
           .map((move) => {
@@ -81,8 +81,10 @@ export function chooseAiAction(state: EndeavorState): GameAction {
           })
           .sort((a, b) => b.score - a.score);
         const best = ranked[0];
-        // In missions 4-10 an Impact may be skipped: never walk into a loss
-        if (scenario.printed && (!best || best.score < 0)) return { type: 'choose-impact', hexId: null };
+        // Where an Impact may be skipped, never walk into a loss
+        if (scenario.printed && !scenario.printed.mustPlaceImpact && (!best || best.score < 0)) {
+          return { type: 'choose-impact', hexId: null };
+        }
         return { type: 'choose-impact', ...best!.move };
       }
       case 'pick-launch': {
@@ -90,7 +92,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         return { type: 'choose-launch', zoneId: d1[0]!.zoneId };
       }
       case 'goal-option': {
-        const goal = scenarioById(state.scenarioId).goals.find((g) => g.id === top.goalId)!;
+        const goal = scenarioFor(state).goals.find((g) => g.id === top.goalId)!;
         const ranked = (goal.options ?? [])
           .map((option) => {
             const picked = structuredClone(state);
@@ -131,7 +133,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         // Pick zone with richest discovery bonus & valid column
         const ranked = top.drawnIds
           .map((zid) => {
-            const d = zoneById(zid);
+            const d = zoneFor(state, zid);
             const cols = legalColsForZone(state, zid, top.ignoreAbove);
             return { zid, cols, score: d.discoveryBonus.length * 3 + d.depth * 2 + (d.diveCount ?? 0) };
           })
@@ -280,7 +282,7 @@ function pickBestActionStep(
     if (choice.options.includes('conserve')) {
       for (const z of state.zones) {
         if (player.stagingDiscs < conserveDiscCost(state, seat, z)) continue;
-        const def = zoneById(z.zoneId);
+        const def = zoneFor(state, z.zoneId);
         for (const site of def.conserveSites) {
           if (z.discs[site.id] !== undefined) continue;
           if (!canReachSite(state, player, z, site.id, choice, 'conserve')) continue;
@@ -298,7 +300,7 @@ function pickBestActionStep(
     // 2. Journal
     if (choice.options.includes('journal') && player.stagingDiscs >= 1) {
       for (const z of state.zones) {
-        const def = zoneById(z.zoneId);
+        const def = zoneFor(state, z.zoneId);
         for (const site of def.journalSites) {
           if (z.discs[site.id] !== undefined) continue;
           if (!canReachSite(state, player, z, site.id, choice, 'journal')) continue;
@@ -318,7 +320,7 @@ function pickBestActionStep(
     if (choice.options.includes('sonar') && player.stagingDiscs >= 1) {
       for (const z of state.zones) {
         if (!canReachSite(state, player, z, undefined, choice, 'sonar')) continue;
-        const def = zoneById(z.zoneId);
+        const def = zoneFor(state, z.zoneId);
         for (const tr of def.sonarTracks) {
           const sp = tr.spaces.find((s) => z.discs[s.id] === undefined);
           if (!sp) continue;
@@ -333,7 +335,7 @@ function pickBestActionStep(
     // 4. Dive
     if (choice.options.includes('dive')) {
       for (const z of state.zones) {
-        for (const site of openDiveSites(z)) {
+        for (const site of openDiveSites(state, z)) {
           if (!canReachSite(state, player, z, site.id, choice, 'dive')) continue;
           candidates.push({
             action: { type: 'do-dive', zoneId: z.zoneId, stepIndex, ...(site.id ? { siteId: site.id } : {}) },
@@ -352,7 +354,7 @@ function pickBestActionStep(
         const targets = reachableZonesForVessel(state, player, v.id, choice.techBonus ?? 0, choice);
         for (const tid of targets) {
           const z = state.zones.find((x) => x.zoneId === tid)!;
-          const def = zoneById(tid);
+          const def = zoneFor(state, tid);
           const alreadyFriendly = player.vessels.some((ov) => ov.id !== v.id && ov.zoneId === tid);
           const openSites =
             def.sonarTracks.filter((t) => t.spaces.some((s) => z.discs[s.id] === undefined)).length +

@@ -40,8 +40,9 @@ import {
   journalById,
   rewardText,
   scenarioById,
+  scenarioFor,
   specialistById,
-  zoneById,
+  zoneFor,
 } from './data';
 import { useIsTouch } from '../../hub/useViewport';
 import { goalValueForPlayer } from './engine';
@@ -214,11 +215,10 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
   }, [target]);
 
   const scenario = useMemo(() => {
-    if (target && (target.kind === 'scenario' || target.kind === 'impact')) {
-      return scenarioById(target.scenarioId);
-    }
-    return scenarioById(state?.scenarioId ?? activeScenarioId);
-  }, [target, state?.scenarioId, activeScenarioId]);
+    const id =
+      target && (target.kind === 'scenario' || target.kind === 'impact') ? target.scenarioId : state?.scenarioId ?? activeScenarioId;
+    return state && state.scenarioId === id ? scenarioFor(state) : scenarioById(id);
+  }, [target, state, activeScenarioId]);
 
   const filteredSpecialists = useMemo(() => {
     if (tierFilter === 'all') return SPECIALISTS;
@@ -247,7 +247,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
       }
       if (target.kind === 'zone' || target.kind === 'zoneDef') {
         const zid = target.kind === 'zone' ? target.placed.zoneId : target.zoneId;
-        const def = zoneById(zid);
+        const def = zoneFor(state, zid);
         return {
           title: def.name,
           subtitle: `Ocean Zone · Depth ${def.depth} — ${DEPTH_NAMES[def.depth]}`,
@@ -451,7 +451,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
           {activeTab === 'inspect' && (target.kind === 'zone' || target.kind === 'zoneDef') && (() => {
             const placed = target.kind === 'zone' ? target.placed : null;
             const zoneId = target.kind === 'zone' ? target.placed.zoneId : target.zoneId;
-            const def = zoneById(zoneId);
+            const def = zoneFor(state, zoneId);
             return (
               <div className="eds-help-inspect-grid">
                 <div className="eds-help-art-col">
@@ -830,7 +830,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                       <Radar size={11} /> Launch:{' '}
                       {scenario.launchZoneId === 'any-depth-1'
                         ? 'Any Depth 1'
-                        : zoneById(scenario.launchZoneId).name}
+                        : zoneFor(state, scenario.launchZoneId).name}
                     </span>
                   </div>
                   <p className="eds-muted">{scenario.subtitle}</p>
@@ -842,7 +842,8 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                         {scenario.printed.movingMarkers
                           ? 'Your first marker starts in an Entry hex, then each Impact moves it.'
                           : 'Place markers in Entry hexes (white arrows) or adjacent to any occupied hex.'}{' '}
-                        The frame of a hex shows its VP, see the key on the board. You may skip an Impact.
+                        The frame of a hex shows its VP, see the key on the board.
+                        {scenario.printed.mustPlaceImpact ? '' : ' You may skip an Impact.'}
                       </span>
                     ) : (
                       <span>
@@ -851,7 +852,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                       </span>
                     )}
                   </div>
-                  {scenario.printed ? (
+                  {scenario.printed && scenario.printed.rules.length > 0 ? (
                     <ul className="eds-mission-rules">
                       {scenario.printed.rules.map((rule) => (
                         <li key={rule}>{rule}</li>
@@ -871,7 +872,9 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                       <strong>{g.title}</strong>
                       {g.firstBonus > 0 ? (
                         <span className="eds-pill is-gold">
-                          +{g.firstBonus} / +{g.secondBonus} VP Leader
+                          {g.fieldMajorityBonus
+                            ? `+${g.fieldMajorityBonus} VP per Field majority`
+                            : `+${g.firstBonus} / +${g.secondBonus} VP Leader`}
                         </span>
                       ) : null}
                     </div>

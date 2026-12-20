@@ -70,8 +70,10 @@ import {
   journalById,
   rewardText,
   scenarioById,
+  scenarioFor,
   specialistById,
   zoneById,
+  zoneFor,
 } from './data';
 import {
   activeActor,
@@ -527,7 +529,7 @@ export const EndeavorDeepSeaApp: React.FC<{
     }
 
     for (const placed of game.zones) {
-      const def = zoneById(placed.zoneId);
+      const def = zoneFor(game, placed.zoneId);
       const conserveDiscs = conserveDiscCost(game, actorPlayer.id, placed);
       const entry: ZoneDirectActions = {
         dives: [],
@@ -541,7 +543,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
       topPending.remaining.forEach((choice, stepIdx) => {
         if (entry.dives.length === 0 && choice.options.includes('dive')) {
-          for (const site of openDiveSites(placed)) {
+          for (const site of openDiveSites(game, placed)) {
             if (!canReachSite(game, actorPlayer, placed, site.id, choice, 'dive')) continue;
             const nr = (def.diveSites ?? []).findIndex((d) => d.id === site.id) + 1;
             entry.dives.push({
@@ -1282,10 +1284,10 @@ export const EndeavorDeepSeaApp: React.FC<{
   }
 
   // ==================== ACTIVE GAME VIEW ====================
-  const scenario = scenarioById(game.scenarioId);
+  const scenario = scenarioFor(game);
   const viewerPlayer = game.players[viewerSeat] ?? game.players[0]!;
   const selectedPlaced = game.zones.find((z) => z.zoneId === selectedZoneId) ?? game.zones[0]!;
-  const selectedDef = selectedPlaced ? zoneById(selectedPlaced.zoneId) : null;
+  const selectedDef = selectedPlaced ? zoneFor(game, selectedPlaced.zoneId) : null;
   const unclaimedLanSeats = isLan
     ? game.players.filter((p) => !p.ai && !lan.seatOwners[String(p.id)])
     : [];
@@ -1572,8 +1574,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                 {topPending.remaining.map((c, idx) => (
                   <span key={idx} className="eds-step-pill">
                     {c.options.map((o) => o.toUpperCase()).join(' / ')}
-                    {c.onlyZone ? ` in ${zoneById(c.onlyZone).name}` : ''}
-                    {c.fromZone ? ` from ${zoneById(c.fromZone).name}` : ''}
+                    {c.onlyZone ? ` in ${zoneFor(game, c.onlyZone).name}` : ''}
+                    {c.fromZone ? ` from ${zoneFor(game, c.fromZone).name}` : ''}
                     {c.notToDepth ? `, not to depth ${c.notToDepth}` : ''}
                   </span>
                 ))}
@@ -1640,7 +1642,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                       className="eds-go"
                       onClick={() => dispatch({ type: 'choose-launch', zoneId: selectedPlaced.zoneId })}
                     >
-                      Launch at {zoneById(selectedPlaced.zoneId).name}
+                      Launch at {zoneFor(game, selectedPlaced.zoneId).name}
                     </button>
                   ) : (
                     <span className="eds-hint">Tap a glowing zone on the Ocean map</span>
@@ -1706,7 +1708,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                   >
                     Jump to Impact Board
                   </button>
-                  {scenario.printed ? (
+                  {scenario.printed && !scenario.printed.mustPlaceImpact ? (
                     <button
                       type="button"
                       className="eds-btn eds-btn-xs"
@@ -1765,7 +1767,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                 return (
                   <div className="eds-chip-row">
                     <span className="eds-hint">
-                      {zoneById(topPending.placing).name} goes here. Move {zoneById(moving.zoneId).name} with everything on it to:
+                      {zoneFor(game, topPending.placing).name} goes here. Move {zoneFor(game, moving.zoneId).name} with everything on it to:
                     </span>
                     {legalColsForDepth(game, moving.depth).map((col) => (
                       <button
@@ -1895,7 +1897,7 @@ export const EndeavorDeepSeaApp: React.FC<{
               {topPending?.kind === 'discover-place' && (
                 <div className="eds-discover-cards">
                   {topPending.drawnIds.map((zid) => {
-                    const d = zoneById(zid);
+                    const d = zoneFor(game, zid);
                     const cols = legalColsForZone(game, zid, topPending.ignoreAbove);
                     const isSel = selectedDiscoverZone === zid;
                     return (
@@ -1997,7 +1999,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                           onClick={() => setSelectedVesselId(v.id)}
                         >
                           <img src={SUB_ART[actorPlayer.faction]} alt="" className="eds-tiny-sub" />
-                          Sub #{i + 1} ({zoneById(v.zoneId).name})
+                          Sub #{i + 1} ({zoneFor(game, v.zoneId).name})
                         </button>
                       ))}
                       {isPhone ? (
@@ -2047,7 +2049,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                         const conserveDiscs = conserveDiscCost(game, actorPlayer.id, selectedPlaced);
                         const btns: React.ReactNode[] = [];
 
-                        if (choice.options.includes('dive')) openDiveSites(selectedPlaced).forEach((site) => {
+                        if (choice.options.includes('dive')) openDiveSites(game, selectedPlaced).forEach((site) => {
                           if (!reach(site.id, 'dive')) return;
                           const nr = (selectedDef.diveSites ?? []).findIndex((d) => d.id === site.id) + 1;
                           btns.push(
@@ -2463,7 +2465,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
                         const fitsHere = (zid: string) =>
                           topPending?.kind === 'discover-place' &&
-                          zoneById(zid).depth === depth &&
+                          zoneFor(game, zid).depth === depth &&
                           legalColsForZone(game, zid, topPending.ignoreAbove).includes(col);
                         const discoverCandidateId =
                           canActLocally && topPending?.kind === 'discover-place'
@@ -2492,7 +2494,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                           >
                             {discoverCandidateId ? (
                               <span>
-                                {isPhone ? '+ ' : `+ ${zoneById(discoverCandidateId).name} (`}
+                                {isPhone ? '+ ' : `+ ${zoneFor(game, discoverCandidateId).name} (`}
                                 {COLUMN_LETTERS[col]}{depth}{isPhone ? '' : ')'}
                               </span>
                             ) : (
@@ -2952,7 +2954,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                       {game.journalDisplay.map((jId, idx) => {
                         const jDef = journalById(jId);
                         const hasMatchingSite = game.zones.some((z) => {
-                          const zd = zoneById(z.zoneId);
+                          const zd = zoneFor(game, z.zoneId);
                           return zd.journalSites.some(
                             (site) =>
                               z.discs[site.id] === undefined &&
@@ -3228,7 +3230,7 @@ export const EndeavorDeepSeaApp: React.FC<{
           }}
           rightSide={{
             roleLabel: 'OCEAN EXPEDITION',
-            name: zoneById(clashEvent.zoneId)?.name ?? 'Deep Sea Sector',
+            name: zoneFor(game, clashEvent.zoneId)?.name ?? 'Deep Sea Sector',
             accentColor: '#38bdf8',
             imageUrl: zoneArt(clashEvent.zoneId),
             imageFit: 'cover',
@@ -3276,7 +3278,7 @@ const EndGameScoreboard: React.FC<{ game: EndeavorState; onAgain: () => void }> 
   game,
   onAgain,
 }) => {
-  const scenario = scenarioById(game.scenarioId);
+  const scenario = scenarioFor(game);
   return (
     <div className="eds-card eds-scoreboard">
       <h2>

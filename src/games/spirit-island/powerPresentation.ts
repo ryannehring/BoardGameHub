@@ -1,4 +1,4 @@
-import { cardPlaysUsed, getMaxCardPlays } from './engine/coreOps';
+import { cardCost, cardPlaysUsed, getMaxCardPlays } from './engine/coreOps';
 import { getPowerAvailability } from './engine/gameEngine';
 import type { GameState, LandFilterType, PlayerState, PowerCardDef, PowerTargetDef } from './engine/types';
 
@@ -9,7 +9,7 @@ const landLabels: Record<LandFilterType, string> = {
   jungle_or_sands: 'Jungle or Sands', jungle_or_wetlands: 'Jungle or Wetlands',
   mountain_or_wetlands: 'Mountain or Wetlands', wetlands_or_sands: 'Wetlands or Sands',
   mountain_or_jungle: 'Mountain or Jungle', mountain: 'Mountain',
-  coastal_or_wetlands: 'Coastal or Wetlands', has_city: 'With a City',
+  coastal_or_wetlands: 'Coastal or Wetlands', has_city: 'With a City', dahan_or_invaders: 'With Dahan or Invaders',
 };
 
 export function powerRangeLabel(target: PowerTargetDef): string {
@@ -55,7 +55,8 @@ export function handCardCommand(state: GameState, player: PlayerState, card: Pow
     if (card.id === player.aidCard) return command('In play every turn');
     if (zone === 'played') return command('Return to hand', 'return');
     if (cardPlaysUsed(player) >= getMaxCardPlays(player)) return command('No card plays left');
-    if (player.energy < card.cost) return command(`Need ${card.cost - player.energy} more Energy`);
+    const cost = cardCost(state, card.id);
+    if (player.energy < cost) return command(`Need ${cost - player.energy} more Energy`);
     return command('Play card', 'play');
   }
   if (zone === 'hand') return command('In hand');

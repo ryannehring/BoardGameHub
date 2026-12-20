@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import type { PaintedLand } from './islandCartography';
 import type { PieceLayout } from './MapPieces';
 import type { GameState } from '../engine/types';
+import { landName, shortLandName } from '../tableRules';
 import { collectMapChanges } from './mapChanges';
 import type { MapChanges, MapTone } from './mapChanges';
 import './mapFeedback.css';
@@ -148,8 +149,8 @@ export function MapAnnouncement({ batches }: { batches: FeedbackBatch[] }) {
   return (
     <span className="si-map-announcement" role="status" aria-live="polite" aria-atomic="true">
       {latest && <span key={latest.sequence}>{latest.lands.map(({ id, changes }) =>
-        id.replace('-', '') + ', ' + changes.map(c => c.detail ? c.label + ' (' + c.detail + ')' : c.label).join(', ') + '. '
-      )}{latest.moves.map(move => move.pieces.join(' and ') + ' moved from ' + move.from + ' to ' + move.to + '. ')}</span>}
+        shortLandName(id) + ', ' + changes.map(c => c.detail ? c.label + ' (' + c.detail + ')' : c.label).join(', ') + '. '
+      )}{latest.moves.map(move => move.pieces.join(' and ') + ' moved from ' + landName(move.from) + ' to ' + landName(move.to) + '. ')}</span>}
     </span>
   );
 }

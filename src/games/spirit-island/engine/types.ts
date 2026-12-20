@@ -25,6 +25,14 @@ export type BoardId = 'A' | 'B' | 'C' | 'D';
 
 export type PrussiaLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
+/** Adversaries added after Prussia. Prussia itself stays in `prussiaLevel`, which old saves and rooms use. */
+export interface AdversaryChoice {
+  id: 'england' | 'sweden';
+  level: PrussiaLevel;
+}
+
+export type ScenarioId = 'blitz' | 'heart' | 'terror' | 'insurrection';
+
 export type SpiritId =
   | 'lightning'
   | 'river'
@@ -32,7 +40,9 @@ export type SpiritId =
   | 'shadows'
   | 'thunderspeaker'
   | 'green'
-  | 'eyes';
+  | 'eyes'
+  | 'ocean'
+  | 'bringer';
 
 export type PowerSpeed = 'fast' | 'slow';
 
@@ -57,7 +67,8 @@ export type LandFilterType =
   | 'mountain_or_jungle'
   | 'mountain'
   | 'coastal_or_wetlands'
-  | 'has_city';
+  | 'has_city'
+  | 'dahan_or_invaders';
 
 export type GamePhase =
   | 'setup'
@@ -70,6 +81,7 @@ export type GamePhase =
 export type InvaderSubPhase =
   | 'blighted_island'
   | 'fear'
+  | 'immigration' // England's extra Build slot
   | 'ravage'
   | 'build'
   | 'explore'
@@ -103,7 +115,9 @@ export interface InvaderUnit {
 export interface LandState {
   id: string; // e.g., "A-1"
   boardId: BoardId;
-  landNumber: number; // 1..8
+  landNumber: number; // 1..8, or 0 for an Ocean
+  isOcean?: boolean; // joined to its coast only while Ocean's Hungry Grasp has Presence on the board
+  dread?: boolean; // Fear from Powers here also adds Defend this turn
   terrain: TerrainType;
   isCoastal: boolean;
   adjacentLandIds: string[];
@@ -134,6 +148,7 @@ export interface LandState {
 export interface TrackSpace {
   value: number;
   element?: ElementType;
+  anyElement?: boolean;
   reclaimOne?: boolean;
   label?: string;
 }
@@ -141,8 +156,14 @@ export interface TrackSpace {
 export type GrowthActionDef =
   | { type: 'reclaim_all' }
   | { type: 'gain_power' }
-  | { type: 'add_presence'; range: number; terrainFilter?: TerrainType[] }
-  | { type: 'gain_energy'; amount: number };
+  | { type: 'add_presence'; range: number; terrainFilter?: TerrainType[]; into?: PresenceArea }
+  | { type: 'gain_energy'; amount: number }
+  | { type: 'reclaim_one' }
+  | { type: 'presence_into_oceans' }
+  | { type: 'presence_from_oceans' };
+
+/** Limits a Growth's Presence to part of the island. */
+export type PresenceArea = 'ocean' | 'coastal' | 'dahan_or_invaders';
 
 export interface GrowthOptionDef {
   id: string;
@@ -200,7 +221,7 @@ export interface SpiritDef {
   subtitle: string;
   color: string;
   accentColor: string;
-  complexity: 'Low' | 'Moderate';
+  complexity: 'Low' | 'Moderate' | 'High';
   stats: {
     offense: number;
     control: number;
@@ -214,6 +235,7 @@ export interface SpiritDef {
   playsTrack: TrackSpace[];
   growthOptions: GrowthOptionDef[];
   innate: InnatePowerDef;
+  innate2?: InnatePowerDef;
   uniqueCardIds: string[];
   setupDescription: string;
 }
@@ -269,6 +291,9 @@ export interface PlayerState {
   forgetAtEnd?: string[];
   extraPlays?: number; // from Back Against the Wall
   aidCard?: string; // from Aid from Lesser Spirits: in play every turn
+  anyElements?: ElementType[]; // chosen this turn for uncovered "any Element" spaces
+  drowned?: number; // Health of drowned Invaders not yet exchanged for Energy
+  madeFast?: string[]; // Slow cards used as Fast this turn (Blitz lowers their cost)
 }
 
 export type MovableTokenType = 'explorer' | 'town' | 'city' | 'dahan' | 'beasts' | 'blight';
@@ -296,13 +321,14 @@ export type PendingInteraction =
       playerId: string;
       range: number;
       terrainFilter?: TerrainType[];
+      into?: PresenceArea;
       selectedTrack: 'energy' | 'plays';
       validLandIds: string[];
     }
   | {
       type: 'reclaim_one';
       playerId: string;
-      source: 'track' | 'gift_of_constancy';
+      source: 'track' | 'gift_of_constancy' | 'growth';
     }
   | {
       type: 'target_power';
@@ -337,6 +363,7 @@ export type PendingInteraction =
       count: number;
       chosen: ElementType[];
       title: string;
+      fromTrack?: boolean; // sets an uncovered "any Element" space; the player may wait
     }
   | {
       type: 'push_tokens';
@@ -350,6 +377,7 @@ export type PendingInteraction =
       pushedIntoInvaderLand?: boolean;
       required?: boolean;
       destLandIds?: string[];
+      unitIds?: string[]; // only these Invaders may move
     }
   | {
       type: 'gather_tokens';
@@ -442,11 +470,21 @@ export interface SetupPlayerConfig {
   boardId: BoardId;
 }
 
+/** The Power being used right now, until everything it caused has settled. */
+export interface PowerInUse {
+  playerId: string;
+  landId?: string;
+  // Bringer's Powers only frighten: what they would have done, by Invader.
+  dream?: { hurt: Record<string, number>; done: string[] };
+}
+
 export interface GameConfig {
   players: SetupPlayerConfig[];
   useBlightedIslandCard: boolean;
   useBranchAndClawPowers?: boolean;
   prussiaLevel?: PrussiaLevel | null;
+  adversary?: AdversaryChoice | null;
+  scenario?: ScenarioId | null;
   seed?: number;
 }
 
@@ -456,6 +494,21 @@ export interface GameState {
   boardMapVersion?: 1;
   useBranchAndClawPowers?: boolean;
   prussiaLevel?: PrussiaLevel | null;
+  adversary?: AdversaryChoice | null;
+  scenario?: ScenarioId | null;
+  power?: PowerInUse;
+  // England
+  immigrationSlot?: boolean;
+  immigrationCard?: InvaderCard | null;
+  noFearResolved?: boolean; // no Fear Card resolved this Invader Phase
+  // Scenarios
+  innerLandIds?: string[]; // Guard the Isle's Heart
+  ritualing?: boolean; // a Ritual's cost is being paid
+  rituals?: number; // Rituals of Terror performed
+  raids?: Record<string, number>; // Dahan Insurrection: Dahan that moved into each land
+  reprisals?: { from: string; type: 'town' | 'explorer' }[];
+  uprising?: 'due' | 'done';
+  shownFearIds?: string[]; // Fear Cards turned face up early
   turn: number;
   phase: GamePhase;
   invaderSubPhase: InvaderSubPhase | null;

@@ -21,7 +21,7 @@ import {
   meetsElementThreshold,
 } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
-import { SPIRITS } from '../engine/spirits';
+import { spiritInnates, SPIRITS } from '../engine/spirits';
 import type { ElementType, GameState, PlayerState } from '../engine/types';
 import { ElementIcon } from './ElementIcon';
 import { PowerHand } from './PowerHand';
@@ -55,9 +55,6 @@ export const SpiritSheetOverlay: React.FC<SpiritSheetOverlayProps> = ({
   const spirit = SPIRITS[player.spiritId];
   const readOnly = controlledPlayerId !== null && controlledPlayerId !== player.id;
   const elements = getPlayerElements(player);
-  const innate = spirit.innate;
-  const innateAvail = getPowerAvailability(state, player, 'innate', innate.id);
-  const canUseInnate = !readOnly && innateAvail.canUse;
   const placement =
     state.pending?.type === 'place_presence' && state.pending.playerId === player.id
       ? state.pending
@@ -195,11 +192,12 @@ export const SpiritSheetOverlay: React.FC<SpiritSheetOverlayProps> = ({
                         key={i}
                         className={`si-sheet-space ${i >= revealed ? 'covered' : ''}`}
                         title={`${i < revealed ? 'Revealed' : 'Covered'}: ${sp.value}${
-                          sp.element ? ` + ${sp.element}` : ''
+                          sp.element ? ` + ${sp.element}` : sp.anyElement ? ' + any Element' : ''
                         }${sp.reclaimOne ? ' + Reclaim 1' : ''}`}
                       >
                         <span>{sp.value}</span>
                         {sp.element && <ElementIcon element={sp.element} size={11} />}
+                        {sp.anyElement && <Sparkles size={11} aria-label="Any Element" />}
                         {sp.reclaimOne && <RefreshCw size={10} />}
                       </div>
                     ))}
@@ -221,11 +219,14 @@ export const SpiritSheetOverlay: React.FC<SpiritSheetOverlayProps> = ({
             </div>
           </div>
 
-          {/* Innate Power */}
-          <div>
+          {/* Innate Powers */}
+          {spiritInnates(player.spiritId).map((innate) => {
+          const innateAvail = getPowerAvailability(state, player, 'innate', innate.id);
+          const canUseInnate = !readOnly && innateAvail.canUse;
+          return <div key={innate.id}>
             <div className="si-sheet-section-title">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {innate.speed === 'fast' ? (
+                {innate.speed === 'fast' || state.scenario === 'blitz' ? (
                   <Bird size={15} color="#c74a22" />
                 ) : (
                   <Turtle size={15} color="#2869a8" />
@@ -267,7 +268,8 @@ export const SpiritSheetOverlay: React.FC<SpiritSheetOverlayProps> = ({
                 </button>
               </div>
             )}
-          </div>
+          </div>;
+          })}
         </div>
       </div>
     </div>
@@ -303,8 +305,8 @@ export const SteamHandDrawer: React.FC<SteamHandDrawerProps> = ({
 }) => {
   const spirit = SPIRITS[player.spiritId];
   const readOnly = controlledPlayerId !== null && controlledPlayerId !== player.id;
-  const innateReady =
-    !readOnly && getPowerAvailability(state, player, 'innate', spirit.innate.id).canUse;
+  const readyInnates = readOnly ? [] :
+    spiritInnates(player.spiritId).filter((innate) => getPowerAvailability(state, player, 'innate', innate.id).canUse);
   const canReclaim =
     !readOnly &&
     state.phase === 'spirit_phase' &&
@@ -361,9 +363,9 @@ export const SteamHandDrawer: React.FC<SteamHandDrawerProps> = ({
           state={state}
           player={player}
           readOnly={readOnly}
-          innateReady={innateReady}
+          innateReady={readyInnates.length > 0}
           onOpenBoard={() => onOpenSheet(state.activePlayerIndex)}
-          onUseInnate={() => onBeginUsePower(player.id, 'innate', spirit.innate.id)}
+          onUseInnate={readyInnates.length === 1 ? () => onBeginUsePower(player.id, 'innate', readyInnates[0].id) : undefined}
           onToggle={(cid) => onTogglePlayCard(player.id, cid)}
           onResolve={(cid) => onBeginUsePower(player.id, 'card', cid)}
           onZoomCard={onZoomCard}

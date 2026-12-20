@@ -25,6 +25,7 @@ interface LandInspectorProps {
 const invaderSteps: Record<InvaderSubPhase, { step: number; title: string; action: string }> = {
   blighted_island: { step: 1, title: 'Island effects', action: 'Check island' },
   fear: { step: 2, title: 'Earned Fear', action: 'Resolve Fear' },
+  immigration: { step: 3, title: 'Extra Build', action: 'Resolve extra Build' },
   ravage: { step: 3, title: 'Ravage', action: 'Resolve Ravage' },
   build: { step: 4, title: 'Build', action: 'Resolve Build' },
   explore: { step: 5, title: 'Explore', action: 'Reveal & explore' },
@@ -68,6 +69,7 @@ function invaderGuidance(state: GameState, step: InvaderSubPhase): string {
       const count = state.earnedFearCards.length;
       return count ? `Resolve ${count} earned Fear ${count === 1 ? 'card' : 'cards'} at the current Terror level.` : 'No earned Fear cards to resolve.';
     }
+    case 'immigration': return state.immigrationCard ? `Invaders build once more in lands matching ${state.immigrationCard.label}.` : 'No card is waiting for an extra Build.';
     case 'ravage': return state.ravageCard ? `Invaders attack in lands matching ${state.ravageCard.label}.` : 'The Ravage space is empty this turn.';
     case 'build': return state.buildCard ? `Invaders build in occupied lands matching ${state.buildCard.label}.` : 'The Build space is empty this turn.';
     case 'explore': return state.invaderDeck.length ? 'Reveal the next card to find where Explorers arrive.' : 'The Invader deck is empty.';
@@ -153,6 +155,7 @@ export function landEffects(land: LandState): string[] {
     land.ravageBecomesBuild && 'Ravage becomes a Build',
     land.ravageTurnedBy && 'Ravage hits adjacent Invaders',
     land.mistsBy && 'New Invaders may be Pushed',
+    land.dread && 'Fear from Powers here also adds Defend',
     land.portents && `Next destroyed Invader: +${land.portents} Fear`,
     land.dahanHealthBonus && `Dahan +${land.dahanHealthBonus} Health`,
   ].filter((label): label is string => Boolean(label));
@@ -161,7 +164,7 @@ export function landEffects(land: LandState): string[] {
 function LandContent({ land, state }: { land: LandState; state: GameState }) {
   const { terrain, invaders } = land;
   const defend = getEffectiveDefend(state, land);
-  const attack = ravageAttack(land);
+  const attack = ravageAttack(state, land);
   const damage = Math.max(0, attack - defend);
   const survivors = land.dahan - dahanLossFrom(land, damage).lost;
   const counter = 2 * (land.dahanStrikeSimultaneous ? land.dahan : survivors);
@@ -169,7 +172,7 @@ function LandContent({ land, state }: { land: LandState; state: GameState }) {
   const nextTurn = state.phase === 'slow_powers';
   const invadersAct = invaders.length > 0 && (nextTurn || !land.skipInvaderActions) && !state.winner;
   const ravaging = invadersAct && (nextTurn || canRavage(land)) && nextStep <= invaderSteps.ravage.step && landMatchesInvaderCard(land, state.ravageCard);
-  const building = invadersAct && (nextTurn || canBuild(land)) && nextStep <= invaderSteps.build.step && landMatchesInvaderCard(land, state.buildCard);
+  const building = invadersAct && (nextTurn || canBuild(state, land)) && nextStep <= invaderSteps.build.step && landMatchesInvaderCard(land, state.buildCard);
   const presences = state.players.filter(player => (land.presence[player.id] ?? 0) > 0);
   return (
     <div className="si-land-content">

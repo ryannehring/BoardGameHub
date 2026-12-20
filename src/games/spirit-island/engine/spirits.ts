@@ -1,10 +1,14 @@
-import { PowerCardDef, SpiritDef, SpiritId } from './types';
+import { InnatePowerDef, PowerCardDef, SpiritDef, SpiritId } from './types';
+import { bringer, bringerPowers } from './bringer';
 import { eyes, eyesPowers } from './eyes';
+import { ocean, oceanPowers } from './ocean';
 
 const SICK_POWER = 'https://sick.oberien.de/imgs/powers';
 
 export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
   ...eyesPowers,
+  ...oceanPowers,
+  ...bringerPowers,
   // === LIGHTNING'S SWIFT STRIKE ===
   harbingers_of_the_lightning: {
     id: 'harbingers_of_the_lightning',
@@ -443,6 +447,8 @@ export const UNIQUE_POWERS: Record<string, PowerCardDef> = {
 
 export const SPIRITS: Record<SpiritId, SpiritDef> = {
   eyes,
+  ocean,
+  bringer,
   lightning: {
     id: 'lightning',
     name: "Lightning's Swift Strike",
@@ -1019,4 +1025,12 @@ export const SPIRIT_LIST: SpiritDef[] = [
   SPIRITS.thunderspeaker,
   SPIRITS.green,
   SPIRITS.eyes,
+  SPIRITS.ocean,
+  SPIRITS.bringer,
 ];
+
+/** A Spirit's Innate Powers, in panel order. */
+export function spiritInnates(spiritId: SpiritId): InnatePowerDef[] {
+  const { innate, innate2 } = SPIRITS[spiritId];
+  return innate2 ? [innate, innate2] : [innate];
+}

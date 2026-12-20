@@ -4,8 +4,9 @@ import {
 } from 'lucide-react';
 import { getMaxCardPlays, getMaxEnergyPerTurn, getPlayerElements, meetsElementThreshold } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
-import { SPIRITS } from '../engine/spirits';
+import { spiritInnates, SPIRITS } from '../engine/spirits';
 import { ALL_ELEMENTS, type ElementType, type GameState, type PlayerState, type TrackSpace } from '../engine/types';
+import { growthStepLabel } from '../tableRules';
 import { ElementIcon } from './ElementIcon';
 import { SpiritPortrait } from './SpiritPortrait';
 import { TableDialog } from './TableDialog';
@@ -46,6 +47,7 @@ export function GrowthChoices({ state, player, readOnly, onChoose, compact = fal
                 if (action.type === 'reclaim_all') return <span key={index}><RefreshCw />Reclaim</span>;
                 if (action.type === 'gain_power') return <span key={index}><Layers />Power</span>;
                 if (action.type === 'gain_energy') return <span key={index}><Zap />+{action.amount} Energy</span>;
+                if (action.type !== 'add_presence' || action.into) return <span key={index}><CircleDot />{growthStepLabel(action)}</span>;
                 return (
                   <span key={index}>
                     <CircleDot />Presence <MoveHorizontal />{action.range}
@@ -79,7 +81,7 @@ function trackBenefit(space: TrackSpace, track: Track) {
   const value = track === 'energy'
     ? `${space.value} Energy per turn`
     : `${space.value} card ${space.value === 1 ? 'play' : 'plays'}`;
-  return value + (space.element ? ` + ${space.element}` : '') + (space.reclaimOne ? ' + Reclaim 1' : '');
+  return value + (space.element ? ` + ${space.element}` : '') + (space.anyElement ? ' + any Element' : '') + (space.reclaimOne ? ' + Reclaim 1' : '');
 }
 
 function PresenceTracks({ state, player, readOnly, onSelect }: {
@@ -107,7 +109,7 @@ function PresenceTracks({ state, player, readOnly, onSelect }: {
                   title={`${index < revealed ? 'Revealed' : 'Covered'} · ${trackBenefit(space, track)}`}
                   aria-label={`${index < revealed ? 'Revealed' : 'Covered'}, ${trackBenefit(space, track)}`}>
                   {index >= revealed && <i className="si-presence-disc" aria-hidden="true" />}
-                  <span>{space.value}{space.element && <ElementIcon element={space.element} size={12} />}
+                  <span>{space.value}{space.element && <ElementIcon element={space.element} size={12} />}{space.anyElement && <Sparkles size={12} aria-label="Any Element" />}
                     {space.reclaimOne && <RefreshCw size={12} aria-label="Reclaim one" />}</span>
                 </li>
               ))}
@@ -130,7 +132,7 @@ interface SpiritBoardDetailsProps extends GrowthChoicesProps {
   page: BoardPage;
   onPage: (page: BoardPage) => void;
   onSelectTrack: (track: Track) => void;
-  onUseInnate: () => void;
+  onUseInnate: (innateId: string) => void;
   onClose: () => void;
 }
 
@@ -139,10 +141,7 @@ export function SpiritBoardDetails({
 }: SpiritBoardDetailsProps) {
   const titleId = useId();
   const spirit = SPIRITS[player.spiritId];
-  const innate = spirit.innate;
   const elements = getPlayerElements(player);
-  const availability = getPowerAvailability(state, player, 'innate', innate.id);
-  const canResolve = !readOnly && availability.canUse;
 
   function closeAnd(action: () => void) {
     onClose();
@@ -178,10 +177,12 @@ export function SpiritBoardDetails({
               <PresenceTracks state={state} player={player} readOnly={readOnly} onSelect={track => closeAnd(() => onSelectTrack(track))} />
             </>
           )}
-          {page === 'innate' && (
-            <>
+          {page === 'innate' && spiritInnates(player.spiritId).map(innate => {
+            const availability = getPowerAvailability(state, player, 'innate', innate.id);
+            const canResolve = !readOnly && availability.canUse;
+            return <section key={innate.id} className="si-board-innate">
               <h3><Sparkles />{innate.name}</h3>
-              <p className="si-board-target">{availability.usesSlowAsFast ? 'Slow as Fast' : innate.speed === 'fast' ? 'Fast' : 'Slow'} · {innate.target.targetDescription}</p>
+              <p className="si-board-target">{availability.usesSlowAsFast ? 'Slow as Fast' : innate.speed === 'fast' || state.scenario === 'blitz' ? 'Fast' : 'Slow'} · {innate.target.targetDescription}</p>
               <h4>Your elements</h4>
               <ActiveElements player={player} />
               <ol className="si-innate-tiers">
@@ -201,14 +202,14 @@ export function SpiritBoardDetails({
                 })}
               </ol>
               <button type="button" className="si-tableau-button si-tableau-primary" disabled={!canResolve}
-                onClick={() => closeAnd(onUseInnate)}>
+                onClick={() => closeAnd(() => onUseInnate(innate.id))}>
                 <Sparkles size={15} />
                 {readOnly ? `Controlled by ${player.name}` : canResolve
                   ? (availability.usesSlowAsFast ? 'Resolve innate as Fast' : 'Resolve innate power')
                   : availability.reason}
               </button>
-            </>
-          )}
+            </section>;
+          })}
           {page === 'rules' && (
             <>
               <h3><Leaf />{spirit.specialRuleName}</h3>

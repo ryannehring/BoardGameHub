@@ -4,8 +4,10 @@ import {
   addLandToken,
   addLog,
   applyDamageOrPrompt,
+  canHoldPresence,
   checkVictoryDefeat,
   dealDamageToEachInvader,
+  destroyDahan,
   destroyInvaderOfType,
   destroyInvaderUnit,
   getLandsWithinRange,
@@ -13,19 +15,24 @@ import {
   getPlayerElements,
   hasMovableInAdjacent,
   hasMovableInLand,
-  invaderHealth,
+  hurtInvader,
+  inPlay,
   isSacredSite,
+  landsWithPresence,
   meetsElementThreshold,
+  moveDahan,
   nextUnitId,
   powerThresholdMet,
   queuePending,
   removeBlightFromLand,
   removeInvaderOfType,
+  strikable,
+  unitDamage,
 } from './coreOps';
 import { nextStateRandom } from '../../../hub/random';
 import { ALL_POWERS, FEAR_CARDS, shuffleArray } from './powers';
 import { answerEffect, hasFearScript, hasPowerScript, queueFearContinue, queueFearScript, queuePowerScript } from './branchAndClawEffects';
-import { SPIRITS } from './spirits';
+import { spiritInnates, SPIRITS } from './spirits';
 import {
   GameState,
   LandState,
@@ -263,7 +270,7 @@ export function resolvePowerCardOnLand(
     }
     case 'razor_sharp_undergrowth': {
       destroyInvaderOfType(state, landId, 'explorer');
-      if (land.dahan > 1 && land.dahanDamage > 0) {
+      if (land.dahan > 1 && land.dahanDamage > 0 && !state.power?.dream) {
         queuePending(state, {
           type: 'choose_option',
           playerId: player.id,
@@ -277,8 +284,7 @@ export function resolvePowerCardOnLand(
           callbackTag: cardId,
         });
       } else {
-        land.dahan = Math.max(0, land.dahan - 1);
-        land.dahanDamage = 0;
+        if (destroyDahan(state, land, 1)) land.dahanDamage = 0;
         addLandToken(state, land, 'wilds');
         land.defend += 2;
       }
@@ -567,14 +573,13 @@ export function resolvePowerCardOnLand(
           `Stem the Flow of Fresh Water dealt 1 Damage to each Town/City in ${landId} (${kills} destroyed).`
         );
       } else {
+        const units = strikable(state, land);
         const targetUnit =
-          land.invaders.find((u) => u.type === 'town' && u.damage >= 1) ??
-          land.invaders.find((u) => u.type === 'city' && u.damage >= 2) ??
-          land.invaders.find((u) => u.type === 'town' || u.type === 'city');
+          units.find((u) => u.type === 'town' && unitDamage(state, u) >= 1) ??
+          units.find((u) => u.type === 'city' && unitDamage(state, u) >= 2) ??
+          units.find((u) => u.type === 'town' || u.type === 'city');
         if (targetUnit) {
-          targetUnit.damage += 1;
-          if (targetUnit.damage >= invaderHealth(state, targetUnit)) {
-            destroyInvaderUnit(state, landId, targetUnit.id);
+          if (hurtInvader(state, landId, targetUnit, 1)) {
             addLog(state, 'power', `Stem the Flow of Fresh Water destroyed 1 ${targetUnit.type} in ${landId}.`);
           } else {
             addLog(state, 'power', `Stem the Flow of Fresh Water dealt 1 Damage to a ${targetUnit.type} in ${landId}.`);
@@ -693,8 +698,8 @@ export function resolvePowerCardOnLand(
             callbackTag: 'steam_vents',
           });
         } else {
-          destroyInvaderOfType(state, landId, 'town');
-          addLog(state, 'power', `Steam Vents destroyed 1 Town in ${landId}!`);
+          const d = destroyInvaderOfType(state, landId, 'town');
+          if (d) addLog(state, 'power', `Steam Vents destroyed 1 Town in ${landId}!`);
         }
       } else {
         const d = destroyInvaderOfType(state, landId, 'explorer');
@@ -727,8 +732,7 @@ export function resolvePowerCardOnLand(
     }
     case 'devouring_ants': {
       addFear(state, 1);
-      if (land.dahan > 0) {
-        land.dahan -= 1;
+      if (destroyDahan(state, land, 1)) {
         addLog(state, 'power', `Devouring Ants destroyed 1 Dahan in ${landId}.`);
       }
       const dmg = land.terrain === 'jungle' || land.terrain === 'sands' ? 2 : 1;
@@ -1089,7 +1093,7 @@ export function resolvePowerCardOnLand(
     }
     case 'poisoned_land': {
       addFear(state, 1);
-      land.dahan = 0;
+      destroyDahan(state, land);
       addBlightToLand(state, landId);
       let dmg = 7;
       if (thresholdMet) {
@@ -1150,16 +1154,16 @@ export function resolvePowerCardOnLand(
       break;
     }
     case 'the_jungle_hungers': {
-      const ids = land.invaders
+      const ids = strikable(state, land)
         .filter((u) => u.type === 'explorer' || u.type === 'town')
         .map((u) => u.id);
       for (const id of ids) destroyInvaderUnit(state, landId, id);
       if (thresholdMet) {
-        destroyInvaderOfType(state, landId, 'city');
-        addLog(state, 'power', `The Jungle Hungers (Threshold) spared Dahan and devoured a City in ${landId}!`);
+        const city = destroyInvaderOfType(state, landId, 'city');
+        if (city) addLog(state, 'power', `The Jungle Hungers (Threshold) spared Dahan and devoured a City in ${landId}!`);
       } else {
-        land.dahan = 0;
-        addLog(state, 'power', `The Jungle Hungers devoured all Explorers, Towns, and Dahan in ${landId}.`);
+        destroyDahan(state, land);
+        if (!state.power?.dream) addLog(state, 'power', `The Jungle Hungers devoured all Explorers, Towns, and Dahan in ${landId}.`);
       }
       break;
     }
@@ -1187,15 +1191,15 @@ export function resolvePowerCardOnLand(
     }
     case 'tsunami': {
       addFear(state, 2);
-      land.dahan = Math.max(0, land.dahan - 2);
+      destroyDahan(state, land, 2);
       applyDamageOrPrompt(state, player.id, landId, 8, 'Tsunami');
       if (thresholdMet) {
         const otherCoastal = Object.values(state.lands).filter(
-          (l) => l.boardId === land.boardId && l.isCoastal && l.id !== landId
+          (l) => l.boardId === land.boardId && l.isCoastal && l.id !== landId && inPlay(l)
         );
         for (const coastalLand of otherCoastal) {
-          addFear(state, 1);
-          coastalLand.dahan = Math.max(0, coastalLand.dahan - 1);
+          addFear(state, 1, coastalLand.id);
+          destroyDahan(state, coastalLand, 1);
           applyDamageOrPrompt(
             state,
             player.id,
@@ -1251,8 +1255,12 @@ export function resolvePowerCardOnLand(
       break;
     }
     case 'blazing_renewal': {
-      land.presence[player.id] = (land.presence[player.id] ?? 0) + 2;
-      addLog(state, 'power', `Blazing Renewal added 2 Presence of ${player.name} to ${landId}!`);
+      if (canHoldPresence(player, land, true)) {
+        land.presence[player.id] = (land.presence[player.id] ?? 0) + 2;
+        addLog(state, 'power', `Blazing Renewal added 2 Presence of ${player.name} to ${landId}!`);
+      } else {
+        addLog(state, 'power', `${player.name} cannot have Presence in ${landId}.`);
+      }
       const kills = dealDamageToEachInvader(state, landId, 2, ['town', 'city']);
       addLog(state, 'power', `Blazing Renewal dealt 2 Damage to each Town/City in ${landId} (${kills} destroyed).`);
       if (thresholdMet) {
@@ -1369,7 +1377,7 @@ export function resolvePowerCardOnSpirit(
 
   switch (cardId) {
     case 'boon_of_watchful_guarding': {
-      const lands = Object.values(state.lands).filter(land => (land.presence[target.id] ?? 0) > 0);
+      const lands = landsWithPresence(state, target.id);
       if (lands.length === 1) {
         chooseWatchfulGuardingStrength(state, caster, target, lands[0]);
       } else if (lands.length > 1) {
@@ -1408,10 +1416,8 @@ export function resolvePowerCardOnSpirit(
         addLog(state, 'power', `${target.name} has no Presence remaining on tracks to place.`);
         break;
       }
-      const origins = Object.values(state.lands)
-        .filter((l) => (l.presence[target.id] ?? 0) > 0)
-        .map((l) => l.id);
-      const validLandIds = getLandsWithinRange(state, origins, 1);
+      const origins = landsWithPresence(state, target.id).map((l) => l.id);
+      const validLandIds = getLandsWithinRange(state, origins, 1).filter((id) => canHoldPresence(target, state.lands[id], true));
       if (validLandIds.length > 0) {
         queuePending(state, {
           type: 'place_presence',
@@ -1457,7 +1463,7 @@ export function resolvePowerCardOnSpirit(
       break;
     }
     case 'gift_of_living_energy': {
-      const sacredSites = Object.values(state.lands).filter((l) => isSacredSite(caster, l)).length;
+      const sacredSites = landsWithPresence(state, caster.id).filter((l) => isSacredSite(caster, l)).length;
       let gain = 1;
       if (caster.id !== target.id) gain += 1;
       if (sacredSites >= 2) gain += 1;
@@ -1510,11 +1516,12 @@ export function resolvePowerCardOnSpirit(
 export function resolveInnatePower(
   state: GameState,
   player: PlayerState,
-  targetId: string // landId or targetPlayerId
+  targetId: string, // landId or targetPlayerId
+  innateId = SPIRITS[player.spiritId].innate.id
 ): void {
-  const spirit = SPIRITS[player.spiritId];
+  const innate = spiritInnates(player.spiritId).find((power) => power.id === innateId)!;
   const elements = getPlayerElements(player);
-  const unlockedTiers = spirit.innate.tiers.filter((t) =>
+  const unlockedTiers = innate.tiers.filter((t) =>
     meetsElementThreshold(elements, t.elements)
   );
   if (unlockedTiers.length === 0) return;
@@ -1522,7 +1529,14 @@ export function resolveInnatePower(
   const maxTier = unlockedTiers[unlockedTiers.length - 1].tierIndex;
   state.stats.powersUsed += 1;
 
-  if (spirit.innate.id === 'innate_mischief_and_sabotage') {
+  if (hasPowerScript(innate.id)) {
+    const at = state.lands[targetId] ? { landId: targetId } : { targetPlayerId: targetId };
+    addLog(state, 'power', `${player.name} uses ${innate.name} on ${state.lands[targetId] ? targetId : getPlayer(state, targetId).name}.`);
+    queuePowerScript(state, player, innate.id, at, innate.name, { tiers: unlockedTiers.map((t) => t.tierIndex).join(',') });
+    return;
+  }
+
+  if (innate.id === 'innate_mischief_and_sabotage') {
     const land = state.lands[targetId];
     if (!land) return;
     const fear = [1, 1, 3, 5][maxTier];
@@ -1531,7 +1545,7 @@ export function resolveInnatePower(
     land.defend += defend;
     addLog(state, 'power', `Mischief and Sabotage generated ${fear} Fear and added Defend ${defend} in ${targetId}.`);
     offerWatchersGather(state, player, land);
-  } else if (spirit.innate.id === 'innate_thundering_destruction') {
+  } else if (innate.id === 'innate_thundering_destruction') {
     const land = state.lands[targetId];
     if (!land) return;
     addLog(
@@ -1551,7 +1565,7 @@ export function resolveInnatePower(
       destroyTownOrCity();
       destroyTownOrCity();
     }
-  } else if (spirit.innate.id === 'innate_massive_flooding') {
+  } else if (innate.id === 'innate_massive_flooding') {
     const land = state.lands[targetId];
     if (!land) return;
     addLog(
@@ -1586,7 +1600,7 @@ export function resolveInnatePower(
         `Massive Flooding swept ${targetId} for 2 Damage to every Invader (${kills} destroyed)!`
       );
     }
-  } else if (spirit.innate.id === 'innate_gift_of_strength') {
+  } else if (innate.id === 'innate_gift_of_strength') {
     const target = getPlayer(state, targetId);
     const maxCost = maxTier === 0 ? 2 : maxTier === 1 ? 4 : 6;
     addLog(
@@ -1602,7 +1616,7 @@ export function resolveInnatePower(
       remainingRepeats: 1,
       title: `Gift of Strength: Choose a Power Card (cost <= ${maxCost}) for ${target.name} to Repeat`,
     });
-  } else if (spirit.innate.id === 'innate_darkness_swallows') {
+  } else if (innate.id === 'innate_darkness_swallows') {
     const land = state.lands[targetId];
     if (!land) return;
     addLog(
@@ -1628,7 +1642,7 @@ export function resolveInnatePower(
     if (!queued && postTag) {
       runPostCallback(state, postTag, player.id, targetId);
     }
-  } else if (spirit.innate.id === 'innate_lead_furious_assault') {
+  } else if (innate.id === 'innate_lead_furious_assault') {
     const land = state.lands[targetId];
     if (!land) return;
     addLog(
@@ -1656,7 +1670,7 @@ export function resolveInnatePower(
         'Lead the Furious Assault: Push up to 4 Dahan'
       );
     }
-  } else if (spirit.innate.id === 'innate_creepers_tear') {
+  } else if (innate.id === 'innate_creepers_tear') {
     const land = state.lands[targetId];
     if (!land) return;
     addLog(
@@ -1667,17 +1681,13 @@ export function resolveInnatePower(
     const tcUnits = land.invaders.filter((u) => u.type === 'town' || u.type === 'city');
     if (maxTier === 0) {
       if (tcUnits.length > 0) {
-        const u = tcUnits[0];
-        u.damage += 1;
-        if (u.damage >= invaderHealth(state, u)) destroyInvaderUnit(state, targetId, u.id);
+        hurtInvader(state, targetId, tcUnits[0], 1);
       }
     } else if (maxTier === 1) {
       if (tcUnits.length >= 2) {
         dealDamageToEachInvader(state, targetId, 1, ['town', 'city']);
       } else if (tcUnits.length === 1) {
-        const u = tcUnits[0];
-        u.damage += 2;
-        if (u.damage >= invaderHealth(state, u)) destroyInvaderUnit(state, targetId, u.id);
+        hurtInvader(state, targetId, tcUnits[0], 2);
       }
     } else {
       addFear(state, 1);
@@ -1845,7 +1855,7 @@ export function resolveChooseOption(
       addLandToken(state, land, 'disease');
     }
   } else if (callbackTag === 'razor_sharp_undergrowth' && land) {
-    land.dahan -= 1;
+    destroyDahan(state, land, 1);
     if (optionId === 'wounded') land.dahanDamage = 0;
     addLandToken(state, land, 'wilds');
     land.defend += 2;
@@ -1904,22 +1914,18 @@ export function resolveChooseOption(
     }
   } else if (callbackTag === 'steam_vents' && landId) {
     if (optionId === 'destroy_town') {
-      destroyInvaderOfType(state, landId, 'town');
-      addLog(state, 'power', `Steam Vents destroyed 1 Town in ${landId}!`);
+      const d = destroyInvaderOfType(state, landId, 'town');
+      if (d) addLog(state, 'power', `Steam Vents destroyed 1 Town in ${landId}!`);
     } else {
-      destroyInvaderOfType(state, landId, 'explorer');
-      addLog(state, 'power', `Steam Vents destroyed 1 Explorer in ${landId}.`);
+      const d = destroyInvaderOfType(state, landId, 'explorer');
+      if (d) addLog(state, 'power', `Steam Vents destroyed 1 Explorer in ${landId}.`);
     }
   } else if (callbackTag === 'veil_the_nights_hunt' && landId && land) {
     if (optionId === 'dahan_strike') {
-      const targets = [...land.invaders].slice(0, land.dahan);
+      const targets = strikable(state, land).slice(0, land.dahan);
       let kills = 0;
       for (const u of targets) {
-        u.damage += 1;
-        if (u.damage >= invaderHealth(state, u)) {
-          destroyInvaderUnit(state, landId, u.id);
-          kills += 1;
-        }
+        if (hurtInvader(state, landId, u, 1)) kills += 1;
       }
       addLog(
         state,
@@ -1993,9 +1999,7 @@ export function resolveChooseOption(
         true
       );
     } else {
-      const valid = Object.values(state.lands)
-        .filter((l) => (l.presence[playerId] ?? 0) > 0)
-        .map((l) => l.id);
+      const valid = landsWithPresence(state, playerId).map((l) => l.id);
       if (valid.length > 0) {
         queuePending(
           state,
@@ -2036,6 +2040,12 @@ export function resolveNextFearCard(
 ): boolean {
   const queue = [...fearIds];
   while (queue.length > 0) {
+    // Dahan Insurrection: what one card stirred up is settled before the next card.
+    if (state.raids || state.reprisals) {
+      queuePending(state, { type: 'effect_step', playerId: state.players[0].id, script: 'aftermath', step: 0, data: {} });
+      queueFearContinue(state, queue);
+      return true;
+    }
     const fearId = queue.shift()!;
     const card = FEAR_CARDS[fearId];
     if (!card) continue;
@@ -2052,7 +2062,8 @@ export function resolveNextFearCard(
       return true;
     }
 
-    const allLands = Object.values(state.lands);
+    // An Ocean is a land for Powers and Blight only.
+    const allLands = Object.values(state.lands).filter((l) => !l.isOcean);
 
     switch (fearId) {
       case 'avoid_the_dahan': {
@@ -2427,8 +2438,7 @@ export function applyFearLandEffect(
     case 'dahan_enheartened_1': {
       const adj = land.adjacentLandIds.find((id) => state.lands[id]?.dahan > 0);
       if (adj) {
-        state.lands[adj].dahan -= 1;
-        land.dahan += 1;
+        moveDahan(state, state.lands[adj], land);
       } else if (land.dahan > 0) {
         land.defend += 2;
       }
@@ -2438,8 +2448,7 @@ export function applyFearLandEffect(
       let moved = 0;
       for (const adjId of land.adjacentLandIds) {
         while (moved < 2 && state.lands[adjId]?.dahan > 0) {
-          state.lands[adjId].dahan -= 1;
-          land.dahan += 1;
+          moveDahan(state, state.lands[adjId], land);
           moved++;
         }
       }
@@ -2452,8 +2461,7 @@ export function applyFearLandEffect(
       let moved = 0;
       for (const adjId of land.adjacentLandIds) {
         while (moved < 2 && state.lands[adjId]?.dahan > 0) {
-          state.lands[adjId].dahan -= 1;
-          land.dahan += 1;
+          moveDahan(state, state.lands[adjId], land);
           moved++;
         }
       }

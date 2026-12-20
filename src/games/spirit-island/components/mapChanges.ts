@@ -57,7 +57,7 @@ export function collectMapChanges(before: GameState | null, after: GameState): M
     const previousDefend = getEffectiveDefend(before, old);
     if (before.phase === 'invader_phase' && before.invaderSubPhase !== after.invaderSubPhase && !old.skipInvaderActions) {
       if (before.invaderSubPhase === 'ravage' && !after.winner && previousDefend > 0 && landMatchesInvaderCard(old, before.ravageCard)) {
-        const attack = ravageAttack(old);
+        const attack = ravageAttack(before, old);
         if (attack > 0 && previousDefend >= attack) changes.push({ tone: 'defend', label: 'Ravage defended' });
       }
       if (before.invaderSubPhase === 'build' && diseaseDelta < 0 && old.invaders.length && landMatchesInvaderCard(old, before.buildCard)) {

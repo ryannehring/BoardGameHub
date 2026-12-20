@@ -324,3 +324,4 @@ p.si-tableau-muted { margin: 3px 0; }
   .si-hand-navigation button { width: 27px; min-height: 28px; }
   .si-board-content { padding: 13px; }
 }
+.si-board-innate + .si-board-innate { margin-top: 18px; padding-top: 14px; border-top: 1px solid #47605a; }

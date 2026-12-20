@@ -104,3 +104,39 @@ export function drawIsland(layout: ReturnType<typeof getPrintedLayout>, focusBoa
     boardEdges: boardEdges.join(''), shoreline: shores.join(''), breakers: breakers.join(''), bounds: boundsOf(footprint),
   };
 }
+
+/** Where the water stays widest from the wave emblem down to the pieces. Oceans are narrow strips. */
+function roomiest(points: Point[]): Point {
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  let best: Point = points[0], room = 0;
+  // A shallow Ocean along the top of the map has no room for the full height.
+  for (const rows of [[-22, -12, 0, 12, 24], [-18, -6, 6, 18], [-10, 0, 10], [0]]) {
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y += 2) {
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x += 2) {
+        const gap = Math.min(...rows.map(dy => {
+          const [left, right] = rowSpan(points, x, y + dy);
+          return Math.min(-left, right);
+        }));
+        if (gap > room) { room = gap; best = [x, y]; }
+      }
+    }
+    if (room >= 15) break;
+  }
+  return best;
+}
+
+/** Adds the Oceans as lands for games where they are in play. */
+export function withOceans(drawing: IslandDrawing): IslandDrawing {
+  const lands: IslandDrawing['lands'] = {};
+  for (const { boardId, points, path: outline } of drawing.oceans) {
+    const center = roomiest(points);
+    const [cx, cy] = center;
+    const rows = [-16, 0, 14].map(y => rowSpan(points, cx, cy + y));
+    lands[boardId + '-0'] = {
+      points, center, path: outline,
+      pieceWidth: Math.max(30, Math.min(80, ...rows.map(([left, right]) => 2 * Math.min(-left, right) - 5))),
+      labelSpan: [Math.max(...rows.map(row => row[0])) + 1, Math.min(...rows.map(row => row[1])) - 1],
+    };
+  }
+  return { ...drawing, lands: { ...lands, ...drawing.lands } };
+}

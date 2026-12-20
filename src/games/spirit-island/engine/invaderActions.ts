@@ -2,15 +2,18 @@ import {
   addBlightToLand,
   addLog,
   autoDistributeDamage,
+  canBuild,
   canRavage,
   damageDahan,
   getEffectiveDefend,
   invaderAttack,
+  landMatchesInvaderCard,
   nextUnitId,
   preventInvaderAction,
   queuePending,
 } from './coreOps';
-import type { GameState, InvaderUnit, LandState } from './types';
+import { facing } from './adversaries';
+import type { GameState, InvaderCard, InvaderUnit, LandState } from './types';
 
 /** Put a new Invader in a land. Confounding Mists may Push it straight out again. */
 export function addInvader(state: GameState, land: LandState, type: InvaderUnit['type']): void {
@@ -38,8 +41,45 @@ export function buildInLand(state: GameState, land: LandState): 'town' | 'city' 
   return built;
 }
 
+/** Every Build one Invader card causes. Lands are chosen before anything is built. */
+export function buildForCard(state: GameState, card: InvaderCard, title = 'Build'): void {
+  const built = { town: 0, city: 0 };
+  const lands = Object.values(state.lands).filter((land) => landMatchesInvaderCard(land, card) && canBuild(state, land));
+  for (const land of lands) {
+    const type = buildInLand(state, land);
+    if (type) built[type] += 1;
+  }
+  const parts = [
+    built.town > 0 ? `${built.town} ${built.town === 1 ? 'Town' : 'Towns'}` : '',
+    built.city > 0 ? `${built.city} ${built.city === 1 ? 'City' : 'Cities'}` : '',
+  ].filter(Boolean);
+  addLog(state, 'invader', `${title} (${card.label}): Built ${parts.length ? parts.join(' and ') : 'nothing'}.`);
+}
+
+export function canExploreInto(state: GameState, land: LandState): boolean {
+  if (land.skipInvaderActions || land.skipExplore) return false;
+  if (land.isCoastal) return !state.exploreSkipsCoastal;
+  return [land.id, ...land.adjacentLandIds].some((id) => {
+    const source = state.lands[id];
+    return source && !(state.diseaseHidesSource && source.disease) &&
+      source.invaders.some((u) => u.type === 'town' || u.type === 'city');
+  });
+}
+
+/** Adds an Explorer to each land the card reaches and returns those lands. */
+export function exploreForCard(state: GameState, card: InvaderCard): string[] {
+  const sources = Object.values(state.lands).filter((land) => landMatchesInvaderCard(land, card) && canExploreInto(state, land));
+  return sources.filter((land) => {
+    if (preventInvaderAction(state, land, 'wilds')) return false;
+    addInvader(state, land, 'explorer');
+    return true;
+  }).map((land) => land.id);
+}
+
 /** One Ravage in one land. `reduction` lowers the Invaders' Damage before Defend. */
 export function ravageLand(state: GameState, land: LandState, reduction = 0): void {
+  // A Ravage is the Invaders' doing, even when one of Bringer's Powers causes it.
+  if (state.power?.dream) delete state.power.dream;
   if (!canRavage(land)) return;
   if (land.ravageBecomesBuild) {
     land.ravageBecomesBuild = false;
@@ -55,7 +95,7 @@ export function ravageLand(state: GameState, land: LandState, reduction = 0): vo
       unit.strife -= 1;
       strifeSpent += 1;
     } else {
-      rawAttack += invaderAttack(unit.type);
+      rawAttack += invaderAttack(unit.type, state);
     }
   }
   if (strifeSpent > 0) {
@@ -86,8 +126,19 @@ export function ravageLand(state: GameState, land: LandState, reduction = 0): vo
   const preRavageDahan = land.dahan;
 
   // Damage to land -> Blight if >= 2
+  const blightBefore = land.blight;
   if (netDamage >= 2) addBlightToLand(state, land.id, true);
   if (state.winner) return;
+  if (netDamage >= 6 && facing(state, 'sweden', 1)) {
+    addLog(state, 'invader', `Heavy mining: the Ravage in ${land.id} adds 1 more Blight.`);
+    addBlightToLand(state, land.id, false, false);
+    if (state.winner) return;
+  }
+  if (land.blight > blightBefore && facing(state, 'sweden', 5)) {
+    queuePending(state, {
+      type: 'effect_step', playerId: state.players[0].id, script: 'sweden_mining_rush', step: 0, landId: land.id, data: { name: 'Mining Rush' },
+    });
+  }
 
   const dahanKilled = damageDahan(land, netDamage);
   if (dahanKilled > 0) {

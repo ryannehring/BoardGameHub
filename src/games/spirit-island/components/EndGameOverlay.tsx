@@ -1,9 +1,10 @@
 import React from 'react';
 import { Award, BookOpen, RotateCcw, Skull, X } from 'lucide-react';
 import { GameState } from '../engine/types';
-import { PRUSSIA } from '../engine/prussia';
+import { victoryText } from '../tableRules';
 import { ALL_ELEMENTS } from '../engine/types';
 import { ElementIcon } from './ElementIcon';
+import { RulesInPlay } from './RulesInPlay';
 import { TableDialog } from './TableDialog';
 
 interface EndGameOverlayProps {
@@ -100,7 +101,6 @@ export const RulesHelpModal: React.FC<RulesHelpModalProps> = ({
   onClose,
 }) => {
   if (!open) return null;
-  const [first, second, third] = PRUSSIA[state.prussiaLevel ?? 0].fear;
 
   return (
     <TableDialog label="Spirit Island Quick Rules" onDismiss={onClose} maxWidth={650}>
@@ -109,6 +109,7 @@ export const RulesHelpModal: React.FC<RulesHelpModalProps> = ({
         <button type="button" className="btn btn-ghost" aria-label="Close rules" onClick={onClose}><X size={17} /></button>
       </div>
       <div className="si-table-guide">
+        <RulesInPlay state={state} />
         <section>
           <h3>Your hand</h3>
           <p>Select a card face to read it. The number at the upper left is its Energy cost. The symbols down the side are the elements it grants while in play. Look below the illustration for speed, range, and target.</p>
@@ -125,14 +126,13 @@ export const RulesHelpModal: React.FC<RulesHelpModalProps> = ({
           </ol>
         </section>
         <details><summary>Victory and defeat</summary>
-          <p>At Terror I, destroy every Invader. After {first} Fear cards, destroy every Town and City. After {first + second}, destroy every City. Earn all {first + second + third} Fear cards for an immediate victory.</p>
+          <p>{victoryText(state)}</p>
           <p>You lose if a Spirit has no Presence left on the island, the Invaders must Explore with an empty deck, or the final Blight pool runs out.</p>
         </details>
         <details><summary>Pieces and special rules</summary>
           <ul>
             <li>Explorers have 1 health, Towns 2, and Cities 3. Destroying a Town generates 1 Fear. Destroying a City generates 2.</li>
             <li>Two or more of your Presence in a land form a Sacred Site. River Surges in Sunlight also treats a single Presence in Wetlands as a Sacred Site.</li>
-            {state.prussiaLevel != null && <li>Brandenburg-Prussia’s Land Rush adds a Town on each settled board before Explore when the Stage II Escalation symbol appears.</li>}
             {state.useBranchAndClawPowers && <li>A Wilds token prevents one Explore that would add an Explorer. A Disease token prevents one Build. Remove the token when it prevents the action.</li>}
             {state.useBranchAndClawPowers && <li>An Invader with Strife loses one Strife instead of dealing Damage when it Ravages. Beasts do nothing by themselves, but many powers and Fear cards use them.</li>}
           </ul>

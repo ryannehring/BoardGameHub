@@ -16,10 +16,10 @@ export const spiritIslandModule: GameModule = {
   architectureSummary: 'Modular Engine + SVG Island Map + Local WebP Art + Workshop Catalog',
   playersLabel: '1–4 Players',
   description:
-    'Defend the island as one of seven spirits. Gather the Dahan with Eyes Watch from the Trees or face Brandenburg-Prussia across four modular boards.',
+    'Defend the island as one of nine spirits across four modular boards. Face Prussia, England or Sweden, or play one of four scenarios.',
   features: [
-    '7 Playable Spirits',
-    'Brandenburg-Prussia Levels 0–6',
+    '9 Playable Spirits',
+    '3 Adversaries and 4 Scenarios',
     'Branch & Claw Expansion',
     'Workshop Collection',
   ],

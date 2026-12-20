@@ -2,6 +2,7 @@ import React from 'react';
 import { Eye, Flame, Shield, Swords, X } from 'lucide-react';
 import { getEffectiveDefend, canRavage, ravageAttack, landMatchesInvaderCard } from '../engine/coreOps';
 import type { GameState, LandState } from '../engine/types';
+import { landName } from '../tableRules';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 
 export interface LandClashItem {
@@ -45,6 +46,8 @@ export function detectSpiritIslandDamageClash(
   after: GameState,
   seqId: number
 ): SpiritLandClashEvent | null {
+  // Pieces that setup adds or takes away are not a strike.
+  if (after.turn === 1 && after.phase === 'spirit_phase') return null;
   if (!before || before === after || before.turn > after.turn) return null;
   if (before.boards.join(',') !== after.boards.join(',')) return null;
 
@@ -95,7 +98,7 @@ export function detectSpiritIslandDamageClash(
     }
 
     const prevDefend = getEffectiveDefend(before, oldLand);
-    const prevAttack = ravageAttack(oldLand);
+    const prevAttack = ravageAttack(before, oldLand);
     const ravageDefended = Boolean(
       isRavageStep &&
         canRavage(oldLand) &&
@@ -146,7 +149,7 @@ export function detectSpiritIslandDamageClash(
     : 'power-strike';
 
   const landNames = items
-    .map((x) => `${x.landId} (${x.terrain[0].toUpperCase()}${x.terrain.slice(1)})`)
+    .map((x) => x.landId.endsWith('-0') ? landName(x.landId) : `${x.landId} (${x.terrain[0].toUpperCase()}${x.terrain.slice(1)})`)
     .slice(0, 3)
     .join(', ');
   const title =
@@ -257,7 +260,7 @@ export const LandClashCutsceneModal: React.FC<{
               <div key={land.landId} className="si-clash-land-card">
                 <div className="si-clash-land-head">
                   <strong>
-                    Land {land.landId} · {land.terrain.toUpperCase()}
+                    {land.landId.endsWith('-0') ? landName(land.landId) : `Land ${land.landId} · ${land.terrain.toUpperCase()}`}
                   </strong>
                   <div className="si-clash-badges">
                     {land.defend > 0 && (

@@ -5,6 +5,7 @@ import { cardPlaysUsed, getMaxCardPlays, getPlayerElements, meetsElementThreshol
 import { ALL_POWERS } from '../engine/powers';
 import type { GameState, PlayerState } from '../engine/types';
 import { handCardCommand, type HandCardAction } from '../powerPresentation';
+import { cardAtTable } from '../tableRules';
 import { PowerCardView, type PowerHandVisualState } from './PowerCardView';
 import type { BoardPage } from './SpiritBoardDetails';
 
@@ -201,7 +202,7 @@ export function PowerHand({ state, player, readOnly, innateReady, onOpenBoard, o
           const thresholdMet = pile === 'played' && card.threshold && meetsElementThreshold(elements, card.threshold.elements);
           const handState = cardHandState(pile, command.kind, isResolved);
           const unaffordable = pile === 'hand' && !readOnly && state.phase === 'spirit_phase'
-            && player.growthDone && !player.readyForNextPhase && !state.pending && player.energy < card.cost;
+            && player.growthDone && !player.readyForNextPhase && !state.pending && player.energy < cardAtTable(state, card).cost;
           const isSelected = handState === 'selected' || handState === 'ready';
           const isPlayable = handState === 'playable' || handState === 'ready';
           const isDim = handState === 'dimmed' || handState === 'resolved' || handState === 'discard';
@@ -220,7 +221,7 @@ export function PowerHand({ state, player, readOnly, innateReady, onOpenBoard, o
               maxDropPx={fanConfig.maxDropPx}
               overlapPx={overlapPx}
             >
-              <PowerCardView compact card={card} isPlayed={pile === 'played'} isResolved={isResolved}
+              <PowerCardView compact card={cardAtTable(state, card)} isPlayed={pile === 'played'} isResolved={isResolved}
                 isRepeat={command.isRepeat} usesSlowAsFast={command.usesSlowAsFast} canUseNow={command.kind === 'resolve'}
                 thresholdMet={thresholdMet} disabled={!command.kind} unaffordable={unaffordable}
                 handState={handState} actionLabel={command.label}

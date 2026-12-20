@@ -5,8 +5,10 @@ import { ALL_POWERS, BLIGHT_CARDS, FEAR_CARDS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import type { ElementType, GameState } from '../engine/types';
 import { handCardCommand, powerRangeLabel, powerTargetLabel, type CardZone, type HandCardAction } from '../powerPresentation';
+import { cardAtTable } from '../tableRules';
 import { workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
+import { SpiritCardArt } from './SpiritCardArt';
 import { TableDialog } from './TableDialog';
 import './cardReader.css';
 
@@ -66,18 +68,19 @@ export function CardReader({ item, state, canControl, onChange, onClose, onCardA
           <div className="si-reader-front">
             {art && art !== failedArt
               ? <img src={art} alt={`Printed card face for ${title}`} onError={() => setFailedArt(art)} />
-              : <div className="si-reader-fallback"><BookOpen aria-hidden="true" /><strong>{title}</strong></div>}
+              : <div className="si-reader-fallback">{power?.spiritId ? <SpiritCardArt id={power.spiritId} /> : <BookOpen aria-hidden="true" />}<strong>{title}</strong></div>}
           </div>
           <div className="si-reader-text">
             {power?.spiritId && <p className="si-reader-spirit">{SPIRITS[power.spiritId].name}</p>}
             <h2 id={titleId}>{title}</h2>
             {power && <>
               <dl className="si-card-stats">
-                <div><dt>Energy</dt><dd>{power.cost}</dd></div>
-                <div><dt>Speed</dt><dd className={'si-reader-speed ' + power.speed}>{power.speed}</dd></div>
+                <div><dt>Energy</dt><dd>{cardAtTable(state, power).cost}</dd></div>
+                <div><dt>Speed</dt><dd className={'si-reader-speed ' + cardAtTable(state, power).speed}>{cardAtTable(state, power).speed}</dd></div>
                 <div><dt>Range</dt><dd>{powerRangeLabel(power.target)}</dd></div>
                 <div><dt>Target</dt><dd>{powerTargetLabel(power.target)}</dd></div>
               </dl>
+              {state.scenario === 'blitz' && <p className="si-reader-origin">Blitz: every Power is Fast. {power.speed === 'fast' ? `This one costs 1 less Energy${power.cost ? '' : ', so it gives 1'}.` : 'Printed as Slow.'}</p>}
               {power.target.fromSacredSite || power.target.fromTerrain ? <p className="si-reader-origin">{power.target.targetDescription}</p> : null}
               <div className="si-reader-elements" aria-label="Elements">
                 {power.elements.map((el, i) => <ElementIcon key={el + i} element={el} size={21} showLabel />)}

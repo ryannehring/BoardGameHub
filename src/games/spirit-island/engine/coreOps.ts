@@ -1,6 +1,6 @@
 import { ALL_POWERS, BLIGHT_CARDS } from './powers';
 import { SPIRITS } from './spirits';
-import { PRUSSIA } from './prussia';
+import { facing, fearDeckSizes } from './adversaries';
 import {
   ALL_ELEMENTS,
   ElementType,
@@ -54,23 +54,31 @@ export function invaderMaxHp(type: InvaderUnit['type']): number {
   return 1;
 }
 
-/** Health including a Fear card that weakens Invaders by their Strife. */
+/** Health including an Adversary's bonus and a Fear card that weakens Invaders by their Strife. */
 export function invaderHealth(state: GameState, unit: InvaderUnit): number {
-  const max = invaderMaxHp(unit.type);
+  const max = invaderMaxHp(unit.type) + (unit.type !== 'explorer' && facing(state, 'england', 5) ? 1 : 0);
   return state.strifeSapsHealth ? Math.max(1, max - (unit.strife ?? 0)) : max;
 }
 
 /** Attack this land would Ravage with. Invaders with Strife spend it instead of dealing Damage. */
-export function ravageAttack(land: LandState): number {
-  return land.invaders.reduce((sum, unit) => sum + (unit.strife ? 0 : invaderAttack(unit.type)), 0);
+export function ravageAttack(state: GameState, land: LandState): number {
+  return land.invaders.reduce((sum, unit) => sum + (unit.strife ? 0 : invaderAttack(unit.type, state)), 0);
 }
 
 export function canRavage(land: LandState): boolean {
   return land.invaders.length > 0 && !land.skipInvaderActions && !land.skipRavage;
 }
 
-export function canBuild(land: LandState): boolean {
-  return land.invaders.length > 0 && !land.skipInvaderActions && !land.skipBuild;
+export function canBuild(state: GameState, land: LandState): boolean {
+  if (land.skipInvaderActions || land.skipBuild) return false;
+  if (land.invaders.length > 0) return true;
+  // England's settlers also Build next to enough Towns and Cities.
+  return !land.isOcean && facing(state, 'england', 1) &&
+    land.adjacentLandIds.reduce((sum, id) => sum + buildingCount(state.lands[id]), 0) >= 2;
+}
+
+export function buildingCount(land: LandState | undefined): number {
+  return land?.invaders.filter((u) => u.type !== 'explorer').length ?? 0;
 }
 
 export function dahanHealth(land: LandState): number {
@@ -110,6 +118,19 @@ export function cardPlaysUsed(player: PlayerState): number {
   return player.played.filter((id) => id !== player.aidCard).length;
 }
 
+/** What playing a card costs now. Blitz takes 1 off Fast cards, so a free one gives 1 Energy. */
+export function cardCost(state: Pick<GameState, 'scenario'>, cardId: string): number {
+  const card = ALL_POWERS[cardId];
+  return card.cost - (state.scenario === 'blitz' && card.speed === 'fast' ? 1 : 0);
+}
+
+/** The cost other effects see, such as Repeats limited by cost. */
+export function cardValue(state: GameState, player: PlayerState, cardId: string): number {
+  const card = ALL_POWERS[cardId];
+  const cheaper = state.scenario === 'blitz' && (card.speed === 'fast' || player.madeFast?.includes(cardId));
+  return Math.max(0, card.cost - (cheaper ? 1 : 0));
+}
+
 export function powerThresholdMet(player: PlayerState, cardId: string): boolean {
   const threshold = ALL_POWERS[cardId]?.threshold;
   if (!threshold) return false;
@@ -117,9 +138,10 @@ export function powerThresholdMet(player: PlayerState, cardId: string): boolean 
     meetsElementThreshold(getPlayerElements(player), threshold.elements);
 }
 
-export function invaderAttack(type: InvaderUnit['type']): number {
-  if (type === 'city') return 3;
-  if (type === 'town') return 2;
+export function invaderAttack(type: InvaderUnit['type'], state?: GameState): number {
+  const steel = state !== undefined && facing(state, 'sweden', 3);
+  if (type === 'city') return steel ? 5 : 3;
+  if (type === 'town') return steel ? 3 : 2;
   return 1;
 }
 
@@ -184,8 +206,19 @@ export function getPlayerElements(
   for (const el of ALL_ELEMENTS) {
     counts[el] += player.bonusElements[el] ?? 0;
   }
+  for (const el of player.anyElements ?? []) counts[el] += 1;
 
   return counts;
+}
+
+/** Uncovered "any Element" spaces the player has not set this turn. */
+export function unsetAnyElements(player: PlayerState): number {
+  const spirit = SPIRITS[player.spiritId];
+  const spaces = [
+    ...spirit.energyTrack.slice(0, player.energyTrackRevealed),
+    ...spirit.playsTrack.slice(0, player.playsTrackRevealed),
+  ];
+  return spaces.filter((space) => space.anyElement).length - (player.anyElements?.length ?? 0);
 }
 
 export function meetsElementThreshold(
@@ -241,6 +274,38 @@ export function getTotalSlowAsFastAllowance(player: PlayerState): number {
     allowed += els.air;
   }
   return allowed;
+}
+
+/** An Ocean only counts while Ocean's Hungry Grasp has Presence on its board. */
+export function inPlay(land: LandState): boolean {
+  return !land.isOcean || land.adjacentLandIds.length > 0;
+}
+
+export function landsWithPresence(state: GameState, playerId: string): LandState[] {
+  return Object.values(state.lands).filter((land) => (land.presence[playerId] ?? 0) > 0 && inPlay(land));
+}
+
+/** Ocean's Hungry Grasp stays in Oceans and Coastal lands. Other Spirits only reach an Ocean through a Power. */
+export function canHoldPresence(player: PlayerState, land: LandState, viaPower: boolean): boolean {
+  if (player.spiritId === 'ocean') return land.isCoastal;
+  return !land.isOcean || (viaPower && inPlay(land));
+}
+
+/** Joins each Ocean to its coast while it is in play. Closing one waits until nothing is being resolved. */
+export function syncOceans(state: GameState, mayClose = false): void {
+  for (const land of Object.values(state.lands)) {
+    if (!land.isOcean) continue;
+    const board = Object.values(state.lands).filter((l) => l.boardId === land.boardId);
+    const open = state.players.some((p) => p.spiritId === 'ocean' && board.some((l) => (l.presence[p.id] ?? 0) > 0));
+    const coast = board.filter((l) => l.isCoastal && !l.isOcean);
+    if (open && !land.adjacentLandIds.length) {
+      land.adjacentLandIds = coast.map((l) => l.id);
+      for (const l of coast) l.adjacentLandIds.push(land.id);
+    } else if (!open && mayClose && land.adjacentLandIds.length) {
+      land.adjacentLandIds = [];
+      for (const l of coast) l.adjacentLandIds = l.adjacentLandIds.filter((id) => id !== land.id);
+    }
+  }
 }
 
 export function getLandsWithinRange(
@@ -313,6 +378,8 @@ export function matchesLandFilter(
       return land.isCoastal || land.terrain === 'wetlands';
     case 'has_city':
       return land.invaders.some((u) => u.type === 'city');
+    case 'dahan_or_invaders':
+      return land.dahan > 0 || land.invaders.length > 0;
     default:
       return true;
   }
@@ -339,6 +406,7 @@ export function getValidTargetLands(
 
   const origins = Object.values(state.lands)
     .filter((l) => {
+      if (!inPlay(l)) return false;
       if (targetDef.fromTerrain && l.terrain !== targetDef.fromTerrain) return false;
       if (targetDef.fromSacredSite) return isSacredSite(player, l);
       return (l.presence[player.id] ?? 0) > 0;
@@ -360,11 +428,7 @@ export function getPresenceCountForPlayer(
   state: GameState,
   playerId: string
 ): number {
-  let total = 0;
-  for (const land of Object.values(state.lands)) {
-    total += land.presence[playerId] ?? 0;
-  }
-  return total;
+  return landsWithPresence(state, playerId).reduce((total, land) => total + land.presence[playerId], 0);
 }
 
 export function hasMovableInLand(land: LandState, types: MovableTokenType[]): boolean {
@@ -376,6 +440,50 @@ export function countMovable(land: LandState, type: MovableTokenType): number {
   if (type === 'beasts') return land.beasts ?? 0;
   if (type === 'blight') return land.blight;
   return land.invaders.filter(unit => unit.type === type).length;
+}
+
+/** Invaders a Push may still move. */
+/** How many pieces of each allowed type this Push can still move. */
+export function pushCounts(land: LandState | undefined, push: { allowedTypes: MovableTokenType[]; unitIds?: string[] }): { type: MovableTokenType; count: number }[] {
+  if (!land) return [];
+  return push.allowedTypes
+    .map((type) => ({ type, count: push.unitIds ? pushableUnits(land, push).filter((u) => u.type === type).length : countMovable(land, type) }))
+    .filter(({ count }) => count > 0);
+}
+
+export function pushableUnits(land: LandState, push: { allowedTypes: MovableTokenType[]; unitIds?: string[] }): InvaderUnit[] {
+  return land.invaders.filter((u) => push.allowedTypes.includes(u.type) && (!push.unitIds || push.unitIds.includes(u.id)));
+}
+
+/** Dahan Insurrection: a Dahan that moves strikes where its move ends. */
+function trackRaid(state: GameState, from: LandState, to: LandState): void {
+  if (state.scenario !== 'insurrection') return;
+  const raids = state.raids ??= {};
+  // Dahan look alike, so one that has not moved yet goes first.
+  if ((raids[from.id] ?? 0) >= from.dahan) raids[from.id] = from.dahan - 1;
+  raids[to.id] = (raids[to.id] ?? 0) + 1;
+}
+
+/** Moves 1 Dahan. The Spirit whose effect moves it may bring Presence along (Ally of the Dahan). */
+export function moveDahan(state: GameState, from: LandState, to: LandState, moverId?: string): void {
+  trackRaid(state, from, to);
+  from.dahan -= 1;
+  to.dahan += 1;
+  const mover = state.players.find((p) => p.id === moverId);
+  if (mover?.spiritId === 'thunderspeaker' && (from.presence[mover.id] ?? 0) > 0) {
+    movePresence(from, to, mover.id);
+    addLog(state, 'spirit', `Ally of the Dahan: 1 Presence of ${mover.name} marched from ${from.id} -> ${to.id}!`);
+  }
+}
+
+export function removePresence(land: LandState, playerId: string): void {
+  land.presence[playerId] = (land.presence[playerId] ?? 0) - 1;
+  if (land.presence[playerId] <= 0) delete land.presence[playerId];
+}
+
+export function movePresence(from: LandState, to: LandState, playerId: string): void {
+  removePresence(from, playerId);
+  to.presence[playerId] = (to.presence[playerId] ?? 0) + 1;
 }
 
 export function hasMovableInAdjacent(state: GameState, land: LandState, types: MovableTokenType[]): boolean {
@@ -404,16 +512,24 @@ export function advancePending(state: GameState): void {
   state.pending = take();
   // Earlier effects can move the last eligible piece before an optional Gather begins.
   while (
-    state.pending?.type === 'gather_tokens' && !state.pending.onCompleteTag &&
-    !hasMovableInAdjacent(state, state.lands[state.pending.targetLandId], state.pending.allowedTypes)
+    (state.pending?.type === 'gather_tokens' && !state.pending.onCompleteTag &&
+    !hasMovableInAdjacent(state, state.lands[state.pending.targetLandId], state.pending.allowedTypes)) ||
+    (state.pending?.type === 'push_tokens' && state.pending.unitIds &&
+    !pushableUnits(state.lands[state.pending.sourceLandId], state.pending).length)
   ) {
     state.pending = take();
   }
 }
 
-export function addFear(state: GameState, amount: number): void {
+/** Fear from a Power counts as generated in its target land. Pass null for Fear that has no land of its own. */
+export function addFear(state: GameState, amount: number, landId: string | null | undefined = state.power?.landId): void {
   if (amount <= 0 || state.winner) return;
   state.totalFearGenerated += amount;
+  const land = state.power && landId ? state.lands[landId] : undefined;
+  if (land?.dread) {
+    land.defend += amount;
+    addLog(state, 'power', `Dread Apparitions added Defend ${amount} in ${land.id}.`);
+  }
 
   let remaining = amount;
   while (remaining > 0) {
@@ -426,15 +542,18 @@ export function addFear(state: GameState, amount: number): void {
       if (state.fearDeck.length > 0) {
         const earned = state.fearDeck.shift()!;
         state.earnedFearCards.push(earned);
-        const [, middle, last] = PRUSSIA[state.prussiaLevel ?? 0].fear;
+        const [, middle, last] = fearDeckSizes(state);
         const prevTerror = state.terrorLevel;
-        if (state.fearDeck.length <= last) state.terrorLevel = 3;
+        if (state.scenario === 'terror') { /* only the Ritual raises it */ }
+        else if (state.fearDeck.length <= last) state.terrorLevel = 3;
         else if (state.fearDeck.length <= middle + last) state.terrorLevel = 2;
 
         addLog(
           state,
           'fear',
-          `Fear Card earned! (${state.earnedFearCards.length} pending for next Invader Phase)`
+          state.scenario === 'terror'
+            ? `Fear Card earned! (${state.earnedFearCards.length} waiting for the Ritual of Terror)`
+            : `Fear Card earned! (${state.earnedFearCards.length} pending for next Invader Phase)`
         );
         if (state.terrorLevel > prevTerror) {
           addLog(
@@ -443,7 +562,10 @@ export function addFear(state: GameState, amount: number): void {
             `Terror Level increased to Level ${state.terrorLevel}!`
           );
         }
-        if (state.fearDeck.length === 0) {
+        if (state.fearDeck.length === 0 && state.scenario === 'insurrection') {
+          state.uprising ??= 'due';
+          addLog(state, 'fear', 'The Fear Deck is empty. The Dahan rise up across the island!');
+        } else if (state.fearDeck.length === 0 && state.scenario !== 'terror') {
           state.winner = 'spirits';
           state.phase = 'game_over';
           state.winLossReason =
@@ -457,20 +579,110 @@ export function addFear(state: GameState, amount: number): void {
   checkVictoryDefeat(state);
 }
 
+/** Damage on an Invader, counting what one of Bringer's Powers has only dreamed so far. */
+export function unitDamage(state: GameState, unit: InvaderUnit): number {
+  return unit.damage + (state.power?.dream?.hurt[unit.id] ?? 0);
+}
+
+export function healthLeft(state: GameState, unit: InvaderUnit): number {
+  return invaderHealth(state, unit) - unitDamage(state, unit);
+}
+
+/** Invaders a Power can still hurt. Bringer's Powers pass over those they already "destroyed". */
+export function strikable(state: GameState, land: LandState | undefined): InvaderUnit[] {
+  const done = state.power?.dream?.done;
+  return (land?.invaders ?? []).filter((u) => !done?.includes(u.id));
+}
+
+/** Deals Damage to one Invader and destroys it if that is enough. Returns true if it was really destroyed. */
+export function hurtInvader(state: GameState, landId: string, unit: InvaderUnit, amount: number): boolean {
+  const dream = state.power?.dream;
+  if (dream) dream.hurt[unit.id] = (dream.hurt[unit.id] ?? 0) + amount;
+  else unit.damage += amount;
+  return healthLeft(state, unit) <= 0 && destroyInvaderUnit(state, landId, unit.id) !== null;
+}
+
+/** Dahan destroyed outright, wounded ones last unless `woundedFirst`. Bringer's Powers leave Dahan alone. */
+export function destroyDahan(state: GameState, land: LandState, count = Infinity): number {
+  if (state.power?.dream) return 0;
+  const lost = Math.min(land.dahan, count);
+  land.dahan -= lost;
+  return lost;
+}
+
+function dreamOfDestroying(state: GameState, land: LandState, unit: InvaderUnit): void {
+  const dream = state.power!.dream!;
+  if (dream.done.includes(unit.id)) return;
+  dream.done.push(unit.id);
+  const fear = unit.type === 'city' ? 5 : unit.type === 'town' ? 2 : 0;
+  const name = unit.type === 'city' ? 'City' : unit.type === 'town' ? 'Town' : 'Explorer';
+  addLog(state, 'power', `Nightmares haunt a ${name} in ${land.id}${fear ? ` (+${fear} Fear)` : ''}.`.replace('a Explorer', 'an Explorer'));
+  addFear(state, fear, land.id);
+  if (unit.type === 'city' || state.winner || !land.adjacentLandIds.length) return;
+  const open = [state.pending, ...state.pendingQueue].find(
+    (p) => p?.type === 'push_tokens' && p.unitIds && p.sourceLandId === land.id
+  );
+  if (open?.type === 'push_tokens' && open.unitIds) {
+    open.unitIds.push(unit.id);
+    open.maxCount += 1;
+    return;
+  }
+  queuePending(state, {
+    type: 'push_tokens', playerId: state.power!.playerId, sourceLandId: land.id, allowedTypes: ['explorer', 'town'],
+    maxCount: 1, movedCount: 0, title: 'To Dream a Thousand Deaths: Push each Invader your Power would destroy',
+    pushedIntoInvaderLand: false, required: true, unitIds: [unit.id],
+  });
+}
+
+/** Destroys an Invader by drowning. Ocean's Hungry Grasp trades the drowned Health for Energy. */
+export function drownInvader(state: GameState, landId: string, unitId: string): void {
+  const drowned = destroyInvaderUnit(state, landId, unitId, true);
+  const ocean = state.players.find((p) => p.spiritId === 'ocean');
+  if (!drowned || !ocean) return;
+  const name = drowned.type === 'city' ? 'City' : drowned.type === 'town' ? 'Town' : 'Explorer';
+  const health = (ocean.drowned ?? 0) + invaderMaxHp(drowned.type);
+  const energy = Math.floor(health / state.players.length);
+  ocean.drowned = health % state.players.length;
+  ocean.energy += energy;
+  addLog(state, 'power', `1 ${name} drowned${energy ? ` (+${energy} Energy for ${ocean.name})` : ''}.`);
+}
+
+/** Invaders and Dahan that were moved into an Ocean drown. */
+export function drownAdrift(state: GameState): void {
+  for (const land of Object.values(state.lands)) {
+    if (!land.isOcean) continue;
+    for (const unit of [...land.invaders]) drownInvader(state, land.id, unit.id);
+    if (land.dahan > 0) {
+      addLog(state, 'power', `${land.dahan} Dahan drowned in the Ocean of board ${land.boardId}.`);
+      land.dahan = 0;
+    }
+    land.dahanDamage = 0;
+  }
+}
+
+/** `real` destroys even while one of Bringer's Powers resolves: drowning and lost Health are not its doing. */
 export function destroyInvaderUnit(
   state: GameState,
   landId: string,
-  unitId: string
+  unitId: string,
+  real = false
 ): InvaderUnit | null {
   const land = state.lands[landId];
   if (!land) return null;
   const idx = land.invaders.findIndex((u) => u.id === unitId);
   if (idx === -1) return null;
+  if (state.power?.dream && !real) {
+    dreamOfDestroying(state, land, land.invaders[idx]);
+    return null;
+  }
   const [removed] = land.invaders.splice(idx, 1);
   state.stats.invadersDestroyed += 1;
+  if (state.scenario === 'insurrection' && removed.type !== 'explorer') {
+    (state.reprisals ??= []).push({ from: landId, type: removed.type === 'city' ? 'town' : 'explorer' });
+  }
   const fear = invaderFearOnDestroy(removed.type);
   if (fear > 0) {
-    addFear(state, fear);
+    addFear(state, fear, null);
   }
   if (land.portents) {
     const extra = land.portents;
@@ -489,9 +701,9 @@ export function destroyInvaderOfType(
 ): InvaderUnit | null {
   const land = state.lands[landId];
   if (!land) return null;
-  const matches = land.invaders
+  const matches = strikable(state, land)
     .filter((u) => u.type === type)
-    .sort((a, b) => b.damage - a.damage);
+    .sort((a, b) => unitDamage(state, b) - unitDamage(state, a));
   if (matches.length === 0) return null;
   return destroyInvaderUnit(state, landId, matches[0].id);
 }
@@ -520,20 +732,10 @@ export function dealDamageToEachInvader(
   const land = state.lands[landId];
   if (!land || damagePerUnit <= 0) return 0;
   let destroyedCount = 0;
-  const toDestroy: string[] = [];
 
-  for (const unit of land.invaders) {
+  for (const unit of strikable(state, land)) {
     if (types && !types.includes(unit.type)) continue;
-    unit.damage += damagePerUnit;
-    if (unit.damage >= invaderHealth(state, unit)) {
-      toDestroy.push(unit.id);
-    }
-  }
-
-  for (const id of toDestroy) {
-    if (destroyInvaderUnit(state, landId, id)) {
-      destroyedCount += 1;
-    }
+    if (hurtInvader(state, landId, unit, damagePerUnit)) destroyedCount += 1;
   }
   return destroyedCount;
 }
@@ -550,11 +752,12 @@ export function autoDistributeDamage(
   let destroyed = 0;
 
   // Greedy optimal: finish highest-value units we can actually kill (City > Town > Explorer), then wound highest remaining
-  while (rem > 0 && land.invaders.length > 0) {
-    const killable = land.invaders
+  while (rem > 0 && strikable(state, land).length > 0) {
+    const targets = strikable(state, land);
+    const killable = targets
       .map((u) => ({
         unit: u,
-        hpLeft: invaderHealth(state, u) - u.damage,
+        hpLeft: healthLeft(state, u),
         priority: u.type === 'city' ? 3 : u.type === 'town' ? 2 : 1,
       }))
       .filter((x) => x.hpLeft <= rem)
@@ -567,10 +770,10 @@ export function autoDistributeDamage(
       destroyed += 1;
     } else {
       // Can't kill any remaining unit; wound the highest-priority one
-      const highest = [...land.invaders].sort(
+      const highest = targets.sort(
         (a, b) => invaderMaxHp(b.type) - invaderMaxHp(a.type)
       )[0];
-      highest.damage += rem;
+      hurtInvader(state, landId, highest, rem);
       rem = 0;
     }
   }
@@ -586,25 +789,25 @@ export function applyDamageOrPrompt(
   title: string,
   fearOnDestroy?: number
 ): void {
-  const land = state.lands[landId];
-  if (!land || amount <= 0 || land.invaders.length === 0) return;
+  const targets = strikable(state, state.lands[landId]);
+  if (amount <= 0 || targets.length === 0) return;
 
-  const totalHpLeft = land.invaders.reduce(
-    (sum, u) => sum + (invaderHealth(state, u) - u.damage),
-    0
-  );
+  const totalHpLeft = targets.reduce((sum, u) => sum + healthLeft(state, u), 0);
+  const dreaming = Boolean(state.power?.dream);
 
   // If damage wipes every invader in the land, auto-resolve cleanly!
   if (amount >= totalHpLeft) {
-    const count = land.invaders.length;
-    const ids = land.invaders.map((u) => u.id);
+    const count = targets.length;
+    const ids = targets.map((u) => u.id);
     for (const id of ids) {
       destroyInvaderUnit(state, landId, id);
     }
     addLog(
       state,
       'power',
-      `${title} dealt ${amount} Damage in ${landId}, wiping all ${count} Invader(s)!`
+      dreaming
+        ? `${title} haunted every Invader in ${landId}.`
+        : `${title} dealt ${amount} Damage in ${landId}, wiping all ${count} Invader(s)!`
     );
     if (fearOnDestroy && count > 0) {
       addFear(state, fearOnDestroy);
@@ -613,18 +816,16 @@ export function applyDamageOrPrompt(
   }
 
   // If only 1 invader exists, apply directly!
-  if (land.invaders.length === 1) {
-    const u = land.invaders[0];
-    u.damage += amount;
-    if (u.damage >= invaderHealth(state, u)) {
-      destroyInvaderUnit(state, landId, u.id);
+  if (targets.length === 1) {
+    const u = targets[0];
+    if (hurtInvader(state, landId, u, amount)) {
       addLog(state, 'power', `${title} destroyed a ${u.type} in ${landId}.`);
       if (fearOnDestroy) addFear(state, fearOnDestroy);
     } else {
       addLog(
         state,
         'power',
-        `${title} dealt ${amount} Damage to ${u.type} in ${landId}.`
+        `${title} dealt ${amount} ${dreaming ? 'dreamed ' : ''}Damage to ${u.type} in ${landId}.`
       );
     }
     return;
@@ -644,7 +845,8 @@ export function applyDamageOrPrompt(
 export function addBlightToLand(
   state: GameState,
   landId: string,
-  allowCascade = true
+  allowCascade = true,
+  harmsPresence = true
 ): void {
   const land = state.lands[landId];
   if (!land || state.winner) return;
@@ -665,7 +867,7 @@ export function addBlightToLand(
 
   // Destroy 1 presence of each Spirit in this land
   for (const player of state.players) {
-    if ((land.presence[player.id] ?? 0) > 0) {
+    if (harmsPresence && (land.presence[player.id] ?? 0) > 0) {
       land.presence[player.id] -= 1;
       if (land.presence[player.id] <= 0) {
         delete land.presence[player.id];
@@ -685,7 +887,7 @@ export function addBlightToLand(
     if (!state.isBlightedIsland && state.useBlightedIslandCard && state.blightCardId) {
       const card = BLIGHT_CARDS[state.blightCardId];
       state.isBlightedIsland = true;
-      state.blightPool = card.blightPerPlayer * state.players.length;
+      state.blightPool = (card.blightPerPlayer - (state.scenario === 'blitz' ? 1 : 0)) * state.players.length;
       addLog(
         state,
         'blight',
@@ -758,7 +960,7 @@ export function landMatchesInvaderCard(
   land: LandState,
   card: InvaderCard | null
 ): boolean {
-  if (!card) return false;
+  if (!card || land.isOcean) return false;
   if (card.terrain === 'coastal') return land.isCoastal;
   if (
     card.terrain === 'jungle' ||
@@ -777,6 +979,7 @@ export function checkVictoryDefeat(state: GameState): void {
 
   // Defeat: any Spirit has 0 Presence on the island
   for (const player of state.players) {
+    if (state.ritualing) break; // the third Ritual of Terror wins before its cost can lose
     if (getPresenceCountForPlayer(state, player.id) <= 0) {
       state.winner = 'invaders';
       state.phase = 'game_over';
@@ -785,6 +988,8 @@ export function checkVictoryDefeat(state: GameState): void {
       return;
     }
   }
+
+  if (state.scenario === 'insurrection') return; // judged once each effect has settled
 
   // Victory based on Terror Level
   let explorers = 0;

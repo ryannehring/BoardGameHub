@@ -14,15 +14,18 @@ import {
   getMaxEnergyPerTurn,
   getPlayerElements,
   meetsElementThreshold,
+  unsetAnyElements,
 } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
 import { ALL_POWERS } from '../engine/powers';
-import { SPIRITS } from '../engine/spirits';
+import { spiritInnates, SPIRITS } from '../engine/spirits';
 import { ALL_ELEMENTS, type GameState, type PlayerState } from '../engine/types';
 import { powerRangeLabel, powerTargetLabel } from '../powerPresentation';
+import { cardAtTable, growthStepLabel } from '../tableRules';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
+import { SpiritCardArt } from './SpiritCardArt';
 import { SpiritPortrait } from './SpiritPortrait';
 
 export type CornerPos = 'pos-solo' | 'pos-tl' | 'pos-tr' | 'pos-bl' | 'pos-br';
@@ -50,6 +53,7 @@ interface SpiritCornerHubProps {
   onToggleReady: (playerId: string) => void;
   onBeginUsePower: (playerId: string, kind: 'card' | 'innate', powerId: string) => void;
   onZoomPower: (playerId: string, cardId: string) => void;
+  onAnyElement: (playerId: string) => void;
   setupClassName?: string;
   setupStyle?: React.CSSProperties;
 }
@@ -69,6 +73,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
   onToggleReady,
   onBeginUsePower,
   onZoomPower,
+  onAnyElement,
   setupClassName,
   setupStyle,
 }) => {
@@ -81,12 +86,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
   const spiritPhase = state.phase === 'spirit_phase';
   const powersPhase = state.phase === 'fast_powers' || state.phase === 'slow_powers';
 
-  const innateAvail = getPowerAvailability(state, player, 'innate', spirit.innate.id);
-  const innateReady = !readOnly && innateAvail.canUse;
-  const innateSpeed = innateAvail.usesSlowAsFast ? 'fast' : spirit.innate.speed;
-  const innateMetCount = spirit.innate.tiers.filter((t) =>
-    meetsElementThreshold(elements, t.elements)
-  ).length;
+  const anyElements = unsetAnyElements(player);
 
   const showGrowthCard =
     spiritPhase && !player.growthDone && !readOnly && !state.pending && !growthCollapsed;
@@ -201,6 +201,20 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
           })}
         </div>
 
+        {(anyElements > 0 || player.drowned) && (
+          <div className="si-corner-extras">
+            {anyElements > 0 && !readOnly && (
+              <button type="button" className="si-steam-cta emerald" disabled={Boolean(state.pending)} onClick={() => onAnyElement(player.id)}
+                title="Your Presence track gives 1 Element of your choice each turn">
+                Choose any Element
+              </button>
+            )}
+            {player.drowned ? <span title={`Every ${state.players.length} Health of drowned Invaders gives 1 Energy`}>
+              Drowned {player.drowned}/{state.players.length} Health
+            </span> : null}
+          </div>
+        )}
+
         {/* Floating Tray Beside Medallion: Growth Panel OR Played Cards + Innate Power */}
         <div className="si-corner-tray">
         {/* Spirit Phase: Inline Floating Parchment Growth Picker (si_2.jpg!) */}
@@ -218,7 +232,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                 <Minus size={12} />
               </button>
             </div>
-            <div className="si-growth-float-row">
+            <div className="si-growth-float-row" data-options={spirit.growthOptions.length}>
               {spirit.growthOptions.map((opt) => (
                 <button
                   key={opt.id}
@@ -254,7 +268,10 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                       }
                       return (
                         <span key={ai} className="si-growth-chip">
-                          <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence} alt="" className="si-growth-tok" /> +Pres (R{act.range})
+                          {act.type === 'reclaim_one'
+                            ? <RefreshCw size={10} />
+                            : <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.presence} alt="" className="si-growth-tok" />}{' '}
+                          {act.type === 'add_presence' && !act.into ? `+Pres (R${act.range})` : growthStepLabel(act)}
                         </span>
                       );
                     })}
@@ -279,7 +296,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
         {/* Played Power Cards (Visible for ALL Teammates simultaneously — si_0.jpg!) */}
         {!showGrowthCard &&
           player.played.map((cardId) => {
-            const card = ALL_POWERS[cardId];
+            const card = ALL_POWERS[cardId] && cardAtTable(state, ALL_POWERS[cardId]);
             if (!card) return null;
             const avail = getPowerAvailability(state, player, 'card', cardId);
             const speed = avail.usesSlowAsFast ? 'fast' : card.speed;
@@ -313,6 +330,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                   <span className={`si-tp-cost ${speed}`}>{card.cost}</span>
                   <div className="si-tp-head">{card.name}</div>
                   <div className="si-tp-art">
+                    {!artUrl && card.spiritId && <SpiritCardArt id={card.spiritId} />}
                     {artUrl && (
                       <svg viewBox="161 148 496 302" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
                         <image href={artUrl} width="700" height="980" preserveAspectRatio="none" />
@@ -349,21 +367,26 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
           })}
 
         {/* Circular Innate Power Medallion (Visible for ALL Teammates — si_0.jpg!) */}
-        {!showGrowthCard && (
-          <button
+        {!showGrowthCard && spiritInnates(player.spiritId).map((innate) => {
+          const innateAvail = getPowerAvailability(state, player, 'innate', innate.id);
+          const innateReady = !readOnly && innateAvail.canUse;
+          const innateSpeed = innateAvail.usesSlowAsFast || state.scenario === 'blitz' ? 'fast' : innate.speed;
+          const innateMetCount = innate.tiers.filter((t) => meetsElementThreshold(elements, t.elements)).length;
+          return <button
+            key={innate.id}
             type="button"
             className={`si-innate-orb speed-${innateSpeed} ${
               innateReady ? 'ready' : innateMetCount === 0 ? 'locked' : ''
             }`}
             onClick={() => {
               // Only the Spirit portrait opens the Spirit Board; the innate orb just uses the power.
-              if (innateReady) onBeginUsePower(player.id, 'innate', spirit.innate.id);
+              if (innateReady) onBeginUsePower(player.id, 'innate', innate.id);
             }}
             aria-disabled={!innateReady}
-            title={`${spirit.innate.name} (${innateSpeed}) — ${
+            title={`${innate.name} (${innateSpeed}) — ${
               innateReady
                 ? 'Threshold met! Click to use innate power.'
-                : `${innateMetCount}/${spirit.innate.tiers.length} tiers met`
+                : `${innateMetCount}/${innate.tiers.length} tiers met`
             }`}
           >
             {innateSpeed === 'fast' ? (
@@ -372,11 +395,11 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
               <Turtle size={15} color="#2869a8" />
             )}
             <span className="si-innate-orb-range">
-              {powerRangeLabel(spirit.innate.target)} · {powerTargetLabel(spirit.innate.target)}
+              {powerRangeLabel(innate.target)} · {powerTargetLabel(innate.target)}
             </span>
-            <span className="si-innate-orb-name">{spirit.innate.name}</span>
+            <span className="si-innate-orb-name">{innate.name}</span>
             <div className="si-innate-tier-dots">
-              {spirit.innate.tiers.map((t) => (
+              {innate.tiers.map((t) => (
                 <span
                   key={t.tierIndex}
                   className={`si-innate-tier-dot ${
@@ -385,8 +408,8 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
                 />
               ))}
             </div>
-          </button>
-        )}
+          </button>;
+        })}
 
         {/* Quick Hand Trigger during Spirit Phase after Growth */}
         {spiritPhase && player.growthDone && !readOnly && (

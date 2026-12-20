@@ -1,18 +1,23 @@
 import { BOARD_TEMPLATES, buildInitialLands, getBoardNeighbors } from './boards';
-import { PRUSSIA, prussiaInvaderDeck, readPrussiaLevel } from './prussia';
+import { adversaryInPlay, adversaryInvaderDeck, facing, fearDeckSizes, readAdversary } from './adversaries';
+import { readPrussiaLevel } from './prussia';
+import { innerLands, readScenario } from './scenarios';
 import {
   addBlightToLand,
   addFear,
   addLog,
   advancePending,
   autoDistributeDamage,
-  canBuild,
+  buildingCount,
+  canHoldPresence,
   canRavage,
+  cardCost,
   cardPlaysUsed,
+  cardValue,
   countMovable,
   checkVictoryDefeat,
   cloneState,
-  destroyInvaderUnit,
+  drownAdrift,
   getLandsWithinRange,
   getMaxCardPlays,
   getMaxEnergyPerTurn,
@@ -24,16 +29,25 @@ import {
   hasMovableInAdjacent,
   hasMovableInLand,
   hasReclaimOneUnlocked,
-  invaderHealth,
+  healthLeft,
+  hurtInvader,
   landMatchesInvaderCard,
+  landsWithPresence,
+  matchesLandFilter,
   meetsElementThreshold,
+  moveDahan,
   nextUnitId,
   powerThresholdMet,
-  preventInvaderAction,
+  pushableUnits,
   queuePending,
+  removePresence,
+  strikable,
+  syncOceans,
+  unsetAnyElements,
 } from './coreOps';
 import { answerEffect, describeUnit, distinctUnits, queueFearContinue, settleEffects } from './branchAndClawEffects';
-import { addInvader, buildInLand, ravageLand } from './invaderActions';
+import { hasGuidedSetup, insurrectionGoalMet, queueAfterExplore, queueAftermath, queueSetup, ritualLands } from './baseBoxEffects';
+import { addInvader, buildForCard, exploreForCard, ravageLand } from './invaderActions';
 import {
   applyFearLandEffect,
   resolveChooseOption,
@@ -58,20 +72,22 @@ import {
   MINOR_POWERS,
   shuffleArray,
 } from './powers';
-import { SPIRITS } from './spirits';
+import { spiritInnates, SPIRITS } from './spirits';
 import { BRANCH_AND_CLAW_BLIGHT, BRANCH_AND_CLAW_FEARS, BRANCH_AND_CLAW_MAJORS, BRANCH_AND_CLAW_POWERS } from './branchAndClaw';
 import {
   BoardId,
   ElementType,
   GameConfig,
   GameState,
-  GrowthActionDef,
-  InvaderCard,
+  InvaderUnit,
   LandState,
   MovableTokenType,
   PlayerState,
+  PresenceArea,
   TerrainType,
 } from './types';
+
+export { canExploreInto } from './invaderActions';
 
 function findHighestLandOfTerrain(
   lands: Record<string, LandState>,
@@ -95,6 +111,12 @@ function placeInitialSpiritPresence(state: GameState, player: PlayerState): void
       addP(findHighestLandOfTerrain(state.lands, b, 'jungle'), 2);
       break;
     }
+    case 'ocean': {
+      // The second Presence goes to a Coastal land its player chooses.
+      addP(state.lands[`${b}-0`], 1);
+      break;
+    }
+    case 'bringer':
     case 'lightning': {
       const sands = findHighestLandOfTerrain(state.lands, b, 'sands');
       addP(sands, 2);
@@ -162,6 +184,34 @@ export function createGame(
     }
   }
 
+  const adversary = prussiaLevel === null ? readAdversary(config.adversary) : null;
+  const scenario = readScenario(config.scenario);
+  const rules = { prussiaLevel, adversary };
+  const addUnit = (landId: string, type: 'town' | 'city') => lands[landId].invaders.push({ id: genId(), type, damage: 0 });
+  for (const boardId of boardIds) {
+    if (facing(rules, 'england', 2)) {
+      addUnit(`${boardId}-1`, 'city');
+      addUnit(`${boardId}-2`, 'town');
+    }
+    if (facing(rules, 'sweden', 2)) {
+      addUnit(`${boardId}-4`, 'city');
+      lands[`${boardId}-5`].blight += lands[`${boardId}-4`].blight;
+      lands[`${boardId}-4`].blight = 0;
+    }
+    if (facing(rules, 'sweden', 6)) {
+      addUnit(`${boardId}-8`, 'town');
+      lands[`${boardId}-8`].blight += 1;
+    }
+  }
+  if (config.players.some((p) => p.spiritId === 'ocean')) {
+    for (const boardId of boardIds) {
+      lands[`${boardId}-0`] = {
+        id: `${boardId}-0`, boardId, landNumber: 0, isOcean: true, terrain: 'wetlands', isCoastal: true, adjacentLandIds: [],
+        invaders: [], dahan: 0, dahanDamage: 0, blight: 0, presence: {}, defend: 0, skipInvaderActions: false, dahanInvulnerable: false,
+      };
+    }
+  }
+
   const players: PlayerState[] = config.players.map((cfg, idx) => {
     const spirit = SPIRITS[cfg.spiritId];
     return {
@@ -194,9 +244,9 @@ export function createGame(
 
   const numPlayers = players.length;
   // Standard Spirit Island errata: Healthy Island has 2 * players + 1 blight if Blighted Island Card used, else 5 * players
-  const initialBlight = config.useBlightedIslandCard
+  const initialBlight = (config.useBlightedIslandCard
     ? numPlayers * 2 + 1
-    : numPlayers * 5;
+    : numPlayers * 5) + (scenario === 'blitz' ? numPlayers : 0);
 
   const branchAndClaw = config.useBranchAndClawPowers === true;
   if (branchAndClaw) {
@@ -212,7 +262,8 @@ export function createGame(
     [...Object.keys(BASE_BLIGHT_CARDS), ...(branchAndClaw ? Object.keys(BRANCH_AND_CLAW_BLIGHT) : [])],
     rng
   );
-  const fearCount = PRUSSIA[prussiaLevel ?? 0].fear.reduce<number>((total, count) => total + count, 0);
+  // Rituals of Terror plays with every Fear Card.
+  const fearCount = scenario === 'terror' ? Infinity : fearDeckSizes(rules).reduce<number>((total, count) => total + count, 0);
   const fearDeck = shuffleArray(
     [...Object.keys(BASE_FEAR_CARDS), ...(branchAndClaw ? Object.keys(BRANCH_AND_CLAW_FEARS) : [])],
     rng
@@ -224,7 +275,8 @@ export function createGame(
     [...Object.keys(MAJOR_POWERS), ...(branchAndClaw ? Object.keys(BRANCH_AND_CLAW_MAJORS) : [])],
     rng
   );
-  const invaderDeck = prussiaInvaderDeck(buildInvaderDeck(rng), prussiaLevel);
+  const invaderDeck = adversaryInvaderDeck(buildInvaderDeck(rng), rules);
+  const fearPerCard = numPlayers * (facing(rules, 'england', 6) ? 5 : 4);
 
   const state: GameState = {
     seed: rngHolder.seed,
@@ -232,6 +284,10 @@ export function createGame(
     boardMapVersion: 1,
     useBranchAndClawPowers: config.useBranchAndClawPowers ?? false,
     prussiaLevel,
+    ...(adversary ? { adversary } : {}),
+    ...(scenario ? { scenario } : {}),
+    ...(facing(rules, 'england', 3) ? { immigrationSlot: true, immigrationCard: null } : {}),
+    ...(scenario === 'heart' ? { innerLandIds: innerLands(boardIds) } : {}),
     turn: 1,
     phase: 'spirit_phase',
     invaderSubPhase: null,
@@ -239,8 +295,8 @@ export function createGame(
     boards: boardIds,
     lands,
     players,
-    fearPool: numPlayers * 4,
-    fearPoolMax: numPlayers * 4,
+    fearPool: fearPerCard,
+    fearPoolMax: fearPerCard,
     totalFearGenerated: 0,
     fearDeck,
     earnedFearCards: [],
@@ -278,10 +334,19 @@ export function createGame(
     placeInitialSpiritPresence(state, player);
   }
 
+  const startMessage = `Game started with ${numPlayers} ${numPlayers === 1 ? 'Spirit' : 'Spirits'}: ${players
+    .map((p) => `${p.name} (${SPIRITS[p.spiritId].name})`)
+    .join(', ')}.`;
+  if (hasGuidedSetup(state)) {
+    syncOceans(state);
+    queueSetup(state, startMessage);
+    return settle(state);
+  }
+
   // Official Initial Explore before Turn 1
   const firstCard = state.invaderDeck.shift() ?? null;
   if (firstCard) {
-    const exploredCount = exploreMatchingLands(state, firstCard);
+    const exploredCount = exploreForCard(state, firstCard).length;
     state.buildCard = firstCard;
     addLog(
       state,
@@ -290,25 +355,9 @@ export function createGame(
     );
   }
 
-  addLog(
-    state,
-    'system',
-    `Game started with ${numPlayers} ${numPlayers === 1 ? 'Spirit' : 'Spirits'}: ${players
-      .map((p) => `${p.name} (${SPIRITS[p.spiritId].name})`)
-      .join(', ')}.`
-  );
+  addLog(state, 'system', startMessage);
 
   return state;
-}
-
-export function canExploreInto(state: GameState, land: LandState): boolean {
-  if (land.skipInvaderActions || land.skipExplore) return false;
-  if (land.isCoastal) return !state.exploreSkipsCoastal;
-  return [land.id, ...land.adjacentLandIds].some((id) => {
-    const source = state.lands[id];
-    return source && !(state.diseaseHidesSource && source.disease) &&
-      source.invaders.some((u) => u.type === 'town' || u.type === 'city');
-  });
 }
 
 // === SPIRIT PHASE ===
@@ -343,10 +392,12 @@ export function chooseGrowthOption(
   player.remainingGrowthActions = [...option.actions];
   addLog(next, 'spirit', `${player.name} chose Growth: ${option.label}.`);
   processNextGrowthAction(next, player);
-  return next;
+  return settle(next);
 }
 
 function processNextGrowthAction(state: GameState, player: PlayerState): void {
+  // Presence and cards gained outside Growth, such as during setup, come through here too.
+  if (!player.chosenGrowthId && !player.growthDone) return;
   while (player.remainingGrowthActions.length > 0) {
     const action = player.remainingGrowthActions.shift()!;
     if (action.type === 'reclaim_all') {
@@ -364,6 +415,16 @@ function processNextGrowthAction(state: GameState, player: PlayerState): void {
         playerId: player.id,
       });
       return;
+    } else if (action.type === 'reclaim_one') {
+      if (!player.discard.length) continue;
+      queuePending(state, { type: 'reclaim_one', playerId: player.id, source: 'growth' });
+      return;
+    } else if (action.type === 'presence_into_oceans' || action.type === 'presence_from_oceans') {
+      queuePending(state, {
+        type: 'effect_step', playerId: player.id, script: action.type === 'presence_into_oceans' ? 'growth:into_oceans' : 'growth:from_oceans',
+        step: 0, data: { name: 'Growth' },
+      });
+      return;
     } else if (action.type === 'add_presence') {
       const spirit = SPIRITS[player.spiritId];
       const canEnergy = player.energyTrackRevealed < spirit.energyTrack.length;
@@ -372,7 +433,7 @@ function processNextGrowthAction(state: GameState, player: PlayerState): void {
         addLog(state, 'spirit', `${player.name} has no more Presence on tracks to place.`);
         continue;
       }
-      const validLandIds = presenceTargets(state, player.id, action.range, action.terrainFilter);
+      const validLandIds = presenceTargets(state, player.id, action.range, action.terrainFilter, action.into);
       if (validLandIds.length === 0) continue;
 
       queuePending(state, {
@@ -380,6 +441,7 @@ function processNextGrowthAction(state: GameState, player: PlayerState): void {
         playerId: player.id,
         range: action.range,
         terrainFilter: action.terrainFilter,
+        ...(action.into ? { into: action.into } : {}),
         selectedTrack: canEnergy ? 'energy' : 'plays',
         validLandIds,
       });
@@ -549,10 +611,11 @@ export function placePresenceOnLand(state: GameState, landId: string): GameState
 
   const land = next.lands[landId];
   land.presence[player.id] = (land.presence[player.id] ?? 0) + 1;
+  syncOceans(next);
   addLog(
     next,
     'spirit',
-    `${player.name} placed Presence in ${landId} from ${pending.selectedTrack === 'energy' ? 'Energy' : 'Card Plays'} track.`
+    `${player.name} placed Presence in ${land.isOcean ? `the Ocean of board ${land.boardId}` : landId} from ${pending.selectedTrack === 'energy' ? 'Energy' : 'Card Plays'} track.`
   );
 
   advancePending(next);
@@ -615,12 +678,15 @@ export function togglePlayCard(
   if (!card) return state;
 
   if (cardId === player.aidCard) return state;
+  const cost = cardCost(state, cardId);
   const inPlayed = player.played.indexOf(cardId);
   if (inPlayed !== -1) {
+    // Blitz: Energy this card gave may already be spent.
+    if (player.energy + cost < 0) return state;
     // Unplay card and refund energy
     player.played.splice(inPlayed, 1);
     player.hand.push(cardId);
-    player.energy += card.cost;
+    player.energy += cost;
     return next;
   }
 
@@ -629,11 +695,11 @@ export function togglePlayCard(
 
   const maxPlays = getMaxCardPlays(player);
   if (cardPlaysUsed(player) >= maxPlays) return state;
-  if (player.energy < card.cost) return state;
+  if (player.energy < cost) return state;
 
   player.hand.splice(inHand, 1);
   player.played.push(cardId);
-  player.energy -= card.cost;
+  player.energy -= cost;
   return next;
 }
 
@@ -686,7 +752,7 @@ export function getPowerAvailability(
   const speed =
     sourceKind === 'card'
       ? scourIsFast ? 'fast' : ALL_POWERS[powerId]?.speed
-      : SPIRITS[player.spiritId].innate.speed;
+      : spiritInnates(player.spiritId).find((innate) => innate.id === powerId)?.speed;
 
   if (!speed) {
     return { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Unknown power' };
@@ -694,9 +760,8 @@ export function getPowerAvailability(
 
   // Innate element check
   if (sourceKind === 'innate') {
-    const spirit = SPIRITS[player.spiritId];
     const els = getPlayerElements(player);
-    const anyTier = spirit.innate.tiers.some((t) =>
+    const anyTier = spiritInnates(player.spiritId).find((innate) => innate.id === powerId)!.tiers.some((t) =>
       meetsElementThreshold(els, t.elements)
     );
     if (!anyTier) {
@@ -720,6 +785,16 @@ export function getPowerAvailability(
 
   // Sky Stretches to Shore works in either direction.
   const flexible = (player.flexSpeedUsed ?? 0) < (player.flexSpeedAllowed ?? 0);
+  if (state.scenario === 'blitz') {
+    // Every Power is Fast. An effect that would make a Slow one Fast still lowers its cost.
+    const isRepeat = Boolean(alreadyResolved && repeatEntry);
+    if (state.phase === 'fast_powers') {
+      return { canUse: true, isRepeat, usesSlowAsFast: speed === 'slow' && player.slowAsFastUsed < getTotalSlowAsFastAllowance(player) };
+    }
+    return flexible
+      ? { canUse: true, isRepeat, usesSlowAsFast: true }
+      : { canUse: false, isRepeat: false, usesSlowAsFast: false, reason: 'Blitz: every Power is Fast (already passed)' };
+  }
   if (state.phase === 'fast_powers') {
     if (speed === 'fast') {
       return { canUse: true, isRepeat: Boolean(alreadyResolved && repeatEntry), usesSlowAsFast: false };
@@ -762,12 +837,11 @@ export function beginUsePower(
 
   const next = cloneState(state);
   const nextPlayer = getPlayer(next, playerId);
-  const spirit = SPIRITS[nextPlayer.spiritId];
-
-  const targetDef =
-    sourceKind === 'card' ? ALL_POWERS[powerId].target : spirit.innate.target;
-  const powerName =
-    sourceKind === 'card' ? ALL_POWERS[powerId].name : spirit.innate.name;
+  const power = sourceKind === 'card'
+    ? ALL_POWERS[powerId]
+    : spiritInnates(nextPlayer.spiritId).find((innate) => innate.id === powerId)!;
+  const targetDef = power.target;
+  const powerName = power.name;
 
   const extraRange = sourceKind === 'card' ? getPowerExtraRange(nextPlayer, powerId) : 0;
 
@@ -861,6 +935,13 @@ export function confirmPowerTarget(state: GameState, targetId: string): GameStat
     );
   }
 
+  next.power = {
+    playerId: player.id,
+    ...(isLandTarget ? { landId: targetId } : {}),
+    ...(player.spiritId === 'bringer' ? { dream: { hurt: {}, done: [] } } : {}),
+  };
+  if (next.scenario === 'blitz' && !pending.isRepeat) giveBlitzRebate(next, player, pending);
+
   if (pending.isRepeat && !pending.isThresholdRepeat) {
     const idx = player.repeatableCards.findIndex((r) => r.cardId === pending.powerId);
     if (idx !== -1) player.repeatableCards.splice(idx, 1);
@@ -897,9 +978,52 @@ export function confirmPowerTarget(state: GameState, targetId: string): GameStat
       resolvePowerCardOnSpirit(next, player, pending.powerId, targetId);
     }
   } else {
-    resolveInnatePower(next, player, targetId);
+    resolveInnatePower(next, player, targetId, pending.powerId);
   }
 
+  return settle(next);
+}
+
+/** Blitz: Fast Innate Powers, and Slow Powers an effect made Fast, give 1 Energy. Fast cards were cheaper to play. */
+function giveBlitzRebate(
+  state: GameState,
+  player: PlayerState,
+  use: { sourceKind: 'card' | 'innate'; powerId: string; markSlowAsFast?: boolean }
+): void {
+  if (state.phase !== 'fast_powers') return;
+  const printed = use.sourceKind === 'card'
+    ? ALL_POWERS[use.powerId].speed
+    : spiritInnates(player.spiritId).find((innate) => innate.id === use.powerId)!.speed;
+  const madeFast = printed === 'slow' && (use.markSlowAsFast || (use.powerId === 'scour_the_land' && powerThresholdMet(player, use.powerId)));
+  if (!madeFast && !(use.sourceKind === 'innate' && printed === 'fast')) return;
+  player.energy += 1;
+  if (use.sourceKind === 'card') player.madeFast = [...(player.madeFast ?? []), use.powerId];
+  addLog(state, 'spirit', `Blitz: ${player.name} gained 1 Energy for a Fast Power.`);
+}
+
+/** Opens the choice for an uncovered "any Element" space. The player may make it at any time in the turn. */
+export function beginAnyElement(state: GameState, playerId: string): GameState {
+  if (state.pending || state.winner || unsetAnyElements(getPlayer(state, playerId)) <= 0) return state;
+  const next = cloneState(state);
+  queuePending(next, {
+    type: 'choose_elements', playerId, targetPlayerId: playerId, count: 1, chosen: [], fromTrack: true,
+    title: 'Any Element: choose what your Presence track gives this turn',
+  });
+  return next;
+}
+
+export function cancelAnyElement(state: GameState): GameState {
+  if (state.pending?.type !== 'choose_elements' || !state.pending.fromTrack) return state;
+  const next = cloneState(state);
+  advancePending(next);
+  return settle(next);
+}
+
+/** Rituals of Terror: the Spirits start the Ritual together. The land can still be declined. */
+export function beginRitual(state: GameState): GameState {
+  if (state.pending || state.winner || !ritualLands(state).length) return state;
+  const next = cloneState(state);
+  queuePending(next, { type: 'effect_step', playerId: next.players[0].id, script: 'ritual', step: 0, data: { name: 'Ritual of Terror' } });
   return settle(next);
 }
 
@@ -916,7 +1040,7 @@ export function advanceFromPowersPhase(state: GameState): GameState {
 
   if (next.phase === 'slow_powers') {
     runTimePasses(next);
-    return next;
+    return settle(next);
   }
 
   return state;
@@ -966,6 +1090,12 @@ export function confirmChooseElements(state: GameState): GameState {
 
   const target = getPlayer(next, p.targetPlayerId);
   const caster = getPlayer(next, p.playerId);
+  if (p.fromTrack) {
+    target.anyElements = [...(target.anyElements ?? []), ...p.chosen];
+    addLog(next, 'spirit', `${target.name} set an any-Element space to ${p.chosen.join(', ')} this turn.`);
+    advancePending(next);
+    return settle(next);
+  }
   for (const el of p.chosen) {
     target.bonusElements[el] = (target.bonusElements[el] ?? 0) + 1;
     if (caster.id !== target.id) {
@@ -997,41 +1127,30 @@ export function pushOneToken(
   const dest = next.lands[destLandId];
   if (!src || !dest || !src.adjacentLandIds.includes(destLandId)) return state;
   if (p.destLandIds && !p.destLandIds.includes(destLandId)) return state;
-  if (!unitId && askWhichUnit(next, src, tokenType, 'push_unit', destLandId)) return settle(next);
+  const movable = pushableUnits(src, p);
+  if (unitId && !movable.some((u) => u.id === unitId)) return state;
+  if (!unitId && askWhichUnit(next, src, movable, tokenType, 'push_unit', destLandId)) return settle(next);
 
   if (tokenType === 'dahan') {
     if (src.dahan <= 0) return state;
-    src.dahan -= 1;
-    dest.dahan += 1;
+    moveDahan(next, src, dest, p.playerId);
     if (dest.invaders.length > 0) p.pushedIntoInvaderLand = true;
-    // Thunderspeaker: Ally of the Dahan
-    const mover = getPlayer(next, p.playerId);
-    if (mover.spiritId === 'thunderspeaker' && (src.presence[mover.id] ?? 0) > 0) {
-      src.presence[mover.id] -= 1;
-      if (src.presence[mover.id] <= 0) delete src.presence[mover.id];
-      dest.presence[mover.id] = (dest.presence[mover.id] ?? 0) + 1;
-      addLog(
-        next,
-        'spirit',
-        `Ally of the Dahan: 1 Presence of ${mover.name} marched from ${src.id} -> ${dest.id}!`
-      );
-    }
   } else if (tokenType === 'beasts' || tokenType === 'blight') {
     if (!countMovable(src, tokenType)) return state;
     src[tokenType] = (src[tokenType] ?? 0) - 1;
     dest[tokenType] = (dest[tokenType] ?? 0) + 1;
   } else {
-    const idx = src.invaders.findIndex((u) => unitId ? u.id === unitId : u.type === tokenType);
-    if (idx === -1) return state;
-    const [unit] = src.invaders.splice(idx, 1);
-    dest.invaders.push(unit);
+    const pick = movable.find((u) => unitId ? u.id === unitId : u.type === tokenType);
+    if (!pick) return state;
+    src.invaders.splice(src.invaders.indexOf(pick), 1);
+    dest.invaders.push(pick);
   }
 
   p.movedCount += 1;
   const tokenLabel = tokenType === 'dahan' ? 'Dahan' : tokenType[0].toUpperCase() + tokenType.slice(1);
   addLog(next, 'power', `Pushed 1 ${tokenLabel} from ${p.sourceLandId} -> ${destLandId}.`);
 
-  const hasMoreInSrc = hasMovableInLand(src, p.allowedTypes);
+  const hasMoreInSrc = p.unitIds ? pushableUnits(src, p).length > 0 : hasMovableInLand(src, p.allowedTypes);
 
   if (p.movedCount >= p.maxCount || !hasMoreInSrc) {
     const tag = p.onCompleteTag;
@@ -1081,24 +1200,11 @@ export function gatherOneToken(
   const src = next.lands[sourceLandId];
   const dest = next.lands[p.targetLandId];
   if (!src || !dest || !dest.adjacentLandIds.includes(sourceLandId)) return state;
-  if (!unitId && askWhichUnit(next, src, tokenType, 'gather_unit', sourceLandId)) return settle(next);
+  if (!unitId && askWhichUnit(next, src, src.invaders, tokenType, 'gather_unit', sourceLandId)) return settle(next);
 
   if (tokenType === 'dahan') {
     if (src.dahan <= 0) return state;
-    src.dahan -= 1;
-    dest.dahan += 1;
-    // Thunderspeaker: Ally of the Dahan
-    const mover = getPlayer(next, p.playerId);
-    if (mover.spiritId === 'thunderspeaker' && (src.presence[mover.id] ?? 0) > 0) {
-      src.presence[mover.id] -= 1;
-      if (src.presence[mover.id] <= 0) delete src.presence[mover.id];
-      dest.presence[mover.id] = (dest.presence[mover.id] ?? 0) + 1;
-      addLog(
-        next,
-        'spirit',
-        `Ally of the Dahan: 1 Presence of ${mover.name} marched from ${src.id} -> ${dest.id}!`
-      );
-    }
+    moveDahan(next, src, dest, p.playerId);
   } else if (tokenType === 'beasts' || tokenType === 'blight') {
     if (!countMovable(src, tokenType)) return state;
     src[tokenType] = (src[tokenType] ?? 0) - 1;
@@ -1153,18 +1259,16 @@ export function assignDamageToUnit(
   if (p.type !== 'assign_damage') return state;
 
   const land = next.lands[p.landId];
-  const unit = land?.invaders.find((u) => u.id === unitId);
+  const unit = strikable(next, land).find((u) => u.id === unitId);
   if (!land || !unit) return state;
 
-  const hpLeft = invaderHealth(next, unit) - unit.damage;
+  const hpLeft = healthLeft(next, unit);
   const deal = Math.min(amount, p.remainingDamage, hpLeft);
   if (deal <= 0) return state;
 
-  unit.damage += deal;
   p.remainingDamage -= deal;
 
-  if (unit.damage >= invaderHealth(next, unit)) {
-    destroyInvaderUnit(next, p.landId, unit.id);
+  if (hurtInvader(next, p.landId, unit, deal)) {
     addLog(next, 'power', `${p.title} destroyed 1 ${unit.type} in ${p.landId}.`);
     if (p.fearOnDestroy) {
       const fearVal = p.fearOnDestroy;
@@ -1173,7 +1277,7 @@ export function assignDamageToUnit(
     }
   }
 
-  if (p.remainingDamage <= 0 || land.invaders.length === 0) {
+  if (p.remainingDamage <= 0 || strikable(next, land).length === 0) {
     advancePending(next);
   }
   return settle(next);
@@ -1222,8 +1326,7 @@ export function chooseDestroyPresenceLand(
   const player = getPlayer(next, p.playerId);
   if ((land.presence[player.id] ?? 0) <= 0) return state;
 
-  land.presence[player.id] -= 1;
-  if (land.presence[player.id] <= 0) delete land.presence[player.id];
+  removePresence(land, player.id);
   addLog(next, 'blight', `${player.name} destroyed 1 Presence in ${landId}.`);
 
   const remaining = [...p.remainingPlayerIds];
@@ -1235,9 +1338,7 @@ export function chooseDestroyPresenceLand(
     const nextPid = remaining.shift()!;
     if (getPresenceCountForPlayer(next, nextPid) > 0) {
       const nextPlayer = getPlayer(next, nextPid);
-      const valid = Object.values(next.lands)
-        .filter((l) => (l.presence[nextPid] ?? 0) > 0)
-        .map((l) => l.id);
+      const valid = landsWithPresence(next, nextPid).map((l) => l.id);
       const prefix = p.reason.split(':')[0] || 'Blighted Island';
       queuePending(
         next,
@@ -1291,7 +1392,7 @@ export function chooseRepeatPowerCard(state: GameState, cardId: string): GameSta
 
   const target = getPlayer(next, p.targetPlayerId);
   const card = ALL_POWERS[cardId];
-  if (!card || !target.played.includes(cardId) || card.cost > p.maxCost) return state;
+  if (!card || !target.played.includes(cardId) || cardValue(next, target, cardId) > p.maxCost) return state;
 
   target.repeatableCards.push({ cardId, maxCost: p.maxCost });
   addLog(next, 'power', `${target.name} may Repeat ${card.name} this turn!`);
@@ -1310,23 +1411,64 @@ export function skipRepeatPower(state: GameState): GameState {
   return settle(next);
 }
 
-function exploreMatchingLands(state: GameState, card: InvaderCard): number {
-  let count = 0;
-  for (const land of Object.values(state.lands)) {
-    if (!landMatchesInvaderCard(land, card) || !canExploreInto(state, land)) continue;
-    if (preventInvaderAction(state, land, 'wilds')) continue;
-    addInvader(state, land, 'explorer');
-    count++;
+/** Runs everything that follows from the last change, until a player has to choose or nothing is left. */
+function settle(state: GameState): GameState {
+  for (let guard = 0; guard < 500; guard++) {
+    syncOceans(state);
+    drownAdrift(state);
+    settleEffects(state, finishExplore);
+    if (state.winner) { delete state.power; return state; }
+    if (Object.values(state.lands).some((land) => land.isOcean && (land.invaders.length || land.dahan))) continue;
+    if (state.pending || state.pendingQueue.length) return state;
+
+    // Nothing is being resolved any more.
+    delete state.power;
+    syncOceans(state, true);
+    if (queueAftermath(state)) continue;
+    if (state.uprising === 'due') {
+      state.uprising = 'done';
+      queuePending(state, { type: 'effect_step', playerId: state.players[0].id, script: 'uprising', step: 0, data: {} });
+      continue;
+    }
+    const growing = state.phase === 'spirit_phase' && state.players.find((p) => p.chosenGrowthId && !p.growthDone);
+    if (growing) {
+      processNextGrowthAction(state, growing);
+      continue;
+    }
+    judgeTable(state);
+    return state;
   }
-  return count;
+  throw new Error('The table did not settle.');
 }
 
-const settle = (state: GameState): GameState => settleEffects(state, finishExplore);
+/** Ends the game on the extra conditions of Adversaries and Scenarios, between actions. */
+function judgeTable(state: GameState): void {
+  const end = (winner: 'spirits' | 'invaders', reason: string) => {
+    if (state.winner) return;
+    state.winner = winner;
+    state.phase = 'game_over';
+    state.winLossReason = reason;
+    addLog(state, 'system', reason);
+  };
+  const lands = Object.values(state.lands);
+  if (state.scenario === 'insurrection') {
+    if (insurrectionGoalMet(state)) end('spirits', 'Insurrection Victory! The Dahan hold their own across the island.');
+    if (lands.reduce((sum, land) => sum + land.dahan, 0) < 2 * state.players.length) {
+      end('invaders', 'Insurrection Defeat! Fewer than 2 Dahan per player are left.');
+    }
+  }
+  const proud = facing(state, 'england') && lands.find((land) => buildingCount(land) >= 7);
+  if (proud) end('invaders', `England Defeat! ${proud.id} holds ${buildingCount(proud)} Towns and Cities, and the colony can stand on its own.`);
+  if (state.scenario === 'heart' && state.turn > 1) {
+    const lost = state.innerLandIds?.find((id) => buildingCount(state.lands[id]) > 0);
+    if (lost) end('invaders', `Heart Defeat! The Invaders settled in the Inner land ${lost}.`);
+  }
+}
 
 /** Lets the player pick which Invader moves when Damage or Strife makes them different. */
-function askWhichUnit(state: GameState, source: LandState, type: MovableTokenType, tag: string, landId: string): boolean {
+function askWhichUnit(state: GameState, source: LandState, units: InvaderUnit[], type: MovableTokenType, tag: string, landId: string): boolean {
   if (!state.pending) return false;
-  const groups = distinctUnits(source.invaders.filter((u) => u.type === type));
+  const groups = distinctUnits(units.filter((u) => u.type === type));
   if (groups.length < 2) return false;
   const move = state.pending;
   state.pendingQueue.unshift(move);
@@ -1344,9 +1486,11 @@ function askWhichUnit(state: GameState, source: LandState, type: MovableTokenTyp
 
 function finishExplore(state: GameState): void {
   const card = state.exploreCard!;
-  const count = exploreMatchingLands(state, card);
+  const lands = exploreForCard(state, card);
+  const count = lands.length;
   addLog(state, 'invader', `Explore (${card.label}, Stage ${card.stage}): ${count} ${count === 1 ? 'Explorer' : 'Explorers'} arrived.`);
   state.invaderSubPhase = 'advance';
+  queueAfterExplore(state, lands, Boolean(card.hasEscalation));
 }
 
 export function chooseLandRushLand(state: GameState, landId: string): GameState {
@@ -1376,9 +1520,7 @@ export function stepInvaderPhase(state: GameState): GameState {
           );
           if (playersWithPresence.length > 0) {
             const [first, ...rest] = playersWithPresence;
-            const validLandIds = Object.values(next.lands)
-              .filter((l) => (l.presence[first.id] ?? 0) > 0)
-              .map((l) => l.id);
+            const validLandIds = landsWithPresence(next, first.id).map((l) => l.id);
             queuePending(next, {
               type: 'destroy_presence',
               playerId: first.id,
@@ -1418,9 +1560,7 @@ export function stepInvaderPhase(state: GameState): GameState {
                 callbackTag: 'memory_fades_choice',
               });
             } else if (hasPresence) {
-              const validLandIds = Object.values(next.lands)
-                .filter((l) => (l.presence[p.id] ?? 0) > 0)
-                .map((l) => l.id);
+              const validLandIds = landsWithPresence(next, p.id).map((l) => l.id);
               queuePending(next, {
                 type: 'destroy_presence',
                 playerId: p.id,
@@ -1442,15 +1582,33 @@ export function stepInvaderPhase(state: GameState): GameState {
     }
 
     case 'fear': {
-      const earned = next.earnedFearCards.splice(0);
-      if (earned.length === 0) {
-        addLog(next, 'fear', 'No earned Fear Cards to resolve this turn.');
-        next.invaderSubPhase = 'ravage';
+      const after = next.immigrationSlot ? 'immigration' : 'ravage';
+      if (next.scenario === 'terror') {
+        addLog(next, 'fear', 'Earned Fear Cards wait for the Ritual of Terror.');
+        next.noFearResolved = true;
+        next.invaderSubPhase = after;
         return settle(next);
       }
-      const paused = resolveNextFearCard(next, earned);
+      const earned = next.earnedFearCards.splice(0);
+      next.noFearResolved = earned.length === 0;
+      if (earned.length === 0) {
+        addLog(next, 'fear', 'No earned Fear Cards to resolve this turn.');
+        next.invaderSubPhase = after;
+        return settle(next);
+      }
+      resolveNextFearCard(next, earned);
+      next.invaderSubPhase = after;
+      return settle(next);
+    }
+
+    case 'immigration': {
+      if (!next.immigrationCard) {
+        addLog(next, 'invader', 'High Immigration: No card in the extra Build slot.');
+      } else {
+        const times = facing(next, 'england', 6) && next.noFearResolved ? 2 : 1;
+        queuePending(next, { type: 'effect_step', playerId: next.players[0].id, script: 'england_build', step: 0, data: { times } });
+      }
       next.invaderSubPhase = 'ravage';
-      if (paused) return settle(next);
       return settle(next);
     }
 
@@ -1465,6 +1623,11 @@ export function stepInvaderPhase(state: GameState): GameState {
         );
         if (matching.length === 0) {
           addLog(next, 'invader', `Ravage (${card.label}): No Invaders ravaged.`);
+        } else if (next.scenario === 'insurrection' || facing(next, 'sweden')) {
+          queuePending(next, {
+            type: 'effect_step', playerId: next.players[0].id, script: 'ravage_lands', step: 0,
+            data: { lands: matching.map((l) => l.id).join(',') },
+          });
         } else {
           for (const land of matching) {
             if (next.winner) break;
@@ -1481,26 +1644,7 @@ export function stepInvaderPhase(state: GameState): GameState {
       if (!next.buildCard) {
         addLog(next, 'invader', 'Build: No Build card.');
       } else {
-        const card = next.buildCard;
-        let townsBuilt = 0;
-        let citiesBuilt = 0;
-        for (const land of Object.values(next.lands)) {
-          if (landMatchesInvaderCard(land, card) && canBuild(land)) {
-            const buildType = buildInLand(next, land);
-            if (buildType === 'city') citiesBuilt += 1;
-            else if (buildType === 'town') townsBuilt += 1;
-          }
-        }
-        addLog(
-          next,
-          'invader',
-          (() => {
-            const parts: string[] = [];
-            if (townsBuilt > 0) parts.push(`${townsBuilt} ${townsBuilt === 1 ? 'Town' : 'Towns'}`);
-            if (citiesBuilt > 0) parts.push(`${citiesBuilt} ${citiesBuilt === 1 ? 'City' : 'Cities'}`);
-            return `Build (${card.label}): Built ${parts.length ? parts.join(' and ') : 'nothing'}.`;
-          })()
-        );
+        buildForCard(next, next.buildCard);
       }
       next.invaderSubPhase = 'explore';
       return settle(next);
@@ -1518,21 +1662,35 @@ export function stepInvaderPhase(state: GameState): GameState {
 
       const card = next.invaderDeck.shift()!;
       next.exploreCard = card;
-      if (next.prussiaLevel != null && card.hasEscalation) {
+      if (adversaryInPlay(next)?.def.id === 'prussia' && card.hasEscalation) {
         const lands = Object.values(next.lands);
         for (const boardId of next.boards) {
-          const board = lands.filter(land => land.boardId === boardId);
+          const board = lands.filter(land => land.boardId === boardId && !land.isOcean);
           if (!board.some(land => land.invaders.some(unit => unit.type === 'town' || unit.type === 'city'))) continue;
           const validLandIds = board.filter(land => !land.invaders.some(unit => unit.type === 'town')).map(land => land.id);
           if (validLandIds.length) queuePending(next, { type: 'prussia_land_rush', boardId, validLandIds });
         }
+      }
+      if (facing(next, 'england') && card.hasEscalation) {
+        queuePending(next, { type: 'effect_step', playerId: next.players[0].id, script: 'england_boom', step: 0, data: {} });
+        queuePending(next, { type: 'effect_step', playerId: next.players[0].id, script: 'finish_explore', step: 0, data: {} });
+        return settle(next);
       }
       if (!next.pending) finishExplore(next);
       return settle(next);
     }
 
     case 'advance': {
-      if (next.ravageCard) next.invaderDiscard.push(next.ravageCard);
+      if (next.immigrationSlot) {
+        if (next.immigrationCard) next.invaderDiscard.push(next.immigrationCard);
+        next.immigrationCard = next.ravageCard;
+        if (next.ravageCard && next.ravageCard.stage >= 2 && !facing(next, 'england', 4)) {
+          next.invaderDiscard.push(next.ravageCard);
+          next.immigrationSlot = false;
+          next.immigrationCard = null;
+          addLog(next, 'invader', 'High Immigration ends: a Stage II card reached the extra Build slot.');
+        }
+      } else if (next.ravageCard) next.invaderDiscard.push(next.ravageCard);
       next.ravageCard = next.buildCard;
       next.buildCard = next.exploreCard;
       next.exploreCard = null;
@@ -1567,6 +1725,7 @@ function runTimePasses(state: GameState): void {
     delete land.ravageTurnedBy;
     delete land.mistsBy;
     delete land.portents;
+    delete land.dread;
     delete land.dahanHealthBonus;
   }
 
@@ -1589,6 +1748,8 @@ function runTimePasses(state: GameState): void {
     player.played = player.aidCard && player.played.includes(player.aidCard) ? [player.aidCard] : [];
     delete player.forgetAtEnd;
     delete player.thresholdCards;
+    delete player.anyElements;
+    delete player.madeFast;
     delete player.coastalRange;
     delete player.flexSpeedAllowed;
     delete player.flexSpeedUsed;
@@ -1624,9 +1785,12 @@ function runTimePasses(state: GameState): void {
 // === SAVE / LOAD ===
 const SAVE_KEY = 'spirit_island_sim_save_v1';
 
-function presenceTargets(state: GameState, playerId: string, range: number, terrains?: TerrainType[]) {
-  const origins = Object.values(state.lands).filter(land => land.presence[playerId] > 0).map(land => land.id);
-  const inRange = getLandsWithinRange(state, origins, range);
+function presenceTargets(state: GameState, playerId: string, range: number, terrains?: TerrainType[], into?: PresenceArea) {
+  if (into === 'ocean') return Object.values(state.lands).filter(land => land.isOcean).map(land => land.id);
+  const origins = landsWithPresence(state, playerId).map(land => land.id);
+  const player = getPlayer(state, playerId);
+  const inRange = getLandsWithinRange(state, origins, range).filter(id => canHoldPresence(player, state.lands[id], false));
+  if (into) return inRange.filter(id => !state.lands[id].isOcean && matchesLandFilter(state.lands[id], into));
   return terrains?.length ? inRange.filter(id => terrains.includes(state.lands[id].terrain)) : inRange;
 }
 
@@ -1645,7 +1809,7 @@ export function restoreBoardMap(state: GameState): GameState {
   restored.boardMapVersion = 1;
   for (const action of [restored.pending, ...restored.pendingQueue]) {
     if (action?.type === 'place_presence') {
-      action.validLandIds = presenceTargets(restored, action.playerId, action.range, action.terrainFilter);
+      action.validLandIds = presenceTargets(restored, action.playerId, action.range, action.terrainFilter, action.into);
     } else if (action?.type === 'target_power' && action.targetDef.targetType === 'land') {
       const player = getPlayer(restored, action.playerId);
       const extraRange = action.sourceKind === 'card' ? getPowerExtraRange(player, action.powerId) : 0;

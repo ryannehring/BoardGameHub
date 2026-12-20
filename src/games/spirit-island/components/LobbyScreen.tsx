@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { LobbyState } from '../../../hub/lanSync';
-import { SPIRIT_LIST, SPIRITS } from '../engine/spirits';
+import { SPIRIT_LIST, spiritInnates, SPIRITS } from '../engine/spirits';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
 import { SpiritPortrait } from './SpiritPortrait';
@@ -385,7 +385,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   </strong>{' '}
                   {spirit.specialRuleText}
                   <div style={{ marginTop: 5, fontSize: 11, color: 'var(--text-muted)' }}>
-                    <strong>Innate:</strong> {spirit.innate.name} ({spirit.innate.speed})
+                    <strong>Innate:</strong> {spiritInnates(spirit.id).map((innate) => `${innate.name} (${innate.speed})`).join(', ')}
                   </div>
                 </div>
 
@@ -411,7 +411,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     ? '✓ Selected (Click to Change)'
                     : takenByOther && owner
                     ? `Claimed by ${owner.name}`
-                    : `Choose ${spirit.id === 'green' ? 'Rampant Green' : spirit.id === 'earth' ? 'Vital Earth' : spirit.name.split(' ')[0]}`}
+                    : `Choose ${spirit.id === 'green' ? 'Rampant Green' : spirit.id === 'earth' ? 'Vital Earth' : spirit.id === 'ocean' ? 'Ocean' : spirit.name.split(' ')[0]}`}
                 </button>
               </div>
             );

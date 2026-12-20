@@ -96,6 +96,11 @@ export function getPrintedLayout(boardIds: readonly BoardId[]) {
   return { placements, interBoardLinks };
 }
 
+/** The land in the corner where a board's lower and right edges meet. */
+export function rightCornerLand(boardId: BoardId): number {
+  return printedEdges[boardId].right[0][0];
+}
+
 const sixtyDegrees = Math.sqrt(3) / 2;
 const bases: Record<Rotation, Point> = {
   0: [1, 0], 120: [-0.5, sixtyDegrees], 180: [-1, 0], 240: [-0.5, -sixtyDegrees],

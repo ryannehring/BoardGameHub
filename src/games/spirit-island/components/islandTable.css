@@ -205,3 +205,8 @@
   transform-origin: center bottom;
 }
 @media (prefers-reduced-motion: reduce) { .si-island-table .land-valid-target { animation: none; } }
+
+/* Oceans in play with Ocean's Hungry Grasp, and the Inner lands of Guard the Isle's Heart. */
+.si-mark-inner { --mark: #a8324a; }
+.si-land-mark.si-mark-inner .si-mark-glyph { fill: currentColor; stroke: none; }
+.si-map-mark-key .si-key-inner { background: #a8324a; }

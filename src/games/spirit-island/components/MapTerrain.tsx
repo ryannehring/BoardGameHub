@@ -62,11 +62,13 @@ const figureKey: { piece: MapPiece['kind']; label: string; sacred?: boolean }[] 
   { piece: 'blight', label: 'Blight' },
 ];
 
-export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, tokenPowers }: {
+export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, tokenPowers, oceans, innerLands }: {
   illustrated: boolean;
   toggle: () => void;
   boards: BoardId[];
   tokenPowers: boolean;
+  oceans?: boolean;
+  innerLands?: boolean;
   boardView: BoardId | '';
   onBoardView: (value: BoardId | '') => void;
 }) {
@@ -92,12 +94,14 @@ export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, 
           </li>)}
           <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2,12 Q6,8 10,12 T18,12 M5,16 Q9,12 13,16 T21,16" fill="none" stroke="#96e4e2" strokeWidth="1.8" /></svg>Coastal land</li>
         </ul>
-        <p className="si-key-ocean">The letter inside the wave marks each board’s Ocean. Lands 1, 2, and 3 touch it.</p>
+        <p className="si-key-ocean">{oceans ? 'Each board’s Ocean touches its lands 1, 2, and 3. Powers can reach an Ocean while Ocean’s Hungry Grasp has Presence on its board.'
+          : 'The letter inside the wave marks each board’s Ocean. Lands 1, 2, and 3 touch it.'}</p>
         <div className="si-map-mark-key">
           <span><b className="si-key-ravage">R</b>Ravage</span>
           <span><b className="si-key-build">B</b>Build</span>
           <span><b className="si-key-defend">D</b>Defend</span>
           <span><b className="si-key-skip">×</b>Skip Invaders</span>
+          {innerLands && <span><b className="si-key-inner">♥</b>Inner land</span>}
           {tokenPowers && <>
             <span><b className="si-key-wilds" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5,9 Q1.2,2.5 9,2 Q10,8 2.5,9 M3,8.5 7.5,4" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg></b>Wilds</span>
             <span><b className="si-key-disease" aria-hidden="true"><svg viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="3" r="1.8" /><circle cx="3.5" cy="7.6" r="1.8" /><circle cx="8.5" cy="7.6" r="1.8" /></svg></b>Disease</span>

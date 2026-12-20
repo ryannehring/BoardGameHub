@@ -51,6 +51,7 @@
 .si-adversary-rules { color: #bbcebf; font-size: .76rem; margin-top: .45rem; }
 .si-adversary-rules summary { cursor: pointer; }
 .si-adversary-rules ul { padding-left: 1.1rem; margin: .5rem 0 0; line-height: 1.5; }
+.si-scenario-summary { margin: .45rem 0 0; color: #bbcebf; font-size: .78rem; line-height: 1.4; }
 .si-adversary-badge, .si-token-label { font-size: .73rem; font-weight: 650; padding: 3px 7px; border-radius: 4px; }
 .si-adversary-badge { background: #382f28; color: #f3d9a5; border: 1px solid #725642; white-space: nowrap; }
 .si-wilds { background: #214237; color: #b5e8a6; }

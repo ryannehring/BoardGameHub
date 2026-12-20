@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildInitialLands, getIslandLayout } from '../engine/boards';
 import { PRINTED_GEOMETRY } from '../engine/printedGeometry';
 import type { BoardId } from '../engine/types';
-import { drawIsland } from './islandCartography';
+import { drawIsland, withOceans } from './islandCartography';
 
 type Point = [number, number];
 const layouts: BoardId[][] = [['A'], ['B', 'A'], ['C', 'A', 'D'], ['D', 'B', 'A', 'C']];
@@ -76,5 +76,14 @@ describe('printed island map', () => {
         expect(pathsTouch(land.points, ocean.points, 2.9), id + ' on Ocean').toBe(Number(id.split('-')[1]) <= 3);
       }
     }
+  });
+});
+
+describe('Oceans in play', () => {
+  it.each(layouts.map(boards => ({ boards })))('gives each Ocean of $boards a place for pieces inside its water', ({ boards }) => {
+    const plain = drawIsland(getIslandLayout(boards));
+    const drawn = withOceans(plain);
+    expect(Object.keys(drawn.lands)).toHaveLength(boards.length * 9);
+    for (const board of boards) expect(contains(drawn.lands[board + '-0'].points, drawn.lands[board + '-0'].center), board).toBe(true);
   });
 });

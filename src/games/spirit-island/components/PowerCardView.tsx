@@ -7,6 +7,7 @@ import type { ElementType, PowerCardDef } from '../engine/types';
 import { powerRangeLabel, powerTargetLabel } from '../powerPresentation';
 import { workshopCardArt } from '../workshopArt';
 import { ElementIcon } from './ElementIcon';
+import { SpiritCardArt } from './SpiritCardArt';
 import './powerCard.css';
 
 export type PowerHandVisualState = 'playable' | 'selected' | 'ready' | 'dimmed' | 'resolved' | 'discard';
@@ -65,7 +66,7 @@ export function PowerCardView({
             <svg className="si-power-art-crop" viewBox="161 148 496 302" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <image href={imageUrl} width="700" height="980" preserveAspectRatio="none" onError={() => setFailedArt(imageUrl)} />
             </svg>
-          ) : (
+          ) : card.spiritId ? <SpiritCardArt className="si-power-art-crop" id={card.spiritId} /> : (
             <Layers size={32} aria-hidden="true" />
           )}
           {onZoom && <ZoomIn className="si-power-zoom" size={16} aria-hidden="true" />}

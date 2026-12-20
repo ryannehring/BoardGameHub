@@ -8,7 +8,6 @@ import {
   ChevronRight,
   CircleDot,
   FastForward,
-  Flag,
   Keyboard,
   Layers,
   Link2,
@@ -38,9 +37,10 @@ import {
   landMatchesInvaderCard,
 } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
+import { landName, ritualBlocker, tableBadges, terrorGoal } from '../tableRules';
 import { BLIGHT_CARDS } from '../engine/powers';
 import { landEffects } from './LandInspector';
-import { SPIRITS } from '../engine/spirits';
+import { spiritInnates } from '../engine/spirits';
 import type {
   GameState,
   InvaderCard,
@@ -58,11 +58,19 @@ const ROMAN = { 1: 'I', 2: 'II', 3: 'III' } as const;
 const INVADER_STEPS: Record<InvaderSubPhase, { step: number; title: string; action: string }> = {
   blighted_island: { step: 1, title: 'Blighted Island', action: 'Check Island' },
   fear: { step: 2, title: 'Earned Fear', action: 'Resolve Fear' },
+  immigration: { step: 3, title: 'Extra Build', action: 'Resolve extra Build' },
   ravage: { step: 3, title: 'Ravage', action: 'Resolve Ravage' },
   build: { step: 4, title: 'Build', action: 'Resolve Build' },
   explore: { step: 5, title: 'Explore', action: 'Reveal & Explore' },
   advance: { step: 6, title: 'Advance Invaders', action: 'Start Slow Powers' },
 };
+
+/** England's extra Build adds a step between Fear and Ravage. */
+export function invaderStepOf(state: GameState, sub: InvaderSubPhase) {
+  const step = INVADER_STEPS[sub];
+  const extra = Boolean(state.immigrationSlot) || sub === 'immigration';
+  return { ...step, step: step.step + (extra && step.step > 2 && sub !== 'immigration' ? 1 : 0), total: extra ? 7 : 6 };
+}
 
 const FRONT_ART: Record<InvaderCardTerrain, string> = {
   jungle: '7e4d76fa',
@@ -148,7 +156,7 @@ function getRibbonMessage(
     const anyReady = state.players.some(
       (p) =>
         p.played.some((id) => getPowerAvailability(state, p, 'card', id).canUse) ||
-        getPowerAvailability(state, p, 'innate', SPIRITS[p.spiritId].innate.id).canUse
+        spiritInnates(p.spiritId).some((innate) => getPowerAvailability(state, p, 'innate', innate.id).canUse)
     );
     return {
       title: label,
@@ -159,9 +167,9 @@ function getRibbonMessage(
   }
 
   if (state.phase === 'invader_phase' && state.invaderSubPhase) {
-    const step = INVADER_STEPS[state.invaderSubPhase];
+    const step = invaderStepOf(state, state.invaderSubPhase);
     return {
-      title: `Invader Step ${step.step}/6`,
+      title: `Invader Step ${step.step}/${step.total}`,
       text: `Click "${step.action}" or Auto on the right to resolve ${step.title}.`,
     };
   }
@@ -212,6 +220,7 @@ export const SteamRightFlowDock: React.FC<{
   onAdvancePowers: () => void;
   onStepInvader: () => void;
   onAutoRunInvader: () => void;
+  onRitual: () => void;
   setupClassName?: string;
 }> = ({
   state,
@@ -222,6 +231,7 @@ export const SteamRightFlowDock: React.FC<{
   onAdvancePowers,
   onStepInvader,
   onAutoRunInvader,
+  onRitual,
   setupClassName,
 }) => {
   const activePlayer = controlledPlayerId
@@ -234,6 +244,8 @@ export const SteamRightFlowDock: React.FC<{
     activePlayer.growthDone &&
     (!controlledPlayerId || controlledPlayerId === activePlayer.id);
 
+  const powersPhase = state.phase === 'fast_powers' || state.phase === 'slow_powers';
+  const noRitual = powersPhase && state.scenario === 'terror' ? ritualBlocker(state) : null;
   const invaderStep =
     state.phase === 'invader_phase' && state.invaderSubPhase
       ? INVADER_STEPS[state.invaderSubPhase]
@@ -262,7 +274,22 @@ export const SteamRightFlowDock: React.FC<{
           </button>
         )}
 
-        {(state.phase === 'fast_powers' || state.phase === 'slow_powers') && (
+        {powersPhase && state.scenario === 'terror' && (
+          <>
+            <button
+              type="button"
+              className="si-steam-cta emerald"
+              disabled={Boolean(state.pending) || noRitual !== null}
+              onClick={onRitual}
+              title={noRitual ?? 'Choose the land, then pay 3 Energy and destroy 3 Presence'}
+            >
+              Ritual of Terror ({state.rituals ?? 0}/3)
+            </button>
+            {noRitual && <span className="si-dock-note">{noRitual}</span>}
+          </>
+        )}
+
+        {powersPhase && (
           <button
             type="button"
             className="si-steam-cta"
@@ -574,11 +601,7 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
         <div
           className="si-flow-tile dark"
           title={
-            state.terrorLevel === 1
-              ? 'Terror Level I: Remove all Invaders to win.'
-              : state.terrorLevel === 2
-              ? 'Terror Level II: Remove all Towns and Cities to win.'
-              : 'Terror Level III: Remove all Cities to win.'
+            `Terror Level ${ROMAN[state.terrorLevel]}: ${terrorGoal(state)}`
           }
         >
           <strong>TL {ROMAN[state.terrorLevel]}</strong>
@@ -591,6 +614,9 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
         className={`si-flow-invaders${invadersClassName ? ` ${invadersClassName}` : ''}`}
         aria-label="Invader cards"
       >
+        {state.immigrationSlot && (
+          <FlowInvaderCard label="+Build" card={state.immigrationCard ?? null} current={sub === 'immigration'} />
+        )}
         <FlowInvaderCard label="Ravage" card={state.ravageCard} current={sub === 'ravage'} />
         <FlowInvaderCard label="Build" card={state.buildCard} current={sub === 'build'} />
         <FlowInvaderCard
@@ -618,17 +644,18 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
           <span>Major</span>
         </div>
 
-        {state.prussiaLevel != null && (
-          <div
+        {tableBadges(state).map((badge) => (
+          <button
+            key={badge.name}
+            type="button"
             className="si-flow-tile dark"
-            title={`Adversary: Brandenburg-Prussia Level ${state.prussiaLevel}`}
+            onClick={onShowHelp}
+            title={`${badge.title}${badge.title.endsWith('.') ? '' : '.'} Click for its rules.`}
           >
-            <strong style={{ fontSize: 15 }}>
-              <Flag size={13} style={{ verticalAlign: '-1px' }} /> L{state.prussiaLevel}
-            </strong>
-            <small>Prussia</small>
-          </div>
-        )}
+            <strong style={{ fontSize: 15 }}>{badge.value}</strong>
+            <small>{badge.name}</small>
+          </button>
+        ))}
 
         <button
           type="button"
@@ -637,7 +664,7 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
           title="Inspect selected land details & Ravage forecast"
         >
           <MapPin size={17} />
-          <small>{state.selectedLandId || 'Land'}</small>
+          <small>{state.selectedLandId ? landName(state.selectedLandId) : 'Land'}</small>
         </button>
 
         <button
@@ -685,14 +712,14 @@ export const FloatingLandDrawer: React.FC<{
   }
 
   const defend = getEffectiveDefend(state, land);
-  const attack = ravageAttack(land);
+  const attack = ravageAttack(state, land);
   const dmg = Math.max(0, attack - defend);
   const survivors = land.dahan - dahanLossFrom(land, dmg).lost;
   const counter = 2 * (land.dahanStrikeSimultaneous ? land.dahan : survivors);
   const ravaging =
     canRavage(land) && landMatchesInvaderCard(land, state.ravageCard);
   const building =
-    canBuild(land) && landMatchesInvaderCard(land, state.buildCard);
+    canBuild(state, land) && (landMatchesInvaderCard(land, state.buildCard) || landMatchesInvaderCard(land, state.immigrationCard ?? null));
   const presences = state.players.filter((p) => (land.presence[p.id] ?? 0) > 0);
 
   return (
@@ -704,7 +731,7 @@ export const FloatingLandDrawer: React.FC<{
     >
       <div className="si-floating-drawer-head">
         <h3>
-          Land {land.id} · {TERRAIN_META[land.terrain].label}
+          {land.isOcean ? landName(land.id) : <>Land {land.id} · {TERRAIN_META[land.terrain].label}</>}
         </h3>
         <button
           type="button"
@@ -719,7 +746,8 @@ export const FloatingLandDrawer: React.FC<{
 
       <div className="si-land-content" style={{ fontSize: 12.5, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div className="si-land-facts" style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          <span>{land.isCoastal ? 'Coastal' : 'Inland'}</span>
+          <span>{land.isOcean ? 'Coastal Wetland for Powers' : land.isCoastal ? 'Coastal' : 'Inland'}</span>
+          {state.innerLandIds?.includes(land.id) && <span>Inner land</span>}
           <span className="si-land-fact-tok">
             <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens.dahan} alt="" className="si-flow-tok" />
             {land.dahan} Dahan
@@ -785,7 +813,7 @@ export const FloatingLandDrawer: React.FC<{
         </div>
 
         <div style={{ fontSize: 11.5, opacity: 0.8 }}>
-          <strong>Adjacent:</strong> {land.adjacentLandIds.join(', ')}
+          <strong>Adjacent:</strong> {land.adjacentLandIds.map(landName).join(', ') || 'None while no Presence is on this board'}
         </div>
       </div>
     </div>

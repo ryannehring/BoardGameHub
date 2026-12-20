@@ -1,10 +1,11 @@
 import { useId, useMemo, useState } from 'react';
 import type { SetupChoreographyResult } from '../../../hub/useSetupChoreography';
 import { getIslandLayout } from '../engine/boards';
-import { canBuild, canRavage, getEffectiveDefend, hasMovableInLand, isSacredSite, landMatchesInvaderCard } from '../engine/coreOps';
+import { buildingCount, canBuild, canRavage, getEffectiveDefend, hasMovableInLand, isSacredSite, landMatchesInvaderCard, pushCounts } from '../engine/coreOps';
 import type { BoardId, GameState, LandState } from '../engine/types';
 import { TERRAIN_META } from './ElementIcon';
-import { drawIsland } from './islandCartography';
+import { landName } from '../tableRules';
+import { drawIsland, withOceans } from './islandCartography';
 import { MapAnnouncement, MapFeedbackLayer, useMapFeedback } from './MapFeedback';
 import { arrangePieces, BoardPieces } from './MapPieces';
 import { MapTools, TerrainPaint, useTerrainArt } from './MapTerrain';
@@ -32,7 +33,7 @@ function targetsFor(state: GameState, suppressed?: boolean) {
     case 'push_tokens': {
       const source = state.lands[p.sourceLandId];
       if (!source) return null;
-      const canMove = hasMovableInLand(source, p.allowedTypes);
+      const canMove = pushCounts(source, p).length > 0;
       return mark(canMove ? p.destLandIds ?? source.adjacentLandIds : [], '#76f1fc', p.sourceLandId);
     }
     case 'gather_tokens': {
@@ -46,16 +47,17 @@ function targetsFor(state: GameState, suppressed?: boolean) {
   }
 }
 
-type MarkKind = 'ravage' | 'build' | 'blocked' | 'defend' | 'skip' | 'wilds' | 'disease' | 'beasts' | 'strife';
+type MarkKind = 'inner' | 'ravage' | 'build' | 'blocked' | 'defend' | 'skip' | 'wilds' | 'disease' | 'beasts' | 'strife';
 interface LandMark { kind: MarkKind; label: string; value?: number }
 
 function marksFor(state: GameState, land: LandState): LandMark[] {
   const marks: LandMark[] = [];
+  if (state.innerLandIds?.includes(land.id)) marks.push({ kind: 'inner', label: buildingCount(land) ? 'Inner land, settled' : 'Inner land' });
   if (land.skipInvaderActions) {
     marks.push({ kind: 'skip', label: 'Invader actions skipped' });
-  } else if (land.invaders.length) {
+  } else {
     if (canRavage(land) && landMatchesInvaderCard(land, state.ravageCard)) marks.push({ kind: 'ravage', label: 'Ravage threatened' });
-    if (canBuild(land) && landMatchesInvaderCard(land, state.buildCard)) {
+    if (canBuild(state, land) && (landMatchesInvaderCard(land, state.buildCard) || landMatchesInvaderCard(land, state.immigrationCard ?? null))) {
       marks.push(land.disease ? { kind: 'blocked', label: 'Disease will prevent Build' } : { kind: 'build', label: 'Build threatened' });
     }
   }
@@ -96,6 +98,7 @@ function LandMarks({ marks, width }: { marks: LandMark[]; width: number }) {
           <path className="si-mark-glyph" d="M-2.6,2.3 Q-3.4,-2.3 2.8,-3 Q3.4,2.3 -2.6,2.3 M-2.7,2.5 1.4,-1.5" /> :
           mark.kind === 'disease' ? <g className="si-mark-spores"><circle cy="-1.9" r="1.4" /><circle cx="-1.8" cy="1.5" r="1.4" /><circle cx="1.8" cy="1.5" r="1.4" /></g> :
           mark.kind === 'beasts' ? <g className="si-mark-spores"><ellipse cy="1.5" rx="2" ry="1.6" /><circle cx="-2.6" cy="-.6" r=".85" /><circle cx="-.95" cy="-2.2" r=".85" /><circle cx=".95" cy="-2.2" r=".85" /><circle cx="2.6" cy="-.6" r=".85" /></g> :
+          mark.kind === 'inner' ? <path className="si-mark-glyph" d="M0,3 C-5,-1 -2.4,-4 0,-1.4 C2.4,-4 5,-1 0,3 Z" /> :
           mark.kind === 'strife' ? <path className="si-mark-glyph" d="M1,-3.4 -1.6,.2 1.6,-.2 -1,3.4" /> :
           <text className="si-mark-letter" y="2.7">{({ ravage: 'R', build: 'B', blocked: 'B', defend: 'D', skip: '×' })[mark.kind]}</text>}
         {mark.kind === 'blocked' && <path className="si-mark-glyph" d="M-3.5,3.7 3.5,-3.6" />}
@@ -125,7 +128,11 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
   const feedback = useMapFeedback(state);
   const [boardView, setBoardView] = useState<BoardId | ''>('');
   const focusBoard = boardView && state.boards.includes(boardView) ? boardView : '';
-  const drawing = useMemo(() => drawIsland(getIslandLayout(state.boards), focusBoard || undefined), [state.boards, focusBoard]);
+  const oceansInPlay = Boolean(state.lands[state.boards[0] + '-0']);
+  const drawing = useMemo(() => {
+    const island = drawIsland(getIslandLayout(state.boards), focusBoard || undefined);
+    return oceansInPlay ? withOceans(island) : island;
+  }, [state.boards, focusBoard, oceansInPlay]);
   const [inspected, setInspected] = useState<string | null>(null);
   const targets = useMemo(() => targetsFor(state, suppressTargetHighlight), [state, suppressTargetHighlight]);
   const pieces = useMemo(() => Object.fromEntries(Object.entries(drawing.lands)
@@ -170,7 +177,9 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
         const fullLabel = right - left >= nameWidth;
         const halfLabel = Math.min(fullLabel ? nameWidth : idWidth, Math.max(0, right - left)) / 2;
         const labelX = Math.min(right - halfLabel, Math.max(left + halfLabel, 0));
-        const name = land.boardId + land.landNumber + ', ' + terrain.label + ', ' + (land.isCoastal ? 'coastal' : 'inland') +
+        const closed = land.isOcean && !land.adjacentLandIds.length;
+        const name = (land.isOcean ? landName(id) + (closed ? ', no Presence here yet' : ', Coastal Wetland for Powers') :
+          land.boardId + land.landNumber + ', ' + terrain.label + ', ' + (land.isCoastal ? 'coastal' : 'inland')) +
           (available ? ', available target' : '') + (source ? ', source land' : '');
         const description = describeLand(land, state, marks);
         const boardIndex = Math.max(0, state.boards.indexOf(land.boardId));
@@ -188,17 +197,17 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
             }
           }}>
           <title>{name + '. ' + description}</title>
-          <path className="si-terrain" d={geom.path} fill={illustrated ? 'url(#' + prefix + '-' + land.terrain + ')' : terrain.fill}
+          <path className={land.isOcean ? 'si-terrain si-ocean-land' : 'si-terrain'} d={geom.path} fill={land.isOcean ? 'transparent' : illustrated ? 'url(#' + prefix + '-' + land.terrain + ')' : terrain.fill}
             stroke={ink} strokeWidth="1.05" strokeLinejoin="round" />
-          {illustrated && <path d={geom.path} fill={'url(#' + prefix + '-shade)'} pointerEvents="none" />}
+          {illustrated && !land.isOcean && <path d={geom.path} fill={'url(#' + prefix + '-shade)'} pointerEvents="none" />}
           <path className="si-terrain-hover" d={geom.path} pointerEvents="none" />
           {targets && targets.ids.size > 0 && !available && !source && <path d={geom.path} className="si-land-unavailable" pointerEvents="none" />}
           <g transform={'translate(' + cx + ' ' + cy + ')'} pointerEvents="none" aria-hidden="true">
-            <text className="si-land-lettering" textAnchor="middle" x={labelX} y={pieces[id].scale < .8 ? -18 : -16}>
+            {!land.isOcean && <text className="si-land-lettering" textAnchor="middle" x={labelX} y={pieces[id].scale < .8 ? -18 : -16}>
               <tspan className="si-land-board-letter">{land.boardId}</tspan><tspan className="si-land-number">{land.landNumber}</tspan>
               {fullLabel && <tspan dx="3.3" className="si-land-terrain-name">{terrain.label}</tspan>}
               {land.isCoastal && <tspan className="si-coastal-glyph" dx="2">≈</tspan>}
-            </text>
+            </text>}
             <BoardPieces
               layout={pieces[id]}
               getPieceSetup={
@@ -245,7 +254,8 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
         })}
       </g>
       {drawing.oceans.map(({ boardId, label }) => <g key={boardId} data-ocean-label={boardId}
-        className="si-ocean-emblem" transform={'translate(' + label.join(' ') + ')'} role="img" pointerEvents="none"
+        className="si-ocean-emblem" transform={oceansInPlay ? 'translate(' + drawing.lands[boardId + '-0'].center[0] + ' ' + (drawing.lands[boardId + '-0'].center[1] - 12) + ') scale(.9)'
+          : 'translate(' + label.join(' ') + ')'} role="img" pointerEvents="none"
         aria-label={`Board ${boardId} Ocean. Coastal lands ${boardId}1, ${boardId}2 and ${boardId}3.`}>
         <title>Ocean · Board {boardId}</title>
         <path d="M-16,3 C-9,4 -10,-8 -2,-10 C5,-13 12,-8 13,-2 C10,-5 7,-5 5,-3 C3,0 7,3 12,3 C9,8 4,10 -2,10 C-8,10 -12,8 -15,7 C-12,7 -10,6 -9,5 C-12,6 -15,5 -16,3 Z" />

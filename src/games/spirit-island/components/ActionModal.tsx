@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Flame, Sparkles, Wand2, X } from 'lucide-react';
-import { countMovable, getPlayer, invaderHealth } from '../engine/coreOps';
+import { cardValue, countMovable, getPlayer, healthLeft, invaderHealth, pushCounts, strikable } from '../engine/coreOps';
 import { ALL_POWERS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import {
@@ -9,6 +9,7 @@ import {
   GameState,
   MovableTokenType,
 } from '../engine/types';
+import { cardAtTable, landName, presenceReach } from '../tableRules';
 import { ElementIcon } from './ElementIcon';
 import { TableDialog } from './TableDialog';
 import { workshopMediaUrl } from '../workshopArt';
@@ -55,7 +56,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
       <div className="map-action-banner">
         <div>
           <div className="map-action-banner-title">
-            {player.name}: Place 1 Presence (Range {p.range})
+            {player.name}: Place 1 Presence ({presenceReach(p)})
           </div>
           <div className="map-action-banner-sub">
             Choose a track, then select a highlighted land.
@@ -136,7 +137,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
       >
         <div>
           <div className="map-action-banner-title" style={{ color: '#fda4af' }}>
-            Blight Cascade from {p.sourceLandId}!
+            Blight Cascade from {landName(p.sourceLandId)}!
           </div>
           <div className="map-action-banner-sub">
             Click an adjacent glowing crimson land to receive 1 cascaded Blight.
@@ -210,7 +211,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
           <div style={{ display: 'flex', gap: 5, marginTop: 6, flexWrap: 'wrap' }}>
             {p.validLandIds.map((id) => (
               <button key={id} type="button" className="btn btn-ghost btn-sm" onClick={() => onChooseEffectLand?.(id)}>
-                {id}
+                {landName(id)}
               </button>
             ))}
           </div>
@@ -227,12 +228,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
   if (p.type === 'push_tokens') {
     const src = state.lands[p.sourceLandId];
     if (!src) return null;
-    const availCounts: { type: MovableTokenType; count: number }[] = p.allowedTypes
-      .map((t) => ({
-        type: t,
-        count: countMovable(src, t),
-      }))
-      .filter((x) => x.count > 0);
+    const availCounts = pushCounts(src, p);
 
     const activeType = availCounts.some((x) => x.type === selectedPushType)
       ? selectedPushType
@@ -245,7 +241,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             {p.title} ({p.movedCount}/{p.maxCount})
           </div>
           <div className="map-action-banner-sub">
-            Select token type from {p.sourceLandId}, then click an adjacent land on the map (or below):
+            Select token type from {landName(p.sourceLandId)}, then click an adjacent land on the map (or below):
           </div>
           <div style={{ display: 'flex', gap: 5, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {availCounts.map(({ type, count }) => (
@@ -271,7 +267,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
                 style={{ borderColor: 'rgba(56, 189, 248, 0.5)' }}
                 onClick={() => onPushOne(activeType, adjId)}
               >
-                {adjId}
+                {landName(adjId)}
               </button>
             ))}
           </div>
@@ -308,7 +304,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             {p.title} ({p.movedCount}/{p.maxCount})
           </div>
           <div className="map-action-banner-sub">
-            Click a token below (or click an adjacent green land) to gather into {p.targetLandId}:
+            Click a token below (or click an adjacent green land) to gather into {landName(p.targetLandId)}:
           </div>
           <div style={{ display: 'flex', gap: 5, marginTop: 6, flexWrap: 'wrap' }}>
             {choices.map((ch) => (
@@ -319,7 +315,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
                 style={{ borderColor: 'rgba(52, 211, 153, 0.5)' }}
                 onClick={() => onGatherOne(ch.adjId, ch.type)}
               >
-                + {ch.type.charAt(0).toUpperCase() + ch.type.slice(1)} from {ch.adjId} ({ch.count})
+                + {ch.type.charAt(0).toUpperCase() + ch.type.slice(1)} from {landName(ch.adjId)} ({ch.count})
               </button>
             ))}
           </div>
@@ -349,6 +345,8 @@ interface PendingActionModalProps {
   onChooseOption: (optionId: string) => void;
   onToggleElement: (el: ElementType) => void;
   onConfirmElements: () => void;
+  /** Puts off setting an "any Element" space. */
+  onCancelElements: () => void;
   onAssignDamage: (unitId: string, amount?: number) => void;
   onAutoDamage: () => void;
   onChooseRepeatCard: (cardId: string) => void;
@@ -367,6 +365,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   onChooseOption,
   onToggleElement,
   onConfirmElements,
+  onCancelElements,
   onAssignDamage,
   onAutoDamage,
   onChooseRepeatCard,
@@ -414,7 +413,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
           {p.options.map((cid) => (
             <PowerCardView
               key={cid}
-              card={ALL_POWERS[cid]}
+              card={cardAtTable(state, ALL_POWERS[cid])}
               actionLabel="Take card"
               onClick={() => onDraftPowerCard(cid)}
               onZoom={onZoomCard ? () => onZoomCard(cid, p.options) : undefined}
@@ -437,7 +436,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
           {forgettable.map((cid) => (
             <PowerCardView
               key={cid}
-              card={ALL_POWERS[cid]}
+              card={cardAtTable(state, ALL_POWERS[cid])}
               actionLabel="Forget card"
               onClick={() => onForgetPowerCard(cid)}
               onZoom={onZoomCard ? () => onZoomCard(cid, forgettable) : undefined}
@@ -461,7 +460,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
           {player.discard.map((cid) => (
             <PowerCardView
               key={cid}
-              card={ALL_POWERS[cid]}
+              card={cardAtTable(state, ALL_POWERS[cid])}
               actionLabel="Reclaim card"
               onClick={() => onSelectReclaimOne(cid)}
               onZoom={onZoomCard ? () => onZoomCard(cid, player.discard) : undefined}
@@ -554,7 +553,9 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
       <TableDialog key={p.type} label={p.title} maxWidth={480}>
         <h2 className="modal-title">{p.title}</h2>
         <p className="modal-subtitle">
-          Selected {p.chosen.length} / {p.count} different Elements:
+          {p.fromTrack
+            ? 'It counts until the end of this turn and cannot be changed.'
+            : <>Selected {p.chosen.length} / {p.count} different Elements:</>}
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
           {ALL_ELEMENTS.map((el) => {
@@ -583,8 +584,13 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
           disabled={p.chosen.length !== p.count}
           onClick={onConfirmElements}
         >
-          <Sparkles size={14} /> Confirm Elements
+          <Sparkles size={14} /> {p.count === 1 ? 'Confirm Element' : 'Confirm Elements'}
         </button>
+        {p.fromTrack && (
+          <button type="button" className="btn btn-ghost" style={{ width: '100%', marginTop: 8 }} onClick={onCancelElements}>
+            Choose later
+          </button>
+        )}
       </TableDialog>
     );
   }
@@ -597,7 +603,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
       <TableDialog key={p.type} label={p.title} maxWidth={480}>
         <h2 className="modal-title">{p.title}</h2>
         <p className="modal-subtitle">
-          Distribute <strong style={{ color: '#fde68a' }}>{p.remainingDamage}</strong> remaining Damage in <strong>{p.landId}</strong> (Total {p.totalDamage}):
+          Distribute <strong style={{ color: '#fde68a' }}>{p.remainingDamage}</strong> remaining Damage in <strong>{landName(p.landId)}</strong> (Total {p.totalDamage}):
         </p>
 
         <button
@@ -610,9 +616,9 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
         </button>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          {land.invaders.map((u) => {
+          {strikable(state, land).map((u) => {
             const maxHp = invaderHealth(state, u);
-            const left = maxHp - u.damage;
+            const left = healthLeft(state, u);
             return (
               <div
                 key={u.id}
@@ -659,7 +665,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
   if (p.type === 'repeat_power') {
     const target = getPlayer(state, p.targetPlayerId);
     const eligible = target.played.filter(
-      (cid) => ALL_POWERS[cid] && ALL_POWERS[cid].cost <= p.maxCost
+      (cid) => ALL_POWERS[cid] && cardValue(state, target, cid) <= p.maxCost
     );
     return (
       <TableDialog key={p.type} label={p.title}>
@@ -676,7 +682,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
             {eligible.map((cid) => (
               <PowerCardView
                 key={cid}
-                card={ALL_POWERS[cid]}
+                card={cardAtTable(state, ALL_POWERS[cid])}
                 actionLabel="Grant Repeat"
                 onClick={() => onChooseRepeatCard(cid)}
                 onZoom={onZoomCard ? () => onZoomCard(cid, eligible) : undefined}

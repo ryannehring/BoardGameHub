@@ -4,9 +4,13 @@ import {
   addLandToken,
   addLog,
   applyDamageOrPrompt,
+  canHoldPresence,
+  cardCost,
+  cardValue,
   checkVictoryDefeat,
   damageDahan,
   dealDamageToEachInvader,
+  destroyDahan,
   destroyInvaderUnit,
   getLandsWithinRange,
   getPlayer,
@@ -14,12 +18,21 @@ import {
   getPresenceCountForPlayer,
   hasMovableInAdjacent,
   hasMovableInLand,
+  healthLeft,
+  hurtInvader,
+  inPlay,
   invaderAttack,
   invaderHealth,
   isSacredSite,
+  landsWithPresence,
+  moveDahan,
+  movePresence,
   powerThresholdMet,
   queuePending,
   removeBlightFromLand,
+  removePresence,
+  strikable,
+  unitDamage,
 } from './coreOps';
 import { nextStateRandom } from '../../../hub/random';
 import { offerWatchersGather, resolveNextFearCard } from './effects';
@@ -42,8 +55,8 @@ import type {
 
 type EffectStep = Extract<PendingInteraction, { type: 'effect_step' }>;
 type UnitType = InvaderUnit['type'];
-type Step = (c: Effect) => void;
-interface Option {
+export type Step = (c: Effect) => void;
+export interface Option {
   id: string;
   label: string;
   detail: string;
@@ -57,7 +70,7 @@ const ANY: UnitType[] = ['explorer', 'town', 'city'];
 
 export function describeUnit(state: GameState, unit: InvaderUnit): string {
   const marks = [
-    unit.damage ? `${invaderHealth(state, unit) - unit.damage} Health left` : '',
+    unitDamage(state, unit) ? `${healthLeft(state, unit)} Health left` : '',
     unit.strife ? `${unit.strife} Strife` : '',
   ].filter(Boolean);
   return unitName[unit.type] + (marks.length ? ` (${marks.join(', ')})` : '');
@@ -75,7 +88,7 @@ export function distinctUnits(units: InvaderUnit[]): { unit: InvaderUnit; count:
   return [...groups.values()];
 }
 
-class Effect {
+export class Effect {
   next: number;
 
   constructor(readonly state: GameState, readonly p: EffectStep) {
@@ -88,7 +101,11 @@ class Effect {
   get land(): LandState { return this.state.lands[this.p.landId!]; }
   get met(): boolean { return this.data.met === true; }
   get name(): string { return String(this.data.name ?? 'Effect'); }
-  get lands(): LandState[] { return Object.values(this.state.lands); }
+  /** An Ocean in play is a land for Powers, but not for Fear Cards, Blight Cards, Adversaries or Scenarios. */
+  get lands(): LandState[] {
+    return Object.values(this.state.lands).filter(land => this.isPower ? inPlay(land) : !land.isOcean);
+  }
+  get isPower(): boolean { return this.p.script.startsWith('power:'); }
   num(key: string): number { return Number(this.data[key] ?? 0); }
   str(key: string): string { return String(this.data[key] ?? ''); }
   landOf(key: string): LandState | undefined { return this.state.lands[this.str(key)]; }
@@ -97,7 +114,7 @@ class Effect {
   log(message: string) { addLog(this.state, 'power', `${this.name}: ${message}`); }
   fear(amount: number) {
     if (amount <= 0) return;
-    addFear(this.state, amount);
+    addFear(this.state, amount, this.isPower ? this.p.landId : null);
     this.log(`generated ${amount} Fear.`);
   }
 
@@ -121,7 +138,7 @@ class Effect {
 
   pickUnit(key: string, landId: string, types: UnitType[], title: string, skipLabel?: string, playerId = this.p.playerId, excludeId = '') {
     const land = this.state.lands[landId];
-    const groups = distinctUnits((land?.invaders ?? []).filter(u => types.includes(u.type) && u.id !== excludeId));
+    const groups = distinctUnits(strikable(this.state, land).filter(u => types.includes(u.type) && u.id !== excludeId));
     if (groups.length === 0) { this.data[key] = ''; return; }
     if (groups.length === 1 && !skipLabel) { this.data[key] = groups[0].unit.id; return; }
     const options: Option[] = groups.map(({ unit, count }) => ({
@@ -138,10 +155,11 @@ class Effect {
   push(landId: string, types: MovableTokenType[], max: number, title: string, required = false, destLandIds?: string[]) {
     const land = this.state.lands[landId];
     if (!land || max <= 0 || !hasMovableInLand(land, types)) return;
-    if (!(destLandIds ?? land.adjacentLandIds).length) return;
+    const to = destLandIds ?? (this.isPower ? undefined : land.adjacentLandIds.filter(id => !this.state.lands[id].isOcean));
+    if (!(to ?? land.adjacentLandIds).length) return;
     queuePending(this.state, {
       type: 'push_tokens', playerId: this.p.playerId, sourceLandId: landId, allowedTypes: types, maxCount: max,
-      movedCount: 0, title: `${this.name}: ${title}`, pushedIntoInvaderLand: false, required, destLandIds,
+      movedCount: 0, title: `${this.name}: ${title}`, pushedIntoInvaderLand: false, required, destLandIds: to,
     });
   }
 
@@ -162,7 +180,7 @@ class Effect {
     if (!unit) return;
     unit.strife = (unit.strife ?? 0) + 1;
     this.log(`added 1 Strife to ${unit.type === 'explorer' ? 'an Explorer' : 'a ' + unitName[unit.type]} in ${landId}.`);
-    if (unit.damage >= invaderHealth(this.state, unit)) destroyInvaderUnit(this.state, landId, unit.id);
+    if (unit.damage >= invaderHealth(this.state, unit)) destroyInvaderUnit(this.state, landId, unit.id, true);
   }
 
   remove(unit: InvaderUnit | undefined, land: LandState) {
@@ -173,9 +191,9 @@ class Effect {
   }
 
   destroyAll(land: LandState, types: UnitType[]) {
-    const ids = land.invaders.filter(u => types.includes(u.type)).map(u => u.id);
+    const ids = strikable(this.state, land).filter(u => types.includes(u.type)).map(u => u.id);
     for (const id of ids) destroyInvaderUnit(this.state, land.id, id);
-    if (ids.length) this.log(`destroyed ${ids.length} ${ids.length === 1 ? 'Invader' : 'Invaders'} in ${land.id}.`);
+    if (ids.length && !this.state.power?.dream) this.log(`destroyed ${ids.length} ${ids.length === 1 ? 'Invader' : 'Invaders'} in ${land.id}.`);
   }
 
   token(land: LandState, token: 'wilds' | 'disease' | 'beasts') { addLandToken(this.state, land, token); }
@@ -187,12 +205,17 @@ class Effect {
   }
 }
 
-const opt = (id: string, label: string, detail: string, disabled = false): Option => ({ id, label, detail, disabled });
-const has = (land: LandState | undefined, types: UnitType[]) => Boolean(land?.invaders.some(u => types.includes(u.type)));
+/** A Repeat is a new use of the Power, so Bringer's dreams start over. */
+const repeatPower = (c: Effect) => {
+  if (c.state.power?.dream) c.state.power.dream = { hurt: {}, done: [] };
+};
+
+export const opt = (id: string, label: string, detail: string, disabled = false): Option => ({ id, label, detail, disabled });
+export const has = (land: LandState | undefined, types: UnitType[]) => Boolean(land?.invaders.some(u => types.includes(u.type)));
 const beasts = (land: LandState) => land.beasts ?? 0;
-const ids = (lands: LandState[]) => lands.map(land => land.id);
-const adjacent = (c: Effect, land: LandState) => land.adjacentLandIds.map(id => c.state.lands[id]).filter(Boolean);
-const presenceLands = (c: Effect, player: PlayerState) => c.lands.filter(land => (land.presence[player.id] ?? 0) > 0);
+export const ids = (lands: LandState[]) => lands.map(land => land.id);
+const adjacent = (c: Effect, land: LandState) => land.adjacentLandIds.map(id => c.state.lands[id]).filter(l => l && (c.isPower || !l.isOcean));
+const presenceLands = (c: Effect, player: PlayerState) => landsWithPresence(c.state, player.id);
 
 // === Reusable groups of steps ===
 
@@ -235,14 +258,14 @@ const splitDamage: Step[] = [
 const infight = (landIds: (c: Effect) => string[]): Step[] => [
   c => {
     c.data.fighters = landIds(c).flatMap(id => c.state.lands[id].invaders.filter(u => u.strife)
-      .map(u => `${id}:${u.id}:${invaderAttack(u.type)}`)).join(',');
+      .map(u => `${id}:${u.id}:${invaderAttack(u.type, c.state)}`)).join(',');
   },
   c => {
     const [first, ...rest] = c.str('fighters').split(',').filter(Boolean);
     if (!first) { c.jump(2); return; }
     const [landId, unitId, points] = first.split(':');
     const land = c.state.lands[landId];
-    const targets = land.invaders.filter(u => u.id !== unitId);
+    const targets = strikable(c.state, land).filter(u => u.id !== unitId);
     if (!targets.length || Number(points) <= 0) {
       c.data.fighters = rest.join(',');
       c.jump(0);
@@ -257,23 +280,20 @@ const infight = (landIds: (c: Effect) => string[]): Step[] => [
     const [first, ...rest] = c.str('fighters').split(',');
     const [landId, unitId, points] = first.split(':');
     const victim = c.unit('victim', c.state.lands[landId]);
-    if (victim) {
-      victim.damage += 1;
-      if (victim.damage >= invaderHealth(c.state, victim)) destroyInvaderUnit(c.state, landId, victim.id);
-    }
+    if (victim) hurtInvader(c.state, landId, victim, 1);
     c.data.fighters = [`${landId}:${unitId}:${Number(points) - 1}`, ...rest].join(',');
     c.jump(-1);
   },
 ];
 
 /** Runs `body` once per Spirit. `c.data.who` is the player index and `asPlayer` the player. */
-const asPlayer = (c: Effect) => c.state.players[c.num('who')];
-const perPlayer = (body: Step[]): Step[] => [
+export const asPlayer = (c: Effect) => c.state.players[c.num('who')];
+export const perPlayer = (body: Step[]): Step[] => [
   c => { c.data.who = c.num('turnOf'); if (!asPlayer(c)) { c.data.turnOf = 0; c.jump(body.length + 2); } else c.p.playerId = asPlayer(c).id; },
   ...body,
   c => { c.data.turnOf = c.num('turnOf') + 1; c.jump(-(body.length + 1)); },
 ];
-const perBoard = (body: Step[]): Step[] => [
+export const perBoard = (body: Step[]): Step[] => [
   c => {
     const board = c.state.boards[c.num('boardOf')];
     if (!board) { c.jump(body.length + 2); return; }
@@ -284,7 +304,7 @@ const perBoard = (body: Step[]): Step[] => [
   c => { c.data.boardOf = c.num('boardOf') + 1; c.jump(-(body.length + 1)); },
 ];
 
-const drawCards = (c: Effect, deck: 'minor' | 'major', count: number): string[] => {
+export const drawCards = (c: Effect, deck: 'minor' | 'major', count: number): string[] => {
   const pile = deck === 'minor' ? c.state.minorDeck : c.state.majorDeck;
   const discard = deck === 'minor' ? c.state.minorDiscard : c.state.majorDiscard;
   const drawn: string[] = [];
@@ -321,7 +341,8 @@ const placePresence = (landKey: string): Step => c => {
 };
 
 function nearerTheOcean(c: Effect, land: LandState): string[] {
-  const coast = ids(c.lands.filter(l => l.isCoastal));
+  if (land.isCoastal) return land.adjacentLandIds.filter(id => c.state.lands[id].isOcean);
+  const coast = ids(c.lands.filter(l => l.isCoastal && !l.isOcean));
   const distance = (id: string) => {
     for (let range = 0; range < 12; range++) if (getLandsWithinRange(c.state, [id], range).some(x => coast.includes(x))) return range;
     return 99;
@@ -332,14 +353,25 @@ function nearerTheOcean(c: Effect, land: LandState): string[] {
 
 function destroyBoard(c: Effect, boardId: LandState['boardId']) {
   const { state } = c;
-  const doomed = c.lands.filter(land => land.boardId === boardId);
+  const doomed = Object.values(state.lands).filter(land => land.boardId === boardId);
+  if (state.power?.dream) {
+    // Bringer only dreams of it. Of everything on the board, just its own Presence is lost.
+    for (const land of doomed) c.destroyAll(land, ANY);
+    for (const land of doomed) delete land.presence[c.p.playerId];
+    c.log(`Board ${boardId} sinks only in dreams.`);
+    checkVictoryDefeat(state);
+    return;
+  }
   c.log(`Board ${boardId} sinks beneath the waves with everything on it.`);
   // Everything goes at once: winning and losing together is still a victory.
   for (const land of doomed) {
     const buildings = land.invaders.reduce((fear, u) => fear + (u.type === 'city' ? 2 : u.type === 'town' ? 1 : 0), 0);
     state.stats.invadersDestroyed += land.invaders.length;
+    if (state.scenario === 'insurrection') {
+      for (const u of land.invaders) if (u.type !== 'explorer') (state.reprisals ??= []).push({ from: land.id, type: u.type === 'city' ? 'town' : 'explorer' });
+    }
     land.invaders = [];
-    if (buildings) addFear(state, buildings);
+    if (buildings) addFear(state, buildings, null);
   }
   if (!state.winner) checkVictoryDefeat(state);
   if (state.winner || state.boards.length === 1) return;
@@ -372,14 +404,15 @@ const SWARM: Step[] = [
   c => {
     const n = beasts(c.land);
     c.fear(n);
-    const lost = damageDahan(c.land, 2 * n);
+    const lost = c.state.power?.dream ? 0 : damageDahan(c.land, 2 * n);
     if (lost) c.log(`destroyed ${lost} Dahan in ${c.land.id}.`);
     c.damage(c.land.id, 2 * n);
   },
   c => {
-    if (beasts(c.land)) { c.land.beasts = beasts(c.land) - 1; c.log(`destroyed 1 Beasts in ${c.land.id}.`); }
+    if (beasts(c.land) && !c.state.power?.dream) { c.land.beasts = beasts(c.land) - 1; c.log(`destroyed 1 Beasts in ${c.land.id}.`); }
     if (!c.met || c.data.repeated) { c.end(); return; }
     c.data.repeated = true;
+    repeatPower(c);
     c.pickLand('again', c.land.adjacentLandIds, 'Repeat this Power: choose an adjacent land.');
   },
   c => { if (c.landOf('again')) { c.p.landId = c.str('again'); c.jump(-4); } },
@@ -389,7 +422,7 @@ const SWEEP: Step[] = [
   c => {
     const any = has(c.land, ET);
     c.choose('mode', `Choose an effect in ${c.land.id}.`, [
-      opt('push', 'Push towards the Ocean', c.land.isCoastal ? 'This land already touches the Ocean.' : 'Push all Explorers and Towns one land closer.', c.land.isCoastal || !any),
+      opt('push', 'Push towards the Ocean', nearerTheOcean(c, c.land).length ? 'Push all Explorers and Towns one land closer.' : 'This land already touches the Ocean.', !nearerTheOcean(c, c.land).length || !any),
       opt('destroy', 'Destroy Explorers and Towns', c.land.isCoastal ? 'Destroy all Explorers and Towns here.' : 'Only in a Coastal land.', !c.land.isCoastal || !any),
     ]);
   },
@@ -403,6 +436,7 @@ const SWEEP: Step[] = [
   c => {
     if (!c.met || c.data.repeated) { c.end(); return; }
     c.data.repeated = true;
+    repeatPower(c);
     c.pickLand('again', c.land.adjacentLandIds, 'Repeat this Power: choose an adjacent land.');
   },
   c => { if (c.landOf('again')) { c.p.landId = c.str('again'); c.jump(-3); } },
@@ -602,7 +636,7 @@ const POWERS: Record<string, Step[]> = {
     c => c.push(c.land.id, ['dahan'], 1, 'Push 1 Dahan', true),
     c => {
       const { land } = c;
-      if (!land.dahan || land.dahanInvulnerable) return;
+      if (!land.dahan || land.dahanInvulnerable || c.state.power?.dream) return;
       if (land.dahanHealthBonus) { land.dahanDamage += land.dahan; return; }
       const lost = Math.min(land.dahan, land.dahanDamage);
       land.dahan -= lost;
@@ -619,9 +653,10 @@ const POWERS: Record<string, Step[]> = {
       const { target } = c;
       if (target.id !== c.player.id) { target.energy += 1; c.log(`${target.name} gained 1 Energy.`); }
       const cards = target.hand.map(id => ALL_POWERS[id]).filter(Boolean);
-      if (!cards.some(card => card.cost <= target.energy)) { c.end(); return; }
+      const cost = (card: { id: string }) => cardCost(c.state, card.id);
+      if (!cards.some(card => cost(card) <= target.energy)) { c.end(); return; }
       c.choose('play', `${target.name}: you may play another Power Card now (${target.energy} Energy).`, [
-        ...cards.map(card => opt(card.id, card.name, `Cost ${card.cost} · ${card.speed === 'fast' ? 'Fast' : 'Slow'}${card.cost > target.energy ? ' · Not enough Energy' : ''}`, card.cost > target.energy)),
+        ...cards.map(card => opt(card.id, card.name, `${cost(card) < 0 ? 'Gain 1 Energy' : `Cost ${cost(card)}`} · ${card.speed === 'fast' ? 'Fast' : 'Slow'}${cost(card) > target.energy ? ' · Not enough Energy' : ''}`, cost(card) > target.energy)),
         opt('none', 'Play nothing', 'Keep your cards and Energy.'),
       ], target.id);
     },
@@ -631,7 +666,7 @@ const POWERS: Record<string, Step[]> = {
       if (!card || at < 0) return;
       c.target.hand.splice(at, 1);
       c.target.played.push(card.id);
-      c.target.energy -= card.cost;
+      c.target.energy -= cardCost(c.state, card.id);
       c.log(`${c.target.name} played ${card.name}.`);
     },
   ],
@@ -724,7 +759,7 @@ const POWERS: Record<string, Step[]> = {
       c.fear(n);
       if (!c.state.winner) c.damage(c.land.id, 2 * n);
     },
-    c => { if (c.data.occupied && !has(c.land, ANY)) c.token(c.land, 'beasts'); if (!c.met) c.end(); },
+    c => { if (c.data.occupied && !has(c.land, ANY) && !c.state.power?.dream) c.token(c.land, 'beasts'); if (!c.met) c.end(); },
     c => {
       const used = c.str('used').split(',');
       const open = adjacent(c, c.land).filter(l => has(l, ANY) && !used.includes(l.id));
@@ -755,15 +790,13 @@ const POWERS: Record<string, Step[]> = {
     c => {
       const from = c.landOf('from');
       if (!from) { c.end(); return; }
-      c.pickLand('to', from.adjacentLandIds, `Choose where the Presence from ${from.id} goes.`, undefined, c.target.id);
+      c.pickLand('to', from.adjacentLandIds.filter(id => canHoldPresence(c.target, c.state.lands[id], true)), `Choose where the Presence from ${from.id} goes.`, undefined, c.target.id);
     },
     c => {
       const from = c.landOf('from')!;
       const to = c.landOf('to');
       if (!to) { c.end(); return; }
-      from.presence[c.target.id] -= 1;
-      if (from.presence[c.target.id] <= 0) delete from.presence[c.target.id];
-      to.presence[c.target.id] = (to.presence[c.target.id] ?? 0) + 1;
+      movePresence(from, to, c.target.id);
       c.log(`${c.target.name} moved 1 Presence from ${from.id} to ${to.id}.`);
     },
     c => {
@@ -783,7 +816,7 @@ const POWERS: Record<string, Step[]> = {
       const what = c.str('bring');
       let kind = what;
       if (what === 'done') { c.end(); return; }
-      if (what === 'dahan') { from.dahan -= 1; to.dahan += 1; from.dahanDamage = Math.min(from.dahanDamage, from.dahan); }
+      if (what === 'dahan') { moveDahan(c.state, from, to); from.dahanDamage = Math.min(from.dahanDamage, from.dahan); }
       else if (what === 'blight') { from.blight -= 1; to.blight += 1; }
       else {
         const at = from.invaders.findIndex(u => u.id === what);
@@ -897,7 +930,7 @@ const POWERS: Record<string, Step[]> = {
     c => { const land = c.landOf('where'); if (land) c.damage(land.id, 1 + beasts(land)); },
   ],
   unrelenting_growth: [
-    c => c.pickLand('where', getLandsWithinRange(c.state, ids(presenceLands(c, c.target)), 1), `${c.target.name}: choose a land within Range 1 of your Presence.`, undefined, c.target.id),
+    c => c.pickLand('where', getLandsWithinRange(c.state, ids(presenceLands(c, c.target)), 1).filter(id => canHoldPresence(c.target, c.state.lands[id], true)), `${c.target.name}: choose a land within Range 1 of your Presence.`, undefined, c.target.id),
     placePresence('where'),
     placePresence('where'),
     c => {
@@ -917,10 +950,12 @@ const POWERS: Record<string, Step[]> = {
       if (c.met) c.destroyAll(c.land, ANY); else c.damage(c.land.id, 20);
     },
     c => {
-      c.land.dahan = 0;
-      c.land.dahanDamage = 0;
-      c.land.beasts = 0;
-      c.log(`destroyed all Dahan and Beasts in ${c.land.id}.`);
+      if (!c.state.power?.dream) {
+        destroyDahan(c.state, c.land);
+        c.land.dahanDamage = 0;
+        c.land.beasts = 0;
+        c.log(`destroyed all Dahan and Beasts in ${c.land.id}.`);
+      }
       addBlightToLand(c.state, c.land.id);
       if (!c.met) c.end(); else if (!c.state.winner) c.token(c.land, 'wilds');
     },
@@ -931,9 +966,11 @@ const POWERS: Record<string, Step[]> = {
     },
     c => {
       const land = adjacent(c, c.land)[c.num('at')];
-      land.dahan = 0;
-      land.dahanDamage = 0;
-      land.beasts = 0;
+      if (!c.state.power?.dream) {
+        destroyDahan(c.state, land);
+        land.dahanDamage = 0;
+        land.beasts = 0;
+      }
       if (!land.blight) addBlightToLand(c.state, land.id);
       c.data.at = c.num('at') + 1;
       c.jump(-1);
@@ -974,7 +1011,7 @@ const POWERS: Record<string, Step[]> = {
     c => {
       const card = ALL_POWERS[c.str('kept')];
       if (!c.met || !card) { c.end(); return; }
-      const price = Math.ceil(card.cost / 2);
+      const price = Math.ceil(cardValue(c.state, c.target, card.id) / 2);
       c.choose('play', `${c.target.name}: play ${card.name} now? It gains all its elemental thresholds.`, [
         opt('pay', `Pay ${price} Energy`, c.target.energy < price ? `You have ${c.target.energy} Energy.` : 'Half its cost, rounded up.', c.target.energy < price),
         opt('forget', 'Forget it at the end of the turn', 'Play it for free now.'),
@@ -986,7 +1023,7 @@ const POWERS: Record<string, Step[]> = {
       const { target } = c;
       const at = target.hand.indexOf(id);
       if (at < 0 || c.data.play === 'none') return;
-      if (c.data.play === 'pay') target.energy -= Math.ceil(ALL_POWERS[id].cost / 2);
+      if (c.data.play === 'pay') target.energy -= Math.ceil(cardValue(c.state, target, id) / 2);
       else target.forgetAtEnd = [...(target.forgetAtEnd ?? []), id];
       target.hand.splice(at, 1);
       target.played.push(id);
@@ -1154,8 +1191,7 @@ const FEARS: Record<string, Step[]> = {
       for (const land of c.lands) {
         for (const unit of [...land.invaders]) {
           if (!unit.strife) continue;
-          unit.damage += unit.strife;
-          if (unit.damage >= invaderHealth(c.state, unit)) destroyInvaderUnit(c.state, land.id, unit.id);
+          hurtInvader(c.state, land.id, unit, unit.strife);
         }
       }
     },
@@ -1236,8 +1272,7 @@ const BLIGHTS: Record<string, Step[]> = {
       const land = c.landOf('where');
       const owner = c.str('owner');
       if (land && owner) {
-        land.presence[owner] -= 1;
-        if (land.presence[owner] <= 0) delete land.presence[owner];
+        removePresence(land, owner);
         c.log(`destroyed 1 Presence in ${land.id}.`);
         checkVictoryDefeat(c.state);
         if (getPresenceCountForPlayer(c.state, owner) <= 0) return;
@@ -1258,18 +1293,23 @@ for (const [id, steps] of Object.entries(POWERS)) SCRIPTS[`power:${id}`] = steps
 for (const [id, steps] of Object.entries(FEARS)) SCRIPTS[`fear:${id}`] = steps;
 for (const [id, steps] of Object.entries(BLIGHTS)) SCRIPTS[`blight:${id}`] = steps;
 
-export function hasPowerScript(cardId: string): boolean {
-  return cardId in POWERS;
+/** Adds scripts written elsewhere. Keys are full script names, such as `power:tidal_boon`. */
+export function addScripts(scripts: Record<string, Step[]>): void {
+  Object.assign(SCRIPTS, scripts);
+}
+
+export function hasPowerScript(powerId: string): boolean {
+  return `power:${powerId}` in SCRIPTS;
 }
 
 export function hasFearScript(cardId: string): boolean {
   return cardId in FEARS;
 }
 
-export function queuePowerScript(state: GameState, caster: PlayerState, cardId: string, at: { landId?: string; targetPlayerId?: string }): void {
+export function queuePowerScript(state: GameState, caster: PlayerState, cardId: string, at: { landId?: string; targetPlayerId?: string }, name = ALL_POWERS[cardId].name, extra: EffectStep['data'] = {}): void {
   queuePending(state, {
     type: 'effect_step', playerId: caster.id, script: `power:${cardId}`, step: 0, ...at,
-    data: { card: cardId, name: ALL_POWERS[cardId].name, met: powerThresholdMet(caster, cardId) },
+    data: { card: cardId, name, met: powerThresholdMet(caster, cardId), ...extra },
   });
 }
 

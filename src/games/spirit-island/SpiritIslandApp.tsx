@@ -29,8 +29,11 @@ import {
   advanceFromPowersPhase,
   assignDamageToUnit,
   autoOptimizeRemainingDamage,
+  beginAnyElement,
   beginReclaimOne,
+  beginRitual,
   beginUsePower,
+  cancelAnyElement,
   cancelPendingTargeting,
   chooseBlightCascadeLand,
   chooseDestroyPresenceLand,
@@ -88,14 +91,14 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import { useCutscenesPreference } from '../../hub/useTabletopPreferences';
-import { countMovable } from './engine/coreOps';
-import { SPIRITS } from './engine/spirits';
+import { countMovable, pushCounts } from './engine/coreOps';
+import { spiritInnates, SPIRITS } from './engine/spirits';
 
 const HOTKEYS: [string[], string][] = [
   [['H'], 'Show / hide hand'],
   [['B'], 'Show / hide Spirit Board'],
   [['Space', 'Enter'], 'Main action: Finish playing cards · Finish powers · Next Invader step'],
-  [['U'], 'Use innate power (when elements are met)'],
+  [['U', 'J'], 'Use first / second innate power (when elements are met)'],
   [['A'], 'Auto-run Invader phase'],
   [['1', '–', '4'], 'Select spirit 1–4'],
   [['[', ']'], 'Previous / next spirit'],
@@ -296,8 +299,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       const p = gameState.pending;
       const src = gameState.lands[p.sourceLandId];
       if (src) {
-        const available = p.allowedTypes.filter((t) => countMovable(src, t) > 0
-        );
+        const available = pushCounts(src, p).map(({ type }) => type);
         if (available.length > 0 && !available.includes(selectedPushType)) {
           setSelectedPushType(available[0]);
         }
@@ -693,10 +695,12 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           if (localGameState) { handleManualSave(); return true; }
           return false;
         case 'u':
+        case 'j':
         case 'i': {
           if (!actingPlayer || gameState.pending || isWaitingForOtherLanPlayer) return false;
-          const innateId = SPIRITS[actingPlayer.spiritId].innate.id;
-          mutateShared((s) => beginUsePower(s, actingPlayer.id, 'innate', innateId));
+          const innate = spiritInnates(actingPlayer.spiritId)[key === 'j' ? 1 : 0];
+          if (!innate) return false;
+          mutateShared((s) => beginUsePower(s, actingPlayer.id, 'innate', innate.id));
           return true;
         }
         case 'a':
@@ -821,8 +825,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       if (p.type === 'push_tokens') {
         const src = gameState.lands[p.sourceLandId];
         if (src && src.adjacentLandIds.includes(landId)) {
-          const avail = p.allowedTypes.filter((t) => countMovable(src, t) > 0
-          );
+          const avail = pushCounts(src, p).map(({ type }) => type);
           const activeType = avail.includes(selectedPushType)
             ? selectedPushType
             : avail[0];
@@ -1004,6 +1007,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
               mutateShared((s) => beginUsePower(s, pid, kind, powerId));
             }}
             onZoomPower={(pid, cid) => inspectPlayerCard(pid, cid)}
+            onAnyElement={(pid) => {
+              if (canControlPlayer(pid)) mutateShared((s) => beginAnyElement(s, pid));
+            }}
             setupClassName={setupAnim.waveClass('presence', 'drop')}
             setupStyle={setupAnim.itemStyle('presence', idx, 110)}
           />
@@ -1029,6 +1035,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           onAdvancePowers={() => mutateShared((s) => advanceFromPowersPhase(s))}
           onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
           onAutoRunInvader={handleAutoRunInvader}
+          onRitual={() => mutateShared((s) => beginRitual(s))}
           setupClassName={setupAnim.waveClass('hand', 'slide')}
         />
 
@@ -1216,6 +1223,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           onConfirmElements={() =>
             mutateShared((s) => confirmChooseElements(s))
           }
+          onCancelElements={() => mutateShared((s) => cancelAnyElement(s))}
           onAssignDamage={(unitId, amt) =>
             mutateShared((s) => assignDamageToUnit(s, unitId, amt))
           }

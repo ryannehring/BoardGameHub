@@ -80,3 +80,4 @@
   .si-reader-pages { position: sticky; bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .si-card-reader[open] { animation: none; } }
+.si-reader-fallback > svg[viewBox^='0 120'] { width: 100%; border-radius: 6px; }

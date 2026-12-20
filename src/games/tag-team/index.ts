@@ -19,7 +19,7 @@ export const tagTeamModule: GameModule = {
   description:
     'Draft a duo of legendary Fighters in this fast-paced deck-programming brawler! Never shuffle your deck—secretly slide 1 new card into your exact turn order each round to block combos, build Power Cubes, and score a Knockout.',
   features: [
-    '12 Official Fighters • 120 Cards',
+    '12 Official Fighters • 120 Cards (+6 Arthur’s Legacy optional)',
     'Fanned Deck Programming & Board Inspector',
     'LAN 2P / Local / AI',
   ],

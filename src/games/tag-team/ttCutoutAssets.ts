@@ -7,5 +7,6 @@ export const TT_CUTOUT_ASSETS = {
     sheriffStar: '/assets/tag-team/tokens/token-sheriff-star.webp',
     golemShield: '/assets/tag-team/tokens/token-golem-shield.webp',
     serpentCoin: '/assets/tag-team/tokens/token-serpent.webp',
+    crow: '/assets/tag-team/tokens/token-crow.webp',
   },
 } as const;

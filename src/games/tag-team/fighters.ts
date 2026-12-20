@@ -1,4 +1,4 @@
-import { FightCardDef, FighterDef, FighterId, SchemeKind } from './types';
+import { BaseFighterId, FightCardDef, FighterDef, FighterId, SchemeKind } from './types';
 
 const IMG_BASE = '/assets/tag-team';
 
@@ -44,7 +44,7 @@ export const SCHEME_LABELS: Record<SchemeKind, string> = {
   attack_unleash: 'Attack & Unleash another Scheme',
 };
 
-export const FIGHTERS: Record<FighterId, FighterDef> = {
+const BASE_FIGHTERS: Record<BaseFighterId, FighterDef> = {
   bodvar: {
     id: 'bodvar',
     name: 'Bödvar',
@@ -890,7 +890,7 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
         imageUrl: cardImg('the-wild-bunch', 'keys-to-the-armory'),
         tags: ['power', 'special'],
         description:
-          'The Fighter who has the Sheriff token gains 2 Power. THEN the Sheriff token passes to their active Opponent.',
+          'The Fighter who has the Sheriff token gains 2 Power. THEN give the token to your Opponent.',
       },
       {
         id: 'wild_outlaw_doc',
@@ -1006,6 +1006,9 @@ export const FIGHTERS: Record<FighterId, FighterDef> = {
   },
 };
 
+// Arthur's Legacy Fighters are merged in below (Object.assign).
+export const FIGHTERS = BASE_FIGHTERS as Record<FighterId, FighterDef>;
+
 export const FIGHTER_LIST: FighterDef[] = [
   FIGHTERS.joan,
   FIGHTERS['ching-shih'],
@@ -1021,8 +1024,279 @@ export const FIGHTER_LIST: FighterDef[] = [
   FIGHTERS['the-fey-folk'],
 ];
 
+// =====================================================================
+// TAG TEAM: ARTHUR'S LEGACY (Le Scorpion Masqué, 2026) — 6 Fighters, 60 cards.
+// Card text, counts, Health Tracks and Base Power read from the official
+// English card faces and Fighter boards; rules from the Arthur's Legacy
+// rulebook and Fighters' Guide.
+// =====================================================================
+
+const ALC = (
+  fighterId: FighterId,
+  id: string,
+  name: string,
+  slug: string,
+  copies: number,
+  tags: FightCardDef['tags'],
+  description: string,
+  isStartingCard = false
+): FightCardDef => ({
+  id,
+  fighterId,
+  name,
+  copies,
+  ...(isStartingCard ? { isStartingCard: true } : {}),
+  imageUrl: cardImg(fighterId, slug),
+  tags,
+  description,
+});
+
+/** The Green Knight's Temporary Power printed beside his Health Track. */
+export const GREEN_KNIGHT_TEMP_POWER: Record<number, number> = {
+  12: 1,
+  11: 1,
+  10: 1,
+  9: 2,
+  8: 2,
+  7: 2,
+  6: 3,
+  5: 3,
+  4: 3,
+  3: 4,
+  2: 4,
+  1: 8,
+};
+
+export const DRAGON_MAX_SCALES = 5;
+
+export const ARTHURS_LEGACY_FIGHTERS: Record<
+  'excalibur' | 'merlin' | 'morgan' | 'perceval' | 'the-dragon' | 'the-green-knight',
+  FighterDef
+> = {
+  excalibur: {
+    id: 'excalibur',
+    name: 'Excalibur',
+    nickname: 'The Sword of Destiny',
+    complexity: 4,
+    roleTags: ['Immortal', 'Support'],
+    color: '#38bdf8',
+    maxHp: 7,
+    startingPower: 0,
+    box: 'arthurs-legacy',
+    bio: 'The Sword of Destiny cannot be KO’d. When its Health reaches the last space it breaks: flip to The Broken Blade, which ignores all HP changes and unleashes every ‘When Broken’ effect.',
+    specialSummary:
+      '7 HP. Reaching the last space Breaks Excalibur instead of a KO. Broken: no HP gain or loss, and every card’s ‘When Broken’ effect also applies.',
+    portraitUrl: profileImg('excalibur'),
+    boardUrl: boardImg('excalibur'),
+    boardBackUrl: `${IMG_BASE}/boards/excalibur_board-back.webp`,
+    boardBackName: 'The Broken Blade',
+    healthTrackIcons: {},
+    cards: [
+      ALC('excalibur', 'exc_sword_destiny', 'Sword of Destiny', 'sword-of-destiny', 1, ['power'],
+        'Transfer 1 Power to your Partner. If you cannot: Gain 1 Power. When Broken: Your Partner also takes 3 Direct Damage.', true),
+      ALC('excalibur', 'exc_enchanted_scabbard', 'Enchanted Scabbard', 'enchanted-scabbard', 1, ['block'],
+        'Deflect your Opponents’ attacks. When Broken: Your Partner also takes 2 Direct Damage.'),
+      ALC('excalibur', 'exc_pendragons_wrath', 'Pendragon’s Wrath', 'pendragons-wrath', 2, ['attack'],
+        'Your Partner Attacks. When Broken: Your Partner also takes 2 Direct Damage.'),
+      ALC('excalibur', 'exc_steel_on_steel', 'Steel on Steel', 'steel-on-steel', 2, ['block', 'power'],
+        'Block your Opponents’ Attacks. Success: Gain 1 Power. When Broken: Your Partner also takes 2 Direct Damage.'),
+      ALC('excalibur', 'exc_unleashed', 'Unleashed!', 'unleashed', 1, ['direct', 'attack'],
+        'Your Partner takes 2 Direct Damage. When Broken: Your Partner also performs an Unblockable Attack.'),
+      ALC('excalibur', 'exc_unstable_aura', 'Unstable Aura', 'unstable-aura', 2, ['heal'],
+        'Your Partner Heals 3 HP. When Broken: You also Deflect any Attack onto your Partner.'),
+      ALC('excalibur', 'exc_what_should_not', '“What Should Not Have Been Broken…”', 'what-should-not-have-been-broken', 1, ['heal', 'direct'],
+        'Heal 1 HP. When Broken: All other Fighters take 2 Direct Damage.'),
+    ],
+  },
+
+  merlin: {
+    id: 'merlin',
+    name: 'Merlin',
+    nickname: 'The Child of the Ancients',
+    complexity: 5,
+    roleTags: ['Skill Tree', 'Action Build'],
+    color: '#a3e635',
+    maxHp: 14,
+    startingPower: 2,
+    box: 'arthurs-legacy',
+    bio: 'Merlin learns spells on the Tree board. Gaining Ancient Knowledge advances a Special marker along a Branch; Activating the Trees performs every Action under his markers.',
+    specialSummary:
+      '14 HP, STOP at 7. Tree board: Gain Ancient Knowledge moves the marker 1 space (you pick the Branch). At a Branch end: +1 Power and the next of 3 Pool markers starts. Activate the Trees: do every marked Action.',
+    portraitUrl: profileImg('merlin'),
+    boardUrl: boardImg('merlin'),
+    boardBackUrl: `${IMG_BASE}/boards/merlin_tree.webp`,
+    boardBackName: 'Tree Board',
+    healthTrackIcons: { 7: 'stop' },
+    cards: [
+      ALC('merlin', 'merlin_master', 'Master of Order and Chaos', 'master-of-order-and-chaos', 1, ['special'],
+        'Activate the Trees. THEN gain 1 Ancient Knowledge.', true),
+      ALC('merlin', 'merlin_dark_ritual', 'Dark Ritual', 'dark-ritual', 2, ['power', 'direct'],
+        'Take 1 Direct Damage (SELF). Gain 1 Power.'),
+      ALC('merlin', 'merlin_student', 'Student of the Ancient Knowledge', 'student-of-the-ancient-knowledge', 3, ['special'],
+        'Lose 1 Power. Success: Gain 1 Ancient Knowledge.'),
+      ALC('merlin', 'merlin_standing_stones', 'The Standing Stones', 'the-standing-stones', 2, ['special'],
+        'Your Partner Loses 1 Power. Success: Activate the Trees.'),
+      ALC('merlin', 'merlin_word_tongue', 'Word in the Forgotten Tongue', 'word-in-the-forgotten-tongue', 2, ['special'],
+        'Lose 1 Power. Success: Activate the Trees.'),
+    ],
+  },
+
+  morgan: {
+    id: 'morgan',
+    name: 'Morgan',
+    nickname: 'The Enchantress',
+    complexity: 3,
+    roleTags: ['Foresight', 'Control'],
+    color: '#a855f7',
+    maxHp: 15,
+    startingPower: 1,
+    box: 'arthurs-legacy',
+    bio: 'Morgan’s Crow’s Eye sees which card her Opponent adds every Build! step before she draws her own. Her spells mirror enemy Power, steal enemy Heals and turn Opponents on each other.',
+    specialSummary:
+      '15 HP. Crow’s Eye: during every Build! step the other player picks and shows their card first; only then does Morgan’s player draw 3 cards.',
+    portraitUrl: profileImg('morgan'),
+    boardUrl: boardImg('morgan'),
+    healthTrackIcons: {},
+    cards: [
+      ALC('morgan', 'morgan_eyes_see_all', 'My Eyes See All', 'my-eyes-see-all', 1, ['power'],
+        'If your Opponent plays their Starting card: Gain 1 Power.', true),
+      ALC('morgan', 'morgan_channel_power', 'Channel Power', 'channel-power', 2, ['block', 'power'],
+        'Block your Opponents’ Attacks. Success: Your Partner gains 1 Power.'),
+      ALC('morgan', 'morgan_crowsclaw', 'Crowsclaw Charm', 'crowsclaw-charm', 1, ['block', 'heal'],
+        'Block your Opponents’ Attacks. Success: Your Partner Heals 2 HP.'),
+      ALC('morgan', 'morgan_deadly_diversion', 'Deadly Diversion', 'deadly-diversion', 1, ['attack', 'cancel'],
+        'Attack. Success: Cancel your Opponent’s card.'),
+      ALC('morgan', 'morgan_magical_mirror', 'Magical Mirror', 'magical-mirror', 2, ['power', 'attack'],
+        'If your Opponents gain Power: You also gain that much Power and Attack with your new Power.'),
+      ALC('morgan', 'morgan_spiral_life', 'Spiral of Life', 'spiral-of-life', 2, ['heal'],
+        'If your Opponents Heal, you Heal yourself and your Partner for that amount instead.'),
+      ALC('morgan', 'morgan_enchantress', 'The Enchantress', 'the-enchantress', 1, ['block', 'special'],
+        'Block your Opponents’ Attacks. Success: Your Opponents Attack each other. Failure: You take 3 Direct Damage.'),
+    ],
+  },
+
+  perceval: {
+    id: 'perceval',
+    name: 'Perceval',
+    nickname: 'The Grail Knight',
+    complexity: 2,
+    roleTags: ['Card Count', 'Aggressive'],
+    color: '#f59e0b',
+    maxHp: 15,
+    startingPower: 0,
+    box: 'arthurs-legacy',
+    bio: 'The Knight Errant hits harder the more of his cards have been played this Round: his Attack Power is his Power plus the number of Perceval cards played so far this Round.',
+    specialSummary:
+      '15 HP. Knight Errant: Attack Power = Power + Perceval cards played this Round (including this one). Quest for the Holy Grail counts as 2.',
+    portraitUrl: profileImg('perceval'),
+    boardUrl: boardImg('perceval'),
+    healthTrackIcons: {},
+    cards: [
+      ALC('perceval', 'perceval_questing_knight', 'The Questing Knight', 'the-questing-knight', 1, ['attack', 'block'],
+        'Attack and Block your Opponents’ Attacks.', true),
+      ALC('perceval', 'perceval_chivalry', 'Act of Chivalry', 'act-of-chivalry', 2, ['block', 'heal'],
+        'Block your Opponents’ Attacks. Success: You and your Partner Heal as many HP as the number of Perceval cards played so far this Round.'),
+      ALC('perceval', 'perceval_coup_de_grace', 'Coup de Grâce', 'coup-de-grace', 2, ['attack'],
+        'If the 2 previous cards were your Partner’s: Attack your Opponent with the lowest HP.'),
+      ALC('perceval', 'perceval_holy_grail', 'Quest for the Holy Grail', 'quest-for-the-holy-grail', 1, ['special'],
+        'Counts as 2 Perceval cards.'),
+      ALC('perceval', 'perceval_bleeding_lance', 'The Bleeding Lance', 'the-bleeding-lance', 1, ['attack'],
+        'Attack.'),
+      ALC('perceval', 'perceval_quest_begins', 'The Quest Begins', 'the-quest-begins', 2, ['attack', 'heal'],
+        'If this is the first Perceval card played this Round, Attack. If not, Heal 2 HP.'),
+      ALC('perceval', 'perceval_vision_grail', 'Vision of the Grail', 'vision-of-the-grail', 1, ['power'],
+        'All Fighters gain 1 Power.'),
+    ],
+  },
+
+  'the-dragon': {
+    id: 'the-dragon',
+    name: 'The Dragon',
+    nickname: 'The Fiery Beast',
+    complexity: 1,
+    roleTags: ['Tank', 'Power Surge'],
+    color: '#ef4444',
+    maxHp: 20,
+    startingPower: 2,
+    box: 'arthurs-legacy',
+    bio: 'The Dragon’s Scales (up to 5) each soak 1 HP of Attack damage, then fall off. Dragonfire burns all of them for a huge Attack.',
+    specialSummary:
+      '20 HP, up to 5 Scales. Each Scale at the start of the turn reduces Attack HP loss by 1 and is discarded when used. Scales are not a Block and never stop Direct Damage.',
+    portraitUrl: profileImg('the-dragon'),
+    boardUrl: boardImg('the-dragon'),
+    healthTrackIcons: {},
+    cards: [
+      ALC('the-dragon', 'dragon_hide_iron', 'Hide of Iron', 'hide-of-iron', 1, ['special'],
+        'Gain 1 Scale.', true),
+      ALC('the-dragon', 'dragon_dragonfire', 'Dragonfire', 'dragonfire', 2, ['attack'],
+        'Attack. Your Attack’s Power is increased by 1 per Scale. THEN Discard All Scales.'),
+      ALC('the-dragon', 'dragon_heart_mountain', 'In the Heart of the Mountain', 'in-the-heart-of-the-mountain', 2, ['block', 'special'],
+        'Block your Opponents’ Attacks. Success: Gain 1 Scale.'),
+      ALC('the-dragon', 'dragon_soul_wyrm', 'Soul of the Wyrm', 'soul-of-the-wyrm', 2, ['power'],
+        'If you have 0 Scales: You gain 1 Power. If you have 1–5 Scales: Your Partner gains 1 Power.'),
+      ALC('the-dragon', 'dragon_tail_slash', 'Tail Slash', 'tail-slash', 2, ['attack', 'special'],
+        'Attack. Success: Gain 1 Scale.'),
+      ALC('the-dragon', 'dragon_under_wing', 'Under my Wing', 'under-my-wing', 1, ['heal'],
+        'Heal your Partner the amount of Scales you had at the beginning of the Turn.'),
+    ],
+  },
+
+  'the-green-knight': {
+    id: 'the-green-knight',
+    name: 'The Green Knight',
+    nickname: 'The Champion’s Bane',
+    complexity: 3,
+    roleTags: ['Risk/Reward', 'Regeneration'],
+    color: '#22c55e',
+    maxHp: 14,
+    startingPower: 1,
+    box: 'arthurs-legacy',
+    bio: 'The lower his Health, the harder he hits: his Attacks add the Temporary Power printed beside his Health marker. The Greenwood Mask marks his Max HP and creeps down the track.',
+    specialSummary:
+      '14 HP, STOP at 1. Temporary Power by Health: 12–10 +1, 9–7 +2, 6–4 +3, 3–2 +4, 1 +8. The Greenwood Mask sets his Max HP and only moves down.',
+    portraitUrl: profileImg('the-green-knight'),
+    boardUrl: boardImg('the-green-knight'),
+    healthTrackIcons: { 1: 'stop' },
+    tempPowerTrack: GREEN_KNIGHT_TEMP_POWER,
+    cards: [
+      ALC('the-green-knight', 'gk_greenwood_sap', 'The Greenwood Sap', 'the-greenwood-sap', 1, ['heal', 'special'],
+        'Ignore ALL HP loss to you this Turn. Move the Greenwood Mask down one space. THEN move your Health marker to your new Max HP.', true),
+      ALC('the-green-knight', 'gk_blow_for_blow', 'A Blow For a Blow', 'a-blow-for-a-blow', 2, ['attack'],
+        'If your Opponent Attacked: Resolve their card, lose the HP and Attack with your Health marker in its new space.'),
+      ALC('the-green-knight', 'gk_donning_mask', 'Donning the Greenwood Mask', 'donning-the-greenwood-mask', 2, ['power'],
+        'Move the Greenwood Mask down one space. You and your Partner gain 1 Power.'),
+      ALC('the-green-knight', 'gk_green_chapel', 'The Green Chapel', 'the-green-chapel', 2, ['heal'],
+        'If none of your Opponents Attack: Your Partner Heals 4 HP.'),
+      ALC('the-green-knight', 'gk_might_greenwood', 'The Might of the Greenwood', 'the-might-of-the-greenwood', 1, ['attack'],
+        'Attack. Success: Move the Greenwood Mask down one space.'),
+      ALC('the-green-knight', 'gk_mighty_battleaxe', 'The Mighty Battleaxe', 'the-mighty-battleaxe', 2, ['attack', 'direct'],
+        'You take 2 Direct Damage plus any other HP lost this Turn. Attack with your Health marker in its new space.'),
+    ],
+  },
+};
+
+Object.assign(FIGHTERS, ARTHURS_LEGACY_FIGHTERS);
+
+export const ARTHURS_LEGACY_FIGHTER_LIST: FighterDef[] = [
+  FIGHTERS.excalibur,
+  FIGHTERS['the-green-knight'],
+  FIGHTERS.perceval,
+  FIGHTERS['the-dragon'],
+  FIGHTERS.morgan,
+  FIGHTERS.merlin,
+];
+
+export function isArthursLegacyFighter(id: FighterId): boolean {
+  return FIGHTERS[id]?.box === 'arthurs-legacy';
+}
+
+/** Setup roster: the base 12, plus the 6 Arthur's Legacy Fighters when opted in. */
+export function getRosterList(arthursLegacy: boolean): FighterDef[] {
+  return arthursLegacy ? [...FIGHTER_LIST, ...ARTHURS_LEGACY_FIGHTER_LIST] : FIGHTER_LIST;
+}
+
 export const ALL_FIGHT_CARDS: Record<string, FightCardDef> = {};
-for (const fighter of FIGHTER_LIST) {
+for (const fighter of [...FIGHTER_LIST, ...ARTHURS_LEGACY_FIGHTER_LIST]) {
   for (const card of fighter.cards) {
     ALL_FIGHT_CARDS[card.id] = card;
   }

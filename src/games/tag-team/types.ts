@@ -1,6 +1,6 @@
 import type { BattleStep } from '../../hub/animations';
 
-export type FighterId =
+export type BaseFighterId =
   | 'bodvar'
   | 'ching-shih'
   | 'joan'
@@ -13,6 +13,17 @@ export type FighterId =
   | 'the-golem'
   | 'the-wild-bunch'
   | 'wong-fei-hung';
+
+/** Tag Team: Arthur's Legacy (2026) — opt-in at setup, mixes freely with the base box. */
+export type ArthursLegacyFighterId =
+  | 'excalibur'
+  | 'merlin'
+  | 'morgan'
+  | 'perceval'
+  | 'the-dragon'
+  | 'the-green-knight';
+
+export type FighterId = BaseFighterId | ArthursLegacyFighterId;
 
 export type SchemeKind =
   | 'attack_both'
@@ -69,6 +80,13 @@ export interface FighterDef {
   specialSummary: string;
   portraitUrl: string;
   boardUrl: string;
+  /** Which box the Fighter comes from (absent = base box). */
+  box?: 'base' | 'arthurs-legacy';
+  /** Other side of a double-sided board (Excalibur → The Broken Blade). */
+  boardBackUrl?: string;
+  boardBackName?: string;
+  /** The Green Knight: Temporary Power printed next to Health spaces (hp -> +N). */
+  tempPowerTrack?: Record<number, number>;
   healthTrackIcons: Record<number, HealthTrackIcon>; // hpSpace -> icon
   cards: FightCardDef[];
 }
@@ -92,6 +110,12 @@ export interface FighterRuntimeState {
   hasSheriffToken?: boolean; // Wild Bunch's Sheriff token currently held by this fighter
   feySprites?: [number, number, number]; // Fey Folk 3 sub-fighters: [3, 4, 5]
   feySpirits?: number; // Fey Folk Spirit count (starts at 1, max 4)
+  // --- Arthur's Legacy ---
+  isBroken?: boolean; // Excalibur flipped to The Broken Blade
+  scales?: number; // The Dragon's Scales (0..5)
+  treeMarkers?: string[]; // Merlin: Tree node of every Special marker on the Tree board
+  treeActive?: number | null; // Merlin: index in treeMarkers of the marker still moving (null = none left)
+  treePool?: number; // Merlin: Special markers still in the Pool (starts 3)
 }
 
 export interface DeckSlot {
@@ -99,6 +123,7 @@ export interface DeckSlot {
   cardId: string;
   revealedEver: boolean;
   flipped?: boolean; // Fey Folk Summoning cards flip upside-down permanently after successful Block!
+  percevalValue?: number; // Perceval cards this slot counted for when played this Round (Knight Errant)
 }
 
 export interface PendingInstantBonus {
@@ -122,6 +147,10 @@ export interface TagTeamPlayerState {
   doubleNextTurn: boolean; // Golem's Reanimation!
   shangoSupplyAflame: number; // remaining Aflame! tokens (starts 5)
   wongSupplyConcentration: number; // remaining Concentration tokens (starts 2)
+  /** Morgan's Crow's Eye: waiting for the other player's Build pick before drawing. */
+  crowWaiting?: boolean;
+  /** Morgan's Crow's Eye: the card the other player showed this Build step. */
+  crowSeenCardId?: string | null;
 }
 
 export interface ClashStep extends BattleStep {
@@ -164,6 +193,15 @@ export interface TagTeamConfig {
     { name: string; fighterIds: [FighterId, FighterId]; isAi?: boolean }
   ];
   seed?: number;
+  /** Arthur's Legacy Fighters were offered at setup. */
+  arthursLegacy?: boolean;
+}
+
+/** Merlin must choose where his Special marker goes when Gaining Ancient Knowledge. */
+export interface PendingKnowledgeChoice {
+  side: 0 | 1;
+  fighterIdx: 0 | 1;
+  remaining: number;
 }
 
 export interface TagTeamState {
@@ -181,4 +219,7 @@ export interface TagTeamState {
   autoFightReady?: [boolean, boolean];
   log: TagTeamLogEntry[];
   nextUid: number;
+  arthursLegacy?: boolean;
+  /** Fight is paused until Merlin's player picks a Tree branch. */
+  pendingKnowledge?: PendingKnowledgeChoice | null;
 }

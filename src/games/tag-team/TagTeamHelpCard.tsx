@@ -12,7 +12,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
-import { FIGHTERS } from './fighters';
+import { FIGHTERS, DRAGON_MAX_SCALES } from './fighters';
+import { MERLIN_TREE, TREE_BRANCH_LABEL } from './merlinTree';
+import { greenKnightTempPower } from './tagTeamEngine';
 import {
   FightCardDef,
   FighterDef,
@@ -104,6 +106,18 @@ const ICON_LEGEND_ITEMS = [
   {
     title: '🐾 Rage / ⛵ Ships / ✨ Voice / 👻 Sprites',
     body: 'Bödvar transforms into Berserker Bear at 8 Rage. Ching Shih escalates at 8 & 20 Ships. Joan cycles Divine Voice (0–3). Fey Folk fight as 3 Sprites (3/4/5 HP).',
+  },
+  {
+    title: '↩️ Deflect (Arthur’s Legacy)',
+    body: 'A Block that sends the Attack back onto the opposing Active Fighter, who loses the HP. A Deflected Attack is not Successful. It never redirects Direct Damage; a Deflect met by a Deflect is simply Blocked.',
+  },
+  {
+    title: '➕ Temporary Power & SELF (Arthur’s Legacy)',
+    body: 'Temporary Power is added to the Fighter’s Power when they Attack, without adding cubes; it cannot be Transferred or duplicated. SELF Direct Damage hits the Fighter who played the card. An Unblockable Attack ignores Blocks and Deflects.',
+  },
+  {
+    title: '🗡️ Broken Blade · 🐉 Scales · 🎭 Mask · 🐦 Crow · 🌳 Trees',
+    body: 'Excalibur Breaks instead of being KO’d. The Dragon’s Scales soak 1 Attack HP each. The Greenwood Mask lowers the Green Knight’s Max HP. Morgan sees her Opponent’s Build! pick before drawing. Merlin moves Special markers on his Tree board.',
   },
 ];
 
@@ -269,7 +283,12 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
     const imgSrc =
       fighter.id === 'bodvar' && showBearBack
         ? '/assets/tag-team/boards/bodvar_board-back.webp'
+        : showBearBack && fighter.boardBackUrl
+        ? fighter.boardBackUrl
         : fighter.boardUrl;
+    // Merlin's Tree board shows the live Special markers on their spaces.
+    const treeMarkers =
+      fighter.id === 'merlin' && showBearBack && runtime?.treeMarkers ? runtime.treeMarkers : null;
 
     const healthIcons = Object.entries(fighter.healthTrackIcons).sort(
       (a, b) => Number(b[0]) - Number(a[0])
@@ -294,7 +313,25 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
                 className="tt-inspector-art-frame"
                 onClick={isPhone ? () => setBoardZoomed((z) => !z) : undefined}
               >
-                <img src={imgSrc} alt={`${fighter.name} Fighter Board`} />
+                {treeMarkers ? (
+                  <span className="tt-tree-art">
+                    <img src={imgSrc} alt="Merlin’s Tree board" />
+                    {treeMarkers.map((nid, mi) => {
+                      const node = MERLIN_TREE.find((n) => n.id === nid);
+                      if (!node) return null;
+                      return (
+                        <span
+                          key={`${nid}-${mi}`}
+                          className={`tt-tree-marker${mi === runtime?.treeActive ? ' is-active' : ''}`}
+                          style={{ left: `${node.x}%`, top: `${node.y}%` }}
+                          title={node.branch ? TREE_BRANCH_LABEL[node.branch] : 'Trunk'}
+                        />
+                      );
+                    })}
+                  </span>
+                ) : (
+                  <img src={imgSrc} alt={`${fighter.name} Fighter Board`} />
+                )}
               </div>
 
               {isPhone && (
@@ -326,6 +363,23 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
                   {showBearBack ? 'Flip to Bödvar Side' : 'Flip to Berserker Bear Side'}
                 </button>
               )}
+              {fighter.boardBackUrl && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    onSelectTarget({
+                      kind: 'fighter',
+                      fighter,
+                      runtime,
+                      showBearBack: !showBearBack,
+                    })
+                  }
+                >
+                  <ArrowLeftRight size={13} />{' '}
+                  {showBearBack ? `Show ${fighter.name}’s Fighter Board` : `Show ${fighter.boardBackName ?? 'other side'}`}
+                </button>
+              )}
             </div>
 
             <div className="tt-inspector-body">
@@ -338,7 +392,11 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
                     className="font-display"
                     style={{ margin: '3px 0 0', fontSize: 25, color: fighter.color }}
                   >
-                    {fighter.id === 'bodvar' && showBearBack ? 'Berserker Bear' : fighter.name}
+                    {fighter.id === 'bodvar' && showBearBack
+                      ? 'Berserker Bear'
+                      : fighter.id === 'excalibur' && (showBearBack || runtime?.isBroken)
+                      ? 'The Broken Blade'
+                      : fighter.name}
                   </h2>
                 </div>
                 <button
@@ -383,6 +441,26 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
                     <span className="tt-stat-chip" style={{ color: '#c084fc' }}>
                       {runtime ? `Live Power: ${runtime.power}` : `Start Power: ${fighter.startingPower}`}
                     </span>
+                    {runtime?.isBroken ? (
+                      <span className="tt-stat-chip" style={{ color: '#fca5a5' }}>
+                        Broken: no HP gain or loss
+                      </span>
+                    ) : null}
+                    {runtime && fighter.id === 'the-dragon' ? (
+                      <span className="tt-stat-chip" style={{ color: '#fdba74' }}>
+                        Scales: {runtime.scales ?? 0}/{DRAGON_MAX_SCALES}
+                      </span>
+                    ) : null}
+                    {runtime && fighter.id === 'the-green-knight' ? (
+                      <span className="tt-stat-chip" style={{ color: '#86efac' }}>
+                        Temporary Power +{greenKnightTempPower(runtime.hp)}
+                      </span>
+                    ) : null}
+                    {runtime && fighter.id === 'merlin' && runtime.treeMarkers ? (
+                      <span className="tt-stat-chip" style={{ color: '#a5b4fc' }}>
+                        Tree markers: {runtime.treeMarkers.length} placed • Pool {runtime.treePool ?? 0}
+                      </span>
+                    ) : null}
                     {fighter.partnerStartingPowerBonus ? (
                       <span className="tt-stat-chip" style={{ color: '#fde047' }}>
                         Partner +{fighter.partnerStartingPowerBonus} Start Power

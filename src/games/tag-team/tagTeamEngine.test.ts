@@ -247,7 +247,7 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     expect(sm.players[1].fighters[0].hp).toBe(1);
     expect(sm.phase).toBe('fight');
 
-    // 5. Wild Bunch Keys to the Armory passes Sheriff token to HOLDER'S active Opponent
+    // 5. Wild Bunch Keys to the Armory: printed "THEN give the token to your Opponent" (the Wild Bunch player's Opponent)
     let sw = createTagTeamGame(
       {
         players: [
@@ -263,7 +263,8 @@ describe('Official Tag Team Base Set Engine (12 Fighters / 120 Cards)', () => {
     sw.players[1].fightDeck[0] = { uid: 'b1', cardId: 'bodvar_enrage', revealedEver: false };
     sw = resolveNextClash(sw);
     expect(sw.players[1].fighters[0].power).toBe(5); // Bodvar 3 + 2 from Keys
-    expect(sw.players[0].fighters[0].hasSheriffToken).toBe(true); // Passed back to Wild Bunch!
+    expect(sw.players[1].fighters[0].hasSheriffToken).toBe(true); // Stays with the Wild Bunch's Opponent
+    expect(sw.players[0].fighters[0].hasSheriffToken).toBeFalsy();
 
     // 6. Fey Folk starts with Sprite #1 (+1 Partner Power at setup); Sprite #3 entering grants Fey Folk +1 Self Power!
     let sf = createTagTeamGame(

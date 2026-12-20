@@ -48,6 +48,7 @@ import {
   startLanLobbyGame,
   subscribeToRoom,
   updateLobbyMember,
+  updateLobbySettings,
 } from '../../hub/lanSync';
 import { useRoomMoves } from '../../hub/useRoomMoves';
 import { CardHandFan } from '../../hub/CardHandFan';
@@ -77,15 +78,25 @@ import {
   TargetVfxState,
   useBattleStepPlayer,
 } from '../../hub/animations';
-import { ALL_FIGHT_CARDS, FIGHTER_LIST, FIGHTERS } from './fighters';
+import {
+  ALL_FIGHT_CARDS,
+  DRAGON_MAX_SCALES,
+  FIGHTERS,
+  getRosterList,
+  isArthursLegacyFighter,
+} from './fighters';
 import { FightCardView } from './FightCardView';
+import { legalTreeMoves, MERLIN_TREE, TREE_BRANCH_LABEL, TREE_NODES, describeTreeActions } from './merlinTree';
 import { TagTeamHelpCard, TagTeamInspectTarget } from './TagTeamHelpCard';
 import {
+  chooseKnowledgeMove,
   commitBuildChoice,
   createTagTeamGame,
   enterBuildPhase,
   getAutoFightStatus,
+  greenKnightTempPower,
   isFightRoundFinished,
+  percevalCardsPlayed,
   resolveNextClash,
   swapStartingOrder,
   toggleAutoFightReady,
@@ -118,6 +129,8 @@ const TAG_TEAM_SETUP_WAVES: readonly SetupWave[] = [
 
 function isFighterKnockedOut(f: FighterRuntimeState, shownHp: number): boolean {
   if (f.aflameTokens >= 5) return true;
+  // Excalibur is never KO'd: it Breaks instead (Arthur's Legacy).
+  if (f.fighterId === 'excalibur') return false;
   if (f.fighterId === 'the-fey-folk' && f.feySprites) {
     return f.feySprites[0] <= 0 && f.feySprites[1] <= 0 && f.feySprites[2] <= 0;
   }
@@ -127,6 +140,7 @@ function isFighterKnockedOut(f: FighterRuntimeState, shownHp: number): boolean {
 const TAG_TEAM_HOTKEYS: HotkeySpec[] = [
   { keys: ['Space', 'Enter'], label: 'Resolve next Fighter Clash / Enter Build Step' },
   { keys: ['1', '–', '3'], label: 'Select Build card option (during Build Step)' },
+  { keys: ['1', '–', '3'], label: 'Choose where Merlin’s Tree marker moves (Arthur’s Legacy)' },
   { keys: ['A'], label: 'Toggle Auto-Fight playback' },
   { keys: ['P'], label: 'Peek Board during Fighter Clash cutscene' },
   { keys: ['L'], label: 'Toggle Combat Log drawer' },
@@ -165,6 +179,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [p2Team, setP2Team] = useState<[FighterId, FighterId]>(OFFICIAL_FIRST_P2);
   const [draftingSide, setDraftingSide] = useState<0 | 1>(0);
   const [seedInput, setSeedInput] = useState('');
+  // Opt-in: Tag Team: Arthur's Legacy expansion (6 extra Fighters).
+  const [alEnabled, setAlEnabled] = useState(false);
 
   // Build! step selection (use index into buildOptions so duplicate cards work cleanly!)
   const [selectedBuildOptIdx, setSelectedBuildOptIdx] = useState<number | null>(
@@ -339,6 +355,33 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   );
   const autoFightAgreed = Boolean(autoFightStatus?.agreed);
 
+  // Merlin's Gain Ancient Knowledge fork (Arthur's Legacy): only his player chooses.
+  const pendingKnowledge = state?.pendingKnowledge ?? null;
+  const knowledgeChooser: 0 | 1 | null =
+    pendingKnowledge &&
+    state &&
+    (lanRoomId
+      ? controlledPlayerIndex === pendingKnowledge.side
+      : !state.players[pendingKnowledge.side].isAi)
+      ? pendingKnowledge.side
+      : null;
+  const knowledgeOpen = knowledgeChooser !== null && !clashPlayer.isPlaying;
+  const [knowledgePeek, setKnowledgePeek] = useState(false);
+  const knowledgeOptions = useMemo(() => {
+    if (!state || !pendingKnowledge) return [] as string[];
+    const m = state.players[pendingKnowledge.side].fighters[pendingKnowledge.fighterIdx];
+    return legalTreeMoves(m.treeMarkers ?? [], m.treeActive ?? null);
+  }, [state, pendingKnowledge]);
+  const pickKnowledge = useCallback(
+    (nodeId: string) => {
+      if (knowledgeChooser === null) return;
+      const side = knowledgeChooser;
+      setKnowledgePeek(false);
+      mutateShared((s) => chooseKnowledgeMove(s, side, nodeId));
+    },
+    [knowledgeChooser, mutateShared]
+  );
+
   const needsSeatClaim = Boolean(
     lanRoomId && lanPhase === 'playing' && controlledPlayerIndex === null
   );
@@ -351,6 +394,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       (state.phase === 'fight' ||
         (state.phase === 'game_over' && clashPlayer.isPlaying)) &&
       popupDismissedRound !== state.round &&
+      !knowledgeOpen &&
       (Boolean(activeClash) || autoFightAgreed)
   );
 
@@ -422,6 +466,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     if (!autoFightAgreed || !state || setupAnim.isAnimating) return;
     if (
       state.phase !== 'fight' ||
+      state.pendingKnowledge ||
       state.winnerIndex !== null ||
       isFightRoundFinished(state)
     ) {
@@ -485,6 +530,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           setInspectTarget(null);
           return;
         }
+        if (knowledgeOpen && knowledgePeek) {
+          e.preventDefault();
+          setKnowledgePeek(false);
+          return;
+        }
         if (showFightPopup && clashPeek) {
           e.preventDefault();
           setClashPeek(false);
@@ -517,6 +567,19 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       if (showHotkeys) return;
 
       const k = e.key.toLowerCase();
+      if (knowledgeOpen && !inspectTarget) {
+        if (k === 'p') {
+          e.preventDefault();
+          setKnowledgePeek((v) => !v);
+          return;
+        }
+        const n = Number(e.key);
+        if (!knowledgePeek && Number.isInteger(n) && n >= 1 && n <= knowledgeOptions.length) {
+          e.preventDefault();
+          pickKnowledge(knowledgeOptions[n - 1]);
+          return;
+        }
+      }
       if (k === 'p' && showFightPopup) {
         e.preventDefault();
         setClashPeek((v) => !v);
@@ -607,6 +670,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     showFightPopup,
     clashPeek,
     showHotkeys,
+    knowledgeOpen,
+    knowledgePeek,
+    knowledgeOptions,
+    pickKnowledge,
     toggleCutscenes,
     handleToggleAutoFightForSeat,
     mutateShared,
@@ -721,6 +788,18 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     }
   };
 
+  const lobbyAl = lobbyState?.settings?.arthursLegacy === true;
+
+  const handleToggleLobbyAl = async () => {
+    if (!lanRoomId || !lobbyState || lobbyState.hostClientId !== clientId) return;
+    setErrorMsg(null);
+    const res = await updateLobbySettings<TagTeamState>(lanRoomId, clientId, undefined, undefined, {
+      arthursLegacy: !lobbyAl,
+    });
+    if (res.error) setErrorMsg(res.error);
+    else if (res.data) applyRoomSnapshot(res.data);
+  };
+
   const handleStartLobbyMatch = async () => {
     if (!lanRoomId || !lobbyState) return;
     if (lobbyState.members.length !== 2) {
@@ -755,7 +834,12 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         Number.isFinite(lobbyState.settings.seed)
           ? lobbyState.settings.seed
           : resolveGameSeed(seedInput),
+      ...(lobbyAl ? { arthursLegacy: true } : {}),
     };
+    if (!lobbyAl && [...m0.fighterIds, ...m1.fighterIds].some((id) => isArthursLegacyFighter(id as FighterId))) {
+      setErrorMsg('Arthur’s Legacy is off: pick Fighters from the base box, or turn the expansion back on.');
+      return;
+    }
 
     const fresh = createTagTeamGame(cfg);
     const owners: Record<string, string> = {
@@ -808,6 +892,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         },
       ],
       seed: generateCryptoSeed(),
+      ...(state.arthursLegacy ? { arthursLegacy: true } : {}),
     };
     setSetupRunSeq((n) => n + 1);
     mutateShared(() => createTagTeamGame(cfg));
@@ -837,13 +922,24 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     setter((prev) => [prev[1], prev[0]]);
   };
 
+  const toggleLocalAl = () => {
+    if (alEnabled) {
+      // Turning the expansion off: drop any expansion Fighters from both teams.
+      if ([...p1Team, ...p2Team].some((id) => isArthursLegacyFighter(id))) {
+        setP1Team(OFFICIAL_FIRST_P1);
+        setP2Team(OFFICIAL_FIRST_P2);
+      }
+    }
+    setAlEnabled(!alEnabled);
+  };
+
   const applyOfficialFirstGame = () => {
     setP1Team(OFFICIAL_FIRST_P1);
     setP2Team(OFFICIAL_FIRST_P2);
   };
 
   const applyRandomizeTeams = () => {
-    const pool = FIGHTER_LIST.map((f) => f.id);
+    const pool = getRosterList(alEnabled).map((f) => f.id);
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -863,6 +959,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         },
       ],
       seed: resolveGameSeed(seedInput),
+      ...(alEnabled ? { arthursLegacy: true } : {}),
     };
     setLanRoomId(null);
     setLanPhase(null);
@@ -885,7 +982,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             <div>
               <h1 className="font-display">TAG TEAM — LAN FIGHTER DRAFT</h1>
               <p>
-                Draft <strong>2 unique Fighters</strong> from the 12-fighter roster. Build! Step selections remain secret on each screen.
+                Draft <strong>2 unique Fighters</strong> from the {lobbyAl ? '18' : '12'}-fighter roster. Build! Step selections remain secret on each screen.
               </p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1051,9 +1148,28 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             })}
           </div>
 
-          {/* Visual 12-Fighter Roster */}
+          <div className="tt-expansion-row">
+            <button
+              type="button"
+              className={`tt-expansion-toggle${lobbyAl ? ' is-on' : ''}`}
+              aria-pressed={lobbyAl}
+              disabled={!isHost}
+              title={isHost ? 'Add or remove the 6 Arthur’s Legacy Fighters' : 'Only the host can change the expansion'}
+              onClick={handleToggleLobbyAl}
+            >
+              <span className="tt-expansion-switch" aria-hidden="true" />
+              Arthur’s Legacy expansion: <strong>{lobbyAl ? 'ON' : 'OFF'}</strong>
+            </button>
+            <span className="tt-expansion-hint">
+              {isHost
+                ? 'Adds Excalibur, Merlin, Morgan, Perceval, the Dragon and the Green Knight (mix freely with the base box).'
+                : 'Only the host can change this.'}
+            </span>
+          </div>
+
+          {/* Visual Fighter Roster (12 base + 6 Arthur's Legacy when enabled) */}
           <div className="tt-roster-grid">
-            {FIGHTER_LIST.map((f) => {
+            {getRosterList(lobbyAl).map((f) => {
               const owner = lobbyState.members.find((m) => m.fighterIds.includes(f.id));
               const isMine = owner?.clientId === clientId;
               const takenByOther = Boolean(owner && !isMine);
@@ -1106,6 +1222,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     <span className="tt-complexity-pill" title={`Complexity ${f.complexity}/5`}>
                       {'★'.repeat(f.complexity)}
                     </span>
+                    {f.box === 'arthurs-legacy' && (
+                      <span className="tt-box-pill" title="Tag Team: Arthur’s Legacy expansion">AL</span>
+                    )}
                   </div>
 
                   <div className="tt-roster-summary">{f.specialSummary}</div>
@@ -1189,7 +1308,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             <div>
               <h1 className="font-display">TAG TEAM</h1>
               <p>
-                12 Official Fighters • 120 Illustrated Cards • Secret Deck-Programming Auto-Battler
+                12 Official Fighters (+6 with Arthur’s Legacy) • Secret Deck-Programming Auto-Battler
               </p>
             </div>
 
@@ -1303,7 +1422,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   Host a Secret-Draft LAN Lobby
                 </h2>
                 <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--tt-text-soft)' }}>
-                  Each player connects on their own device, drafts 2 of the 12 official Fighters, and secretly slides cards into their Fight Deck every round.
+                  Each player connects on their own device, drafts 2 Fighters (12 base, +6 if the host turns on Arthur’s Legacy), and secretly slides cards into their Fight Deck every round.
                 </p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
                   <div>
@@ -1493,9 +1612,24 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 </div>
               </div>
 
-              {/* Visual 12-Fighter Roster Grid */}
+              <div className="tt-expansion-row">
+                <button
+                  type="button"
+                  className={`tt-expansion-toggle${alEnabled ? ' is-on' : ''}`}
+                  aria-pressed={alEnabled}
+                  onClick={toggleLocalAl}
+                >
+                  <span className="tt-expansion-switch" aria-hidden="true" />
+                  Arthur’s Legacy expansion: <strong>{alEnabled ? 'ON' : 'OFF'}</strong>
+                </button>
+                <span className="tt-expansion-hint">
+                  Adds Excalibur, Merlin, Morgan, Perceval, the Dragon and the Green Knight (mix freely with the base box).
+                </span>
+              </div>
+
+              {/* Visual Fighter Roster Grid (12 base + 6 Arthur's Legacy when enabled) */}
               <div className="tt-roster-grid">
-                {FIGHTER_LIST.map((f) => {
+                {getRosterList(alEnabled).map((f) => {
                   const onP1 = p1Team.includes(f.id);
                   const onP2 = p2Team.includes(f.id);
 
@@ -1550,6 +1684,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                         >
                           {'★'.repeat(f.complexity)}
                         </span>
+                        {f.box === 'arthurs-legacy' && (
+                          <span className="tt-box-pill" title="Tag Team: Arthur’s Legacy expansion">AL</span>
+                        )}
                       </div>
 
                       <div className="tt-roster-summary">{f.specialSummary}</div>
@@ -1632,14 +1769,18 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     if (lanRoomId) {
       if (
         controlledPlayerIndex !== null &&
-        !state.players[controlledPlayerIndex].buildLocked
+        !state.players[controlledPlayerIndex].buildLocked &&
+        !state.players[controlledPlayerIndex].crowWaiting
       ) {
         activeBuildPlayerIndex = controlledPlayerIndex;
       }
     } else {
-      if (!state.players[0].isAi && !state.players[0].buildLocked) {
+      // Morgan's Crow's Eye: her player waits (crowWaiting) until the other player has picked.
+      const canBuild = (i: 0 | 1) =>
+        !state.players[i].isAi && !state.players[i].buildLocked && !state.players[i].crowWaiting;
+      if (canBuild(0)) {
         activeBuildPlayerIndex = 0;
-      } else if (!state.players[1].isAi && !state.players[1].buildLocked) {
+      } else if (canBuild(1)) {
         activeBuildPlayerIndex = 1;
       }
     }
@@ -1647,6 +1788,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
   const isLocalHotSeat =
     !lanRoomId && !state.players[0].isAi && !state.players[1].isAi;
+  const myCrowWaiting =
+    state.phase === 'build' &&
+    lanRoomId !== null &&
+    controlledPlayerIndex !== null &&
+    Boolean(state.players[controlledPlayerIndex].crowWaiting);
   const needsPrivacyCover =
     isLocalHotSeat &&
     activeBuildPlayerIndex !== null &&
@@ -1867,7 +2013,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         kind: 'fighter',
         fighter: def,
         runtime: fighter,
-        showBearBack: Boolean(fighter.isBear),
+        showBearBack: Boolean(fighter.isBear || fighter.isBroken),
       });
 
     const vfxBorder =
@@ -1925,7 +2071,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             />
             <div className="tt-fighter-titles">
               <span className="font-display tt-fighter-name">
-                {fighter.isBear ? '🐻 Berserker Bear' : def.name}
+                {fighter.isBear ? '🐻 Berserker Bear' : fighter.isBroken ? 'The Broken Blade' : def.name}
               </span>
               <span className="tt-fighter-sub">{def.nickname}</span>
             </div>
@@ -1936,7 +2082,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               isKo ? ' is-ko' : isActive ? ' is-active' : ''
             }`}
           >
-            {isKo ? 'KO!' : isActive ? 'ACTIVE' : 'PARTNER'}
+            {isKo ? 'KO!' : fighter.isBroken ? (isActive ? 'BROKEN • ACTIVE' : 'BROKEN') : isActive ? 'ACTIVE' : 'PARTNER'}
           </span>
         </div>
 
@@ -2071,6 +2217,74 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               title="Wild Bunch STOP spaces at 4/3/2/1 HP"
             >
               ✋ STOP Track
+            </button>
+          )}
+          {fighter.fighterId === 'excalibur' && (
+            <button
+              type="button"
+              className="tt-token-badge tone-stop"
+              onClick={openFighterInspector}
+              title={fighter.isBroken ? 'The Broken Blade: no HP gain or loss; ‘When Broken’ effects apply' : 'Excalibur Breaks instead of being KO’d'}
+            >
+              🗡️ {fighter.isBroken ? 'Broken Blade' : 'Unbroken'}
+            </button>
+          )}
+          {fighter.fighterId === 'the-dragon' && (
+            <button
+              type="button"
+              className="tt-token-badge tone-golem"
+              onClick={openFighterInspector}
+              title="Each Scale soaks 1 HP of Attack damage, then is discarded"
+            >
+              🐉 Scales {fighter.scales ?? 0}/{DRAGON_MAX_SCALES}
+            </button>
+          )}
+          {fighter.fighterId === 'the-green-knight' && (
+            <button
+              type="button"
+              className="tt-token-badge tone-spirits"
+              onClick={openFighterInspector}
+              title="Greenwood Mask sets the Max HP; the Health space gives Temporary Power when Attacking"
+            >
+              🎭 Max {fighter.maxHp} • +{greenKnightTempPower(shownHp)} Temp
+            </button>
+          )}
+          {fighter.fighterId === 'perceval' && state && (
+            <button
+              type="button"
+              className="tt-token-badge tone-voice"
+              onClick={openFighterInspector}
+              title="Knight Errant: Perceval cards played so far this Round add to his Attack"
+            >
+              🏇 Knight Errant {percevalCardsPlayed(state.players[sideIdx], state.fightTurnIndex - 1)}
+            </button>
+          )}
+          {fighter.fighterId === 'merlin' && fighter.treeMarkers && (
+            <button
+              type="button"
+              className="tt-token-badge tone-schemes"
+              onClick={() =>
+                setInspectTarget({ kind: 'fighter', fighter: def, runtime: fighter, showBearBack: true })
+              }
+              title="Open Merlin’s Tree board"
+            >
+              🌳 Trees {fighter.treeMarkers.length}/4
+            </button>
+          )}
+          {fighter.fighterId === 'morgan' && (
+            <button
+              type="button"
+              className="tt-token-badge tone-serpent"
+              onClick={openFighterInspector}
+              title="Crow’s Eye: Morgan’s player sees the Opponent’s Build! card before drawing"
+            >
+              <img
+                src={TT_CUTOUT_ASSETS.tokens.crow}
+                alt=""
+                aria-hidden="true"
+                className="tt-token-icon"
+              />
+              Crow’s Eye
             </button>
           )}
           {fighter.hasGolemToken && (
@@ -2992,7 +3206,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   className="font-display"
                   style={{ fontSize: 21, color: '#6ee7b7' }}
                 >
-                  YOUR FIGHT DECK IS LOCKED IN ✓
+                  {myCrowWaiting ? 'CROW’S EYE — WAIT FOR YOUR OPPONENT' : 'YOUR FIGHT DECK IS LOCKED IN ✓'}
                 </div>
                 <p
                   style={{
@@ -3002,7 +3216,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     maxWidth: 480,
                   }}
                 >
-                  Waiting for your opponent to secretly draft 1 of 3 cards and slide it into their Fight Deck...
+                  {myCrowWaiting
+                    ? 'Morgan’s Crow’s Eye: your opponent picks their Build! card first and shows it to you. Then you draw your 3 cards.'
+                    : 'Waiting for your opponent to secretly draft 1 of 3 cards and slide it into their Fight Deck...'}
                 </p>
               </div>
             ) : needsPrivacyCover && activeBuilder ? (
@@ -3040,6 +3256,33 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                   >
                     <span>Step 1 — Draft 1 of 3 Cards (Other 2 go to bottom of Build Deck)</span>
                   </div>
+
+                  {activeBuilder.crowSeenCardId && ALL_FIGHT_CARDS[activeBuilder.crowSeenCardId] && (
+                    <div className="tt-crow-reveal" role="status">
+                      <img
+                        src={TT_CUTOUT_ASSETS.tokens.crow}
+                        alt=""
+                        aria-hidden="true"
+                        className="tt-crow-reveal-icon"
+                      />
+                      <span>
+                        <strong>Crow’s Eye:</strong> {state.players[activeBuildPlayerIndex === 0 ? 1 : 0].name} added{' '}
+                      </span>
+                      <button
+                        type="button"
+                        className="tt-crow-reveal-card"
+                        onClick={() =>
+                          setInspectTarget({
+                            kind: 'card',
+                            card: ALL_FIGHT_CARDS[activeBuilder.crowSeenCardId!],
+                          })
+                        }
+                      >
+                        {ALL_FIGHT_CARDS[activeBuilder.crowSeenCardId].name} ⓘ
+                      </button>
+                      <span>to their Fight Deck (slot kept secret).</span>
+                    </div>
+                  )}
 
                   <CardHandFan<string>
                     items={activeBuilder.buildOptions}
@@ -3344,6 +3587,147 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* MERLIN — GAIN ANCIENT KNOWLEDGE: choose where the Special marker advances (Arthur's Legacy) */}
+      {pendingKnowledge && knowledgeOpen &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const side = pendingKnowledge.side;
+          const merlin = state.players[side].fighters[pendingKnowledge.fighterIdx];
+          const markers = merlin.treeMarkers ?? [];
+          const activeIdx = merlin.treeActive ?? null;
+          const cur = activeIdx !== null ? TREE_NODES[markers[activeIdx]] : null;
+          const children = cur ? MERLIN_TREE.filter((n) => n.parent === cur.id) : [];
+          const optionLabel = (id: string) => {
+            const n = TREE_NODES[id];
+            if (n.branch) return TREE_BRANCH_LABEL[n.branch];
+            return id === 'up' ? 'Up the trunk (Heal or Block Branch next)' : 'Down the roots (Attack or Direct Damage Branch next)';
+          };
+          const disabledReason = (id: string) => {
+            if (knowledgeOptions.includes(id)) return null;
+            const n = TREE_NODES[id];
+            return n.branch
+              ? `Another Special marker is already on the ${TREE_BRANCH_LABEL[n.branch]}`
+              : 'Every Branch beyond this space is already taken';
+          };
+          return createPortal(
+            knowledgePeek ? (
+              <div
+                className="bgh-cs-peek-bar"
+                role="status"
+                aria-live="polite"
+                style={{ ['--cs-accent' as string]: '#a78bfa' }}
+              >
+                <span className="bgh-cs-peek-label">
+                  <Sparkles size={14} color="#a78bfa" />
+                  <strong>Merlin: choose where Ancient Knowledge leads</strong>
+                </span>
+                <button
+                  type="button"
+                  className="bgh-cs-btn is-primary"
+                  onClick={() => setKnowledgePeek(false)}
+                >
+                  <Eye size={13} /> Return to Choice <kbd className="bgh-cs-kbd">P</kbd>
+                </button>
+              </div>
+            ) : (
+              <div
+                className="bgh-cs-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Merlin gains Ancient Knowledge"
+                style={{ ['--cs-accent' as string]: '#a78bfa' }}
+              >
+                <div className="bgh-cs-modal tt-knowledge-modal">
+                  <div className="bgh-cs-head">
+                    <div>
+                      <div className="bgh-cs-kicker">
+                        <Sparkles size={12} /> {state.players[side].name.toUpperCase()} · MERLIN’S TREE
+                        {pendingKnowledge.remaining > 1 ? ` · ${pendingKnowledge.remaining} MOVES LEFT` : ''}
+                      </div>
+                      <h2 className="bgh-cs-title">Gain Ancient Knowledge</h2>
+                    </div>
+                  </div>
+                  <div className="tt-knowledge-body">
+                    <div className="tt-knowledge-tree">
+                      <img src={FIGHTERS.merlin.boardBackUrl} alt="Merlin’s Tree board" />
+                      {markers.map((nid, mi) => {
+                        const n = TREE_NODES[nid];
+                        if (!n) return null;
+                        return (
+                          <span
+                            key={`m-${nid}-${mi}`}
+                            className={`tt-tree-marker${mi === activeIdx ? ' is-active' : ''}`}
+                            style={{ left: `${n.x}%`, top: `${n.y}%` }}
+                          />
+                        );
+                      })}
+                      {knowledgeOptions.map((id, oi) => {
+                        const n = TREE_NODES[id];
+                        return (
+                          <span
+                            key={`o-${id}`}
+                            className="tt-tree-option-dot"
+                            style={{ left: `${n.x}%`, top: `${n.y}%` }}
+                            aria-hidden="true"
+                          >
+                            {oi + 1}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="tt-knowledge-options">
+                      <p className="tt-knowledge-hint">
+                        Move Merlin’s active Special marker 1 space. Each Branch holds only one marker; reaching a ringed Branch end gives Merlin 1 Power and starts the next marker from the Pool.
+                      </p>
+                      {children.map((n) => {
+                        const reason = disabledReason(n.id);
+                        const num = knowledgeOptions.indexOf(n.id) + 1;
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            className="tt-knowledge-option"
+                            disabled={Boolean(reason)}
+                            title={reason ?? undefined}
+                            onClick={() => pickKnowledge(n.id)}
+                          >
+                            <span className="tt-knowledge-num">{reason ? '–' : num}</span>
+                            <span className="tt-knowledge-text">
+                              <strong>{optionLabel(n.id)}</strong>
+                              <span>
+                                {n.actions.length ? `Adds: ${describeTreeActions(n.actions)}` : 'No Action on this space'}
+                                {n.end ? ' · Branch end: +1 Power' : ''}
+                              </span>
+                              {reason && <em>{reason}</em>}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="bgh-cs-foot">
+                    <button
+                      type="button"
+                      className="bgh-cs-btn is-accent"
+                      onClick={() => setKnowledgePeek(true)}
+                      title="Peek at the arena behind this choice (P)"
+                    >
+                      <Eye size={13} /> Peek Board <kbd className="bgh-cs-kbd">P</kbd>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ),
+            document.body
+          );
+        })()}
+
+      {pendingKnowledge && knowledgeChooser === null && (
+        <div className="tt-knowledge-wait" role="status" aria-live="polite">
+          <Sparkles size={13} /> Waiting for {state.players[pendingKnowledge.side].name} to choose Merlin’s Tree Branch…
         </div>
       )}
 

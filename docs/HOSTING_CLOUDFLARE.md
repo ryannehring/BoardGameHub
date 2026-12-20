@@ -7,7 +7,7 @@ Use a [Cloudflare Quick Tunnel](https://developers.cloudflare.com/tunnel/get-sta
 1. Use Bash and Node.js 22.18 or newer. Run `npm ci` after cloning the repository.
 2. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) in `~/.local/bin/cloudflared` or on your PATH. You can also set `CLOUDFLARED_BIN` to the executable's full path.
 3. From the repository root, run `npm run host:public`. The launcher builds the app if needed, binds to `127.0.0.1:4173` and waits for Cloudflare to connect. If the port is occupied, try `PORT=4174 npm run host:public`.
-4. Open the printed HTTPS address and enter the table passcode. The host can also open `http://127.0.0.1:4173` on this computer. Keep the host awake and the launcher running.
+4. Open the printed HTTPS address and enter the table passcode. The host can also open `http://127.0.0.1:4173` on this computer. Keep the host awake and the launcher running. To reuse a fixed passcode across launches without committing it to Git, put it on the first line of `.host-passcode` in the repository root (gitignored) or `~/.config/boardgamehub/host-passcode`, or pass `HOST_PASSCODE=...`.
 
 ## Invite a player
 
@@ -17,7 +17,7 @@ To check off-network access, turn off Wi-Fi and VPN on a phone, open the invite 
 
 ## Stop and restart
 
-Press **Ctrl+C** in the launcher's terminal to close the tunnel and stop the server. Each launch creates a new address and passcode. Old session cookies stop working. Send new invitations after restarting.
+Press **Ctrl+C** in the launcher's terminal to close the tunnel and stop the server. Each launch creates a new address (and a new random passcode unless `.host-passcode`, `~/.config/boardgamehub/host-passcode`, or `HOST_PASSCODE` is set). Old session cookies stop working. Send new invitations after restarting.
 
 Public games are saved separately in `.public-rooms.json`. Ordinary LAN games remain in `.lan-rooms.json`. Both files stay out of Git. Previously saved public games appear on the next public launch, so remove any unwanted offline rooms from the hub before sharing with a different group.
 

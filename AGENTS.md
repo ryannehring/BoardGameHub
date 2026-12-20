@@ -13,6 +13,7 @@ description: >-
 | Task | Command |
 |---|---|
 | Start dev server (LAN + HMR) | `npm run dev` (`http://localhost:5173/`) |
+| Start public Cloudflare Quick Tunnel | `npm run host:public` (reads `.host-passcode` / `~/.config/boardgamehub/host-passcode` / `HOST_PASSCODE`) |
 | Typecheck | `npx tsc --noEmit` |
 | Run full test suite | `npx vitest run` |
 | Run one game's tests | `npx vitest run src/games/<game-id>/` |

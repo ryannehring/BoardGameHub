@@ -3,3 +3,4 @@ dist/
 *.tsbuildinfo
 .lan-rooms.json
 .public-rooms.json
+.host-passcode

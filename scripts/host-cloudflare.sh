@@ -43,7 +43,27 @@ fail() {
   exit 1
 }
 
-passcode=$(node -e 'console.log(require("node:crypto").randomBytes(6).toString("hex"))')
+passcode_file=''
+if [[ -z ${HOST_PASSCODE:-} ]]; then
+  for candidate in .host-passcode "${XDG_CONFIG_HOME:-$HOME/.config}/boardgamehub/host-passcode"; do
+    if [[ -f $candidate ]]; then
+      passcode_file=$candidate
+      break
+    fi
+  done
+fi
+if [[ -n ${HOST_PASSCODE:-} ]]; then
+  passcode=$HOST_PASSCODE
+elif [[ -n $passcode_file ]]; then
+  IFS= read -r passcode <"$passcode_file" || true
+  passcode=${passcode%$'\r'}
+else
+  passcode=$(node -e 'console.log(require("node:crypto").randomBytes(6).toString("hex"))')
+fi
+if [[ -z ${passcode// /} ]]; then
+  echo "Table passcode must not be empty." >&2
+  exit 1
+fi
 PORT="$port" HOST_PASSCODE="$passcode" PUBLIC_URL='' PUBLIC_URL_FILE="$session/url" \
   node --experimental-strip-types server/hostServer.ts >"$session/server.log" 2>&1 &
 server_pid=$!

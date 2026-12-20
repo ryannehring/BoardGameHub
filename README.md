@@ -36,7 +36,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 
 ## Play over the internet
 
-Run `npm run host:public` to host a temporary HTTPS table with a session passcode. For setup, invitations and shutdown, see [Hosting with Cloudflare](docs/HOSTING_CLOUDFLARE.md).
+Run `npm run host:public` to host a temporary HTTPS table with a session passcode (store a persistent local passcode in gitignored `.host-passcode` or `~/.config/boardgamehub/host-passcode`, or set `HOST_PASSCODE`). For setup, invitations and shutdown, see [Hosting with Cloudflare](docs/HOSTING_CLOUDFLARE.md).
 
 ## Managing LAN Rooms
 

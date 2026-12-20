@@ -13,8 +13,10 @@ import {
   zoneArt,
 } from './assets';
 import {
+  COLUMN_LETTERS,
   FACTION_META,
   FIELD_META,
+  SCENARIOS,
   journalById,
   rewardText,
   scenarioById,
@@ -194,7 +196,7 @@ export function journalZoom(def: JournalDef): ZoomSpec {
 export function zoneZoom(placed: PlacedZone): ZoomSpec {
   const def = zoneById(placed.zoneId);
   const rules: string[] = [
-    `Depth ${def.depth} · Column ${'ABCDE'[placed.col]}`,
+    `Depth ${def.depth} · Column ${COLUMN_LETTERS[placed.col]}`,
     `Discovery Bonus: ${def.discoveryBonus.map(rewardText).join(', ') || 'None'}`,
     `Arrival Bonus: ${def.arrivalBonus.map(rewardText).join(', ') || 'None'}`,
   ];
@@ -234,15 +236,18 @@ export function referenceGalleryZoom(scenarioId: EndeavorState['scenarioId'], fa
       { id: 'mission', label: `Mission ${sc.number} Sheet`, image: SCENARIO_ART[scenarioId], subtitle: sc.subtitle },
       { id: 'board', label: `${FACTION_META[faction].name} Mat`, image: PLAYER_BOARD_ART[faction], subtitle: 'Attribute tracks, brackets (0/2/4/7/10 VP), Vessels at ING 2 & 7' },
       { id: 'scoresheet', label: 'Score Pad', image: SCORESHEET_ART, subtitle: 'Final scoring categories' },
-      { id: 'm1', label: 'Mission 1', image: SCENARIO_ART['mission-1'], subtitle: 'The Call of the Ocean' },
-      { id: 'm2', label: 'Mission 2', image: SCENARIO_ART['mission-2'], subtitle: 'Maps and Charts' },
-      { id: 'm3', label: 'Mission 3', image: SCENARIO_ART['mission-3'], subtitle: 'The Oceanic Journal' },
+      ...SCENARIOS.map((m) => ({
+        id: `m${m.number}`,
+        label: `Mission ${m.number}`,
+        image: SCENARIO_ART[m.id],
+        subtitle: m.name.replace(/^Mission \d+:\s*/, ''),
+      })),
     ],
   };
 }
 
 export interface ZoneDirectActions {
-  dive?: { stepIndex: number; count: number };
+  dives: { siteId?: string; stepIndex: number; count: number; label: string; desc: string }[];
   sonar: { trackId: string; stepIndex: number; trackNum: number; desc: string }[];
   conserve: { siteId: string; stepIndex: number; cost: number; canPay: boolean; desc: string }[];
   journal: { siteId: string; journalId: string; stepIndex: number; cost: number; canPay: boolean; title: string }[];
@@ -432,7 +437,7 @@ export const OceanZoneTile: React.FC<{
   highlightLaunch?: boolean;
   zoneActions?: ZoneDirectActions;
   onSelect: () => void;
-  onDirectDive?: (stepIndex: number) => void;
+  onDirectDive?: (stepIndex: number, siteId?: string) => void;
   onDirectSonar?: (trackId: string, stepIndex: number) => void;
   onDirectConserve?: (siteId: string, stepIndex: number) => void;
   onDirectJournal?: (siteId: string, journalId: string, stepIndex: number) => void;
@@ -469,11 +474,16 @@ export const OceanZoneTile: React.FC<{
   const openConserve = def.conserveSites.filter((c) => placed.discs[c.id] === undefined).length;
   const openJournal = def.journalSites.filter((j) => placed.discs[j.id] === undefined).length;
 
+  const printedRules = scenarioById(state.scenarioId).printed;
+  const discoverer = printedRules?.markDiscoveries
+    ? state.players[state.mission?.discoveredBy[placed.zoneId] ?? -1]
+    : undefined;
+
   const payableConserve = zoneActions?.conserve.filter((c) => c.canPay) ?? [];
   const payableJournal = zoneActions?.journal.filter((j) => j.canPay) ?? [];
   const hasDirectSiteAction = Boolean(
     zoneActions &&
-      (zoneActions.dive ||
+      (zoneActions.dives.length > 0 ||
         zoneActions.sonar.length > 0 ||
         payableConserve.length > 0 ||
         payableJournal.length > 0)
@@ -539,16 +549,17 @@ export const OceanZoneTile: React.FC<{
       {/* Direct on-board legal action chips (Dive / Sonar / Conserve / Journal) */}
       {hasDirectSiteAction && zoneActions ? (
         <div className="eds-zone-direct-bar" onClick={(e) => e.stopPropagation()}>
-          {zoneActions.dive && onDirectDive ? (
+          {zoneActions.dives.map((d) => (
             <button
+              key={`${d.siteId ?? 'dive'}`}
               type="button"
               className="eds-zone-act-chip is-dive"
-              title={`Dive in ${def.name} (${zoneActions.dive.count} tokens left)`}
-              onClick={() => onDirectDive(zoneActions.dive!.stepIndex)}
+              title={`${d.label} in ${def.name} (${d.count} token${d.count === 1 ? '' : 's'} left)${d.desc ? `: ${d.desc}` : ''}`}
+              onClick={() => onDirectDive?.(d.stepIndex, d.siteId)}
             >
-              🤿 Dive
+              🤿 {d.label}
             </button>
-          ) : null}
+          ))}
           {zoneActions.sonar.slice(0, 2).map((s) => (
             <button
               key={`${s.trackId}-${s.stepIndex}`}
@@ -617,6 +628,17 @@ export const OceanZoneTile: React.FC<{
         ) : null}
         {openConserve > 0 ? <span className="eds-zone-pill">🐢 {openConserve}</span> : null}
         {openJournal > 0 ? <span className="eds-zone-pill">📓 {openJournal}</span> : null}
+
+        {discoverer ? (
+          <span className="eds-zone-pill" title={`Discovered by ${discoverer.name}`}>
+            <img src={IMPACT_ART[discoverer.faction]} alt={`Discovered by ${discoverer.name}`} className="eds-tiny-tok" />
+          </span>
+        ) : null}
+        {state.mission?.usedZones.includes(placed.zoneId) ? (
+          <span className="eds-zone-pill" title="The pink 3 VP hex was already used from this zone">
+            3★ used
+          </span>
+        ) : null}
 
         {discEntries.length > 0 ? (
           <div className="eds-zone-discs" title={`${discEntries.length} disc(s) placed in this zone`}>

@@ -16,8 +16,8 @@ export const endeavorDeepSeaModule: GameModule = {
   architectureSummary: 'Modular Ocean Discovery + Specialist Engine + 1–4P Competitive / Co-op / Solo & LAN',
   playersLabel: '1–4 Players · LAN / Co-op / Solo / AI',
   description:
-    'Lead a marine research institute across 3 official Missions. Recruit & promote Specialists, pilot submersibles into abyssal zones, publish Journals, and build positive Ocean Impact.',
-  features: ['3 Official Missions', 'Competitive, Co-op & Solo', 'Official Retail TTS Art', '1–4P LAN & AI'],
+    'Lead a marine research institute across 10 official Missions. Recruit & promote Specialists, pilot submersibles into abyssal zones, publish Journals, and build positive Ocean Impact.',
+  features: ['10 Official Missions', 'Competitive, Co-op & Solo', 'Official Retail TTS Art', '1–4P LAN & AI'],
   ctaLabel: 'Launch Deep Sea Expedition',
   turnLabel: 'Round',
   playersSeparator: ' · ',

@@ -1,3 +1,5 @@
+import { PRINTED_MISSIONS } from './printedMissions';
+import { PRINTED_SUFFIX, buildPrintedZones } from './printedZones';
 import type {
   AttributeId,
   BonusGoalDef,
@@ -43,6 +45,9 @@ export const FACTION_META: Record<
     motto: 'High-tech abyssal explorers & submersible engineers',
   },
 };
+
+/** Ocean column letters, up to the 7 columns of mission 5 */
+export const COLUMN_LETTERS = 'ABCDEFG';
 
 export const ATTRIBUTES: AttributeId[] = ['reputation', 'inspiration', 'coordination', 'ingenuity'];
 
@@ -132,7 +137,7 @@ export function rewardText(r: Reward): string {
     case 'discover':
       return `Discover D${r.minDepth}–${r.maxDepth}`;
     case 'freeAction':
-      return `Free ${r.action}`;
+      return `Free ${r.action}${r.here ? ' here' : ''}`;
     case 'field':
       return `${FIELD_META[r.field].name} Field`;
   }
@@ -837,6 +842,7 @@ export const ZONES: ZoneDef[] = [
     conserveSites: [],
     journalSites: [],
     links: [],
+    leaveTechBonus: 1,
     specialRule: 'Vortex currents boost outgoing Travel range & depth by +1.',
   },
   {
@@ -1177,8 +1183,17 @@ export const ZONES: ZoneDef[] = [
   },
 ];
 
+/** Ocean Zones of missions 4-10: the 37 boards of the base box as printed */
+const PRINTED_ZONE_SET = buildPrintedZones(ZONES);
+export const PRINTED_ZONES: ZoneDef[] = PRINTED_ZONE_SET.all;
+
 export function zoneById(id: string): ZoneDef {
-  return ZONES.find((z) => z.id === id) ?? ZONES[0]!;
+  return ZONES.find((z) => z.id === id) ?? PRINTED_ZONE_SET.extra.find((z) => z.id === id) ?? ZONES[0]!;
+}
+
+/** The entry of a zone that missions 4-10 use */
+export function printedZoneId(id: string): string {
+  return PRINTED_ZONES.some((z) => z.id === `${id}${PRINTED_SUFFIX}`) ? `${id}${PRINTED_SUFFIX}` : id;
 }
 
 /* ==================== JOURNALS (8 Anchor + 24 Regular Official Cards) ==================== */
@@ -1881,6 +1896,7 @@ export const SCENARIOS: ScenarioDef[] = [
       },
     ],
   },
+  ...PRINTED_MISSIONS,
 ];
 
 export function scenarioById(id: ScenarioDef['id']): ScenarioDef {

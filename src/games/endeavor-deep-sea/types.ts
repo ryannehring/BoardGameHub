@@ -19,7 +19,7 @@ export type Reward =
   | { kind: 'disc'; n?: number }
   | { kind: 'promote' }
   | { kind: 'discover'; minDepth: number; maxDepth: number }
-  | { kind: 'freeAction'; action: ActionType; discount?: number; techBonus?: number; extraDive?: boolean; anySameDepth?: boolean }
+  | { kind: 'freeAction'; action: ActionType; discount?: number; techBonus?: number; extraDive?: boolean; anySameDepth?: boolean; here?: boolean; notToDepth?: number }
   | { kind: 'field'; field: FieldSymbol };
 
 export interface ActionChoice {
@@ -36,6 +36,14 @@ export interface ActionChoice {
   copySpecialist?: boolean;
   /** Special action: promote a specialist directly */
   promoteOnly?: boolean;
+  /** The action must be performed in this Ocean Zone */
+  onlyZone?: string;
+  /** The Travel must start in this Ocean Zone */
+  fromZone?: string;
+  /** The Travel may not end at this depth */
+  notToDepth?: number;
+  /** This is already the bonus Conserve of a "Conserve again here" zone */
+  isRepeat?: boolean;
 }
 
 export type Tier5ScoreKey =
@@ -73,6 +81,8 @@ export interface SonarSpaceDef {
   id: string;
   discover?: [number, number];
   rewards?: Reward[];
+  /** A zone discovered here may be placed without a zone directly above it */
+  ignoreAbove?: boolean;
 }
 
 export interface ConserveSiteDef {
@@ -85,7 +95,17 @@ export interface ConserveSiteDef {
 export interface JournalSiteDef {
   id: string;
   field: FieldSymbol;
+  rewards?: Reward[];
 }
+
+export interface DiveSiteDef {
+  id: string;
+  count: number;
+  bonus?: Reward[];
+}
+
+/** Where a Vessel must be to use a site in a zone that Vessels cannot enter */
+export type CaveSide = 'up' | 'left' | 'right';
 
 export interface ZoneLinkDef {
   a: string; // site id (sonar space id, conserve site id, or journal site id)
@@ -107,13 +127,39 @@ export interface ZoneDef {
   journalSites: JournalSiteDef[];
   links: ZoneLinkDef[];
   specialRule?: string;
+  /** Vessels can never enter or cross this zone */
+  noVessels?: boolean;
+  /** Site id (including dive site ids) -> side the Vessel must be on */
+  siteSides?: Record<string, CaveSide>;
+  /** Separate dive sites, when the zone has more than one */
+  diveSites?: DiveSiteDef[];
+  /** A Dive reveals two tokens: keep one, discard the other */
+  diveKeepOneOfTwo?: boolean;
+  /** When the last Dive token leaves, each player with a Vessel here may Travel from here */
+  travelWhenDiveEmpty?: boolean;
+  /** diveBonus applies only with your own disc in one of these sites */
+  diveBonusNeedsDiscIn?: string[];
+  /** A Dive gives 1 Research per own disc in these sites */
+  diveResearchPerDiscIn?: string[];
+  /** With your disc in this site, a Conserve here lets you Conserve here once more */
+  conserveAgainWithDiscIn?: string;
+  /** After a Conserve here you may Travel from this zone */
+  travelAfterConserve?: boolean;
+  /** Leaving this zone by Travel gives these rewards with your disc in one of the sites */
+  leaveBonus?: { discIn: string[]; rewards: Reward[] };
+  /** Extra Tech level for Travel that starts here */
+  leaveTechBonus?: number;
+  /** Each player may have only one Vessel here */
+  oneVesselPerPlayer?: boolean;
 }
 
 export interface PlacedZone {
   zoneId: string;
-  col: number; // 0..4 (A..E)
+  col: number; // 0 = column A
   depth: 1 | 2 | 3 | 4 | 5;
   diveTokens: string[]; // DiveTokenDef ids (top is index 0)
+  /** Dive site id of each entry in diveTokens (only zones with several dive sites) */
+  diveTokenSites?: string[];
   /** Map of siteId (sonar space id, conserve site id, or journal site id) -> player index */
   discs: Record<string, number>;
   /** Links already completed (index into ZoneDef.links) */
@@ -152,9 +198,35 @@ export interface ImpactHexDef {
   y: number;
   entry?: boolean;
   neighbors: string[];
-  vp: 0 | 1 | 2;
+  vp: number;
   infinite?: boolean;
   rewards: Reward[];
+  /** Named part of the Impact board (dolphin, rescue grid, ...) */
+  group?: string;
+  /** Ocean column this hex stands for */
+  column?: number;
+  /** Closed until this Ocean Zone is in the ocean */
+  opensWithZone?: string;
+  /** Impact must come directly from this Ocean Zone */
+  onlyFromZone?: string;
+  /** Impact gained directly from a Conserve action may go here, adjacent or not */
+  directConserve?: 'always' | 'once-per-zone';
+  /** Impact must come from one of these depths */
+  depths?: number[];
+  /** Open only when every other hex that is not infinite is taken */
+  onlyWhenFull?: boolean;
+  /** Placing here lets the player pick the scoring option of this goal */
+  choosesGoal?: string;
+  /** VP is lost until the owner's Cleanup progress reaches this value (then the hex scores 0) */
+  cleanAt?: number;
+}
+
+/** What an Impact was gained from. No source = not gained from an Ocean Zone. */
+export interface ImpactSource {
+  zoneId: string;
+  depth: number;
+  /** Set only for symbols printed on the zone itself */
+  direct?: 'conserve' | 'zone';
 }
 
 export type GoalMetricId =
@@ -166,8 +238,54 @@ export type GoalMetricId =
   | 'zones-d234'
   | 'sonar-d12'
   | 'journal-vessel-d345'
-  | 'best-field';
+  | 'best-field'
+  /** Scored by ScenarioGoalDef.rule */
+  | 'rule';
 
+export type SiteKind = 'sonar' | 'conserve' | 'journal';
+
+/** Data description of a printed goal. Every rule gives one number per player. */
+export type GoalRule =
+  | {
+      kind: 'count';
+      /** 'disc' counts discs (and Vessels), 'zone' counts zones that hold at least one */
+      per: 'disc' | 'zone';
+      sites?: SiteKind[]; // default: any disc
+      vessels?: boolean;
+      cols?: number[];
+      depths?: number[];
+      /** Columns from this zone's column towards one side, its own column included */
+      fromZone?: { zoneId: string; side: 'left' | 'right' };
+    }
+  | { kind: 'discovered' }
+  | { kind: 'cleanup' }
+  | { kind: 'impact-group'; group: string }
+  | { kind: 'milestone'; key: string }
+  | { kind: 'best-field' }
+  | { kind: 'field-sets' };
+
+export type CoopCheck =
+  | 'sum' // all players' values added up (default)
+  | 'distinct-zones' // zones where any player counts
+  | 'each-player' // the lowest player value
+  | 'shared-zones' // zones where every player counts
+  | 'ocean-zones' // all zones in the ocean
+  | 'by-round'; // the milestone happened by the end of this round
+
+export interface GoalScoring {
+  rule: GoalRule;
+  vpPer?: number; // default 1
+  coopThresholds: Record<1 | 2 | 3 | 4, number>;
+  coopCheck?: CoopCheck;
+  /** Milestone checked by 'by-round', when the rule itself is not that milestone */
+  coopMilestone?: string;
+}
+
+export interface GoalOptionDef extends GoalScoring {
+  id: string;
+  label: string;
+  description: string;
+}
 export interface ScenarioGoalDef {
   id: string;
   title: string;
@@ -177,10 +295,34 @@ export interface ScenarioGoalDef {
   secondBonus: number;
   fieldMajorityBonus?: number; // Mission 3 Goal 3
   coopThresholds: Record<1 | 2 | 3 | 4, number>;
+  /** Printed scoring of missions 4-10 (metric is 'rule') */
+  scoring?: GoalScoring;
+  /** Scoring options: one is picked during play, for all players. None picked = no scoring. */
+  options?: GoalOptionDef[];
+  /** VP for the player who picked the option */
+  chooserVp?: number;
+  /** +vp for most zones discovered at a depth or in a column */
+  majorities?: { depth?: number; col?: number; vp: number }[];
+}
+
+export interface CleanupTrackDef {
+  max: number;
+  /** Marker spots on the printed track, % of the Impact board picture */
+  spots: { x: number; y: number }[];
 }
 
 export interface ScenarioDef {
-  id: 'mission-1' | 'mission-2' | 'mission-3';
+  id:
+    | 'mission-1'
+    | 'mission-2'
+    | 'mission-3'
+    | 'mission-4'
+    | 'mission-5'
+    | 'mission-6'
+    | 'mission-7'
+    | 'mission-8'
+    | 'mission-9'
+    | 'mission-10';
   number: number;
   name: string;
   subtitle: string;
@@ -190,6 +332,41 @@ export interface ScenarioDef {
   impactHexes: ImpactHexDef[];
   coopImpactThresholds: Record<1 | 2 | 3 | 4, number>;
   goals: ScenarioGoalDef[];
+  /** Missions 4-10: printed zones and full Impact placement rules */
+  printed?: PrintedMissionRules;
+}
+
+export interface PrintedMissionRules {
+  /** Short rule lines shown to the players */
+  rules: string[];
+  /** Printed Impact board picture that the hexes sit on */
+  impactBoard: { aspect: number; hexWidth: number };
+  removeDepths?: number[];
+  /** Deal the starting zones of depth 1 to random columns */
+  shuffleStartColumns?: boolean;
+  /** Mix a mission zone into a stack: all of it, or its top / bottom four boards */
+  shuffleIn?: { zoneId: string; depth: 1 | 2 | 3 | 4 | 5; where: 'all' | 'top4-for-1-2p' };
+  /** Each player picks the first Launch zone in turn order */
+  chooseInitialLaunch?: boolean;
+  /** Later Vessels may launch at any depth-1 zone */
+  laterLaunchAnywhere?: boolean;
+  /** This zone must be placed directly below the other one */
+  placeBelow?: { zoneId: string; below: string };
+  /** Highest Cleanup progress needed before a depth can be discovered */
+  discoverLocks?: { depth: number; cleanup: number }[];
+  cleanup?: CleanupTrackDef;
+  /** All your Impact markers stay in one group of hexes */
+  oneGroupPerPlayer?: boolean;
+  /** Impact moves your marker to an adjacent empty hex */
+  movingMarkers?: boolean;
+  /** Extra VP for a marker in the same column as this zone */
+  columnBonus?: { zoneId: string; vp: number };
+  /** +VP for each marker in your second-largest cluster */
+  secondClusterVp?: number;
+  /** Remember who discovered each zone */
+  markDiscoveries?: boolean;
+  /** The player who discovers this zone picks the option of this goal */
+  discovererChoosesGoal?: { zoneId: string; goalId: string };
 }
 
 export interface BonusGoalDef {
@@ -227,15 +404,20 @@ export interface PlayerState {
   pendingDiveTokens: string[]; // Revealed this turn, must resolve or store 1 before ending turn
   bonusFields: FieldSymbol[]; // From Mission 3 Impact hexes
   passed: boolean;
+  /** Progress on the Cleanup track */
+  cleanup?: number;
 }
 
 export type PendingPrompt =
   | { kind: 'any-attr'; seat: number }
   | { kind: 'lowest-attr'; seat: number; options: AttributeId[] }
   | { kind: 'promote'; seat: number }
-  | { kind: 'impact'; seat: number }
-  | { kind: 'discover-draw'; seat: number; minDepth: number; maxDepth: number }
-  | { kind: 'discover-place'; seat: number; drawnIds: string[] }
+  | { kind: 'impact'; seat: number; source?: ImpactSource }
+  | { kind: 'discover-draw'; seat: number; minDepth: number; maxDepth: number; ignoreAbove?: boolean; source?: ImpactSource }
+  | { kind: 'discover-place'; seat: number; drawnIds: string[]; ignoreAbove?: boolean }
+  | { kind: 'move-zone'; seat: number; zoneId: string; placing: string }
+  | { kind: 'dive-keep'; seat: number; tokenIds: string[] }
+  | { kind: 'goal-option'; seat: number; goalId: string }
   | { kind: 'reassign'; seat: number; remaining: number }
   | { kind: 'dive-resolve'; seat: number; tokenId: string }
   | { kind: 'action-step'; seat: number; remaining: ActionChoice[]; sourceLabel: string }
@@ -292,13 +474,24 @@ export interface EndeavorState {
   turnActivated: boolean;
   /** Track links shared between players for Fleet Coordinator scoring */
   sharedLinksCount: Record<number, number>;
+  /** Missions 4-10 only */
+  mission?: {
+    /** Goal id -> chosen option and who chose it */
+    goalChoices: Record<string, { optionId: string; seat: number }>;
+    /** Zone id -> player who discovered it */
+    discoveredBy: Record<string, number>;
+    /** Event key -> players in order, with the round it happened */
+    milestones: Record<string, { seat: number; round: number }[]>;
+    /** Zones already used for a once-per-zone Impact hex */
+    usedZones: string[];
+  };
   log: string[];
   scores: ScoreBreakdown[];
   coopResult?: {
     won: boolean;
     achieved: number;
     needed: number;
-    details: { title: string; met: boolean; current: number; target: number }[];
+    details: { title: string; met: boolean; current: number; target: number; note?: string }[];
   };
   seed?: number;
   rngSeed: number;
@@ -317,13 +510,16 @@ export type GameAction =
   | { type: 'pass' }
   | { type: 'do-travel'; vesselId: string; targetZoneId: string; stepIndex: number }
   | { type: 'do-sonar'; zoneId: string; trackId: string; stepIndex: number }
-  | { type: 'do-dive'; zoneId: string; stepIndex: number }
+  | { type: 'do-dive'; zoneId: string; stepIndex: number; siteId?: string }
   | { type: 'do-conserve'; zoneId: string; siteId: string; stepIndex: number }
   | { type: 'do-journal'; zoneId: string; siteId: string; journalId: string; stepIndex: number }
   | { type: 'skip-action-step'; stepIndex?: number }
   | { type: 'choose-attr'; attr: AttributeId }
   | { type: 'choose-promote'; uid: string | null }
-  | { type: 'choose-impact'; hexId: string }
+  | { type: 'choose-impact'; hexId: string | null; fromHexId?: string }
+  | { type: 'choose-goal-option'; optionId: string }
+  | { type: 'keep-dive'; index: number }
+  | { type: 'move-zone'; col: number }
   | { type: 'discover-draw'; depths: [1 | 2 | 3 | 4 | 5, 1 | 2 | 3 | 4 | 5] }
   | { type: 'discover-place'; zoneId: string; col: number }
   | { type: 'choose-copy'; uid: string }

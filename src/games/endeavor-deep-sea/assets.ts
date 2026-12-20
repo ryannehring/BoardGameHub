@@ -13,7 +13,19 @@ export const SCENARIO_ART: Record<ScenarioDef['id'], string> = {
   'mission-1': `${BASE}/boards/mission-1.webp`,
   'mission-2': `${BASE}/boards/mission-2.webp`,
   'mission-3': `${BASE}/boards/mission-3.webp`,
+  'mission-4': `${BASE}/boards/mission-4.webp`,
+  'mission-5': `${BASE}/boards/mission-5.webp`,
+  'mission-6': `${BASE}/boards/mission-6.webp`,
+  'mission-7': `${BASE}/boards/mission-7.webp`,
+  'mission-8': `${BASE}/boards/mission-8.webp`,
+  'mission-9': `${BASE}/boards/mission-9.webp`,
+  'mission-10': `${BASE}/boards/mission-10.webp`,
 };
+
+/** Impact board part of the printed sheet, for the missions that show it as the board */
+export function impactBoardArt(number: number): string {
+  return `${BASE}/boards/impact-${number}.webp`;
+}
 
 export const SCORESHEET_ART = `${BASE}/boards/scoresheet.webp`;
 
@@ -57,7 +69,7 @@ export function specialistArt(defId: string, senior: boolean, faction?: FactionI
 }
 
 export function zoneArt(zoneId: string): string {
-  return `${BASE}/zones/${zoneId}.webp`;
+  return `${BASE}/zones/${zoneId.replace(/-printed$/, '')}.webp`;
 }
 
 export function zoneBackArt(depth: 1 | 2 | 3 | 4 | 5): string {

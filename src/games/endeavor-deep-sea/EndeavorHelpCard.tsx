@@ -29,6 +29,7 @@ import {
 import {
   ATTR_META,
   ATTRIBUTES,
+  COLUMN_LETTERS,
   DEPTH_NAMES,
   FACTION_META,
   FIELD_META,
@@ -43,7 +44,7 @@ import {
   zoneById,
 } from './data';
 import { useIsTouch } from '../../hub/useViewport';
-import { goalMetricForPlayer } from './engine';
+import { goalValueForPlayer } from './engine';
 import type {
   ActionChoice,
   ActionType,
@@ -457,7 +458,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                   <img src={zoneArt(def.id)} alt={def.name} className="eds-help-art-zone" />
                   <div className="eds-chip-row">
                     <span className="eds-pill">Depth {def.depth}</span>
-                    {placed ? <span className="eds-pill">Column {'ABCDE'[placed.col]}</span> : null}
+                    {placed ? <span className="eds-pill">Column {COLUMN_LETTERS[placed.col]}</span> : null}
                     <span className="eds-pill">Req. Tech ≥ {def.depth}</span>
                   </div>
                 </div>
@@ -496,6 +497,12 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                           {placed
                             ? `${placed.diveTokens.length} / ${def.diveCount} Dive Tokens remaining`
                             : `${def.diveCount} Dive Tokens`}
+                          {def.diveSites?.map((d, i) => (
+                            <React.Fragment key={d.id}>
+                              {' '}· Site {i + 1}: {d.count}
+                              {d.bonus ? ` (${d.bonus.map(rewardText).join(', ')})` : ''}
+                            </React.Fragment>
+                          ))}
                           {def.diveBonus?.length
                             ? ` · Bonus: ${def.diveBonus.map(rewardText).join(', ')}`
                             : ''}
@@ -566,6 +573,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                                 style={{ borderColor: fm.color, color: fm.color }}
                               >
                                 {fm.glyph} {fm.name}
+                                {js.rewards ? ` ${js.rewards.map(rewardText).join(', ')}` : ''}
                                 {filled ? ' ✓' : ''}
                               </span>
                             );
@@ -828,11 +836,28 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                   <p className="eds-muted">{scenario.subtitle}</p>
                   <div className="eds-help-impact-rule">
                     <img src={IMPACT_ART[viewerFaction]} alt="" className="eds-tiny-tok" />
-                    <span>
-                      <b>Impact Board:</b> Place markers on blue-rimmed Entry hexes or adjacent to any occupied hex.
-                      Yellow hexes = <b>1 VP</b>, Coral hexes = <b>2 VP</b>, ∞ hex holds unlimited markers.
-                    </span>
+                    {scenario.printed ? (
+                      <span>
+                        <b>Impact Board:</b>{' '}
+                        {scenario.printed.movingMarkers
+                          ? 'Your first marker starts in an Entry hex, then each Impact moves it.'
+                          : 'Place markers in Entry hexes (white arrows) or adjacent to any occupied hex.'}{' '}
+                        The frame of a hex shows its VP, see the key on the board. You may skip an Impact.
+                      </span>
+                    ) : (
+                      <span>
+                        <b>Impact Board:</b> Place markers on blue-rimmed Entry hexes or adjacent to any occupied hex.
+                        Yellow hexes = <b>1 VP</b>, Coral hexes = <b>2 VP</b>, ∞ hex holds unlimited markers.
+                      </span>
+                    )}
                   </div>
+                  {scenario.printed ? (
+                    <ul className="eds-mission-rules">
+                      {scenario.printed.rules.map((rule) => (
+                        <li key={rule}>{rule}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               </div>
 
@@ -844,15 +869,39 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                   >
                     <div className="eds-help-goal-head">
                       <strong>{g.title}</strong>
-                      <span className="eds-pill is-gold">
-                        +{g.firstBonus} / +{g.secondBonus} VP Leader
-                      </span>
+                      {g.firstBonus > 0 ? (
+                        <span className="eds-pill is-gold">
+                          +{g.firstBonus} / +{g.secondBonus} VP Leader
+                        </span>
+                      ) : null}
                     </div>
                     <p>{g.description}</p>
+                    {g.options ? (
+                      <ul className="eds-mission-rules">
+                        {g.options.map((o) => (
+                          <li key={o.id}>
+                            <b>{o.label}:</b> {o.description}
+                            {state?.mission?.goalChoices[g.id]?.optionId === o.id ? ' ✓ chosen' : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     <div className="eds-chip-row">
                       <small className="eds-muted">
-                        Co-op Targets (1P/2P/3P/4P): {g.coopThresholds[1]} / {g.coopThresholds[2]} /{' '}
-                        {g.coopThresholds[3]} / {g.coopThresholds[4]}
+                        {(g.options && g.scoring?.coopCheck !== 'by-round' ? g.options : [null]).map((o) => {
+                          const t = (o ?? g).coopThresholds;
+                          const check = (o ?? g.scoring)?.coopCheck;
+                          return (
+                            <React.Fragment key={o?.id ?? 'goal'}>
+                              Co-op Targets{o ? ` ${o.label}` : ''} (1P/2P/3P/4P): {check === 'by-round' ? 'by round ' : ''}
+                              {t[1]} / {t[2]} / {t[3]} / {t[4]}
+                              {check === 'each-player' ? ' for each player' : ''}
+                              {check === 'ocean-zones' ? ' zones in the ocean' : ''}
+                              {check === 'shared-zones' ? ' zones that hold every player' : ''}
+                              {'. '}
+                            </React.Fragment>
+                          );
+                        })}
                       </small>
                     </div>
                     {state ? (
@@ -863,7 +912,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
                             style={{ borderColor: FACTION_META[p.faction].color }}
                           >
                             <img src={DISC_ART[p.faction]} alt="" className="eds-tiny-tok" />
-                            {p.name}: <b>{goalMetricForPlayer(state, p.id, g.metric)}</b>
+                            {p.name}: <b>{goalValueForPlayer(state, p.id, g)}</b>
                           </span>
                         ))}
                       </div>

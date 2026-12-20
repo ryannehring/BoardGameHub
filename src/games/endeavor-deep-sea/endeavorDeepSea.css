@@ -637,7 +637,7 @@
 
 .eds-ocean-grid {
   display: grid;
-  grid-template-columns: 54px repeat(5, minmax(0, 1fr));
+  grid-template-columns: 54px repeat(var(--eds-cols, 5), minmax(0, 1fr));
   gap: 7px;
   align-items: stretch;
 }
@@ -1950,7 +1950,7 @@
 
 @media (max-width: 780px) {
   .eds-ocean-grid {
-    grid-template-columns: 36px repeat(5, minmax(110px, 1fr));
+    grid-template-columns: 36px repeat(var(--eds-cols, 5), minmax(110px, 1fr));
     overflow-x: auto;
   }
   .eds-tracks-grid,
@@ -3550,7 +3550,7 @@
     padding: 1px 5px;
   }
   .eds-match .eds-ocean-grid {
-    grid-template-columns: 24px repeat(5, minmax(0, 1fr));
+    grid-template-columns: 24px repeat(var(--eds-cols, 5), minmax(0, 1fr));
     gap: 4px;
     overflow: visible;
   }
@@ -4207,5 +4207,131 @@
   .eds-sc-goal-pill,
   .eds-mode-tile small {
     font-size: 0.74rem;
+  }
+}
+
+/* ===== Missions 4-10: printed Impact board with the hexes as buttons on top ===== */
+.eds-impact-canvas.is-printed,
+.eds-match .eds-impact-canvas.is-printed {
+  height: auto;
+  min-height: 0;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.eds-impact-print {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.eds-hex.is-print,
+.eds-match .eds-hex.is-print {
+  height: auto;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: transparent;
+  opacity: 1;
+}
+
+.eds-hex.is-print.is-legal {
+  border: 3px solid #79f7c9;
+  background: rgba(121, 247, 201, 0.16);
+}
+
+.eds-hex.is-print.is-source {
+  cursor: pointer;
+  border: 3px dashed var(--gold);
+  z-index: 4;
+}
+
+.eds-hex.is-print.is-picked {
+  border-style: solid;
+  box-shadow: 0 0 14px rgba(240, 190, 53, 0.85);
+}
+
+.eds-hex.is-print .eds-hex-markers {
+  width: 100%;
+  align-items: center;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
+
+.eds-hex.is-print .eds-hex-star {
+  width: 78%;
+  height: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.eds-hex.is-print .eds-hex-star:not(:only-child) {
+  width: 42%;
+}
+
+.eds-cleanup-marker {
+  position: absolute;
+  width: 3.4%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+}
+
+.eds-impact-extra {
+  margin-top: 8px;
+}
+
+.eds-mission-rules {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--foam);
+}
+
+.eds-goal-card .eds-goal-choice {
+  color: var(--gold);
+}
+
+.eds-goal-option,
+.eds-keep-dive {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: normal;
+  text-align: left;
+}
+
+.eds-keep-dive img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .eds-match .eds-impact-canvas.is-printed {
+    width: 700px;
+    max-width: none;
+  }
+}
+
+/* Ten missions make a long list: keep the setup panel and its Launch button in view */
+@media (min-width: 881px) and (min-height: 640px) {
+  .eds-setup-grid > .eds-setup-panel {
+    position: sticky;
+    top: 84px;
+    align-self: start;
+  }
+}
+
+@media (max-width: 720px) {
+  .eds-sc-visual-card:not(.is-on) .eds-sc-depth-row {
+    display: none;
+  }
+  .eds-sc-visual-card .eds-sc-num {
+    top: auto;
+    bottom: 6px;
   }
 }

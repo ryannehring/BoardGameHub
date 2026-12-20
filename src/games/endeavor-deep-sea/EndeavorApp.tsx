@@ -60,6 +60,7 @@ import {
   FACTION_META,
   FACTIONS,
   FIELD_META,
+  COLUMN_LETTERS,
   SCENARIOS,
   SETBACKS,
   SPECIALISTS,
@@ -76,13 +77,20 @@ import {
   activeActor,
   applyAction,
   availableImpactHexes,
+  activeGoalScoring,
+  canReachSite,
+  conserveDiscCost,
+  discoverLock,
   availableSpecialistsForPlayer,
   computeAllScores,
   createGame,
   evaluateCoopGoals,
-  goalMetricForPlayer,
+  goalValueForPlayer,
   legalColsForDepth,
+  legalColsForZone,
   legalDiscoverDepths,
+  legalImpactMoves,
+  openDiveSites,
   promptSummary,
   reachableZonesForVessel,
 } from './engine';
@@ -101,6 +109,7 @@ import {
   type ZoneDirectActions,
   type ZoomSpec,
 } from './EndeavorVisuals';
+import { PrintedImpactBoard, impactSourceText } from './PrintedImpactBoard';
 import type {
   ActionChoice,
   CoopDifficulty,
@@ -332,6 +341,12 @@ export const EndeavorDeepSeaApp: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [zoomSpec, helpTarget, logOpen, discoverPickDepths.length, selectedDiscoverZone, setupAnim.isAnimating, setupAnim.skip]);
 
+  // The mission list is long: start the match at the top of the page
+  const hasGame = game != null;
+  useEffect(() => {
+    if (hasGame) window.scrollTo(0, 0);
+  }, [hasGame]);
+
   // Auto-switch helpful tab ONLY when the active/pending prompt belongs to the local human viewer
   useEffect(() => {
     if (!game || !canActLocally || isPhone) return;
@@ -352,7 +367,9 @@ export const EndeavorDeepSeaApp: React.FC<{
       const isDive = /\bdived\b|\bdive\b/i.test(head);
       const isDiscover = /\bdiscovered\b|\bsonar\b/i.test(head);
       const isJournal = /\bpublished\b|\bjournal\b/i.test(head);
-      if (isDive || isDiscover || isJournal) {
+      // Choices and bookkeeping lines only mention these words
+      const isNote = /\b(chose|kept)\b/.test(head);
+      if (!isNote && (isDive || isDiscover || isJournal)) {
         prevCutsceneLogRef.current = head;
         const p =
           game.players.find((pl) => head.startsWith(pl.name)) ??
@@ -489,9 +506,18 @@ export const EndeavorDeepSeaApp: React.FC<{
     if (!game || !activeTravelStep || actor == null || !selectedVesselId) return new Set();
     const player = game.players[actor]!;
     return new Set(
-      reachableZonesForVessel(game, player, selectedVesselId, activeTravelStep.choice.techBonus ?? 0)
+      reachableZonesForVessel(game, player, selectedVesselId, activeTravelStep.choice.techBonus ?? 0, activeTravelStep.choice)
     );
   }, [game, activeTravelStep, actor, selectedVesselId]);
+
+  // A Travel that must start in one zone: select the Vessel that is there
+  const travelFromZone = activeTravelStep?.choice.fromZone;
+  useEffect(() => {
+    if (!travelFromZone || !actorPlayer) return;
+    if (actorPlayer.vessels.some((v) => v.id === selectedVesselId && v.zoneId === travelFromZone)) return;
+    const there = actorPlayer.vessels.find((v) => v.zoneId === travelFromZone);
+    if (there) setSelectedVesselId(there.id);
+  }, [travelFromZone, actorPlayer, selectedVesselId]);
 
   // Direct legal on-board actions (Dive / Sonar / Conserve / Journal) per Ocean Zone
   const zoneDirectActionsMap = useMemo<Record<string, ZoneDirectActions>>(() => {
@@ -500,19 +526,11 @@ export const EndeavorDeepSeaApp: React.FC<{
       return map;
     }
 
-    const vesselZoneIds = new Set(actorPlayer.vessels.map((v) => v.zoneId));
-    const vesselDepths = new Set(
-      actorPlayer.vessels
-        .map((v) => game.zones.find((z) => z.zoneId === v.zoneId)?.depth)
-        .filter((d): d is 1 | 2 | 3 | 4 | 5 => d != null)
-    );
-
     for (const placed of game.zones) {
       const def = zoneById(placed.zoneId);
-      const hasVesselHere = vesselZoneIds.has(placed.zoneId);
-      const hasSameDepthVessel = vesselDepths.has(placed.depth);
-
+      const conserveDiscs = conserveDiscCost(game, actorPlayer.id, placed);
       const entry: ZoneDirectActions = {
+        dives: [],
         sonar: [],
         conserve: [],
         journal: [],
@@ -522,11 +540,25 @@ export const EndeavorDeepSeaApp: React.FC<{
       const seenJournal = new Set<string>();
 
       topPending.remaining.forEach((choice, stepIdx) => {
-        if (!entry.dive && choice.options.includes('dive') && hasVesselHere && placed.diveTokens.length > 0) {
-          entry.dive = { stepIndex: stepIdx, count: placed.diveTokens.length };
+        if (entry.dives.length === 0 && choice.options.includes('dive')) {
+          for (const site of openDiveSites(placed)) {
+            if (!canReachSite(game, actorPlayer, placed, site.id, choice, 'dive')) continue;
+            const nr = (def.diveSites ?? []).findIndex((d) => d.id === site.id) + 1;
+            entry.dives.push({
+              siteId: site.id,
+              stepIndex: stepIdx,
+              count: site.tokens,
+              label: nr > 0 ? `Dive site ${nr}` : 'Dive',
+              desc: nr > 0 ? site.bonus.map(rewardText).join(', ') : '',
+            });
+          }
         }
 
-        if (choice.options.includes('sonar') && hasVesselHere && actorPlayer.stagingDiscs >= 1) {
+        if (
+          choice.options.includes('sonar') &&
+          canReachSite(game, actorPlayer, placed, undefined, choice, 'sonar') &&
+          actorPlayer.stagingDiscs >= 1
+        ) {
           def.sonarTracks.forEach((tr, ti) => {
             if (seenSonar.has(tr.id)) return;
             const nextSp = tr.spaces.find((sp) => placed.discs[sp.id] === undefined);
@@ -539,13 +571,10 @@ export const EndeavorDeepSeaApp: React.FC<{
           });
         }
 
-        if (
-          choice.options.includes('conserve') &&
-          (hasVesselHere || (choice.anySameDepth && hasSameDepthVessel)) &&
-          actorPlayer.stagingDiscs >= 1
-        ) {
+        if (choice.options.includes('conserve') && actorPlayer.stagingDiscs >= conserveDiscs) {
           def.conserveSites.forEach((site) => {
             if (placed.discs[site.id] !== undefined) return;
+            if (!canReachSite(game, actorPlayer, placed, site.id, choice, 'conserve')) return;
             const cost = Math.max(0, site.cost - (choice.discount ?? 0));
             const key = `${site.id}:${cost}`;
             if (seenConserve.has(key)) return;
@@ -563,9 +592,10 @@ export const EndeavorDeepSeaApp: React.FC<{
           });
         }
 
-        if (choice.options.includes('journal') && hasVesselHere && actorPlayer.stagingDiscs >= 1) {
+        if (choice.options.includes('journal') && actorPlayer.stagingDiscs >= 1) {
           def.journalSites.forEach((site) => {
             if (placed.discs[site.id] !== undefined) return;
+            if (!canReachSite(game, actorPlayer, placed, site.id, choice, 'journal')) return;
             game.journalDisplay.forEach((jId) => {
               const jDef = journalById(jId);
               if (!jDef.fields.includes(site.field)) return;
@@ -586,7 +616,7 @@ export const EndeavorDeepSeaApp: React.FC<{
       });
 
       if (
-        entry.dive ||
+        entry.dives.length > 0 ||
         entry.sonar.length > 0 ||
         entry.conserve.length > 0 ||
         entry.journal.length > 0
@@ -937,7 +967,7 @@ export const EndeavorDeepSeaApp: React.FC<{
           <div className="eds-hero-col">
             <div className="eds-setup-section-head">
               <span className="eds-kicker">Select Mission Scenario</span>
-              <span className="eds-muted">3 Official Boards · Modular 5×5 Ocean</span>
+              <span className="eds-muted">{SCENARIOS.length} official Missions</span>
             </div>
 
             <div className="eds-sc-visual-list">
@@ -1001,7 +1031,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                         {sc.goals.map((g, gi) => (
                           <span key={g.id} className="eds-sc-goal-pill" title={g.description}>
                             <b>G{gi + 1}</b> {g.title.replace(/^Goal \d+:\s*/, '')}
-                            <em>+{g.firstBonus}</em>
+                            {g.firstBonus > 0 ? <em>+{g.firstBonus}</em> : null}
                           </span>
                         ))}
                       </div>
@@ -1265,7 +1295,7 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   const phoneActs = selectedPlaced ? zoneDirectActionsMap[selectedPlaced.zoneId] : undefined;
   const phoneZoneActionCount = phoneActs
-    ? (phoneActs.dive ? 1 : 0) + phoneActs.sonar.length + phoneActs.conserve.length + phoneActs.journal.length
+    ? phoneActs.dives.length + phoneActs.sonar.length + phoneActs.conserve.length + phoneActs.journal.length
     : 0;
 
   const phoneLocked: string[] = [];
@@ -1542,6 +1572,9 @@ export const EndeavorDeepSeaApp: React.FC<{
                 {topPending.remaining.map((c, idx) => (
                   <span key={idx} className="eds-step-pill">
                     {c.options.map((o) => o.toUpperCase()).join(' / ')}
+                    {c.onlyZone ? ` in ${zoneById(c.onlyZone).name}` : ''}
+                    {c.fromZone ? ` from ${zoneById(c.fromZone).name}` : ''}
+                    {c.notToDepth ? `, not to depth ${c.notToDepth}` : ''}
                   </span>
                 ))}
                 {actorPlayer?.storedDiveToken ? (
@@ -1663,6 +1696,9 @@ export const EndeavorDeepSeaApp: React.FC<{
                   <span className="eds-hint">
                     {tapWord} any glowing space on the <b>Impact Board</b> {isPhone ? '' : 'below '}to place your Impact marker.
                   </span>
+                  {scenario.printed ? (
+                    <span className="eds-muted">{impactSourceText(game, topPending.source)}</span>
+                  ) : null}
                   <button
                     type="button"
                     className="eds-go eds-btn-xs"
@@ -1670,8 +1706,80 @@ export const EndeavorDeepSeaApp: React.FC<{
                   >
                     Jump to Impact Board
                   </button>
+                  {scenario.printed ? (
+                    <button
+                      type="button"
+                      className="eds-btn eds-btn-xs"
+                      onClick={() => dispatch({ type: 'choose-impact', hexId: null })}
+                    >
+                      Skip this Impact
+                    </button>
+                  ) : null}
                 </div>
               )}
+
+              {/* Pending: scoring option of a mission goal */}
+              {topPending?.kind === 'goal-option' && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">Your choice counts for all players:</span>
+                  {scenario.goals
+                    .find((g) => g.id === topPending.goalId)
+                    ?.options?.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        className="eds-btn eds-btn-sm is-accent eds-goal-option"
+                        onClick={() => dispatch({ type: 'choose-goal-option', optionId: o.id })}
+                      >
+                        <b>{o.label}</b> {o.description}
+                      </button>
+                    ))}
+                </div>
+              )}
+
+              {/* Pending: keep one of two revealed Dive tokens */}
+              {topPending?.kind === 'dive-keep' && (
+                <div className="eds-chip-row">
+                  <span className="eds-hint">Keep one token. The other is discarded:</span>
+                  {topPending.tokenIds.map((id, index) => {
+                    const tok = diveTokenById(id);
+                    return (
+                      <button
+                        key={index}
+                        type="button"
+                        className="eds-btn eds-btn-sm is-accent eds-keep-dive"
+                        onClick={() => dispatch({ type: 'keep-dive', index })}
+                      >
+                        <img src={diveTokenArt(id)} alt="" />
+                        Keep {tok.name}: +{tok.research} Research or {tok.effectLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Pending: move a zone out of the way of the Looking Glass */}
+              {topPending?.kind === 'move-zone' && (() => {
+                const moving = game.zones.find((z) => z.zoneId === topPending.zoneId);
+                if (!moving) return null;
+                return (
+                  <div className="eds-chip-row">
+                    <span className="eds-hint">
+                      {zoneById(topPending.placing).name} goes here. Move {zoneById(moving.zoneId).name} with everything on it to:
+                    </span>
+                    {legalColsForDepth(game, moving.depth).map((col) => (
+                      <button
+                        key={col}
+                        type="button"
+                        className="eds-btn eds-btn-sm is-accent"
+                        onClick={() => dispatch({ type: 'move-zone', col })}
+                      >
+                        {COLUMN_LETTERS[col]}{moving.depth}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
 
               {/* Pending: Reassign */}
               {topPending?.kind === 'reassign' && actorPlayer && (
@@ -1738,7 +1846,10 @@ export const EndeavorDeepSeaApp: React.FC<{
 
               {/* Pending: Discover Draw (Pick 2 depths) */}
               {topPending?.kind === 'discover-draw' && (() => {
-                const depths = legalDiscoverDepths(game, topPending.minDepth, topPending.maxDepth);
+                const depths = legalDiscoverDepths(game, topPending.minDepth, topPending.maxDepth, topPending.ignoreAbove);
+                const locked = ([1, 2, 3, 4, 5] as const).filter(
+                  (d) => d >= topPending.minDepth && d <= topPending.maxDepth && discoverLock(game, d) != null
+                );
                 return (
                   <div className="eds-chip-row">
                     <span className="eds-hint">
@@ -1762,6 +1873,11 @@ export const EndeavorDeepSeaApp: React.FC<{
                         Draw Depth {d} ({game.zoneDecks[d].length} left)
                       </button>
                     ))}
+                    {locked.map((d) => (
+                      <button key={`locked-${d}`} type="button" className="eds-btn eds-btn-sm" disabled>
+                        Depth {d} opens at Cleanup {discoverLock(game, d)}
+                      </button>
+                    ))}
                     {discoverPickDepths.length > 0 ? (
                       <button
                         type="button"
@@ -1780,7 +1896,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                 <div className="eds-discover-cards">
                   {topPending.drawnIds.map((zid) => {
                     const d = zoneById(zid);
-                    const cols = legalColsForDepth(game, d.depth);
+                    const cols = legalColsForZone(game, zid, topPending.ignoreAbove);
                     const isSel = selectedDiscoverZone === zid;
                     return (
                       <div
@@ -1828,7 +1944,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                                   dispatch({ type: 'discover-place', zoneId: zid, col });
                                 }}
                               >
-                                Place {'ABCDE'[col]}{d.depth}
+                                Place {COLUMN_LETTERS[col]}{d.depth}
+                                {game.zones.some((z) => z.col === col && z.depth === d.depth) ? ' (moves the zone there)' : ''}
                               </button>
                             ))}
                           </div>
@@ -1925,24 +2042,17 @@ export const EndeavorDeepSeaApp: React.FC<{
                         </span>
                       ) : null}
                       {activeStepChoices.map((choice, stepIdx) => {
-                        const hasVesselHere = actorPlayer.vessels.some(
-                          (v) => v.zoneId === selectedPlaced.zoneId
-                        );
-                        const hasSameDepthVessel = actorPlayer.vessels.some(
-                          (v) =>
-                            game.zones.find((z) => z.zoneId === v.zoneId)?.depth ===
-                            selectedPlaced.depth
-                        );
+                        const reach = (siteId: string | undefined, act: 'dive' | 'sonar' | 'conserve' | 'journal') =>
+                          canReachSite(game, actorPlayer, selectedPlaced, siteId, choice, act);
+                        const conserveDiscs = conserveDiscCost(game, actorPlayer.id, selectedPlaced);
                         const btns: React.ReactNode[] = [];
 
-                        if (
-                          choice.options.includes('dive') &&
-                          hasVesselHere &&
-                          selectedPlaced.diveTokens.length > 0
-                        ) {
+                        if (choice.options.includes('dive')) openDiveSites(selectedPlaced).forEach((site) => {
+                          if (!reach(site.id, 'dive')) return;
+                          const nr = (selectedDef.diveSites ?? []).findIndex((d) => d.id === site.id) + 1;
                           btns.push(
                             <button
-                              key={`dive-${stepIdx}`}
+                              key={`dive-${stepIdx}-${site.id ?? ''}`}
                               type="button"
                               className="eds-btn eds-btn-xs is-accent"
                               onClick={() =>
@@ -1950,17 +2060,19 @@ export const EndeavorDeepSeaApp: React.FC<{
                                   type: 'do-dive',
                                   zoneId: selectedPlaced.zoneId,
                                   stepIndex: stepIdx,
+                                  ...(site.id ? { siteId: site.id } : {}),
                                 })
                               }
                             >
-                              🤿 Dive ({selectedPlaced.diveTokens.length} left)
+                              🤿 Dive{nr > 0 ? ` site ${nr}` : ''} ({site.tokens} left)
+                              {nr > 0 && site.bonus.length > 0 ? `: ${site.bonus.map(rewardText).join(', ')}` : ''}
                             </button>
                           );
-                        }
+                        });
 
                         if (
                           choice.options.includes('sonar') &&
-                          hasVesselHere &&
+                          reach(undefined, 'sonar') &&
                           actorPlayer.stagingDiscs >= 1
                         ) {
                           selectedDef.sonarTracks.forEach((tr, ti) => {
@@ -1991,11 +2103,10 @@ export const EndeavorDeepSeaApp: React.FC<{
 
                         if (
                           choice.options.includes('conserve') &&
-                          (hasVesselHere || (choice.anySameDepth && hasSameDepthVessel)) &&
-                          actorPlayer.stagingDiscs >= 1
+                          actorPlayer.stagingDiscs >= conserveDiscs
                         ) {
                           selectedDef.conserveSites.forEach((site, ci) => {
-                            if (selectedPlaced.discs[site.id] !== undefined) return;
+                            if (selectedPlaced.discs[site.id] !== undefined || !reach(site.id, 'conserve')) return;
                             const cost = Math.max(0, site.cost - (choice.discount ?? 0));
                             const canPay = actorPlayer.research >= cost;
                             if (isPhone && !canPay) return; // summarised below
@@ -2018,6 +2129,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                                 }
                               >
                                 🐢 Conserve #{ci + 1} ({cost}🧬): {rw}
+                                {conserveDiscs === 0 ? ' · Cleanup +1, no disc' : ''}
                                 {isTouch && !canPay ? ` · have ${actorPlayer.research}` : ''}
                               </button>
                             );
@@ -2026,11 +2138,10 @@ export const EndeavorDeepSeaApp: React.FC<{
 
                         if (
                           choice.options.includes('journal') &&
-                          hasVesselHere &&
                           actorPlayer.stagingDiscs >= 1
                         ) {
                           selectedDef.journalSites.forEach((site) => {
-                            if (selectedPlaced.discs[site.id] !== undefined) return;
+                            if (selectedPlaced.discs[site.id] !== undefined || !reach(site.id, 'journal')) return;
                             game.journalDisplay.forEach((jId) => {
                               const jDef = journalById(jId);
                               if (!jDef.fields.includes(site.field)) return;
@@ -2241,7 +2352,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                   </small>
                 </div>
                 <div className="eds-depth-decks">
-                  {([1, 2, 3, 4, 5] as const).map((d) => (
+                  {([1, 2, 3, 4, 5] as const).filter((d) => !scenario.printed?.removeDepths?.includes(d)).map((d) => (
                     <span key={d} className="eds-deck-chip" title={DEPTH_NAMES[d]}>
                       D{d}: <b>{game.zoneDecks[d].length}</b>
                     </span>
@@ -2249,12 +2360,15 @@ export const EndeavorDeepSeaApp: React.FC<{
                 </div>
               </div>
 
-              <div className="eds-ocean-grid">
+              <div
+                className={`eds-ocean-grid ${scenario.columns > 5 ? 'is-wide' : ''}`}
+                style={scenario.columns === 5 ? undefined : ({ '--eds-cols': scenario.columns } as React.CSSProperties)}
+              >
                 {/* Column Headers A-E */}
                 <div className="eds-grid-corner" />
                 {Array.from({ length: scenario.columns }, (_, col) => (
                   <div key={col} className="eds-col-head">
-                    Col {'ABCDE'[col]}
+                    Col {COLUMN_LETTERS[col]}
                   </div>
                 ))}
 
@@ -2262,7 +2376,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                 {([1, 2, 3, 4, 5] as const)
                   .filter((d) => {
                     const maxPlaced = Math.max(...game.zones.map((z) => z.depth), 2);
-                    return d <= Math.min(5, maxPlaced + 1);
+                    return d <= Math.min(5, maxPlaced + 1) && !scenario.printed?.removeDepths?.includes(d);
                   })
                   .map((depth) => (
                     <React.Fragment key={depth}>
@@ -2314,9 +2428,14 @@ export const EndeavorDeepSeaApp: React.FC<{
                                 }
                                 setSelectedZoneId(placed.zoneId);
                               }}
-                              onDirectDive={(stepIndex) => {
+                              onDirectDive={(stepIndex, siteId) => {
                                 setSelectedZoneId(placed.zoneId);
-                                dispatch({ type: 'do-dive', zoneId: placed.zoneId, stepIndex });
+                                dispatch({
+                                  type: 'do-dive',
+                                  zoneId: placed.zoneId,
+                                  stepIndex,
+                                  ...(siteId ? { siteId } : {}),
+                                });
                               }}
                               onDirectSonar={(trackId, stepIndex) => {
                                 setSelectedZoneId(placed.zoneId);
@@ -2342,11 +2461,15 @@ export const EndeavorDeepSeaApp: React.FC<{
                           );
                         }
 
+                        const fitsHere = (zid: string) =>
+                          topPending?.kind === 'discover-place' &&
+                          zoneById(zid).depth === depth &&
+                          legalColsForZone(game, zid, topPending.ignoreAbove).includes(col);
                         const discoverCandidateId =
-                          canActLocally && topPending?.kind === 'discover-place' && legalColsForDepth(game, depth).includes(col)
-                            ? (selectedDiscoverZone && zoneById(selectedDiscoverZone).depth === depth
+                          canActLocally && topPending?.kind === 'discover-place'
+                            ? (selectedDiscoverZone && fitsHere(selectedDiscoverZone)
                                 ? selectedDiscoverZone
-                                : topPending.drawnIds.find((zid) => zoneById(zid).depth === depth) ?? null)
+                                : topPending.drawnIds.find(fitsHere) ?? null)
                             : null;
                         const canPlaceSelectedDiscover = Boolean(discoverCandidateId);
                         const canDiscoverHere = legalColsForDepth(game, depth).includes(col);
@@ -2370,10 +2493,10 @@ export const EndeavorDeepSeaApp: React.FC<{
                             {discoverCandidateId ? (
                               <span>
                                 {isPhone ? '+ ' : `+ ${zoneById(discoverCandidateId).name} (`}
-                                {'ABCDE'[col]}{depth}{isPhone ? '' : ')'}
+                                {COLUMN_LETTERS[col]}{depth}{isPhone ? '' : ')'}
                               </span>
                             ) : (
-                              <small>{'ABCDE'[col]}{depth}</small>
+                              <small>{COLUMN_LETTERS[col]}{depth}</small>
                             )}
                           </button>
                         );
@@ -2400,7 +2523,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                 <div className="eds-zone-footer-bar">
                   <div className="eds-zone-footer-info">
                     <strong>
-                      {selectedDef.name} <span>(D{selectedDef.depth} · Col {'ABCDE'[selectedPlaced.col]})</span>
+                      {selectedDef.name} <span>(D{selectedDef.depth} · Col {COLUMN_LETTERS[selectedPlaced.col]})</span>
                     </strong>
                     <span>
                       <b>Arrival:</b> {selectedDef.arrivalBonus.map(rewardText).join(', ') || 'None'}
@@ -2829,10 +2952,12 @@ export const EndeavorDeepSeaApp: React.FC<{
                       {game.journalDisplay.map((jId, idx) => {
                         const jDef = journalById(jId);
                         const hasMatchingSite = game.zones.some((z) => {
-                          if (!viewerPlayer.vessels.some((v) => v.zoneId === z.zoneId)) return false;
                           const zd = zoneById(z.zoneId);
                           return zd.journalSites.some(
-                            (site) => z.discs[site.id] === undefined && jDef.fields.includes(site.field)
+                            (site) =>
+                              z.discs[site.id] === undefined &&
+                              jDef.fields.includes(site.field) &&
+                              canReachSite(game, viewerPlayer, z, site.id, { options: ['journal'] }, 'journal')
                           );
                         });
                         const hasResearch = viewerPlayer.research >= jDef.cost;
@@ -2865,6 +2990,22 @@ export const EndeavorDeepSeaApp: React.FC<{
               {/* TAB 4: IMPACT BOARD & MISSION GOALS */}
               {activeTab === 'impact' && (
                 <div className={`eds-impact-tab ${setupAnim.waveClass('zones', 'slide')}`}>
+                  {scenario.printed ? (
+                    <PrintedImpactBoard
+                      state={game}
+                      seat={topPending?.kind === 'impact' ? topPending.seat : viewerPlayer.id}
+                      canPick={Boolean(canActLocally && topPending?.kind === 'impact')}
+                      moves={topPending?.kind === 'impact' ? legalImpactMoves(game, topPending.seat, topPending.source) : []}
+                      source={topPending?.kind === 'impact' ? topPending.source : undefined}
+                      onPick={(hexId, fromHexId) =>
+                        dispatch({ type: 'choose-impact', hexId, ...(fromHexId ? { fromHexId } : {}) })
+                      }
+                      onZoomMission={() =>
+                        setZoomSpec(referenceGalleryZoom(game.scenarioId, viewerPlayer.faction))
+                      }
+                      onInspectImpact={() => setHelpTarget({ kind: 'impact', scenarioId: game.scenarioId })}
+                    />
+                  ) : (
                   <ImpactBoardView
                     state={game}
                     canPick={Boolean(canActLocally && topPending?.kind === 'impact')}
@@ -2875,6 +3016,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                     }
                     onInspectImpact={() => setHelpTarget({ kind: 'impact', scenarioId: game.scenarioId })}
                   />
+                  )}
 
                   <div className="eds-goals-grid">
                     {scenario.goals.map((g) => (
@@ -2897,13 +3039,23 @@ export const EndeavorDeepSeaApp: React.FC<{
                           </button>
                         </div>
                         <small>{g.description}</small>
+                        {g.options ? (
+                          <small className="eds-goal-choice">
+                            {(() => {
+                              const picked = game.mission?.goalChoices[g.id];
+                              const option = activeGoalScoring(game, g);
+                              if (!picked || !option || !('label' in option)) return 'Not chosen yet';
+                              return `${option.label}: ${option.description} (chosen by ${game.players[picked.seat]?.name})`;
+                            })()}
+                          </small>
+                        ) : null}
                         <div className="eds-goal-bars">
                           {game.players.map((p) => (
                             <span
                               key={p.id}
                               style={{ borderColor: FACTION_META[p.faction].color }}
                             >
-                              {p.name}: <b>{goalMetricForPlayer(game, p.id, g.metric)}</b>
+                              {p.name}: <b>{goalValueForPlayer(game, p.id, g)}</b>
                             </span>
                           ))}
                         </div>
@@ -2924,7 +3076,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                               {d.title}
                             </span>
                             <b>
-                              {d.current} / {d.target}
+                              {d.note ?? `${d.current} / ${d.target}`}
                             </b>
                           </div>
                         ))}
@@ -3072,7 +3224,7 @@ export const EndeavorDeepSeaApp: React.FC<{
             accentColor: FACTION_META[clashEvent.faction].color,
             imageUrl: SUB_ART[clashEvent.faction],
             imageFit: 'contain',
-            badgeText: `Round ${game.round}/6`,
+            badgeText: `Round ${game.round}/${game.maxRounds}`,
           }}
           rightSide={{
             roleLabel: 'OCEAN EXPEDITION',
@@ -3148,7 +3300,7 @@ const EndGameScoreboard: React.FC<{ game: EndeavorState; onAgain: () => void }> 
                   {d.title}
                 </span>
                 <b>
-                  {d.current} / {d.target}
+                  {d.note ?? `${d.current} / ${d.target}`}
                 </b>
               </div>
             ))}

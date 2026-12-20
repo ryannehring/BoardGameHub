@@ -10,10 +10,17 @@ import {
 import {
   activeActor,
   applyAction,
-  availableImpactHexes,
+  activeGoalScoring,
   availableSpecialistsForPlayer,
+  canReachSite,
+  conserveDiscCost,
+  goalValueForPlayer,
+  impactHexVp,
   legalColsForDepth,
+  legalColsForZone,
   legalDiscoverDepths,
+  legalImpactMoves,
+  openDiveSites,
   reachableZonesForVessel,
 } from './engine';
 import type { ActionChoice, EndeavorState, GameAction } from './types';
@@ -59,24 +66,63 @@ export function chooseAiAction(state: EndeavorState): GameAction {
       }
       case 'impact': {
         const scenario = scenarioById(state.scenarioId);
-        const open = availableImpactHexes(state);
-        const ranked = open
-          .map((id) => {
-            const h = scenario.impactHexes.find((x) => x.id === id)!;
-            let score = h.vp * 6 + h.rewards.length * 3;
+        const moves = legalImpactMoves(state, seat, top.source);
+        const ranked = moves
+          .map((move) => {
+            const h = scenario.impactHexes.find((x) => x.id === move.hexId)!;
+            const from = scenario.impactHexes.find((x) => x.id === move.fromHexId);
+            let vp = impactHexVp(state, h, seat) - (from ? impactHexVp(state, from, seat) : 0);
+            // Polluted hexes can still be cleaned up later in the game
+            if (h.cleanAt != null && vp < 0 && state.round <= 4) vp = -0.5;
+            let score = vp * 6 + h.rewards.length * 3 + (h.choosesGoal ? 5 : 0);
             if (state.round <= 2 && h.rewards.some((r) => r.kind === 'attr')) score += 5;
-            if (state.round >= 4) score += h.vp * 4;
-            return { id, score };
+            if (state.round >= 4) score += vp * 4;
+            return { move, score };
           })
           .sort((a, b) => b.score - a.score);
-        return { type: 'choose-impact', hexId: ranked[0]!.id };
+        const best = ranked[0];
+        // In missions 4-10 an Impact may be skipped: never walk into a loss
+        if (scenario.printed && (!best || best.score < 0)) return { type: 'choose-impact', hexId: null };
+        return { type: 'choose-impact', ...best!.move };
       }
       case 'pick-launch': {
         const d1 = state.zones.filter((z) => z.depth === 1);
         return { type: 'choose-launch', zoneId: d1[0]!.zoneId };
       }
+      case 'goal-option': {
+        const goal = scenarioById(state.scenarioId).goals.find((g) => g.id === top.goalId)!;
+        const ranked = (goal.options ?? [])
+          .map((option) => {
+            const picked = structuredClone(state);
+            picked.mission!.goalChoices[goal.id] = { optionId: option.id, seat };
+            const per = activeGoalScoring(picked, goal)?.vpPer ?? 1;
+            const vals = state.players.map((_, s) => goalValueForPlayer(picked, s, goal) * per);
+            const others = vals.filter((_, s) => s !== seat);
+            const team = vals.reduce((n, v) => n + v, 0);
+            return {
+              id: option.id,
+              score: state.mode === 'competitive' ? vals[seat]! - Math.max(0, ...others) : team,
+            };
+          })
+          .sort((x, y) => y.score - x.score);
+        return { type: 'choose-goal-option', optionId: ranked[0]!.id };
+      }
+      case 'dive-keep': {
+        const value = (id: string) => {
+          const tok = diveTokenById(id);
+          return tok.effect.kind === 'impact' || tok.effect.kind === 'anyAttr' || tok.effect.kind === 'lowestAttr'
+            ? 10
+            : tok.research;
+        };
+        const best = top.tokenIds.reduce((b, id, i) => (value(id) > value(top.tokenIds[b]!) ? i : b), 0);
+        return { type: 'keep-dive', index: best };
+      }
+      case 'move-zone': {
+        const depth = state.zones.find((z) => z.zoneId === top.zoneId)!.depth;
+        return { type: 'move-zone', col: legalColsForDepth(state, depth)[0]! };
+      }
       case 'discover-draw': {
-        const depths = legalDiscoverDepths(state, top.minDepth, top.maxDepth);
+        const depths = legalDiscoverDepths(state, top.minDepth, top.maxDepth, top.ignoreAbove);
         const best = depths[depths.length - 1] ?? depths[0]!;
         const second = depths.length > 1 ? depths[depths.length - 2]! : best;
         return { type: 'discover-draw', depths: [best, second] };
@@ -86,7 +132,7 @@ export function chooseAiAction(state: EndeavorState): GameAction {
         const ranked = top.drawnIds
           .map((zid) => {
             const d = zoneById(zid);
-            const cols = legalColsForDepth(state, d.depth);
+            const cols = legalColsForZone(state, zid, top.ignoreAbove);
             return { zid, cols, score: d.discoveryBonus.length * 3 + d.depth * 2 + (d.diveCount ?? 0) };
           })
           .filter((x) => x.cols.length > 0)
@@ -231,19 +277,13 @@ function pickBestActionStep(
 
   remaining.forEach((choice, stepIndex) => {
     // 1. Conserve
-    if (choice.options.includes('conserve') && player.stagingDiscs >= 1) {
+    if (choice.options.includes('conserve')) {
       for (const z of state.zones) {
-        const hasV = player.vessels.some((v) => {
-          if (v.zoneId === z.zoneId) return true;
-          if (choice.anySameDepth) {
-            return state.zones.find((x) => x.zoneId === v.zoneId)?.depth === z.depth;
-          }
-          return false;
-        });
-        if (!hasV) continue;
+        if (player.stagingDiscs < conserveDiscCost(state, seat, z)) continue;
         const def = zoneById(z.zoneId);
         for (const site of def.conserveSites) {
           if (z.discs[site.id] !== undefined) continue;
+          if (!canReachSite(state, player, z, site.id, choice, 'conserve')) continue;
           const cost = Math.max(0, site.cost - (choice.discount ?? 0));
           if (player.research < cost) continue;
           const impactBonus = site.rewards.filter((r) => r.kind === 'impact').length * 6;
@@ -258,10 +298,10 @@ function pickBestActionStep(
     // 2. Journal
     if (choice.options.includes('journal') && player.stagingDiscs >= 1) {
       for (const z of state.zones) {
-        if (!player.vessels.some((v) => v.zoneId === z.zoneId)) continue;
         const def = zoneById(z.zoneId);
         for (const site of def.journalSites) {
           if (z.discs[site.id] !== undefined) continue;
+          if (!canReachSite(state, player, z, site.id, choice, 'journal')) continue;
           for (const jId of state.journalDisplay) {
             const jDef = journalById(jId);
             if (!jDef.fields.includes(site.field) || player.research < jDef.cost) continue;
@@ -277,7 +317,7 @@ function pickBestActionStep(
     // 3. Sonar
     if (choice.options.includes('sonar') && player.stagingDiscs >= 1) {
       for (const z of state.zones) {
-        if (!player.vessels.some((v) => v.zoneId === z.zoneId)) continue;
+        if (!canReachSite(state, player, z, undefined, choice, 'sonar')) continue;
         const def = zoneById(z.zoneId);
         for (const tr of def.sonarTracks) {
           const sp = tr.spaces.find((s) => z.discs[s.id] === undefined);
@@ -293,13 +333,13 @@ function pickBestActionStep(
     // 4. Dive
     if (choice.options.includes('dive')) {
       for (const z of state.zones) {
-        if (!player.vessels.some((v) => v.zoneId === z.zoneId)) continue;
-        if (z.diveTokens.length === 0) continue;
-        const def = zoneById(z.zoneId);
-        candidates.push({
-          action: { type: 'do-dive', zoneId: z.zoneId, stepIndex },
-          score: 14 + (player.research < 4 ? 6 : 0) + (def.diveBonus?.length ?? 0) * 4,
-        });
+        for (const site of openDiveSites(z)) {
+          if (!canReachSite(state, player, z, site.id, choice, 'dive')) continue;
+          candidates.push({
+            action: { type: 'do-dive', zoneId: z.zoneId, stepIndex, ...(site.id ? { siteId: site.id } : {}) },
+            score: 14 + (player.research < 4 ? 6 : 0) + site.bonus.length * 4,
+          });
+        }
       }
     }
 
@@ -309,7 +349,7 @@ function pickBestActionStep(
       for (const v of player.vessels) {
         const curZone = state.zones.find((x) => x.zoneId === v.zoneId);
         const curDepth = curZone?.depth ?? 1;
-        const targets = reachableZonesForVessel(state, player, v.id, choice.techBonus ?? 0);
+        const targets = reachableZonesForVessel(state, player, v.id, choice.techBonus ?? 0, choice);
         for (const tid of targets) {
           const z = state.zones.find((x) => x.zoneId === tid)!;
           const def = zoneById(tid);

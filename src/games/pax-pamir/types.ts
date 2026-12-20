@@ -74,6 +74,50 @@ export interface PlayerState {
   court: CourtCard[];
   hand: CourtCard[];
   used: string[];
+  /** The official automated opponent. Her `loyalty` always holds her current pragmatic loyalty. */
+  wakhan?: boolean;
+}
+
+/** One thing Wakhan did or skipped this turn, with the rule that decided it. */
+export interface WakhanNote {
+  at: 'line' | 'ambition' | 'bonus' | 'cleanup' | 'bribe';
+  /** Action line (0-2) of her AI card, for `at: 'line'`. */
+  line?: number;
+  done: boolean;
+  text: string;
+  why?: string;
+  /** Seat she acted against, if any. */
+  target?: number;
+}
+
+/** A bribe Wakhan owes a human, who may waive any part of it. */
+export interface WakhanBribe {
+  /** `play`: she bought a card for a region this seat rules. `hostage`: this seat holds the card she wants to use. */
+  kind: 'play' | 'hostage';
+  seat: number;
+  cardId: string;
+  act?: ActKind;
+  amount: number;
+  /** What she can actually pay right now. */
+  purse: number;
+}
+
+export interface WakhanState {
+  seat: number;
+  /** AI card numbers; the first entry is the top of the face-down deck, whose back is showing. */
+  deck: number[];
+  /** Face-up AI cards; the last entry is the one she is using. */
+  discard: number[];
+  phase: 'actions' | 'bonus';
+  line: number;
+  skipped: number;
+  /** Court cards already considered in this turn's bonus pass. */
+  visited: string[];
+  /** A card bought this action that still has to be played. */
+  playing: string | null;
+  ask: WakhanBribe | null;
+  agreed: { cardId: string; pay: number } | null;
+  notes: WakhanNote[];
 }
 
 export interface DominanceReport {
@@ -117,7 +161,14 @@ export interface PamirState {
   log: string[];
   ordered: boolean;
   stabilizing: boolean;
+  /** Present only in games with the Wakhan opponent. */
+  wakhan?: WakhanState;
 }
+
+/** One source of a tax split across several players and market cards. */
+export type TaxTake =
+  | { kind: 'player'; seat: number; n: number }
+  | { kind: 'market'; row: number; col: number; n: number };
 
 export type BattlePick =
   | { kind: 'tribe'; seat: number; region: RegionId }
@@ -132,17 +183,24 @@ export type MoveStep =
 export type Action =
   | { type: 'purchase'; row: 0 | 1; col: number }
   | { type: 'play'; cardId: string; side: Side; waive?: boolean; roads?: string[]; spies?: string[] }
-  | { type: 'tax'; cardId: string; from: { kind: 'player'; seat: number } | { kind: 'market' } }
+  | { type: 'tax'; cardId: string; from: { kind: 'player'; seat: number } | { kind: 'market' } | { kind: 'split'; takes: TaxTake[] } }
   | { type: 'gift'; cardId: string }
   | { type: 'build'; cardId: string; region: RegionId; armies: number; border?: string }
   | { type: 'move'; cardId: string; steps: MoveStep[] }
   | { type: 'betray'; cardId: string; owner: number; index: number; takePrize: boolean }
   | { type: 'battle'; cardId: string; site: { kind: 'region'; region: RegionId } | { kind: 'card'; owner: number; index: number }; picks: BattlePick[] }
   | { type: 'discard'; pile: 'court' | 'hand'; index: number }
-  | { type: 'end' };
+  | { type: 'end' }
+  /** Wakhan only: buy a market card as her one core action. A court card is then played with `play`. */
+  | { type: 'radicalize'; row: 0 | 1; col: number }
+  /** Wakhan only: ask the human holding a card hostage what they charge for using it. */
+  | { type: 'ask-hostage'; cardId: string; act: ActKind }
+  /** A human answers Wakhan's bribe: the rupees they take, or null to refuse when she cannot pay in full. */
+  | { type: 'answer-bribe'; pay: number | null };
 
 export interface CreateOptions {
-  players: { name: string; ai: boolean; loyalty?: Coalition }[];
+  /** Wakhan must be the last seat, against one or two others. */
+  players: { name: string; ai: boolean; loyalty?: Coalition; wakhan?: boolean }[];
   seed?: number;
   ordered?: boolean;
 }

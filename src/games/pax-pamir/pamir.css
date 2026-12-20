@@ -2253,6 +2253,205 @@
   line-height: 1.45;
 }
 
+/* ===================== WAKHAN (AUTOMATED OPPONENT) ===================== */
+.pp-wakhan {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(215, 181, 106, 0.4);
+  border-radius: 16px;
+  background: rgba(14, 17, 32, 0.82);
+}
+
+.pp-wk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--wheat);
+}
+
+.pp-wk-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pp-wk-head .pp-btn {
+  margin-left: auto;
+}
+
+.pp-wk-body {
+  display: grid;
+  grid-template-columns: minmax(250px, 1.2fr) minmax(170px, 0.7fr) minmax(240px, 1.5fr);
+  gap: 10px;
+}
+
+.pp-wk-card {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #b99a63;
+  border-radius: 10px;
+  background: #efe3c6;
+  color: #2a1c10;
+  font-size: 12.5px;
+}
+
+.pp-wk-card .pp-fine {
+  margin: 2px 0 0;
+  color: #4b3a26;
+}
+
+.pp-wk-label {
+  color: #6b4a1e;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.pp-wk-turn .pp-wk-label {
+  color: var(--brass-2);
+}
+
+.pp-wk-loyalties,
+.pp-wk-columns,
+.pp-wk-sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pp-wk-loyalty,
+.pp-wk-columns span,
+.pp-wk-sides span {
+  padding: 1px 7px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  color: #5b4a36;
+  font-weight: 700;
+}
+
+.pp-wk-loyalty.is-taken {
+  text-decoration: line-through;
+}
+
+.pp-wk-loyalty.is-chosen,
+.pp-wk-columns .is-chosen,
+.pp-wk-sides .is-chosen {
+  background: #2a1c10;
+  color: #faf3e2;
+}
+
+.pp-wk-sides .is-chosen {
+  background: #8d2323;
+}
+
+.pp-wk-lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 18px;
+}
+
+.pp-wk-lines li {
+  padding-right: 2px;
+}
+
+.pp-wk-lines li b {
+  margin-left: 6px;
+  font-size: 11px;
+}
+
+.pp-wk-lines .is-now {
+  font-weight: 800;
+}
+
+.pp-wk-lines .is-done b {
+  color: #1f6336;
+}
+
+.pp-wk-lines .is-skipped {
+  color: #6f5d47;
+}
+
+.pp-wk-regions {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.pp-wk-turn {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.pp-wk-turn .pp-fine {
+  margin: 0;
+}
+
+.pp-wk-notes {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--paper);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.pp-wk-notes li {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 8px;
+}
+
+.pp-wk-notes em {
+  color: var(--muted);
+  font-style: normal;
+}
+
+.pp-wk-notes .is-skipped {
+  color: var(--muted);
+}
+
+.pp-wk-kind {
+  color: var(--brass-2);
+  font-weight: 700;
+}
+
+.pp-wk-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 6px 24px;
+  margin-top: 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.pp-wk-rules ol,
+.pp-wk-rules ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.pp-wk-answers {
+  margin: 12px 0 10px;
+}
+
+.pp-wk-peek {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
 /* ===================== AI SPOTLIGHT TOAST & DOMINANCE BREAKDOWN ===================== */
 .pp-ai-toast {
   position: fixed;
@@ -2397,6 +2596,15 @@
 }
 
 @media (max-width: 1040px) {
+  .pp-wk-body {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+
+  .pp-wk-turn {
+    grid-column: 1 / -1;
+    max-height: none;
+  }
+
   .pp-setup,
   .pp-board,
   .pp-seat-form {
@@ -3306,6 +3514,22 @@
 
   .pp-court-panel.is-viewer {
     order: 0;
+  }
+
+  .pp-wakhan {
+    flex: none;
+    order: 1;
+    padding: 8px;
+    border-radius: 12px;
+  }
+
+  .pp-wk-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pp-wk-turn {
+    order: -1;
+    max-height: none;
   }
 
   .pp-court-header {

@@ -74,6 +74,7 @@ import type {
   Card,
   Coalition,
   CourtCard,
+  CreateOptions,
   DominanceReport,
   Impact,
   PamirState,
@@ -81,6 +82,8 @@ import type {
   Side,
   Suit,
 } from './types';
+import { wakhanStep } from './wakhan';
+import { WakhanBribeModal, WakhanModal, WakhanPanel } from './WakhanPanel';
 import './pamir.css';
 
 const ACT_NAME: Record<ActKind, string> = {
@@ -114,6 +117,7 @@ const HELP = [
   'Play a court card onto either end of your court. Pay the ruler one rupee per tribe they hold in that region.',
   'Rule a region by holding at least one tribe there and the strictly greatest combined tribes + loyal armies.',
   'Four Dominance Checks emerge from the deck. If one coalition leads by 4+ blocks, its loyalists score; otherwise cylinder count scores. The 4th check scores double.',
+  'Wakhan, the official automated opponent, can join one or two players. Her AI cards and reasons are shown above the courts.',
   'A 4+ VP lead immediately after any Dominance Check ends the game in triumph.',
 ];
 
@@ -210,6 +214,8 @@ const HERO_PREVIEW_CARDS = [
   { img: '/assets/pax-pamir/cards/court-32.webp', title: 'Ranjit Singh', loyalty: 'afghan' as Coalition },
   { img: '/assets/pax-pamir/cards/court-9.webp', title: 'Arthur Conolly', loyalty: 'british' as Coalition },
 ];
+
+const WAKHAN_SEAT = { name: 'Wakhan', ai: true, wakhan: true };
 
 interface Draft {
   name: string;
@@ -862,12 +868,45 @@ function AfghanistanClothMap({
   );
 }
 
+function WakhanOption({
+  checked,
+  blocked,
+  text,
+  onChange,
+}: {
+  checked: boolean;
+  blocked: boolean;
+  text: string;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div>
+      <label className="pp-check">
+        <input
+          type="checkbox"
+          data-testid="pp-wakhan-option"
+          checked={checked && !blocked}
+          disabled={blocked}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <Bot size={14} /> Play with Wakhan
+      </label>
+      <p className="pp-fine">
+        {blocked
+          ? 'Wakhan only plays against one or two others.'
+          : `The official automated opponent, run by her own 24-card deck. ${text}`}
+      </p>
+    </div>
+  );
+}
+
 const PAMIR_HOTKEYS: HotkeySpec[] = [
   { keys: ['E'], label: 'End Turn / Cleanup (when legal)' },
   { keys: ['P'], label: 'Peek Board during Dominance / Battle cutscene' },
   { keys: ['L'], label: 'Toggle Court Chronicle log' },
   { keys: ['G'], label: 'Open Official Reference Sheets' },
   { keys: ['R'], label: 'Toggle Quick Rules Summary' },
+  { keys: ['W'], label: 'Wakhan’s AI cards and decisions (when Wakhan plays)' },
   { keys: ['C'], label: 'Toggle Combat & Dominance Cutscenes ON / OFF' },
   { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
   { keys: ['Esc'], label: 'Close modals or cancel current selection' },
@@ -931,6 +970,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [lanName, setLanName] = useState('Player 1');
   const [lanCodeInput, setLanCodeInput] = useState(initialRoomCode ?? '');
   const [lanFillAi, setLanFillAi] = useState(false);
+  const [withWakhan, setWithWakhan] = useState(false);
+  const [showWakhan, setShowWakhan] = useState(false);
+  const [bribePeek, setBribePeek] = useState(false);
 
   const [game, setGame] = useState<PamirState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
@@ -1036,6 +1078,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     !inLanGame &&
       game &&
       !game.over &&
+      !game.wakhan?.ask &&
       humanCount > 1 &&
       actor != null &&
       actorPlayer &&
@@ -1045,7 +1088,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const aiThinking = Boolean(game && !game.over && actorPlayer?.ai);
   const isMyLanTurn = !inLanGame || (myLanSeat != null && myLanSeat === actor);
   const canAct = Boolean(
-    game && !game.over && !setupAnim.isAnimating && actorPlayer && !actorPlayer.ai && !curtain && isMyLanTurn
+    game &&
+      !game.over &&
+      !game.wakhan?.ask &&
+      !setupAnim.isAnimating &&
+      actorPlayer &&
+      !actorPlayer.ai &&
+      !curtain &&
+      isMyLanTurn
   );
 
   const viewer = useMemo(() => {
@@ -1085,12 +1135,15 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     }
     if (!prev) return;
 
+    // The log keeps 40 lines, so a new top line also counts as news once it is full.
+    const logged = game.log.length > prev.log.length || game.log[0] !== prev.log[0];
+
     // Non-blocking AI Action Spotlight toast whenever an AI seat logs a new action
     const prevActor = actorSeat(prev);
     if (
       prevActor != null &&
       prev.players[prevActor]?.ai &&
-      game.log.length > prev.log.length &&
+      logged &&
       game.log[0]
     ) {
       aiToastSeqRef.current += 1;
@@ -1107,7 +1160,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       const triggerSeat = report?.triggeredBySeat;
       const triggerPlayer = triggerSeat != null ? game.players[triggerSeat] : null;
       const latestLog =
-        game.log.find((l) => /dominance/i.test(l)) ??
+        game.log.find((l) => /dominance/i.test(l) && !l.startsWith('Wakhan —')) ??
         game.log[0] ??
         `Dominance Check #${game.checks} resolved!`;
       const dominant = report?.successful ? report.dominantCoalition : null;
@@ -1143,10 +1196,15 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       return;
     }
 
-    const newLog = game.log.length > prev.log.length ? game.log[0] : null;
-    if (newLog && /\bbattl|\bremoved\b/i.test(newLog)) {
-      const actingP = game.players[prev.active] ?? game.players[0]!;
+    const newLog = logged ? game.log[0] : null;
+    const actingP = game.players[prev.active] ?? game.players[0]!;
+    const herNote = actingP.wakhan ? game.wakhan?.notes.at(-1) : undefined;
+    const isBattle = actingP.wakhan
+      ? Boolean(herNote?.done && herNote.text.startsWith('Battle'))
+      : Boolean(newLog && /\bbattl|\bremoved\b/i.test(newLog));
+    if (newLog && isBattle) {
       const rivalP =
+        (herNote?.target != null ? game.players[herNote.target] : undefined) ??
         game.players.find((p) => p.id !== actingP.id && p.loyalty !== actingP.loyalty) ??
         game.players.find((p) => p.id !== actingP.id) ??
         actingP;
@@ -1177,7 +1235,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     if (!aiToast) return;
     const timer = window.setTimeout(() => {
       setAiToast((cur) => (cur && cur.id === aiToast.id ? null : cur));
-    }, 2800);
+    }, aiToast.text.startsWith('Wakhan —') ? 5000 : 2800);
     return () => window.clearTimeout(timer);
   }, [aiToast]);
 
@@ -1202,14 +1260,16 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     const seat = actorSeat(game);
     if (seat == null || !game.players[seat]?.ai) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const delay = reduced || game.players.every((person) => person.ai) ? 30 : 320;
+    const allAi = game.players.every((person) => person.ai);
+    // Wakhan's steps come with a reason to read, so she goes slower than the hub's own AI.
+    const delay = allAi ? 30 : game.players[seat]?.wakhan ? 1500 : reduced ? 30 : 320;
     const timer = window.setTimeout(() => {
       const runStep = (current: PamirState): PamirState => {
         if (current.over) return current;
         const now = actorSeat(current);
         if (now == null || !current.players[now]?.ai) return current;
         try {
-          return takeAiTurn(current);
+          return current.players[now]?.wakhan ? wakhanStep(current) : takeAiTurn(current);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'The opponent cannot move.';
           window.setTimeout(() => {
@@ -1255,14 +1315,18 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setDrafts((current) => current.map((seat, seatIndex) => (seatIndex === index ? { ...seat, ...patch } : seat)));
   }
 
+  /** Wakhan takes the seat after one or two others. */
+  const wakhanPlays = withWakhan && (setupMode === 'lan' ? (lan.lobby?.members.length ?? 1) : count) <= 2;
+
   function startLocal() {
     const listed = drafts.slice(0, count).map((seat, index) => ({
       name: seat.name.trim() || `Player ${index + 1}`,
       ai: count === 1 ? false : seat.ai,
       loyalty: seat.loyalty,
     }));
-    const players =
-      count === 1
+    const players = wakhanPlays
+      ? [...listed, WAKHAN_SEAT]
+      : count === 1
         ? [listed[0]!, { name: 'Table opponent', ai: true, loyalty: opponentLoyalty }]
         : listed;
     setSetupRunSeq((n) => n + 1);
@@ -1275,18 +1339,22 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   async function startLanMatch() {
     if (!lan.lobby) return;
     const members = lan.lobby.members;
-    const players = members.map((m, idx) => ({
+    const players: CreateOptions['players'] = members.map((m, idx) => ({
       name: m.name || `Player ${idx + 1}`,
       ai: false,
       loyalty: ((m.meta?.loyalty as Coalition) || COALITIONS[idx % COALITIONS.length]!) as Coalition,
     }));
-    if (players.length === 1 || (lanFillAi && players.length < 3)) {
+    const addRival = wakhanPlays
+      ? lanFillAi && players.length < 2
+      : players.length === 1 || (lanFillAi && players.length < 3);
+    if (addRival) {
       players.push({
         name: 'Table opponent',
         ai: true,
         loyalty: COALITIONS[players.length % COALITIONS.length]!,
       });
     }
+    if (wakhanPlays) players.push(WAKHAN_SEAT);
     const seed = resolveGameSeed(seedInput);
     const initial = createGame({ players, seed });
     const owners: Record<string, string> = {};
@@ -1585,7 +1653,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     ))}
                   </div>
                   <p className="pp-fine" style={{ marginTop: 6 }}>
-                    {count === 1
+                    {count === 1 && withWakhan
+                      ? 'You alone against Wakhan.'
+                      : count === 1
                       ? 'Solo seat paired against an AI rival. You can switch loyalties freely during play.'
                       : 'Toggle AI on any seat to let the computer play it.'}
                   </p>
@@ -1632,7 +1702,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   </div>
                 ))}
 
-                {count === 1 ? (
+                <WakhanOption
+                  checked={withWakhan}
+                  onChange={setWithWakhan}
+                  blocked={count > 2}
+                  text={count === 1 ? 'She replaces the table opponent.' : 'She takes a third seat and goes first.'}
+                />
+
+                {count === 1 && !withWakhan ? (
                   <label className="pp-field">
                     Opponent loyalty
                     <select
@@ -1735,6 +1812,12 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 ) : null}
                 {isHost ? (
                   <>
+                    <WakhanOption
+                      checked={withWakhan}
+                      onChange={setWithWakhan}
+                      blocked={(lan.lobby?.members.length ?? 1) > 2}
+                      text="She takes the last seat and goes first."
+                    />
                     <SeedInputRow value={seedInput} onChange={setSeedInput} />
                     <button type="button" className="pp-btn is-gold is-large" onClick={startLanMatch}>
                       Start LAN Match
@@ -1892,6 +1975,16 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   const menuActions: GameMenuAction[] = [
+    ...(game.wakhan
+      ? [
+          {
+            id: 'wakhan',
+            label: 'Wakhan’s AI Cards',
+            icon: <Bot size={15} />,
+            onClick: () => setShowWakhan(true),
+          },
+        ]
+      : []),
     {
       id: 'cutscenes',
       label: 'Combat & Dominance Cutscenes',
@@ -1930,6 +2023,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       onClick: () => setHelp((v) => !v),
     },
   ];
+
+  /** Wakhan waits for this person's answer about her bribe. */
+  const bribeHere = Boolean(game.wakhan?.ask && !clashEvent && (!inLanGame || myLanSeat === game.wakhan.ask.seat));
 
   const remainingCore = Math.max(0, 2 - game.actionsTaken);
 
@@ -2032,6 +2128,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       className="pp-block-sprite is-xs"
                     />
                     {COALITION_NAME[person.loyalty]}
+                    {person.wakhan ? ' for now' : ''}
                   </span>
                 </div>
                 <strong className="pp-vp-badge">{person.vp} VP</strong>
@@ -2285,7 +2382,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   {promptLine(game)}
                 </p>
                 {note ? <p className="pp-note" data-testid="pp-note">{note}</p> : null}
-                {aiThinking ? <p className="pp-ai-status" data-testid="pp-ai"><Bot size={14} /> The opponent is deliberating…</p> : null}
+                {aiThinking ? <p className="pp-ai-status" data-testid="pp-ai"><Bot size={14} /> {actorPlayer?.wakhan ? 'Wakhan is taking her turn…' : 'The opponent is deliberating…'}</p> : null}
               </div>
               {canAct && !game.pending ? (
                 <button type="button" className="pp-btn is-end" data-testid="pp-end" onClick={() => act({ type: 'end' })}>
@@ -2892,6 +2989,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             <span className="pp-fine">Select any of your court cards to trigger Tax, Gift, Build, Move, Battle, or Betray</span>
           </div>
           <div className={`pp-courts ${setupAnim.waveClass('courts', 'slide')}`}>
+            {game.wakhan ? <WakhanPanel state={game} onOpen={() => setShowWakhan(true)} /> : null}
             {game.players.map((person, seat) => {
               const discarding = canAct && game.pending?.pile === 'court' && seat === actor;
               const isActiveSeat = seat === actor;
@@ -2914,7 +3012,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                           alt=""
                           className="pp-block-sprite is-xs"
                         />
-                        {COALITION_NAME[person.loyalty]}
+                        {person.wakhan ? `All loyalties, ${COALITION_NAME[person.loyalty]} for now` : COALITION_NAME[person.loyalty]}
                       </span>
                       <RupeePill count={person.rupees} compact />
                     </div>
@@ -3027,7 +3125,8 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           if (e.ctrlKey || e.metaKey || e.altKey) return;
           if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
           if (e.key === 'Escape') {
-            if (inspectedRegion) setInspectedRegion(null);
+            if (showWakhan) setShowWakhan(false);
+            else if (inspectedRegion) setInspectedRegion(null);
             else if (inspectedCard) setInspectedCard(null);
             else if (showRefs) setShowRefs(false);
             else if (help) setHelp(false);
@@ -3059,6 +3158,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           if (k === 'r') {
             e.preventDefault();
             setHelp((v) => !v);
+            return;
+          }
+          if (k === 'w' && game.wakhan && !bribeHere) {
+            e.preventDefault();
+            setShowWakhan((v) => !v);
             return;
           }
           if (k === 'e' && canAct && !game.pending && !inspectedCard && !showRefs) {
@@ -3147,7 +3251,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         <strong>{award.name}</strong>
                         {p ? (
                           <span className="pp-dom-award-coalition">
-                            ({COALITION_NAME[p.loyalty]} · {clashEvent.dominance!.successful ? `${award.basis} Inf` : `${award.basis} Cyl`})
+                            ({p.wakhan ? 'All loyalties' : COALITION_NAME[p.loyalty]} · {clashEvent.dominance!.successful ? `${award.basis} Inf` : `${award.basis} Cyl`})
                           </span>
                         ) : null}
                       </span>
@@ -3300,6 +3404,19 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           </div>
         );
       })() : null}
+
+      {game.wakhan && showWakhan && !bribeHere ? <WakhanModal state={game} onClose={() => setShowWakhan(false)} /> : null}
+      {bribeHere ? (
+        <WakhanBribeModal
+          state={game}
+          peek={bribePeek}
+          onPeek={setBribePeek}
+          onAnswer={(pay) => {
+            setBribePeek(false);
+            act({ type: 'answer-bribe', pay });
+          }}
+        />
+      ) : null}
 
       {refModal}
       {inspectModal}

@@ -18,7 +18,7 @@ export const paxPamirModule: GameModule = {
   playersLabel: '1–5 Players · AI & LAN',
   description:
     'Navigate the Great Game in 19th-century Afghanistan: shift loyalties among British, Russian, and Afghan coalitions, buy historical firmans from the Bazaar market, and rule six regions across four Dominance Checks.',
-  features: ['72 Historical Lithograph Cards', 'Woven Cloth Map & Bazaar', 'Official Reference Aids', 'AI & LAN Multiplayer'],
+  features: ['All 116 Printed Cards & Abilities', 'Woven Cloth Map & Bazaar', 'Official Reference Aids', 'AI & LAN Multiplayer'],
   ctaLabel: 'Play Pax Pamir',
   turnLabel: 'Turn',
   playersSeparator: ' · ',

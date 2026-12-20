@@ -37,7 +37,6 @@ import {
 } from '../../hub/useSetupChoreography';
 import type { GameAppProps } from '../../hub/types';
 import {
-  ALL_BORDERS,
   COALITIONS,
   COALITION_CREST,
   COALITION_HEX,
@@ -49,13 +48,21 @@ import {
   REGIONS,
   SUIT_HEX,
   SUIT_NAME,
+  ABILITY_NAME,
+  abilityText,
   borderEnds,
-  bordersOf,
+  prizeOf,
   isCourt,
 } from './data';
 import {
   actorSeat,
   apply,
+  bordersFor,
+  busy,
+  isFavoredCard,
+  isPrinted,
+  playBribe,
+  purchaseBlocker,
   courtLimit,
   createGame,
   handLimit,
@@ -84,6 +91,7 @@ import type {
 } from './types';
 import { wakhanStep } from './wakhan';
 import { WakhanBribeModal, WakhanModal, WakhanPanel } from './WakhanPanel';
+import { ActionComposer, PromptPanel, type MapHook } from './ActionComposer';
 import './pamir.css';
 
 const ACT_NAME: Record<ActKind, string> = {
@@ -102,6 +110,10 @@ const IMPACT_LABEL: Record<Impact, string> = {
   tribe: 'Tribe',
   leverage: '+2 ₹',
   favor: 'Favor',
+  'favor-economic': 'Favor: Economic',
+  'favor-military': 'Favor: Military',
+  'favor-political': 'Favor: Political',
+  'favor-intelligence': 'Favor: Intelligence',
 };
 
 const SUIT_SYMBOL: Record<Suit, string> = {
@@ -112,11 +124,12 @@ const SUIT_SYMBOL: Record<Suit, string> = {
 };
 
 const HELP = [
-  'Take up to two core actions per turn, plus bonus free actions on court cards matching the Favored Suit.',
-  'Buy from the priced Bazaar columns (0–5 rupees; doubled when Military is favored). Rupees paid land on cards to the left in that row.',
-  'Play a court card onto either end of your court. Pay the ruler one rupee per tribe they hold in that region.',
-  'Rule a region by holding at least one tribe there and the strictly greatest combined tribes + loyal armies.',
-  'Four Dominance Checks emerge from the deck. If one coalition leads by 4+ blocks, its loyalists score; otherwise cylinder count scores. The 4th check scores double.',
+  'Take up to two actions per turn. Court cards of the favored suit act without using one of them.',
+  'Buy from the priced Bazaar columns (0–5 rupees; doubled when Military is favored). Pay one rupee onto each card to the left in that row.',
+  'Play a court card onto either end of your court. If another player rules its region, you owe them a bribe of one rupee per tribe they have there; you can pay, ask them to waive part of it, or cancel.',
+  'Rule a region by having at least one tribe there and more tribes plus loyal armies than any other player has.',
+  'Four Dominance Checks come out of the deck. If one coalition leads by 4+ blocks, its loyalists score by influence; otherwise players score by cylinders in play. The last check scores double.',
+  'Court cards show special abilities; read them with ⓘ. Events do one thing when bought and another when discarded from the market.',
   'Wakhan, the official automated opponent, can join one or two players. Her AI cards and reasons are shown above the courts.',
   'A 4+ VP lead immediately after any Dominance Check ends the game in triumph.',
 ];
@@ -194,6 +207,60 @@ const BORDER_SEAMS: Record<string, { d: string; mx: number; my: number; angle: n
   'kandahar|punjab': { d: 'M 714 266 Q 746 374 766 484', mx: 743, my: 375, angle: 77 },
 };
 
+/**
+ * Printed-board geometry: on the real map Persia borders Transcaspia and Herat only
+ * (never Kandahar), so Herat runs down to the southern frame between them.
+ */
+const PRINTED_REGION_GEO: typeof REGION_GEO = {
+  ...REGION_GEO,
+  transcaspia: {
+    ...REGION_GEO.transcaspia,
+    path: 'M 88 79 L 452 79 Q 446 148 420 212 Q 340 210 262 222 Q 175 222 88 236 Z',
+  },
+  herat: {
+    x: 375,
+    y: 330,
+    labelX: 375,
+    labelY: 280,
+    subtitle: 'Western Citadel',
+    path: 'M 262 222 Q 340 210 420 212 Q 466 238 504 276 Q 470 380 458 484 L 300 484 Q 250 360 262 222 Z',
+  },
+  persia: {
+    x: 175,
+    y: 380,
+    labelX: 175,
+    labelY: 300,
+    subtitle: 'Qajar Frontier',
+    path: 'M 88 236 Q 175 222 262 222 Q 250 360 300 484 L 88 484 Z',
+  },
+  kandahar: {
+    ...REGION_GEO.kandahar,
+    x: 612,
+    path: 'M 504 276 Q 610 258 714 266 Q 746 374 766 484 L 458 484 Q 470 380 504 276 Z',
+  },
+};
+
+const PRINTED_BORDER_SEAMS: Record<string, { d: string; mx: number; my: number; angle: number }> = {
+  'kabul|transcaspia': BORDER_SEAMS['kabul|transcaspia']!,
+  'herat|kabul': BORDER_SEAMS['herat|kabul']!,
+  'kabul|kandahar': BORDER_SEAMS['kabul|kandahar']!,
+  'kabul|punjab': BORDER_SEAMS['kabul|punjab']!,
+  'kandahar|punjab': BORDER_SEAMS['kandahar|punjab']!,
+  'persia|transcaspia': { d: 'M 88 236 Q 175 222 262 222', mx: 175, my: 225, angle: -4 },
+  'herat|transcaspia': { d: 'M 262 222 Q 340 210 420 212', mx: 340, my: 213, angle: 0 },
+  'herat|persia': { d: 'M 262 222 Q 250 360 300 484', mx: 266, my: 356, angle: 80 },
+  'herat|kandahar': { d: 'M 504 276 Q 470 380 458 484', mx: 476, my: 380, angle: -80 },
+};
+
+function mapGeometry(game: PamirState) {
+  const printed = isPrinted(game);
+  return {
+    geo: printed ? PRINTED_REGION_GEO : REGION_GEO,
+    seams: printed ? PRINTED_BORDER_SEAMS : BORDER_SEAMS,
+    borders: bordersFor(game),
+  };
+}
+
 const BORDER_SUITS: readonly Suit[] = ['political', 'intelligence', 'economic', 'military'];
 const VP_TRACK_STOPS = Array.from({ length: 17 }, (_, i) => i);
 
@@ -209,10 +276,10 @@ function vpTrackCoord(vp: number): { leftPct: number; topPct: number } {
 }
 
 const HERO_PREVIEW_CARDS = [
-  { img: '/assets/pax-pamir/cards/court-18.webp', title: 'Shah Shujah', loyalty: 'british' as Coalition },
-  { img: '/assets/pax-pamir/cards/court-19.webp', title: 'Dost Mohammad', loyalty: 'russian' as Coalition },
-  { img: '/assets/pax-pamir/cards/court-32.webp', title: 'Ranjit Singh', loyalty: 'afghan' as Coalition },
-  { img: '/assets/pax-pamir/cards/court-9.webp', title: 'Arthur Conolly', loyalty: 'british' as Coalition },
+  { img: '/assets/pax-pamir/printed/card-3.webp', title: 'Prince Akbar Khan', loyalty: 'afghan' as Coalition },
+  { img: '/assets/pax-pamir/printed/card-70.webp', title: 'Alexander Griboyedov', loyalty: 'russian' as Coalition },
+  { img: '/assets/pax-pamir/printed/card-24.webp', title: 'Ranjit Singh', loyalty: 'afghan' as Coalition },
+  { img: '/assets/pax-pamir/printed/card-32.webp', title: 'Army of the Indus', loyalty: 'british' as Coalition },
 ];
 
 const WAKHAN_SEAT = { name: 'Wakhan', ai: true, wakhan: true };
@@ -245,6 +312,11 @@ const SEAT_CYLINDER_KEYS = ['blue', 'amber', 'red', 'ivory', 'black'] as const;
 function seatCylinderSrc(seat: number): string {
   const key = SEAT_CYLINDER_KEYS[seat % SEAT_CYLINDER_KEYS.length]!;
   return PAX_PAMIR_CUTOUT_ASSETS.cylinders[key];
+}
+
+/** A printed card shows a coalition only when it is a patriot. */
+function ribbonOf(card: CourtCard): string {
+  return card.num && !card.patriot ? '#b9a27a' : COALITION_HEX[card.loyalty];
 }
 
 function coalitionInk(coalition: Coalition): string {
@@ -298,7 +370,12 @@ function CourtCardVisual({
     <div className={`pp-card-inner${favored ? ' is-favored' : ''}${used ? ' is-used' : ''}`}>
       <div className="pp-card-art-wrap">
         {card.image ? (
-          <img src={card.image} alt={card.name ?? REGION_NAME[card.region]} className="pp-card-art" loading="lazy" />
+          <img
+            src={card.image}
+            alt={card.name ?? REGION_NAME[card.region]}
+            className={card.num ? 'pp-card-art is-printed-face' : 'pp-card-art'}
+            loading="lazy"
+          />
         ) : (
           <div className="pp-card-art-fallback" />
         )}
@@ -324,7 +401,11 @@ function CourtCardVisual({
 
       <div
         className="pp-card-banner"
-        style={{ background: COALITION_HEX[card.loyalty], color: coalitionInk(card.loyalty) }}
+        style={
+          card.num && !card.patriot
+            ? { background: '#efe3c4', color: '#2a1d0e' }
+            : { background: COALITION_HEX[card.loyalty], color: coalitionInk(card.loyalty) }
+        }
       >
         <span className="pp-card-name">{card.name ?? REGION_NAME[card.region]}</span>
       </div>
@@ -333,9 +414,17 @@ function CourtCardVisual({
         <span className="pp-card-sub">
           <span style={{ color: SUIT_HEX[card.suit] }}>{SUIT_NAME[card.suit]}</span>
           {' · '}
-          <span style={{ color: card.loyalty === 'russian' ? '#8a6408' : COALITION_HEX[card.loyalty] }}>
-            {COALITION_NAME[card.loyalty]}
-          </span>
+          {card.num && !card.patriot ? (
+            card.prize ? (
+              <span>Prize: {COALITION_NAME[prizeOf(card) ?? card.loyalty]}</span>
+            ) : (
+              <span>{REGION_NAME[card.region]}</span>
+            )
+          ) : (
+            <span style={{ color: card.loyalty === 'russian' ? '#8a6408' : COALITION_HEX[card.loyalty] }}>
+              {COALITION_NAME[card.loyalty]}
+            </span>
+          )}
         </span>
         <span className="pp-tags">
           {card.actions.map((action) => (
@@ -345,7 +434,12 @@ function CourtCardVisual({
             <span key={`${impact}-${i}`} className="pp-tag">{IMPACT_LABEL[impact]}</span>
           ))}
           {card.patriot ? <span className="pp-tag is-patriot">Patriot</span> : null}
-          {card.prize ? <span className="pp-tag is-prize">Prize</span> : null}
+          {card.prize ? <span className="pp-tag is-prize">{card.num ? `${COALITION_NAME[prizeOf(card) ?? card.loyalty]} prize` : 'Prize'}</span> : null}
+          {card.ability ? (
+            <span className="pp-tag is-ability" title={abilityText(card)}>
+              {ABILITY_NAME[card.ability]}
+            </span>
+          ) : null}
         </span>
       </div>
     </div>
@@ -408,8 +502,8 @@ function MarketBody({
           <span className="pp-card-name">{card.name}</span>
         </div>
         <div className="pp-card-meta">
-          <span className="pp-event-line"><strong>Buy:</strong> {card.buyLine}</span>
-          <span className="pp-event-line is-muted"><strong>Discard:</strong> {card.discardLine}</span>
+          <span className="pp-event-line"><strong>Buy{card.buyTitle && card.buyTitle !== card.name ? ` · ${card.buyTitle}` : ''}:</strong> {card.buyLine}</span>
+          <span className="pp-event-line is-muted"><strong>Discard{card.discardTitle ? ` · ${card.discardTitle}` : ''}:</strong> {card.discardLine}</span>
           {rupees > 0 ? (
             <div className="pp-market-rupees">
               <RupeePill count={rupees} compact />
@@ -507,6 +601,7 @@ function AfghanistanClothMap({
   children?: React.ReactNode;
 }) {
   const [hoveredRegion, setHoveredRegion] = useState<RegionId | null>(null);
+  const mapGeo = mapGeometry(game);
 
   return (
     <div className={`pp-cloth-shell${className ? ` ${className}` : ''}`} data-testid="pp-cloth-map">
@@ -519,7 +614,7 @@ function AfghanistanClothMap({
           {COALITIONS.map((c) => {
             const totalBlocks =
               REGIONS.reduce((s, r) => s + game.armies[r][c], 0) +
-              ALL_BORDERS.reduce((s, b) => s + (game.roads[b]?.[c] ?? 0), 0);
+              mapGeo.borders.reduce((s, b) => s + (game.roads[b]?.[c] ?? 0), 0);
             return (
               <span key={c} className="pp-legend-chip" title={`${totalBlocks} ${COALITION_NAME[c]} blocks in play (pool: ${game.pool[c]})`}>
                 <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt="" className="pp-block-sprite" />
@@ -540,7 +635,7 @@ function AfghanistanClothMap({
         <svg className="pp-map-svg" viewBox="0 0 1000 562.5" preserveAspectRatio="none">
           {/* Interactive Organic Region Hit-Areas */}
           {REGIONS.map((region) => {
-            const geo = REGION_GEO[region];
+            const geo = mapGeo.geo[region];
             const isTarget = highlightRegions.has(region);
             const isSelected = selectedRegion === region;
             const isHovered = hoveredRegion === region;
@@ -573,8 +668,8 @@ function AfghanistanClothMap({
           })}
 
           {/* Subtle Ink Stitched Dotted Border Seams between all 9 adjacent region pairs */}
-          {ALL_BORDERS.map((border) => {
-            const seam = BORDER_SEAMS[border];
+          {mapGeo.borders.map((border) => {
+            const seam = mapGeo.seams[border];
             if (!seam) return null;
             const isHighlighted = highlightBorders.has(border);
             const isChosen = selectedBorder === border;
@@ -610,7 +705,7 @@ function AfghanistanClothMap({
 
           {/* Subtle Cartographic 8-Point Star Ink Marks & Italic Region Calligraphy */}
           {REGIONS.map((region) => {
-            const geo = REGION_GEO[region];
+            const geo = mapGeo.geo[region];
             return (
               <g key={`label-${region}`} pointerEvents="none">
                 <text
@@ -688,7 +783,7 @@ function AfghanistanClothMap({
 
         {/* Tactile 3D Pieces (Porcelain Ruler Medallion, Standing Army Blocks, Wooden Tribe Cylinders) Resting Directly on the Silk */}
         {REGIONS.map((region) => {
-          const geo = REGION_GEO[region];
+          const geo = mapGeo.geo[region];
           const ruler = rulerOf(game, region);
           const rulerPerson = ruler != null ? game.players[ruler] : undefined;
           const armiesList = COALITIONS.filter((c) => game.armies[region][c] > 0).map((c) => ({
@@ -806,8 +901,8 @@ function AfghanistanClothMap({
         })}
 
         {/* Laying-Flat Coalition Road Blocks Positioned Directly Across the 9 Dotted Border Seams */}
-        {ALL_BORDERS.map((border) => {
-          const seam = BORDER_SEAMS[border];
+        {mapGeo.borders.map((border) => {
+          const seam = mapGeo.seams[border];
           if (!seam) return null;
           const activeRoads = COALITIONS.filter((c) => (game.roads[border]?.[c] ?? 0) > 0);
           const isHighlighted = highlightBorders.has(border);
@@ -902,6 +997,7 @@ function WakhanOption({
 
 const PAMIR_HOTKEYS: HotkeySpec[] = [
   { keys: ['E'], label: 'End Turn / Cleanup (when legal)' },
+  { keys: ['1–9'], label: 'Answer the open question (printed rules)' },
   { keys: ['P'], label: 'Peek Board during Dominance / Battle cutscene' },
   { keys: ['L'], label: 'Toggle Court Chronicle log' },
   { keys: ['G'], label: 'Open Official Reference Sheets' },
@@ -1014,6 +1110,17 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const clashSeqRef = useRef(0);
   const aiToastSeqRef = useRef(0);
   const ppHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  /** Printed rules: the open action composer may claim map clicks and light up targets. */
+  const composerMapRef = useRef<MapHook | null>(null);
+  const [composerMarks, setComposerMarks] = useState<{ regions: RegionId[]; borders: string[] }>({ regions: [], borders: [] });
+  const bindComposerMap = useCallback((hook: MapHook | null) => {
+    composerMapRef.current = hook;
+  }, []);
+  const highlightForComposer = useCallback((regions: RegionId[], borders: string[]) => {
+    setComposerMarks((current) =>
+      current.regions.join() === regions.join() && current.borders.join() === borders.join() ? current : { regions, borders }
+    );
+  }, []);
 
   const handleStateSync = useCallback((synced: PamirState | null) => {
     setGame(synced);
@@ -1168,7 +1275,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       setClashEvent({
         id: clashSeqRef.current,
         kind: 'dominance',
-        title: `Dominance Check #${game.checks}${game.checks === 4 ? ' (2× Final!)' : ''}`,
+        title: `Dominance Check #${game.checks}${report?.final || game.checks === 4 ? ' (2× Final!)' : ''}`,
         subtitle: latestLog,
         leftRole: dominant ? 'DOMINANT COALITION' : 'OVERALL LEADER',
         leftName: dominant ? COALITION_NAME[dominant] : leader.name,
@@ -1187,21 +1294,31 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           ? 'Successful Check (4+ Block Lead)'
           : 'Unsuccessful Check (No 4+ Lead)',
         rightImg: PAMIR_ASSETS.dominance,
-        rightBadge: game.checks === 4 ? '2× DOUBLE VP' : `CHECK ${game.checks}/4`,
+        rightBadge: report?.final || game.checks === 4 ? '2× DOUBLE VP' : `CHECK ${game.checks}/4`,
         centerPrimary: report?.successful ? 'SUCCESSFUL' : 'UNSUCCESSFUL',
-        centerSecondary: game.checks === 4 ? '2× FINAL' : `CHECK ${game.checks}/4`,
+        centerSecondary: report?.final || game.checks === 4 ? '2× FINAL' : `CHECK ${game.checks}/4`,
         dominance: report,
       });
       setClashPeek(false);
       return;
     }
 
-    const newLog = logged ? game.log[0] : null;
-    const actingP = game.players[prev.active] ?? game.players[0]!;
+    const printedBattle =
+      isPrinted(game) && game.lastBattle && JSON.stringify(game.lastBattle) !== JSON.stringify(prev.lastBattle ?? null)
+        ? game.lastBattle
+        : null;
+    const newLog = printedBattle
+      ? `${game.players[printedBattle.seat]?.name ?? 'A player'} battled in ${printedBattle.where}, removing ${printedBattle.removed.join(', ')}.`
+      : logged
+        ? game.log[0]
+        : null;
+    const actingP = (printedBattle ? game.players[printedBattle.seat] : game.players[prev.active]) ?? game.players[0]!;
     const herNote = actingP.wakhan ? game.wakhan?.notes.at(-1) : undefined;
-    const isBattle = actingP.wakhan
-      ? Boolean(herNote?.done && herNote.text.startsWith('Battle'))
-      : Boolean(newLog && /\bbattl|\bremoved\b/i.test(newLog));
+    const isBattle = isPrinted(game)
+      ? Boolean(printedBattle)
+      : actingP.wakhan
+        ? Boolean(herNote?.done && herNote.text.startsWith('Battle'))
+        : Boolean(newLog && /\bbattl|\bremoved\b/i.test(newLog));
     if (newLog && isBattle) {
       const rivalP =
         (herNote?.target != null ? game.players[herNote.target] : undefined) ??
@@ -1423,6 +1540,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       const purse = actorPlayer?.rupees ?? 0;
       const reason = !canAct
         ? 'You can buy this on your turn.'
+        : isPrinted(game)
+          ? busy(game)
+            ? 'Finish what is being resolved first.'
+            : purchaseBlocker(game, row, col)
         : game.pending
           ? 'Finish discarding first.'
           : game.actionsTaken >= 2
@@ -1471,7 +1592,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           <img
             src={
               inspectedCard.kind === 'dominance'
-                ? PAMIR_ASSETS.dominance
+                ? inspectedCard.image ?? PAMIR_ASSETS.dominance
                 : inspectedCard.image ?? PAMIR_ASSETS.cardBack
             }
             alt=""
@@ -1481,16 +1602,18 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             <div className="pp-inspect-details">
               {inspectedCard.flavor ? <p className="pp-flavor-quote">“{inspectedCard.flavor}”</p> : null}
               <div className="pp-tags">
-                <span
-                  className="pp-tag"
-                  style={{
-                    background: COALITION_HEX[inspectedCard.loyalty],
-                    color: coalitionInk(inspectedCard.loyalty),
-                    borderColor: 'transparent',
-                  }}
-                >
-                  {COALITION_NAME[inspectedCard.loyalty]} Loyalty
-                </span>
+                {inspectedCard.num && !inspectedCard.patriot ? null : (
+                  <span
+                    className="pp-tag"
+                    style={{
+                      background: COALITION_HEX[inspectedCard.loyalty],
+                      color: coalitionInk(inspectedCard.loyalty),
+                      borderColor: 'transparent',
+                    }}
+                  >
+                    {COALITION_NAME[inspectedCard.loyalty]} {inspectedCard.num ? 'Patriot' : 'Loyalty'}
+                  </span>
+                )}
                 {inspectedCard.actions.map((a) => (
                   <span key={a} className="pp-tag is-act">Action: {ACT_NAME[a]}</span>
                 ))}
@@ -1498,21 +1621,39 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   <span key={`${imp}-${idx}`} className="pp-tag">Impact: {IMPACT_LABEL[imp]}</span>
                 ))}
                 {inspectedCard.patriot ? <span className="pp-tag is-patriot">Patriot (+1 Influence)</span> : null}
-                {inspectedCard.prize ? <span className="pp-tag is-prize">Prize (Claim on Betray)</span> : null}
+                {inspectedCard.prize ? (
+                  <span className="pp-tag is-prize">
+                    {inspectedCard.num ? `${COALITION_NAME[prizeOf(inspectedCard) ?? inspectedCard.loyalty]} prize` : 'Prize'} (claim on Betray)
+                  </span>
+                ) : null}
               </div>
+              {inspectedCard.ability ? (
+                <p data-testid="pp-inspect-ability">
+                  <strong>{ABILITY_NAME[inspectedCard.ability]}:</strong> {abilityText(inspectedCard)}
+                </p>
+              ) : null}
             </div>
           ) : inspectedCard.kind === 'event' ? (
             <div className="pp-inspect-details">
-              <p><strong>If Purchased:</strong> {inspectedCard.buyLine}</p>
-              <p><strong>If Discarded from Market:</strong> {inspectedCard.discardLine}</p>
+              <p><strong>If Purchased{inspectedCard.buyTitle ? ` · ${inspectedCard.buyTitle}` : ''}:</strong> {inspectedCard.buyLine}</p>
+              <p><strong>If Discarded{inspectedCard.discardTitle ? ` · ${inspectedCard.discardTitle}` : ' from Market'}:</strong> {inspectedCard.discardLine}</p>
             </div>
           ) : (
             <div className="pp-inspect-details">
-              <p>
-                Checks whether one coalition holds at least 4 more blocks (armies + roads) than every other coalition.
-                If dominant, loyal players score 5 / 3 / 1 VP by Influence. Otherwise, all players score 3 / 1 VP by Cylinders in play.
-                The 4th Dominance Check scores double!
-              </p>
+              {isPrinted(game!) ? (
+                <p>
+                  Resolves when bought, or when it reaches the leftmost column. A coalition is dominant when it has at least 4 more
+                  blocks (armies and roads) in play than every other coalition. If so, its loyalists score 5 / 3 / 1 VP by influence
+                  and all blocks are removed. If not, every player scores 3 / 1 VP by cylinders in play. The last check of the game
+                  scores double, and a lead of 4 VP or more after any check ends the game.
+                </p>
+              ) : (
+                <p>
+                  Checks whether one coalition holds at least 4 more blocks (armies + roads) than every other coalition.
+                  If dominant, loyal players score 5 / 3 / 1 VP by Influence. Otherwise, all players score 3 / 1 VP by Cylinders in play.
+                  The 4th Dominance Check scores double!
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -1842,8 +1983,12 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const viewPerson = game.players[viewer];
   const handCard = actorPlayer?.hand.find((card) => card.id === selectedHand) ?? null;
   const courtCard = actorPlayer?.court.find((card) => card.id === selectedCourt) ?? null;
-  const favoredFree = (card: CourtCard) => card.suit === game.favored || game.actionsTaken < 2;
-  const coreLeft = game.actionsTaken < 2 && !game.pending;
+  const printed = isPrinted(game);
+  const favoredFree = (card: CourtCard) =>
+    printed && actor != null
+      ? isFavoredCard(game, actor, card) || game.actionsTaken < 2
+      : card.suit === game.favored || game.actionsTaken < 2;
+  const coreLeft = game.actionsTaken < 2 && !game.pending && !(printed && busy(game));
   const playerNames = game.players.map((p) => p.name);
 
   function addPick(pick: BattlePick, available: number, cap: number) {
@@ -1857,6 +2002,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   function confirmPlay(side: Side) {
     if (!handCard) return;
+    if (printed) {
+      // The printed rules ask for each road and spy as the card's impacts resolve.
+      act({ type: 'play', cardId: handCard.id, side });
+      return;
+    }
     const needsRoad = handCard.impacts.includes('road');
     const spyHits = handCard.impacts.filter((impact) => impact === 'spy').length;
     if (needsRoad && !roadChoice) {
@@ -1873,7 +2023,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   const rulerBribe = handCard
-    ? (() => {
+    ? printed
+      ? actor != null
+        ? (playBribe(game, actor, handCard)?.amount ?? 0)
+        : 0
+      : (() => {
         const ruler = rulerOf(game, handCard.region);
         if (ruler == null || ruler === actor) return 0;
         return tribesIn(game, handCard.region, ruler);
@@ -1898,7 +2052,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   const moveTargets =
     moveFrom && actorPlayer
-      ? bordersOf(moveFrom).flatMap((border) => {
+      ? bordersFor(game, moveFrom).flatMap((border) => {
           if ((game.roads[border]?.[actorPlayer.loyalty] ?? 0) <= 0) return [];
           const [left, right] = borderEnds(border);
           const next = left === moveFrom ? right : left;
@@ -1909,15 +2063,18 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   // Interactive map highlight sets based on current selected hand/court card
   const highlightRegions = new Set<RegionId>();
   const highlightBorders = new Set<string>();
-  if (canAct && handCard && coreLeft) {
+  if (printed && canAct && courtCard && !handCard) {
+    composerMarks.regions.forEach((r) => highlightRegions.add(r));
+    composerMarks.borders.forEach((b) => highlightBorders.add(b));
+  } else if (canAct && handCard && coreLeft) {
     highlightRegions.add(handCard.region);
-    if (handCard.impacts.includes('road')) {
-      bordersOf(handCard.region).forEach((b) => highlightBorders.add(b));
+    if (handCard.impacts.includes('road') && !printed) {
+      bordersFor(game, handCard.region).forEach((b) => highlightBorders.add(b));
     }
   } else if (canAct && courtCard && favoredFree(courtCard) && !actorPlayer?.used.includes(courtCard.id)) {
     if (courtCard.actions.includes('build') && actor != null) {
       REGIONS.filter((r) => rulerOf(game, r) === actor).forEach((r) => highlightRegions.add(r));
-      if (buildRegion) bordersOf(buildRegion).forEach((b) => highlightBorders.add(b));
+      if (buildRegion) bordersFor(game, buildRegion).forEach((b) => highlightBorders.add(b));
     }
     if (courtCard.actions.includes('battle') && actorPlayer) {
       REGIONS.filter(
@@ -1935,6 +2092,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   function handleMapRegionClick(region: RegionId) {
     if (!game) return;
+    if (printed) {
+      if (canAct && courtCard && composerMapRef.current?.region?.(region)) return;
+      setInspectedRegion(region);
+      return;
+    }
     if (canAct && courtCard && actorPlayer && !actorPlayer.used.includes(courtCard.id)) {
       if (courtCard.actions.includes('build') && rulerOf(game, region) === actor) {
         setBuildRegion(region);
@@ -1967,9 +2129,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   }
 
   function handleMapBorderClick(border: string) {
-    if (handCard && handCard.impacts.includes('road') && bordersOf(handCard.region).includes(border)) {
+    if (!game) return;
+    if (printed) {
+      if (canAct && courtCard) composerMapRef.current?.border?.(border);
+      return;
+    }
+    if (handCard && handCard.impacts.includes('road') && bordersFor(game, handCard.region).includes(border)) {
       setRoadChoice(border);
-    } else if (buildRegion && bordersOf(buildRegion).includes(border)) {
+    } else if (buildRegion && bordersFor(game, buildRegion).includes(border)) {
       setBuildBorder((cur) => (cur === border ? '' : border));
     }
   }
@@ -2314,7 +2481,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           >
             <div className="pp-market">
               {Array.from({ length: 6 }, (_, col) => {
-                const cost = purchaseCost(game, 0, col);
+                const cost = printed ? (game.favored === 'military' ? col * 2 : col) : purchaseCost(game, 0, col);
                 return (
                   <div key={col} className="pp-column">
                     <span className="pp-price">
@@ -2326,7 +2493,8 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       const card = slot?.card ?? null;
                       const tainted = Boolean(card && game.tainted.includes(card.id));
                       const affordable = (actorPlayer?.rupees ?? 0) >= purchaseCost(game, row, col);
-                      const buyable = canAct && coreLeft && Boolean(card) && !tainted && affordable;
+                      const buyBlock = printed ? purchaseBlocker(game, row, col) : null;
+                      const buyable = canAct && coreLeft && Boolean(card) && !tainted && affordable && !buyBlock;
                       const disabled = tapFirst ? !card : !buyable;
                       const marketSlotIdx = row * 6 + col;
                       const slotStagger = setupAnim.itemStyle('market', marketSlotIdx, 48);
@@ -2336,9 +2504,10 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             type="button"
                             className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''}${tapFirst && buyable ? ' is-buyable' : ''}`}
                             style={
-                              isCourt(card) ? { ['--ribbon' as string]: COALITION_HEX[card.loyalty] } : undefined
+                              isCourt(card) ? { ['--ribbon' as string]: ribbonOf(card) } : undefined
                             }
                             data-testid={`pp-buy-${row}-${col}`}
+                            title={canAct && card && buyBlock ? buyBlock : undefined}
                             disabled={disabled}
                             onClick={() => {
                               if (tapFirst) setInspectedCard(card);
@@ -2351,6 +2520,9 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               favoredSuit={game.favored}
                             />
                             {tainted ? <span className="pp-tainted-ribbon">Paid this turn</span> : null}
+                            {printed && card && purchaseCost(game, row, col) !== cost ? (
+                              <span className="pp-tainted-ribbon is-free">Free for you</span>
+                            ) : null}
                           </button>
                           {card && !tapFirst ? (
                             <InspectCardButton
@@ -2384,12 +2556,21 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 {note ? <p className="pp-note" data-testid="pp-note">{note}</p> : null}
                 {aiThinking ? <p className="pp-ai-status" data-testid="pp-ai"><Bot size={14} /> {actorPlayer?.wakhan ? 'Wakhan is taking her turn…' : 'The opponent is deliberating…'}</p> : null}
               </div>
-              {canAct && !game.pending ? (
+              {canAct && !game.pending && !(printed && busy(game)) ? (
                 <button type="button" className="pp-btn is-end" data-testid="pp-end" onClick={() => act({ type: 'end' })}>
                   End Turn
                 </button>
               ) : null}
             </div>
+
+            {printed && game.prompt && !game.over && !clashEvent && !game.players[game.prompt.seat]?.ai ? (
+              <PromptPanel
+                game={game}
+                prompt={game.prompt}
+                canAnswer={canAct && actor === game.prompt.seat}
+                onAnswer={(value) => act({ type: 'answer', value })}
+              />
+            ) : null}
 
             {tapFirst && pendingPile ? (
               <div className="pp-dock-controls">
@@ -2439,19 +2620,26 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
               <div className="pp-dock-controls">
                 <span className="pp-dock-label">
                   Playing <strong>{handCard.name ?? REGION_NAME[handCard.region]}</strong> in {REGION_NAME[handCard.region]}
-                  {rulerBribe > 0 ? ` · Bribe ${rulerBribe} ₹ to ruler` : ' · No bribe'}
+                  {rulerBribe > 0
+                    ? printed
+                      ? ` · The ruler asks a ${rulerBribe} ₹ bribe (you may pay, ask to waive it, or cancel)`
+                      : ` · Bribe ${rulerBribe} ₹ to ruler`
+                    : ' · No bribe'}
                 </span>
-                {handCard.impacts.includes('road') ? (
+                {printed && (handCard.impacts.includes('road') || handCard.impacts.includes('spy')) ? (
+                  <span className="pp-fine">You choose where each road and spy goes as the card’s impacts resolve.</span>
+                ) : null}
+                {handCard.impacts.includes('road') && !printed ? (
                   <label className="pp-inline-field">
                     Road Border
                     <select className="pp-select" value={roadChoice} onChange={(event) => setRoadChoice(event.target.value)}>
-                      {bordersOf(handCard.region).map((border) => (
+                      {bordersFor(game, handCard.region).map((border) => (
                         <option key={border} value={border}>{borderLabel(border)}</option>
                       ))}
                     </select>
                   </label>
                 ) : null}
-                {handCard.impacts.includes('spy') ? (
+                {handCard.impacts.includes('spy') && !printed ? (
                   <label className="pp-inline-field">
                     Place Spy
                     <select className="pp-select" value={spyChoice} onChange={(event) => setSpyChoice(event.target.value)}>
@@ -2472,7 +2660,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   type="button"
                   className="pp-btn is-gold"
                   data-testid="pp-play-left"
-                  disabled={actorPlayer != null && actorPlayer.rupees < rulerBribe}
+                  disabled={!printed && actorPlayer != null && actorPlayer.rupees < rulerBribe}
                   onClick={() => confirmPlay('left')}
                 >
                   ← Play Left
@@ -2481,7 +2669,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   type="button"
                   className="pp-btn is-gold"
                   data-testid="pp-play-right"
-                  disabled={actorPlayer != null && actorPlayer.rupees < rulerBribe}
+                  disabled={!printed && actorPlayer != null && actorPlayer.rupees < rulerBribe}
                   onClick={() => confirmPlay('right')}
                 >
                   Play Right →
@@ -2494,7 +2682,19 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
               </div>
             ) : null}
 
-            {canAct && !courtBlocked && !(tapFirst && pendingPile) && courtCard && favoredFree(courtCard) && !actorPlayer?.used.includes(courtCard.id) ? (
+            {printed && canAct && !game.prompt && !game.pending && !courtBlocked && courtCard ? (
+              <ActionComposer
+                key={courtCard.id}
+                game={game}
+                card={courtCard}
+                act={act}
+                onCancel={clearSelection}
+                bindMap={bindComposerMap}
+                onHighlight={highlightForComposer}
+              />
+            ) : null}
+
+            {!printed && canAct && !courtBlocked && !(tapFirst && pendingPile) && courtCard && favoredFree(courtCard) && !actorPlayer?.used.includes(courtCard.id) ? (
               <div className="pp-dock-controls">
                 <span className="pp-dock-label">
                   <strong>{courtCard.name ?? REGION_NAME[courtCard.region]}</strong>
@@ -2561,7 +2761,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         ))}
                         <select className="pp-select" value={buildBorder} onChange={(event) => setBuildBorder(event.target.value)}>
                           <option value="">No road</option>
-                          {bordersOf(buildRegion).map((border) => (
+                          {bordersFor(game, buildRegion).map((border) => (
                             <option key={border} value={border}>{borderLabel(border)}</option>
                           ))}
                         </select>
@@ -2851,6 +3051,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
               const isViewerActor = canAct && viewer === actor;
               const discardingHand = isViewerActor && game.pending?.pile === 'hand';
               const cardBribeOf = (card: CourtCard) => {
+                if (printed) return 0; // the printed rules let you ask for the bribe to be waived
                 const cardRuler = rulerOf(game, card.region);
                 return cardRuler != null && cardRuler !== viewPerson.id
                   ? tribesIn(game, card.region, cardRuler)
@@ -2938,7 +3139,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             type="button"
                             aria-pressed={isSelected}
                             className={`pp-firman pp-hand-btn${isSelected ? ' is-selected' : ''}`}
-                            style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
+                            style={{ ['--ribbon' as string]: ribbonOf(card) }}
                             onClick={() => {
                               if (discardingHand && !tapFirst) {
                                 act({ type: 'discard', pile: 'hand', index });
@@ -2950,7 +3151,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               }
                               setSelectedHand(card.id);
                               setSelectedCourt(null);
-                              setRoadChoice(bordersOf(card.region)[0] ?? '');
+                              setRoadChoice(bordersFor(game, card.region)[0] ?? '');
                               setSpyChoice(card.id);
                             }}
                           >
@@ -3045,7 +3246,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                           <button
                             type="button"
                             className={selectedCourt === card.id ? 'pp-firman is-selected' : 'pp-firman'}
-                            style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
+                            style={{ ['--ribbon' as string]: ribbonOf(card) }}
                             onClick={() => {
                               if (discarding && !tapFirst) {
                                 act({ type: 'discard', pile: 'court', index });
@@ -3135,6 +3336,14 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             return;
           }
           const k = e.key.toLowerCase();
+          if (/^[1-9]$/.test(e.key) && printed && game.prompt && canAct && actor === game.prompt.seat && !inspectedCard && !inspectedRegion) {
+            const option = game.prompt.options[Number(e.key) - 1];
+            if (option && !option.disabled) {
+              e.preventDefault();
+              act({ type: 'answer', value: option.value });
+            }
+            return;
+          }
           if (e.key === '?' || k === '/') {
             e.preventDefault();
             setShowHotkeys(true);
@@ -3165,7 +3374,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             setShowWakhan((v) => !v);
             return;
           }
-          if (k === 'e' && canAct && !game.pending && !inspectedCard && !showRefs) {
+          if (k === 'e' && canAct && !game.pending && !(printed && busy(game)) && !inspectedCard && !showRefs) {
             e.preventDefault();
             act({ type: 'end' });
           }
@@ -3283,7 +3492,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       {inspectedRegion ? (() => {
         const regRuler = rulerOf(game, inspectedRegion);
         const regRulerPerson = regRuler != null ? game.players[regRuler] : undefined;
-        const regBorders = bordersOf(inspectedRegion);
+        const regBorders = bordersFor(game, inspectedRegion);
         return (
           <div className="pp-modal-backdrop" onClick={() => setInspectedRegion(null)}>
             <div

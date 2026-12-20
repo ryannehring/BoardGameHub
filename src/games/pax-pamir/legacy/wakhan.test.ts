@@ -1,8 +1,9 @@
+/** Frozen rules for games saved before the printed deck (states without `version: 2`). Do not change. */
 import { describe, expect, it } from 'vitest';
-import { createSeededRng } from '../../hub/random';
+import { createSeededRng } from '../../../hub/random';
 import { COALITIONS, REGIONS, bordersOf } from './data';
 import { actorSeat, apply, courtLimit, createGame, hostageDue, influenceFor, purchaseCost, rulerOf, takeAiTurn } from './engine';
-import type { Action, Card, Coalition, CourtCard, PamirState, RegionId } from './types';
+import type { LegacyAction as Action, Card, Coalition, CourtCard, PamirState, RegionId } from '../types';
 import { wakhanStep } from './wakhan';
 import {
   WAKHAN_CARDS,

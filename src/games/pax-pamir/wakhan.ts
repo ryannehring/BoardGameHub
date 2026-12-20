@@ -1,5 +1,7 @@
-import { COALITIONS, GIFT_COST, NEIGHBORS, REGION_NAME, SUIT_NAME, isCourt } from './data';
-import { apply, courtLimit, hostageDue, purchaseCost, rulerOf, stars, tribesIn } from './engine';
+import { COALITIONS, GIFT_COST, NEIGHBORS, REGION_NAME, SUIT_NAME, isCourt, prizeOf } from './data';
+import { apply, courtLimit, hostageDue, isPrinted, purchaseCost, rulerOf, tribesIn } from './engine';
+import { wakhanStep as legacyWakhanStep } from './legacy/wakhan';
+import { battleTargets, betrayTargets, buildCost, buildLimit, isFavoredCard, taxSources } from './rules';
 import type {
   Action,
   ActKind,
@@ -88,7 +90,7 @@ function actingCard(state: PamirState, act: ActKind, only?: string): { card: Cou
   if (!showing.length) return `no court card with ${act}`;
   const fresh = showing.filter((spot) => !me.used.includes(spot.card.id));
   if (!fresh.length) return `her ${act} cards have already acted`;
-  const price = act === 'gift' ? (GIFT_COST[me.gifts] ?? Infinity) : act === 'build' || act === 'betray' ? 2 : 0;
+  const price = act === 'gift' ? (GIFT_COST[cheapestGift(state)] ?? Infinity) : act === 'build' || act === 'betray' ? 2 : 0;
   const fee = (card: CourtCard) => {
     const agreed = state.wakhan!.agreed;
     return agreed?.cardId === card.id ? agreed.pay : (hostageDue(state, card)?.cost ?? 0);
@@ -105,14 +107,20 @@ function using(acting: { card: CourtCard; why: string }): string {
 
 /* ------------------------------------------------------------------ card-based actions */
 
+/** Her cheapest empty gift space, or -1. */
+function cheapestGift(state: PamirState): number {
+  const spaces = wakhanOf(state).giftSpaces ?? [false, false, false];
+  return spaces.findIndex((full) => !full);
+}
+
 function planGift(state: PamirState, only?: string): Outcome {
-  const me = wakhanOf(state);
-  if (me.gifts >= 3) return 'all gifts are placed';
+  const space = cheapestGift(state);
+  if (space < 0) return 'all gifts are placed';
   const acting = actingCard(state, 'gift', only);
   if (typeof acting === 'string') return acting;
   return {
-    action: { type: 'gift', cardId: acting.card.id },
-    text: `Gift: buys the ${rs(GIFT_COST[me.gifts]!)} gift.`,
+    action: { type: 'gift', cardId: acting.card.id, space },
+    text: `Gift: buys the ${rs(GIFT_COST[space]!)} gift.`,
     why: `${using(acting)}. It is the cheapest gift left and counts for all three coalitions.`,
   };
 }
@@ -123,7 +131,8 @@ function planBuild(state: PamirState, only?: string): Outcome {
   if (typeof acting === 'string') return acting;
   const region = frontCard(wakhan).regions.find((item) => rulerOf(state, item) === wakhan.seat);
   if (!region) return 'she rules no region';
-  const armies = Math.min(3, Math.floor(acting.purse / 2));
+  let armies = 0;
+  while (armies < buildLimit(state) && buildCost(state, armies + 1) <= acting.purse) armies += 1;
   return {
     action: { type: 'build', cardId: acting.card.id, region, armies },
     text: `Build: ${armies} ${coalitionWord(state)} arm${armies === 1 ? 'y' : 'ies'} in ${REGION_NAME[region]}.`,
@@ -135,13 +144,13 @@ function planBetray(state: PamirState, only?: string): Outcome {
   const me = state.wakhan!.seat;
   const acting = actingCard(state, 'betray', only);
   if (typeof acting === 'string') return acting;
-  const spots = allCourtCards(state).filter((spot) => spot.card.prize && spot.card.spies.some((spy) => spy.seat === me));
+  const spots = betrayTargets(state, me).filter((spot) => spot.card.prize);
   const best = highestPriority(state, spots);
   if (!best) return 'no card with a prize holds one of her spies';
   const { owner, index, card } = best.spot;
   return {
     action: { type: 'betray', cardId: acting.card.id, owner, index, takePrize: true },
-    text: `Betray: discards ${cardLabel(card)} from ${owner === me ? 'her own court' : `${state.players[owner]!.name}’s court`} and takes the ${coalitionName(card.loyalty)} prize.`,
+    text: `Betray: discards ${cardLabel(card)} from ${owner === me ? 'her own court' : `${state.players[owner]!.name}’s court`} and takes the ${coalitionName(prizeOf(card)!)} prize.`,
     why: `${using(acting)}. Target: ${best.why}.`,
     target: owner === me ? undefined : owner,
   };
@@ -150,7 +159,9 @@ function planBetray(state: PamirState, only?: string): Outcome {
 function spyTargets(state: PamirState): CourtSpot[] {
   const me = state.wakhan!.seat;
   return allCourtCards(state).filter(
-    ({ card }) => card.spies.some((spy) => spy.seat === me) && card.spies.some((spy) => spy.seat !== me)
+    (spot) =>
+      spot.card.spies.some((spy) => spy.seat === me) &&
+      battleTargets(state, me, { kind: 'card', owner: spot.owner, index: spot.index }).length > 0
   );
 }
 
@@ -161,9 +172,12 @@ function battleOnCard(state: PamirState, acting: { card: CourtCard; why: string 
   const { owner, index, card } = best.spot;
   const mine = card.spies.filter((spy) => spy.seat === me).length;
   const order = redArrowSeats(state);
+  const removable = new Set(
+    battleTargets(state, me, { kind: 'card', owner, index }).map((pick) => (pick as { spy: number }).spy)
+  );
   const picks: BattlePick[] = card.spies
     .map((spy, at) => ({ seat: spy.seat, at }))
-    .filter((spy) => spy.seat !== me)
+    .filter((spy) => spy.seat !== me && removable.has(spy.at))
     .sort((a, b) => order.indexOf(a.seat) - order.indexOf(b.seat))
     .slice(0, Math.min(mine, acting.card.rank))
     .map((spy) => ({ kind: 'spy', owner, index, spy: spy.at }));
@@ -195,7 +209,13 @@ function planBattleSpies(state: PamirState, only?: string): Outcome {
  */
 function regionTargets(state: PamirState, region: RegionId): { pick: BattlePick; label: string; seat: number }[] {
   const seats = redArrowSeats(state);
-  const tribes = seats.flatMap((seat) =>
+  // Citadel protects tribes in its region.
+  const open = new Set(
+    battleTargets(state, state.wakhan!.seat, { kind: 'region', region })
+      .filter((pick) => pick.kind === 'tribe')
+      .map((pick) => (pick as { seat: number }).seat)
+  );
+  const tribes = seats.filter((seat) => open.has(seat)).flatMap((seat) =>
     Array.from({ length: tribesIn(state, region, seat) }, () => ({
       pick: { kind: 'tribe', seat, region } as BattlePick,
       label: `${state.players[seat]!.name}’s tribe`,
@@ -241,7 +261,7 @@ function planBattle(state: PamirState, only?: string): Outcome {
         picks: targets.map((target) => target.pick),
       },
       text: `Battle in ${REGION_NAME[region]}: removes ${tally(targets.map((target) => target.label))}.`,
-      why: `${using(acting)}. Leftmost region on her card where she has a ${coalitionName(mine)} army and another player has pieces.`,
+      why: `${using(acting)}. Leftmost region on her card where she has ${mine === 'afghan' ? 'an' : 'a'} ${coalitionName(mine)} army and another player has pieces.`,
       target: targets[0]!.seat,
     };
   }
@@ -256,14 +276,9 @@ function planTax(state: PamirState, only?: string): Outcome {
   let left: number = acting.card.rank;
   const takes: TaxTake[] = [];
   const said: string[] = [];
-  const players = order
-    .filter((seat) => state.players[seat]!.court.some((card) => rulerOf(state, card.region) === wakhan.seat))
-    .map((seat) => {
-      const person = state.players[seat]!;
-      return { seat, rupees: person.rupees, open: person.rupees - stars(person, 'economic') };
-    })
-    .filter((entry) => entry.open > 0)
-    .sort((a, b) => b.rupees - a.rupees);
+  const players = taxSources(state, wakhan.seat)
+    .flatMap((source) => (source.kind === 'player' ? [{ seat: source.seat, rupees: state.players[source.seat]!.rupees, open: source.n }] : []))
+    .sort((a, b) => b.rupees - a.rupees || order.indexOf(a.seat) - order.indexOf(b.seat));
   for (const { seat, open } of players) {
     const n = Math.min(left, open);
     if (n <= 0) continue;
@@ -364,6 +379,7 @@ function buyable(state: PamirState): MarketPick[] {
     slots.flatMap((slot, col) => {
       const cost = purchaseCost(state, row, col);
       if (!slot.card || slot.card.kind === 'dominance' || state.tainted.includes(slot.card.id) || cost > purse) return [];
+      if (slot.card.kind === 'event' && slot.card.code === 'public-withdrawal') return [];
       return [{ row: row as 0 | 1, col, card: slot.card, cost, rupees: slot.rupees }];
     })
   );
@@ -405,12 +421,7 @@ function topOfSuit(state: PamirState, suit: Suit): Outcome {
 
 /** Rupees gained: those on the card, leverage and any the event pays, minus the price. */
 function netRupees(state: PamirState, pick: MarketPick): number {
-  const event = (card: EventCard) =>
-    card.buy.kind === 'rupees'
-      ? (card.buy.n ?? 0)
-      : card.buy.kind === 'skim'
-        ? state.players.filter((person) => !person.wakhan && person.rupees > 0).length
-        : 0;
+  const event = (card: EventCard) => (card.code === 'persian-aristocracy' ? 3 : 0);
   const bonus = pick.card.kind === 'event' ? event(pick.card) : icons(pick.card, ['leverage']) * 2;
   return pick.rupees + bonus - pick.cost;
 }
@@ -569,6 +580,7 @@ function playBought(state: PamirState): Extract<Action, { type: 'play' }> {
   for (const impact of card.impacts) {
     if (impact === 'road') roads.push(borders[roads.length % borders.length]!);
     if (impact === 'favor') board.favored = card.suit;
+    else if (impact.startsWith('favor-')) board.favored = impact.slice(6) as Suit;
     if (impact === 'army') board.armies[card.region][me.loyalty] += 1;
     if (impact === 'spy') {
       const here = allCourtCards(board).filter((spot) => spot.card.region === card.region);
@@ -604,7 +616,8 @@ function describePlay(state: PamirState, action: Extract<Action, { type: 'play' 
     parts.push(tally(action.spies.map(name)));
   }
   if (count('leverage')) parts.push(`+${rs(count('leverage') * 2)}`);
-  if (count('favor')) parts.push(`${SUIT_NAME[card.suit]} favored`);
+  const favor = card.impacts.find((impact) => impact.startsWith('favor'));
+  if (favor) parts.push(`${SUIT_NAME[favor === 'favor' ? card.suit : (favor.slice(6) as Suit)]} favored`);
   return {
     text: `Plays ${cardLabel(card)} (${region}) to the ${action.side}${parts.length ? `: ${listed(parts)}` : ''}.`,
     why: [
@@ -683,9 +696,17 @@ function carryOut(state: PamirState, plan: Plan, at: Pick<WakhanNote, 'at' | 'li
 
 /** One visible step of Wakhan's turn. Returns the same state when it is not hers to act. */
 export function wakhanStep(state: PamirState): PamirState {
-  if (!state.wakhan || state.over || state.active !== state.wakhan.seat || state.wakhan.ask) return state;
+  if (!isPrinted(state)) return legacyWakhanStep(state);
+  if (!state.wakhan || state.over || state.active !== state.wakhan.seat || state.wakhan.ask || state.prompt) return state;
   const work = structuredClone(state);
   const wakhan = work.wakhan!;
+
+  if (work.pending?.pile === 'hand') {
+    const card = wakhanOf(work).hand[0]!;
+    const next = apply(work, { type: 'discard', pile: 'hand', index: 0 });
+    tell(next, { at: 'cleanup', done: true, text: `Cleanup: discards ${cardLabel(card)} from her hand.` });
+    return next;
+  }
 
   if (work.pending) {
     const pick = cleanupDiscard(work)!;
@@ -731,7 +752,7 @@ export function wakhanStep(state: PamirState): PamirState {
   // Bonus actions: one pass over her court, left to right, first action on each card that works.
   for (const card of wakhanOf(work).court) {
     if (wakhan.visited.includes(card.id)) continue;
-    if (card.suit === work.favored && !wakhanOf(work).used.includes(card.id)) {
+    if (isFavoredCard(work, wakhan.seat, card) && !wakhanOf(work).used.includes(card.id)) {
       for (const act of card.actions) {
         const plan = PLAN_ACT[act](work, card.id);
         const result = typeof plan === 'string' ? null : carryOut(work, plan, { at: 'bonus' });

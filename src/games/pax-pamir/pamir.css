@@ -3826,3 +3826,136 @@
     filter: none;
   }
 }
+
+/* ===================== PRINTED RULES: PROMPTS, COMPOSER, PRINTED FACES ===================== */
+.pp-card-art.is-printed-face {
+  object-position: center 16%;
+}
+
+.pp-tag.is-ability {
+  background: rgba(92, 46, 98, 0.18);
+  color: #4a1f52;
+  text-transform: none;
+}
+
+.pp-tainted-ribbon.is-free {
+  top: auto;
+  bottom: 30px;
+  background: rgba(46, 112, 70, 0.94);
+}
+
+.pp-prompt-panel,
+.pp-composer {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(215, 181, 106, 0.2);
+}
+
+.pp-prompt-panel {
+  border: 1px solid rgba(215, 181, 106, 0.55);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(60, 44, 22, 0.35);
+}
+
+.pp-prompt-head,
+.pp-composer-head {
+  display: grid;
+  gap: 3px;
+  color: var(--wheat);
+  font-size: 13px;
+}
+
+.pp-prompt-options,
+.pp-composer-acts,
+.pp-form,
+.pp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pp-form {
+  padding-top: 6px;
+  border-top: 1px dashed rgba(215, 181, 106, 0.2);
+}
+
+.pp-form > .pp-fine {
+  flex-basis: 100%;
+}
+
+.pp-prompt-option {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 260px;
+}
+
+.pp-why {
+  color: #e6a77b;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.pp-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  font-family: inherit;
+  opacity: 0.75;
+}
+
+.pp-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--wheat);
+  font-size: 12px;
+}
+
+.pp-stepper .pp-btn {
+  padding: 3px 10px;
+}
+
+.pp-chip {
+  border: 1px solid rgba(215, 181, 106, 0.55);
+  border-radius: 999px;
+  background: rgba(215, 181, 106, 0.14);
+  color: var(--wheat);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pp-chip.is-static {
+  cursor: default;
+}
+
+.pp-ability-note,
+.pp-hostage-note {
+  color: var(--wheat);
+}
+
+@media (max-width: 720px) {
+  .pp-prompt-option {
+    max-width: 100%;
+  }
+  .pp-prompt-options .pp-btn,
+  .pp-composer-acts .pp-btn {
+    min-height: 40px;
+  }
+  .pp-stepper {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+}

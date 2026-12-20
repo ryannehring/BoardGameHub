@@ -1,5 +1,5 @@
 import { nextStateRandom, shuffleArray } from '../../hub/random';
-import { ALL_BORDERS, COALITIONS, REGIONS, bordersOf } from './data';
+import { ALL_BORDERS, COALITIONS, REGIONS, bordersOf, prizeOf } from './data';
 import type { Card, Coalition, CourtCard, PamirState, RegionId, WakhanState } from './types';
 
 /**
@@ -196,12 +196,13 @@ export function blocksOnMap(state: PamirState, coalition: Coalition): number {
   );
 }
 
-/** The coalition that would succeed at a Dominance Check right now: four more blocks than each rival. */
+/** The coalition that would succeed at a Dominance Check right now: four (Conflict Fatigue: two) more blocks than each rival. */
 export function dominantCoalition(state: PamirState): Coalition | null {
+  const margin = state.players.some((person) => person.marks?.includes('conflict-fatigue')) ? 2 : 4;
   return (
     COALITIONS.find((coalition) =>
       COALITIONS.every(
-        (other) => other === coalition || blocksOnMap(state, coalition) >= blocksOnMap(state, other) + 4
+        (other) => other === coalition || blocksOnMap(state, coalition) >= blocksOnMap(state, other) + margin
       )
     ) ?? null
   );
@@ -230,7 +231,9 @@ const EVENT_NUMBER: Record<string, number> = {
   Rebuke: 116,
 };
 
+/** The printed number; old-catalogue cards use their index and the old event names. */
 export function cardNumber(card: Card): number {
+  if (card.num) return card.num;
   if (card.kind === 'event') return EVENT_NUMBER[card.name] ?? 0;
   if (card.kind === 'dominance') return 0;
   return Number(card.id.split('-')[1]) + 1;
@@ -269,7 +272,7 @@ export function highestPriority(state: PamirState, spots: CourtSpot[]): { spot: 
     { why: 'opponent’s card', keep: (s) => s.owner !== me },
     { why: 'matches the favored suit', keep: (s) => s.card.suit === state.favored },
     { why: 'patriot of the dominant coalition', keep: (s) => s.card.patriot && s.card.loyalty === dominant },
-    { why: 'prize of the dominant coalition', keep: (s) => s.card.prize && s.card.loyalty === dominant },
+    { why: 'prize of the dominant coalition', keep: (s) => prizeOf(s.card) === dominant },
     { why: 'patriot', keep: (s) => s.card.patriot },
     { why: 'leveraged', keep: (s) => s.card.impacts.includes('leverage') },
     { why: 'highest rank', keep: (s, left) => s.card.rank === Math.max(...left.map((o) => o.card.rank)) },

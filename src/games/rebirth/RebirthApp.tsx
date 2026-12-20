@@ -24,6 +24,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -38,6 +39,7 @@ import {
   detectRebirthSpotlight,
   type RebirthCutsceneEvent,
 } from './RebirthOverlays';
+import { RebirthPhoneScores, RebirthPhoneTable, type RebirthSheet } from './RebirthPhone';
 import { takeAiTurn } from './ai';
 import {
   AID_TIES_ART,
@@ -151,7 +153,11 @@ export const RebirthApp: React.FC<{
   const [menuToast, setMenuToast] = useState<string | null>(null);
   const [handTucked, setHandTucked] = useState<boolean>(false);
   const [scoresCollapsed, setScoresCollapsed] = useState<boolean>(false);
-  const [activeEdgeDrawer, setActiveEdgeDrawer] = useState<'missions' | 'log' | 'clan' | null>(null);
+  const [activeEdgeDrawer, setActiveEdgeDrawer] = useState<RebirthSheet | null>(null);
+  // Phones place in two steps: tap a space to preview it, then confirm.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phonePick, setPhonePick] = useState<string | null>(null);
   const [placementSeq, setPlacementSeq] = useState<number>(0);
   const [floatingPops, setFloatingPops] = useState<
     { id: number; hexId: string; text: string; color: string }[]
@@ -500,6 +506,11 @@ export const RebirthApp: React.FC<{
     }
     setFocusedHexId((curr) => (curr && legalHexSet.has(curr) ? curr : legalHexList[0] ?? null));
   }, [legalHexList, legalHexSet]);
+
+  useEffect(() => {
+    setPhonePick(null);
+    setNote('');
+  }, [game, activeTileKind, selectedHandIdx, isPhone]);
 
   const handleToggleCutscenes = useCallback(() => {
     const nextVal = !cutscenesEnabled;
@@ -1250,6 +1261,255 @@ export const RebirthApp: React.FC<{
   const isLiveTable = game.phase !== 'game-over' && !showCurtain;
   const hexById = new Map(map.hexes.map((h) => [h.id, h]));
 
+  // The shared prompt leads with the player's name; on a phone "your turn" needs no name.
+  const phonePrompt = canActLocally
+    ? promptLine(game).replace(`${activePlayer?.name}: `, humanCount > 1 && !isLan ? `${activePlayer?.name}: ` : '')
+    : `Waiting for ${activePlayer?.name}`;
+
+  const boardCanvas = (
+    <div
+      ref={boardCanvasRef}
+      className={`rb-board-canvas is-organic-island ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
+      style={{
+        transform: isPhone
+          ? undefined
+          : `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
+      }}
+    >
+      <img
+        src={BOARD_ISLAND_ART[game.mapId]}
+        alt={map.name}
+        className="rb-board-img is-island"
+        draggable={false}
+      />
+
+      {/* Hex Interactive & Living Piece Layer */}
+      <div className="rb-hex-layer">
+        {map.hexes.map((hex, hexIdx) => {
+          const placed = game.board[hex.id];
+          const isLegal = legalHexSet.has(hex.id);
+          const isLast = game.lastPlacedHex === hex.id;
+          const isPicked = isPhone && phonePick === hex.id && isLegal;
+          const isKbdFocus = focusedHexId === hex.id && isLegal && !(isPhone && isTouch);
+          const isEventSpot = eventHighlightSet.has(hex.id);
+          const isInspected = inspectedHexId === hex.id;
+          const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
+          const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] : undefined;
+          const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
+
+          // Landmark Hexes (Castles, Cathedrals, Round Towers)
+          if (hex.terrain === 'castle' || hex.terrain === 'cathedral' || hex.terrain === 'tower') {
+            const castleColor =
+              castleOwner != null ? CLAN_META[game.players[castleOwner]!.clan].color : undefined;
+            return (
+              <button
+                key={hex.id}
+                type="button"
+                className={[
+                  'rb-landmark',
+                  `is-${hex.terrain}`,
+                  castleOwner != null ? 'is-owned-castle' : '',
+                  isInspected ? 'is-inspected' : '',
+                  isEventSpot ? 'is-event-spot' : '',
+                  setupAnim.waveClass('landmarks', 'drop'),
+                ].join(' ')}
+                style={{
+                  left: `${hex.xPct}%`,
+                  top: `${hex.yPct}%`,
+                  width: `${map.hexRadiusPct}%`,
+                  ...(castleColor ? ({ '--castle-cc': castleColor } as React.CSSProperties) : {}),
+                  ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
+                }}
+                onClick={() =>
+                  setInspectedHexId((curr) => (curr === hex.id ? null : hex.id))
+                }
+                aria-label={`Inspect ${hex.name ?? hex.terrain}`}
+                title={
+                  hex.terrain === 'tower' && towerBonus
+                    ? `${hex.name} — ${TOWER_BONUS_META[towerBonus].name}: ${TOWER_BONUS_META[towerBonus].detail} (Click to inspect)`
+                    : `${hex.name ?? hex.terrain} (Click to inspect pieces & majority)`
+                }
+              >
+                {castleOwner != null ? (
+                  <img
+                    key={`castle-${hex.id}-${castleOwner}`}
+                    src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
+                    alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
+                    className="rb-castle-piece is-alive"
+                  />
+                ) : null}
+
+                {cathStack && cathStack.length > 0 ? (
+                  <div className="rb-cath-dots">
+                    {cathStack.map((s) => (
+                      <img
+                        key={s}
+                        src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
+                        alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
+                        className="rb-cath-piece"
+                      />
+                    ))}
+                  </div>
+                ) : null}
+
+                {towerBonus ? (
+                  <div className="rb-tower-wrap">
+                    <img
+                      src={towerBonusArt(towerBonus)}
+                      alt={TOWER_BONUS_META[towerBonus].name}
+                      className="rb-tower-tile"
+                    />
+                    <div className="rb-cath-dots">
+                      {game.players
+                        .filter((p) => p.visitedTowers.includes(hex.id))
+                        .map((p) => (
+                          <span
+                            key={p.id}
+                            className="rb-cath-dot"
+                            style={{ background: CLAN_META[p.clan].color }}
+                          />
+                        ))}
+                    </div>
+                  </div>
+                ) : null}
+              </button>
+            );
+          }
+
+          // Playable & Occupied Terrain Hexes
+          return (
+            <button
+              key={hex.id}
+              type="button"
+              className={[
+                'rb-hex-btn',
+                isLegal ? 'is-legal' : '',
+                placed ? 'is-occupied' : '',
+                isLast ? 'is-last' : '',
+                isKbdFocus ? 'is-kbd-focus' : '',
+                isPicked ? 'is-picked' : '',
+                isEventSpot ? 'is-event-spot' : '',
+                isInspected ? 'is-inspected' : '',
+              ].join(' ')}
+              style={{
+                left: `${hex.xPct}%`,
+                top: `${hex.yPct}%`,
+                width: `${map.hexRadiusPct * 0.94}%`,
+              }}
+              disabled={!isLegal && !placed && !isPhone}
+              onMouseEnter={() => {
+                if (isLegal) setFocusedHexId(hex.id);
+              }}
+              onClick={() => {
+                if (isLegal && isPhone) {
+                  setInspectedHexId(null);
+                  setNote('');
+                  setActiveEdgeDrawer(null);
+                  setFocusedHexId(hex.id);
+                  setPhonePick(hex.id);
+                } else if (isLegal) {
+                  setInspectedHexId(null);
+                  dispatch({
+                    type: 'place-tile',
+                    hexId: hex.id,
+                    handIndex: selectedHandIdx,
+                  });
+                } else if (placed) {
+                  setInspectedHexId((curr) => (curr === hex.id ? null : hex.id));
+                } else if (canActLocally && activeTileKind) {
+                  setPhonePick(null);
+                  setNote(`${tileLabel(activeTileKind)} can’t go on that space. Tap a glowing one.`);
+                } else {
+                  setInspectedHexId((curr) => (curr === hex.id ? null : hex.id));
+                }
+              }}
+              title={
+                placed
+                  ? placed.kind === 'blocked'
+                    ? 'Blocked space (2P) — Click to inspect'
+                    : `${game.players[placed.owner]?.name}: ${tileLabel(placed.kind)} — Click to inspect`
+                  : `${hex.terrain.toUpperCase()}${hex.port ? ' (+1 Port/Offshore)' : ''}${hex.englishBorder ? ' (English Border)' : ''}`
+              }
+            >
+              {placed ? (
+                <>
+                  {isLast ? (
+                    <span
+                      key={`rip-${hex.id}-${placementSeq}`}
+                      className="rb-hex-ripple"
+                      style={{ borderColor: CLAN_META[placed.clan].color }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <img
+                    key={isLast ? `drop-${hex.id}-${placementSeq}` : `tile-${hex.id}`}
+                    src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
+                    alt={placed.kind}
+                    className={`rb-placed-tile ${isLast ? 'is-dropping' : ''}`}
+                  />
+                </>
+              ) : isLegal && activePlayer && activeTileKind ? (
+                <span className="rb-legal-hex">
+                  <svg
+                    viewBox="0 0 100 112"
+                    className="rb-legal-hex-svg"
+                    aria-hidden="true"
+                  >
+                    <polygon
+                      points="50,4 95,30 95,82 50,108 5,82 5,30"
+                      className="rb-legal-hex-poly"
+                    />
+                  </svg>
+                  <img
+                    src={tileArt(activePlayer.clan, activeTileKind)}
+                    alt=""
+                    className="rb-hover-ghost"
+                  />
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+
+        {/* Landmark names, big enough to read on a phone */}
+        {isPhone
+          ? map.hexes
+              .filter((h) => h.name)
+              .map((h) => (
+                <span
+                  key={`name-${h.id}`}
+                  className={`rb-ph-landmark-name is-${h.terrain}`}
+                  style={{ left: `${h.xPct}%`, top: `${h.yPct}%` }}
+                  aria-hidden="true"
+                >
+                  {h.name!.replace(/ (Castle|Cathedral)$/, '').replace(/^Round Tower \((.+)\)$/, '$1')}
+                </span>
+              ))
+          : null}
+
+        {/* Floating On-Board +VP Score Callouts */}
+        {floatingPops.map((pop) => {
+          const h = hexById.get(pop.hexId);
+          if (!h) return null;
+          return (
+            <div
+              key={pop.id}
+              className="rb-float-vp"
+              style={{
+                left: `${h.xPct}%`,
+                top: `${h.yPct}%`,
+                borderColor: pop.color,
+                color: '#fefce8',
+              }}
+            >
+              {pop.text}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div
       className={`rb ${isLiveTable ? 'is-live-table' : ''}`}
@@ -1263,30 +1523,44 @@ export const RebirthApp: React.FC<{
       <SetupStageToast setup={setupAnim} />
 
       <header className="rb-top">
-        <div className="rb-top-title">
-          <div className="rb-kicker-row">
-            <span className="rb-kicker">Rebirth · {map.name}</span>
+        {isPhone && game.phase !== 'game-over' ? (
+          <RebirthPhoneScores
+            game={game}
+            viewerSeat={viewerSeat}
+            onOpen={() => {
+              if (isLiveTable) setActiveEdgeDrawer((d) => (d === 'scores' ? null : 'scores'));
+            }}
+          />
+        ) : (
+          <div className="rb-top-title">
+            <div className="rb-kicker-row">
+              <span className="rb-kicker">Rebirth · {map.name}</span>
+            </div>
+            <h1>{promptLine(game)}</h1>
           </div>
-          <h1>{promptLine(game)}</h1>
-        </div>
+        )}
 
         <div className="rb-top-right">
-          <button
-            type="button"
-            className={`rb-btn rb-btn-sm ${showGuideModal ? 'is-on' : ''}`}
-            onClick={() => setShowGuideModal((v) => !v)}
-            title="Toggle Scoring, Tips & Official Aids (G)"
-          >
-            <BookOpen size={14} /> <span className="rb-hide-sm">Tips &amp; Scoring</span>
-          </button>
-          <button
-            type="button"
-            className={`rb-btn rb-btn-sm ${showHotkeysModal ? 'is-on' : ''}`}
-            onClick={() => setShowHotkeysModal((v) => !v)}
-            title="Keyboard Hotkeys (?)"
-          >
-            <Keyboard size={14} /> <span className="rb-hide-sm">Hotkeys</span>
-          </button>
+          {!isPhone && (
+            <button
+              type="button"
+              className={`rb-btn rb-btn-sm ${showGuideModal ? 'is-on' : ''}`}
+              onClick={() => setShowGuideModal((v) => !v)}
+              title="Toggle Scoring, Tips & Official Aids (G)"
+            >
+              <BookOpen size={14} /> <span className="rb-hide-sm">Tips &amp; Scoring</span>
+            </button>
+          )}
+          {!isPhone && !isTouch && (
+            <button
+              type="button"
+              className={`rb-btn rb-btn-sm ${showHotkeysModal ? 'is-on' : ''}`}
+              onClick={() => setShowHotkeysModal((v) => !v)}
+              title="Keyboard Hotkeys (?)"
+            >
+              <Keyboard size={14} /> <span className="rb-hide-sm">Hotkeys</span>
+            </button>
+          )}
           <GameMenu
             theme="forest"
             seed={game.seed ?? null}
@@ -1319,16 +1593,20 @@ export const RebirthApp: React.FC<{
                 id: 'guide',
                 label: 'Tips, Scoring & Aids',
                 icon: <BookOpen size={15} />,
-                badge: 'G',
+                badge: isTouch ? undefined : 'G',
                 onClick: () => setShowGuideModal(true),
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeysModal(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeysModal(true),
+                    },
+                  ]),
             ]}
             onNewGame={() => {
               if (isLan) void lan.leaveRoom();
@@ -1380,6 +1658,29 @@ export const RebirthApp: React.FC<{
               I&apos;m {activePlayer.name}
             </button>
           </div>
+        ) : isPhone ? (
+          <RebirthPhoneTable
+            game={game}
+            viewerSeat={viewerPlayer.id}
+            canAct={canActLocally}
+            prompt={phonePrompt}
+            note={note}
+            board={boardCanvas}
+            legalHexList={legalHexList}
+            tileKind={canActLocally ? activeTileKind : null}
+            selectedHandIdx={selectedHandIdx}
+            onSelectHand={setSelectedHandIdx}
+            pick={phonePick && legalHexSet.has(phonePick) ? phonePick : null}
+            onPick={setPhonePick}
+            onPlace={(hexId) => dispatch({ type: 'place-tile', hexId, handIndex: selectedHandIdx })}
+            onDouble={(missionId) => dispatch({ type: 'pick-double-mission', missionId })}
+            onInspect={setInspectedHexId}
+            onZoomArt={setZoom}
+            onGuide={() => setShowGuideModal(true)}
+            sheet={activeEdgeDrawer}
+            setSheet={setActiveEdgeDrawer}
+            peekHexIds={cutsceneEvent && cutscenePeekBoard ? cutsceneEvent.highlightHexIds : []}
+          />
         ) : (
           <div className="rb-stage">
             {/* ===== FULL-BLEED INTERACTIVE TABLETOP VIEWPORT (100% SCREEN) ===== */}
@@ -1405,216 +1706,7 @@ export const RebirthApp: React.FC<{
                 }
               }}
             >
-              <div
-                ref={boardCanvasRef}
-                className={`rb-board-canvas is-organic-island ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
-                style={{
-                  transform: `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
-                }}
-              >
-                <img
-                  src={BOARD_ISLAND_ART[game.mapId]}
-                  alt={map.name}
-                  className="rb-board-img is-island"
-                  draggable={false}
-                />
-
-                {/* Hex Interactive & Living Piece Layer */}
-                <div className="rb-hex-layer">
-                  {map.hexes.map((hex, hexIdx) => {
-                    const placed = game.board[hex.id];
-                    const isLegal = legalHexSet.has(hex.id);
-                    const isLast = game.lastPlacedHex === hex.id;
-                    const isKbdFocus = focusedHexId === hex.id && isLegal;
-                    const isEventSpot = eventHighlightSet.has(hex.id);
-                    const isInspected = inspectedHexId === hex.id;
-                    const castleOwner = hex.terrain === 'castle' ? game.castleOwners[hex.id] : undefined;
-                    const cathStack = hex.terrain === 'cathedral' ? game.cathedralStacks[hex.id] : undefined;
-                    const towerBonus = hex.terrain === 'tower' ? game.towerBonuses[hex.id] : undefined;
-
-                    // Landmark Hexes (Castles, Cathedrals, Round Towers)
-                    if (hex.terrain === 'castle' || hex.terrain === 'cathedral' || hex.terrain === 'tower') {
-                      const castleColor =
-                        castleOwner != null ? CLAN_META[game.players[castleOwner]!.clan].color : undefined;
-                      return (
-                        <button
-                          key={hex.id}
-                          type="button"
-                          className={[
-                            'rb-landmark',
-                            `is-${hex.terrain}`,
-                            castleOwner != null ? 'is-owned-castle' : '',
-                            isInspected ? 'is-inspected' : '',
-                            isEventSpot ? 'is-event-spot' : '',
-                            setupAnim.waveClass('landmarks', 'drop'),
-                          ].join(' ')}
-                          style={{
-                            left: `${hex.xPct}%`,
-                            top: `${hex.yPct}%`,
-                            width: `${map.hexRadiusPct}%`,
-                            ...(castleColor ? ({ '--castle-cc': castleColor } as React.CSSProperties) : {}),
-                            ...setupAnim.itemStyle('landmarks', hexIdx % 8, 45),
-                          }}
-                          onClick={() =>
-                            setInspectedHexId((curr) => (curr === hex.id ? null : hex.id))
-                          }
-                          aria-label={`Inspect ${hex.name ?? hex.terrain}`}
-                          title={
-                            hex.terrain === 'tower' && towerBonus
-                              ? `${hex.name} — ${TOWER_BONUS_META[towerBonus].name}: ${TOWER_BONUS_META[towerBonus].detail} (Click to inspect)`
-                              : `${hex.name ?? hex.terrain} (Click to inspect pieces & majority)`
-                          }
-                        >
-                          {castleOwner != null ? (
-                            <img
-                              key={`castle-${hex.id}-${castleOwner}`}
-                              src={REBIRTH_DELUXE_ASSETS.castles[game.players[castleOwner]!.clan]}
-                              alt={`${CLAN_META[game.players[castleOwner]!.clan].name} Castle`}
-                              className="rb-castle-piece is-alive"
-                            />
-                          ) : null}
-
-                          {cathStack && cathStack.length > 0 ? (
-                            <div className="rb-cath-dots">
-                              {cathStack.map((s) => (
-                                <img
-                                  key={s}
-                                  src={REBIRTH_DELUXE_ASSETS.cathedrals[game.players[s]!.clan]}
-                                  alt={`${CLAN_META[game.players[s]!.clan].name} Cathedral`}
-                                  className="rb-cath-piece"
-                                />
-                              ))}
-                            </div>
-                          ) : null}
-
-                          {towerBonus ? (
-                            <div className="rb-tower-wrap">
-                              <img
-                                src={towerBonusArt(towerBonus)}
-                                alt={TOWER_BONUS_META[towerBonus].name}
-                                className="rb-tower-tile"
-                              />
-                              <div className="rb-cath-dots">
-                                {game.players
-                                  .filter((p) => p.visitedTowers.includes(hex.id))
-                                  .map((p) => (
-                                    <span
-                                      key={p.id}
-                                      className="rb-cath-dot"
-                                      style={{ background: CLAN_META[p.clan].color }}
-                                    />
-                                  ))}
-                              </div>
-                            </div>
-                          ) : null}
-                        </button>
-                      );
-                    }
-
-                    // Playable & Occupied Terrain Hexes
-                    return (
-                      <button
-                        key={hex.id}
-                        type="button"
-                        className={[
-                          'rb-hex-btn',
-                          isLegal ? 'is-legal' : '',
-                          placed ? 'is-occupied' : '',
-                          isLast ? 'is-last' : '',
-                          isKbdFocus ? 'is-kbd-focus' : '',
-                          isEventSpot ? 'is-event-spot' : '',
-                          isInspected ? 'is-inspected' : '',
-                        ].join(' ')}
-                        style={{
-                          left: `${hex.xPct}%`,
-                          top: `${hex.yPct}%`,
-                          width: `${map.hexRadiusPct * 0.94}%`,
-                        }}
-                        disabled={!isLegal && !placed}
-                        onMouseEnter={() => {
-                          if (isLegal) setFocusedHexId(hex.id);
-                        }}
-                        onClick={() => {
-                          if (isLegal) {
-                            setInspectedHexId(null);
-                            dispatch({
-                              type: 'place-tile',
-                              hexId: hex.id,
-                              handIndex: selectedHandIdx,
-                            });
-                          } else if (placed) {
-                            setInspectedHexId((curr) => (curr === hex.id ? null : hex.id));
-                          }
-                        }}
-                        title={
-                          placed
-                            ? placed.kind === 'blocked'
-                              ? 'Blocked space (2P) — Click to inspect'
-                              : `${game.players[placed.owner]?.name}: ${tileLabel(placed.kind)} — Click to inspect`
-                            : `${hex.terrain.toUpperCase()}${hex.port ? ' (+1 Port/Offshore)' : ''}${hex.englishBorder ? ' (English Border)' : ''}`
-                        }
-                      >
-                        {placed ? (
-                          <>
-                            {isLast ? (
-                              <span
-                                key={`rip-${hex.id}-${placementSeq}`}
-                                className="rb-hex-ripple"
-                                style={{ borderColor: CLAN_META[placed.clan].color }}
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            <img
-                              key={isLast ? `drop-${hex.id}-${placementSeq}` : `tile-${hex.id}`}
-                              src={tileArt(placed.clan, placed.kind === 'blocked' ? 'back' : placed.kind)}
-                              alt={placed.kind}
-                              className={`rb-placed-tile ${isLast ? 'is-dropping' : ''}`}
-                            />
-                          </>
-                        ) : isLegal && activePlayer && activeTileKind ? (
-                          <span className="rb-legal-hex">
-                            <svg
-                              viewBox="0 0 100 112"
-                              className="rb-legal-hex-svg"
-                              aria-hidden="true"
-                            >
-                              <polygon
-                                points="50,4 95,30 95,82 50,108 5,82 5,30"
-                                className="rb-legal-hex-poly"
-                              />
-                            </svg>
-                            <img
-                              src={tileArt(activePlayer.clan, activeTileKind)}
-                              alt=""
-                              className="rb-hover-ghost"
-                            />
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-
-                  {/* Floating On-Board +VP Score Callouts */}
-                  {floatingPops.map((pop) => {
-                    const h = hexById.get(pop.hexId);
-                    if (!h) return null;
-                    return (
-                      <div
-                        key={pop.id}
-                        className="rb-float-vp"
-                        style={{
-                          left: `${h.xPct}%`,
-                          top: `${h.yPct}%`,
-                          borderColor: pop.color,
-                          color: '#fefce8',
-                        }}
-                      >
-                        {pop.text}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              {boardCanvas}
             </div>
 
             {/* ===== TOP-CENTER FLOATING IRELAND DOUBLING BAR (ONLY WHEN PICKING x2 MISSION) ===== */}
@@ -1622,7 +1714,7 @@ export const RebirthApp: React.FC<{
               <section className="rb-floating-pm-picker">
                 <div className="rb-floating-pm-head">
                   <span className="rb-kicker">
-                    <Sparkles size={12} /> Choose a Public Mission for your ×2 Doubling Marker (Keys 1–8)
+                    <Sparkles size={12} /> Choose a Public Mission for your ×2 Doubling Marker{isTouch ? '' : ' (Keys 1–8)'}
                   </span>
                   <button
                     type="button"
@@ -2182,7 +2274,7 @@ export const RebirthApp: React.FC<{
                     </div>
                   ) : game.phase === 'pick-double-mission' && activeSeat === viewerSeat ? (
                     <div className="rb-dock-tiles-row">
-                      <span className="rb-hint">Pick a Public Mission above (Keys 1–8) to place your ×2 marker!</span>
+                      <span className="rb-hint">Pick a Public Mission above{isTouch ? '' : ' (Keys 1–8)'} to place your ×2 marker!</span>
                       <button
                         type="button"
                         className="rb-btn rb-btn-sm"

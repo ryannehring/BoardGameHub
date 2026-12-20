@@ -10,6 +10,7 @@ import {
   OBSERVATION_POSTS,
 } from './data';
 import { getPlayer, getPlayerConflictStrength } from './engine';
+import { useIsTouch } from '../../hub/useViewport';
 import type { DuneAction, DuneUprisingState, FactionId, PendingPrompt, PlayerState } from './types';
 
 interface PromptModalProps {
@@ -28,6 +29,7 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
   onDispatch,
 }) => {
   const player = getPlayer(state, prompt.playerId);
+  const isTouch = useIsTouch();
 
   if (peekBoard) {
     return (
@@ -36,7 +38,7 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
           <Sparkles size={14} color="#f5b942" />
           <strong>
             {prompt.kind === 'place-spy'
-              ? 'Click any glowing Observation Post on the board to deploy your Spy'
+              ? `${isTouch ? 'Tap' : 'Click'} any glowing Observation Post on the board to deploy your Spy`
               : 'Peeking at Arrakis Board'}
           </strong>
         </span>
@@ -233,8 +235,8 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
           {prompt.kind === 'place-spy' && (
             <>
               <p className="diu-prompt-sub">
-                Choose an open Observation Post to deploy your Spy (or click <strong>Peek Board</strong> to
-                click a glowing post directly on Arrakis):
+                Choose an open Observation Post to deploy your Spy (or {isTouch ? 'tap' : 'click'} <strong>Peek Board</strong> to
+                {isTouch ? 'tap' : 'click'} a glowing post directly on Arrakis):
               </p>
               <div className="diu-post-choice-grid">
                 {prompt.eligiblePosts.map((postId) => {
@@ -448,12 +450,14 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
 interface RivalInspectorModalProps {
   player: PlayerState;
   state: DuneUprisingState;
+  onInspectLeader?: () => void;
   onClose: () => void;
 }
 
 export const RivalInspectorModal: React.FC<RivalInspectorModalProps> = ({
   player,
   state,
+  onInspectLeader,
   onClose,
 }) => {
   const leader = LEADERS[player.leaderId];
@@ -512,6 +516,12 @@ export const RivalInspectorModal: React.FC<RivalInspectorModalProps> = ({
               <span className="diu-tag is-accent">Alliances: {alliances.join(', ')}</span>
             )}
           </div>
+
+          {onInspectLeader && (
+            <button type="button" className="diu-btn diu-ph-leader-link" onClick={onInspectLeader}>
+              {leader.name}&apos;s abilities
+            </button>
+          )}
 
           <div className="diu-inspect-box">
             <div className="diu-inspect-row">

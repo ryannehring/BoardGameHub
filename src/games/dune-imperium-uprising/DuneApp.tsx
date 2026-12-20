@@ -33,6 +33,7 @@ import {
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import type { GameAppProps } from '../../hub/types';
@@ -51,6 +52,7 @@ import {
 } from './data';
 import { DuneBoard } from './DuneBoard';
 import { DuneHelpCard, type DuneInspectTarget } from './DuneHelpCard';
+import { DunePhoneTable } from './DunePhoneTable';
 import { DunePileViewerModal, DunePromptModal, RivalInspectorModal } from './DuneModals';
 import {
   applyAction,
@@ -106,6 +108,9 @@ const DEFAULT_SEATS: SetupPlayerConfig[] = [
 export const DuneApp: React.FC<
   GameAppProps & { /** Opens the six-player team game, optionally in a room. */ onOpenTeams?: (room?: string | null) => void }
 > = ({ initialRoomCode, onBackHome, onOpenTeams }) => {
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+
   // ── Setup & Mode State ──
   const [setupMode, setSetupMode] = useState<'ai' | 'local' | 'lan'>(
     initialRoomCode ? 'lan' : 'ai'
@@ -137,6 +142,7 @@ export const DuneApp: React.FC<
   const [handTucked, setHandTucked] = useState<boolean>(false);
   const [logOpen, setLogOpen] = useState<boolean>(false);
   const [inspectTarget, setInspectTarget] = useState<DuneInspectTarget | null>(null);
+  const [inspectNote, setInspectNote] = useState<string | undefined>(undefined);
   const [rivalInspectId, setRivalInspectId] = useState<string | null>(null);
   const [hotkeysOpen, setHotkeysOpen] = useState<boolean>(false);
   const [boardZoom, setBoardZoom] = useState<number>(1);
@@ -931,6 +937,7 @@ export const DuneApp: React.FC<
       : [];
 
   // Top Action Ribbon Directive (Never leak RESOLVE banners during AI turns!)
+  const tapWord = isTouch ? 'Tap' : 'Click';
   let ribbonDirective = '';
   if (gameState.phase === 'game-over') {
     const winnerPlayers = gameState.winnerIds.map((id) => getPlayer(gameState, id));
@@ -949,29 +956,123 @@ export const DuneApp: React.FC<
   } else if (activePrompt) {
     ribbonDirective =
       activePrompt.kind === 'place-spy' && peekBoard
-        ? 'You: Click any glowing Observation Post on Arrakis to place your Spy'
+        ? `You: ${tapWord} any glowing Observation Post on Arrakis to place your Spy`
         : `You: Resolve ${activePrompt.kind.replace(/-/g, ' ')}`;
   } else if (gameState.phase === 'combat-intrigues') {
     ribbonDirective = `Combat Showdown — Play a Combat Intrigue or Pass to resolve "${activeConflict?.name ?? 'Conflict'}"`;
   } else if (me.hasRevealed) {
-    ribbonDirective = `Reveal Turn — Spend ${me.revealPersuasion} Persuasion in the Imperium Market, then click End Reveal`;
+    ribbonDirective = `Reveal Turn — Spend ${me.revealPersuasion} Persuasion in the Imperium Market, then ${tapWord.toLowerCase()} End Reveal`;
   } else if (selectedCardUid) {
     const cName = CARDS[me.hand.find((c) => c.uid === selectedCardUid)?.defId ?? '']?.name ?? 'Card';
     ribbonDirective =
       legalSpacesForSelected.length > 0
-        ? `You selected ${cName} — Click any glowing space (${legalSpacesForSelected.length} legal) or press Enter`
-        : `${cName} has no legal Agent spaces right now — Select another card or click Reveal Turn`;
+        ? `You selected ${cName} — ${tapWord} any glowing space (${legalSpacesForSelected.length} legal)${isTouch ? '' : ' or press Enter'}`
+        : `${cName} has no legal Agent spaces right now — Select another card or ${tapWord.toLowerCase()} Reveal Turn`;
   } else if (me.agentsAvailable > 0) {
-    ribbonDirective = `You: Select a card (1–${me.hand.length}) to send an Agent (${me.agentsAvailable} left), or click Reveal Turn`;
+    ribbonDirective = `You: Select a card (1–${me.hand.length}) to send an Agent (${me.agentsAvailable} left), or ${tapWord.toLowerCase()} Reveal Turn`;
   } else {
-    ribbonDirective = `You: All Agents deployed — Click Reveal Turn to score Persuasion & Swords`;
+    ribbonDirective = `You: All Agents deployed — ${tapWord} Reveal Turn to score Persuasion & Swords`;
   }
+
+  const gameMenu = (
+    <GameMenu
+      theme="temple"
+      seed={gameState.seed}
+      lan={
+        isLanActive
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+            }
+          : null
+      }
+      infoItems={[
+        {
+          id: 'leader',
+          icon: <Crown size={14} />,
+          label: `Leader: ${myLeader.name}`,
+        },
+        {
+          id: 'wall',
+          icon: <Shield size={14} />,
+          label: gameState.shieldWallIntact ? 'Shield Wall: Intact' : 'Shield Wall: Breached',
+        },
+      ]}
+      actions={[
+        {
+          id: 'cutscenes',
+          label: `Combat Cutscenes: ${cutscenesEnabled ? 'ON' : 'OFF'}`,
+          icon: <Flame size={14} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: () => setCutscenesEnabled(!cutscenesEnabled),
+        },
+        {
+          id: 'ai-speed',
+          label: `AI Speed: ${aiSpeed === 'turbo' ? 'Turbo' : aiSpeed === 'fast' ? 'Fast' : 'Normal'}`,
+          icon: <Zap size={14} />,
+          badge: aiSpeed.toUpperCase(),
+          keepOpen: true,
+          onClick: () => {
+            const next = aiSpeed === 'normal' ? 'fast' : aiSpeed === 'fast' ? 'turbo' : 'normal';
+            setAiSpeed(next);
+            try {
+              window.localStorage.setItem('bgh-diu-ai-speed', next);
+            } catch {
+              // ignore
+            }
+          },
+        },
+        {
+          id: 'guide',
+          label: isTouch ? 'Rules & Field Guide' : 'Rules & Field Guide (G)',
+          icon: <BookOpen size={14} />,
+          onClick: () => setInspectTarget({ kind: 'guide', tab: 'rules' }),
+        },
+        ...(isTouch
+          ? []
+          : [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys (?)',
+                icon: <Keyboard size={14} />,
+                onClick: () => setHotkeysOpen(true),
+              },
+            ]),
+      ]}
+      onNewGame={handleResetGame}
+      newGameLabel={isLanActive ? 'Leave LAN Room' : 'New Match'}
+      onBackHome={onBackHome}
+    />
+  );
 
   return (
     <div
       className="diu-shell diu-game-shell"
       style={{ backgroundImage: `url(${DIU_ASSETS.tabletopBg})` }}
     >
+      {isPhone ? (
+        <DunePhoneTable
+          state={gameState}
+          me={me}
+          isMyTurn={isMyTurn}
+          currentActor={currentActor}
+          activePrompt={activePrompt}
+          directive={ribbonDirective}
+          actionError={actionError}
+          menu={gameMenu}
+          onDispatch={dispatchAction}
+          onInspect={(target, note) => {
+            setInspectNote(note);
+            setInspectTarget(target);
+          }}
+          onInspectPlayer={setRivalInspectId}
+          onOpenPile={setPileViewer}
+          onOpenLog={() => setLogOpen(true)}
+        />
+      ) : (
+      <>
       {/* TIER 1: SLIM SINGLE-ROW STICKY FLOW BAR */}
       <header className="diu-flow-bar">
         <div className="diu-flow-left">
@@ -1038,72 +1139,7 @@ export const DuneApp: React.FC<
             <ScrollText size={14} /> Log <span className="diu-count-badge">{gameState.log.length}</span>
           </button>
 
-          <GameMenu
-            theme="temple"
-            seed={gameState.seed}
-            lan={
-              isLanActive
-                ? {
-                    roomId: lan.roomId,
-                    connected: lan.connected,
-                    clientsCount: lan.clientsCount,
-                  }
-                : null
-            }
-            infoItems={[
-              {
-                id: 'leader',
-                icon: <Crown size={14} />,
-                label: `Leader: ${myLeader.name}`,
-              },
-              {
-                id: 'wall',
-                icon: <Shield size={14} />,
-                label: gameState.shieldWallIntact ? 'Shield Wall: Intact' : 'Shield Wall: Breached',
-              },
-            ]}
-            actions={[
-              {
-                id: 'cutscenes',
-                label: `Combat Cutscenes: ${cutscenesEnabled ? 'ON' : 'OFF'}`,
-                icon: <Flame size={14} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: () => setCutscenesEnabled(!cutscenesEnabled),
-              },
-              {
-                id: 'ai-speed',
-                label: `AI Speed: ${aiSpeed === 'turbo' ? 'Turbo' : aiSpeed === 'fast' ? 'Fast' : 'Normal'}`,
-                icon: <Zap size={14} />,
-                badge: aiSpeed.toUpperCase(),
-                keepOpen: true,
-                onClick: () => {
-                  const next = aiSpeed === 'normal' ? 'fast' : aiSpeed === 'fast' ? 'turbo' : 'normal';
-                  setAiSpeed(next);
-                  try {
-                    window.localStorage.setItem('bgh-diu-ai-speed', next);
-                  } catch {
-                    // ignore
-                  }
-                },
-              },
-              {
-                id: 'guide',
-                label: 'Rules & Field Guide (G)',
-                icon: <BookOpen size={14} />,
-                onClick: () => setInspectTarget({ kind: 'guide', tab: 'rules' }),
-              },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys (?)',
-                icon: <Keyboard size={14} />,
-                onClick: () => setHotkeysOpen(true),
-              },
-            ]}
-            onNewGame={handleResetGame}
-            newGameLabel={isLanActive ? 'Leave LAN Room' : 'New Match'}
-            onBackHome={onBackHome}
-          />
+          {gameMenu}
         </div>
       </header>
 
@@ -1771,6 +1807,8 @@ export const DuneApp: React.FC<
           </div>
         )}
       </footer>
+      </>
+      )}
 
       {/* CHRONICLE SLIDE-OVER DRAWER (Closed by Default) */}
       {logOpen && (
@@ -1805,7 +1843,7 @@ export const DuneApp: React.FC<
       )}
 
       {/* NON-BLOCKING BOTTOM-RIGHT AI SPOTLIGHT TOAST (Suppressed when Chronicle is open) */}
-      {aiToast && !logOpen && (
+      {aiToast && !logOpen && !isPhone && (
         <div className="diu-ai-toast" role="status" aria-live="polite">
           <Sparkles size={14} color="#f5b942" />
           <span>{aiToast}</span>
@@ -1816,7 +1854,7 @@ export const DuneApp: React.FC<
       <SetupStageToast setup={setupAnim} />
 
       {/* EXPLICIT PLAYER AGENCY CHOICE MODAL (Only for active human player!) */}
-      {activePrompt && canActLocally && activeCutsceneId === null && (
+      {activePrompt && canActLocally && activeCutsceneId === null && !(isPhone && activePrompt.kind === 'place-spy') && (
         <DunePromptModal
           state={gameState}
           prompt={activePrompt}
@@ -1989,7 +2027,15 @@ export const DuneApp: React.FC<
 
       {/* CONTEXTUAL INSPECTOR & GUIDE MODAL */}
       {inspectTarget && (
-        <DuneHelpCard target={inspectTarget} state={gameState} onClose={() => setInspectTarget(null)} />
+        <DuneHelpCard
+          target={inspectTarget}
+          state={gameState}
+          note={isPhone ? inspectNote : undefined}
+          onClose={() => {
+            setInspectTarget(null);
+            setInspectNote(undefined);
+          }}
+        />
       )}
 
       {/* RIVAL INSPECTOR MODAL */}
@@ -1997,6 +2043,15 @@ export const DuneApp: React.FC<
         <RivalInspectorModal
           player={getPlayer(gameState, rivalInspectId)}
           state={gameState}
+          onInspectLeader={
+            isPhone
+              ? () => {
+                  const p = getPlayer(gameState, rivalInspectId);
+                  setRivalInspectId(null);
+                  setInspectTarget({ kind: 'leader', leaderId: p.leaderId, playerId: p.id });
+                }
+              : undefined
+          }
           onClose={() => setRivalInspectId(null)}
         />
       )}
@@ -2013,7 +2068,7 @@ export const DuneApp: React.FC<
       )}
 
       {/* SPACE-FIRST QUICK CARD PICKER BAR (Dire Wolf Digital UX) */}
-      {selectedSpaceId && spaceFirstCards.length > 0 && !activePrompt && (
+      {selectedSpaceId && spaceFirstCards.length > 0 && !activePrompt && !isPhone && (
         <div className="diu-space-picker-bar" role="status" aria-live="polite">
           <span>
             Send Agent to <strong>{BOARD_SPACES[selectedSpaceId].name}</strong> with:
@@ -2048,7 +2103,7 @@ export const DuneApp: React.FC<
       )}
 
       {/* NON-BLOCKING DIGITAL CARD HOVER PREVIEW (Pointer-Events None!) */}
-      {hoveredCardDefId && !activePrompt && !inspectTarget && !marketExpanded && (() => {
+      {hoveredCardDefId && !isTouch && !isPhone && !activePrompt && !inspectTarget && !marketExpanded && (() => {
         const def = CARDS[hoveredCardDefId];
         if (!def) return null;
         return (

@@ -49,6 +49,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -56,6 +57,7 @@ import {
 } from '../../hub/useSetupChoreography';
 import { runHegemonyAiStep } from './ai';
 import { HEGEMONY_CUTOUT_ASSETS } from './cutoutAssets';
+import { HegemonyPhone, PhonePicture } from './HegemonyPhone';
 import {
   CAPITALIST_WEALTH_THRESHOLDS,
   computeTaxMultiplier,
@@ -211,6 +213,8 @@ interface HegClashEvent {
 
 export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [gameState, setGameState] = useState<HegemonyState | null>(null);
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const [setupMode, setSetupMode] = useState<'solo' | 'local' | 'lan'>(initialRoomCode ? 'lan' : 'solo');
   const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(4);
@@ -513,7 +517,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     const assignedRoles = ROLES_FOR_COUNT[lobbyCount];
 
     return (
-      <div className="heg-shell" style={{ padding: '24px 16px' }}>
+      <div className="heg-shell heg-setup" style={{ padding: '24px 16px' }}>
         <div style={{ maxWidth: 820, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="heg-setup-hero" style={{ backgroundImage: `url(${HEGEMONY_ASSETS.cover})` }}>
             <div style={{ fontSize: 11, fontWeight: 800, color: '#fde68a', letterSpacing: '0.12em' }}>
@@ -588,7 +592,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   if (!gameState) {
     const activeRoles = ROLES_FOR_COUNT[playerCount];
     return (
-      <div className="heg-shell" style={{ padding: '22px 16px 36px' }}>
+      <div className="heg-shell heg-setup" style={{ padding: '22px 16px 36px' }}>
         <div style={{ maxWidth: 960, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" className="heg-btn" onClick={onBackHome}>
@@ -690,6 +694,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   return (
                     <div
                       key={role}
+                      className="heg-setup-role"
                       onClick={() => setupMode === 'solo' && setSoloRole(role)}
                       style={{
                         padding: 12,
@@ -855,6 +860,24 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               </button>
             ))}
           </div>
+          {isPhone && guideTab !== 'rules' && (
+            <div className="heg-ph-two" style={{ marginBottom: 10 }}>
+              <button
+                type="button"
+                className="heg-btn"
+                onClick={() => setZoomAsset({ title: `${ROLE_META[guideTab].name} player aid`, url: HEGEMONY_ASSETS.aids[guideTab] })}
+              >
+                <ZoomIn size={16} /> Enlarge aid
+              </button>
+              <button
+                type="button"
+                className="heg-btn"
+                onClick={() => setZoomAsset({ title: `${ROLE_META[guideTab].name} player board`, url: HEGEMONY_ASSETS.mats[guideTab] })}
+              >
+                <ZoomIn size={16} /> Enlarge board
+              </button>
+            </div>
+          )}
           {guideTab === 'rules' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, lineHeight: 1.55, color: '#dbe7f4' }}>
               <p style={{ margin: 0 }}>
@@ -880,7 +903,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               </p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="heg-aid-pair" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <img
                 src={HEGEMONY_ASSETS.aids[guideTab]}
                 alt={`${ROLE_META[guideTab].name} Player Aid`}
@@ -901,6 +924,10 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   function renderZoomModal() {
     if (!zoomAsset) return null;
+    if (isPhone) {
+      const picture = <PhonePicture title={zoomAsset.title} url={zoomAsset.url} onClose={() => setZoomAsset(null)} />;
+      return typeof document !== 'undefined' ? createPortal(picture, document.body) : picture;
+    }
     const node = (
       <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={zoomAsset.title} onClick={() => setZoomAsset(null)}>
         <div className="heg-modal-card" style={{ width: 'min(920px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
@@ -1269,6 +1296,204 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // ============================================================================
   const activeRoleMeta = ROLE_META[activeRole];
 
+  hegHotkeyRef.current = (e: KeyboardEvent) => {
+    if (isTypingInInput(e)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+    if (e.key === 'Escape') {
+      if (zoomAsset) setZoomAsset(null);
+      else if (showGuide) setShowGuide(false);
+      else if (pileModal) setPileModal(null);
+      else if (showLog) setShowLog(false);
+      return;
+    }
+    const k = e.key.toLowerCase();
+    if (e.key === '?' || k === '/') {
+      e.preventDefault();
+      setShowHotkeys(true);
+      return;
+    }
+    if (k === 'c') {
+      e.preventDefault();
+      toggleCutscenes();
+      return;
+    }
+    if (k === 'h') {
+      e.preventDefault();
+      setHandTucked((v) => !v);
+      return;
+    }
+    if (k === 'l') {
+      e.preventDefault();
+      setShowLog((v) => !v);
+      return;
+    }
+    if (k === 'g') {
+      e.preventDefault();
+      setShowGuide((v) => !v);
+      return;
+    }
+    if (showGuide || zoomAsset || pileModal) return;
+    if (/^[1-7]$/.test(k) && gameState.phase === 'action') {
+      const r = getActiveRole(gameState);
+      const card = gameState.players[r].hand[Number(k) - 1];
+      if (card) {
+        e.preventDefault();
+        setSelectedCardId(card.id);
+      }
+    }
+  };
+
+  const gameMenu = (
+    <GameMenu
+      theme="galactic"
+      lan={
+        lan.roomId
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+            }
+          : null
+      }
+      seed={gameState.seed}
+      infoItems={[
+        {
+          id: 'mode',
+          icon: <Users size={14} />,
+          label: `${gameState.playerCount}-Player Match · Round ${gameState.round}/5`,
+        },
+      ]}
+      actions={[
+        {
+          id: 'cutscenes',
+          label: 'Action Cutscenes',
+          icon: <Swords size={15} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: toggleCutscenes,
+        },
+        ...(isTouch
+          ? []
+          : [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+            ]),
+        {
+          id: 'aids',
+          label: 'Rules & Official Player Aids',
+          icon: <HelpCircle size={15} />,
+          onClick: () => setShowGuide(true),
+        },
+        {
+          id: 'board',
+          label: 'Inspect Official Main Board',
+          icon: <MapIcon size={15} />,
+          onClick: () => setZoomAsset({ title: 'Official Hegemony Main Board', url: HEGEMONY_ASSETS.board }),
+        },
+        {
+          id: 'log',
+          label: showLog ? 'Hide Chronicle Log' : 'Show Chronicle Log',
+          icon: <BookOpen size={15} />,
+          onClick: () => setShowLog((v) => !v),
+        },
+      ]}
+      onNewGame={handleResetToSetup}
+      newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
+      onBackHome={onBackHome}
+    />
+  );
+
+  const sharedModals = (
+    <>
+      {clashEvent && cutscenesEnabled && gameState.phase !== 'game_over' && (
+        <CombatCutsceneModal
+          kicker={`HEGEMONY · ${clashEvent.badge}`}
+          title={clashEvent.title}
+          subtitle={clashEvent.subtitle}
+          accentColor={ROLE_META[clashEvent.role].color}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: 'ACTIVE CLASS',
+            name: gameState.players[clashEvent.role].name,
+            sublabel: ROLE_META[clashEvent.role].name,
+            accentColor: ROLE_META[clashEvent.role].color,
+            imageUrl: HEGEMONY_CUTOUT_ASSETS.workers.votingCubes,
+            imageFit: 'contain',
+            badgeText: `${gameState.players[clashEvent.role].vp} VP`,
+          }}
+          rightSide={{
+            roleLabel: 'STATE PARLIAMENT',
+            name: clashEvent.badge,
+            accentColor: '#f59e0b',
+            imageUrl: HEGEMONY_CUTOUT_ASSETS.resources.influence,
+            imageFit: 'contain',
+            stamp: { text: `ROUND ${clashEvent.round}/5`, tone: 'gold' },
+          }}
+          centerBadge={{
+            primary: clashEvent.badge,
+            secondary: `Round ${clashEvent.round}`,
+            tone: 'gold',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Hegemony — Keyboard Hotkeys"
+          subtitle="Select Action Cards, open Player Aids & Chronicle, and toggle Civic Cutscenes."
+          accentColor="#f59e0b"
+          shortcuts={HEGEMONY_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
+      )}
+
+      {showGuide && renderGuideModal()}
+      {zoomAsset && renderZoomModal()}
+    </>
+  );
+
+  if (isPhone) {
+    return (
+      <>
+        <SetupStageToast setup={setupAnim} />
+        <HegemonyPhone
+          state={gameState}
+          viewedRole={viewedRole}
+          canAct={canControlActive}
+          isSettingUp={setupAnim.isAnimating}
+          onlineRole={myLanRole}
+          isOnline={Boolean(lan.roomId)}
+          selectedCardId={selectedCardId}
+          onSelectCard={setSelectedCardId}
+          mutate={mutateShared}
+          menu={gameMenu}
+          showLog={showLog}
+          setShowLog={setShowLog}
+          onOpenAid={(role) => {
+            setGuideTab(role);
+            setShowGuide(true);
+          }}
+          onZoom={(title, url) => setZoomAsset({ title, url })}
+          onPlayAgain={handleResetToSetup}
+          onBackHome={onBackHome}
+        />
+        {sharedModals}
+      </>
+    );
+  }
+
   return (
     <div className="heg-shell">
       <SetupStageToast setup={setupAnim} />
@@ -1338,64 +1563,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </span>
         </div>
 
-        <GameMenu
-          theme="galactic"
-          lan={
-            lan.roomId
-              ? {
-                  roomId: lan.roomId,
-                  connected: lan.connected,
-                  clientsCount: lan.clientsCount,
-                }
-              : null
-          }
-          seed={gameState.seed}
-          infoItems={[
-            {
-              id: 'mode',
-              icon: <Users size={14} />,
-              label: `${gameState.playerCount}-Player Match · Round ${gameState.round}/5`,
-            },
-          ]}
-          actions={[
-            {
-              id: 'cutscenes',
-              label: 'Action Cutscenes',
-              icon: <Swords size={15} />,
-              badge: cutscenesEnabled ? 'ON' : 'OFF',
-              keepOpen: true,
-              onClick: toggleCutscenes,
-            },
-            {
-              id: 'hotkeys',
-              label: 'Keyboard Hotkeys',
-              icon: <Keyboard size={15} />,
-              badge: '?',
-              onClick: () => setShowHotkeys(true),
-            },
-            {
-              id: 'aids',
-              label: 'Rules & Official Player Aids',
-              icon: <HelpCircle size={15} />,
-              onClick: () => setShowGuide(true),
-            },
-            {
-              id: 'board',
-              label: 'Inspect Official Main Board',
-              icon: <MapIcon size={15} />,
-              onClick: () => setZoomAsset({ title: 'Official Hegemony Main Board', url: HEGEMONY_ASSETS.board }),
-            },
-            {
-              id: 'log',
-              label: showLog ? 'Hide Chronicle Log' : 'Show Chronicle Log',
-              icon: <BookOpen size={15} />,
-              onClick: () => setShowLog((v) => !v),
-            },
-          ]}
-          onNewGame={handleResetToSetup}
-          newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
-          onBackHome={onBackHome}
-        />
+        {gameMenu}
       </header>
 
       {/* PHASE SUMMARY BANNER (Production / Scoring) */}
@@ -2798,107 +2966,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         </div>
       )}
 
-      {(() => {
-        hegHotkeyRef.current = (e: KeyboardEvent) => {
-          if (isTypingInInput(e)) return;
-          if (e.ctrlKey || e.metaKey || e.altKey) return;
-          if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
-          if (e.key === 'Escape') {
-            if (zoomAsset) setZoomAsset(null);
-            else if (showGuide) setShowGuide(false);
-            else if (pileModal) setPileModal(null);
-            else if (showLog) setShowLog(false);
-            return;
-          }
-          const k = e.key.toLowerCase();
-          if (e.key === '?' || k === '/') {
-            e.preventDefault();
-            setShowHotkeys(true);
-            return;
-          }
-          if (k === 'c') {
-            e.preventDefault();
-            toggleCutscenes();
-            return;
-          }
-          if (k === 'h') {
-            e.preventDefault();
-            setHandTucked((v) => !v);
-            return;
-          }
-          if (k === 'l') {
-            e.preventDefault();
-            setShowLog((v) => !v);
-            return;
-          }
-          if (k === 'g') {
-            e.preventDefault();
-            setShowGuide((v) => !v);
-            return;
-          }
-          if (showGuide || zoomAsset || pileModal) return;
-          if (/^[1-7]$/.test(k) && gameState.phase === 'action') {
-            const r = getActiveRole(gameState);
-            const card = gameState.players[r].hand[Number(k) - 1];
-            if (card) {
-              e.preventDefault();
-              setSelectedCardId(card.id);
-            }
-          }
-        };
-        return null;
-      })()}
-
-      {clashEvent && cutscenesEnabled && gameState.phase !== 'game_over' && (
-        <CombatCutsceneModal
-          kicker={`HEGEMONY · ${clashEvent.badge}`}
-          title={clashEvent.title}
-          subtitle={clashEvent.subtitle}
-          accentColor={ROLE_META[clashEvent.role].color}
-          peekBoard={clashPeek}
-          onTogglePeek={() => setClashPeek((v) => !v)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={() => {
-            setClashEvent(null);
-            setClashPeek(false);
-          }}
-          leftSide={{
-            roleLabel: 'ACTIVE CLASS',
-            name: gameState.players[clashEvent.role].name,
-            sublabel: ROLE_META[clashEvent.role].name,
-            accentColor: ROLE_META[clashEvent.role].color,
-            imageUrl: HEGEMONY_CUTOUT_ASSETS.workers.votingCubes,
-            imageFit: 'contain',
-            badgeText: `${gameState.players[clashEvent.role].vp} VP`,
-          }}
-          rightSide={{
-            roleLabel: 'STATE PARLIAMENT',
-            name: clashEvent.badge,
-            accentColor: '#f59e0b',
-            imageUrl: HEGEMONY_CUTOUT_ASSETS.resources.influence,
-            imageFit: 'contain',
-            stamp: { text: `ROUND ${clashEvent.round}/5`, tone: 'gold' },
-          }}
-          centerBadge={{
-            primary: clashEvent.badge,
-            secondary: `Round ${clashEvent.round}`,
-            tone: 'gold',
-          }}
-        />
-      )}
-
-      {showHotkeys && (
-        <HotkeysGuideModal
-          title="Hegemony — Keyboard Hotkeys"
-          subtitle="Select Action Cards, open Player Aids & Chronicle, and toggle Civic Cutscenes."
-          accentColor="#f59e0b"
-          shortcuts={HEGEMONY_HOTKEYS}
-          onClose={() => setShowHotkeys(false)}
-        />
-      )}
-
-      {showGuide && renderGuideModal()}
-      {zoomAsset && renderZoomModal()}
+      {sharedModals}
     </div>
   );
 };

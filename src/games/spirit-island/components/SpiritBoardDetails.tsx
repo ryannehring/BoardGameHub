@@ -77,7 +77,7 @@ export function ActiveElements({ player, compact = false }: { player: PlayerStat
   );
 }
 
-function trackBenefit(space: TrackSpace, track: Track) {
+export function trackBenefit(space: TrackSpace, track: Track) {
   const value = track === 'energy'
     ? `${space.value} Energy per turn`
     : `${space.value} card ${space.value === 1 ? 'play' : 'plays'}`;

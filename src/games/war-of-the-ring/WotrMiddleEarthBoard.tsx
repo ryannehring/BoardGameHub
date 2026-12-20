@@ -21,6 +21,10 @@ export interface WotrMiddleEarthBoardProps {
   showCrispLabels?: boolean;
   boardWaveClass?: string;
   tracksWaveClass?: string;
+  /** Phone map: bigger labels and tokens, target beacons, no hover state, no costly filters. */
+  phone?: boolean;
+  /** Phone: the region(s) chosen but not yet confirmed. */
+  pickedRegionIds?: string[];
   onRegionClick: (regionId: string) => void;
 }
 
@@ -33,6 +37,8 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
   mapZoom,
   showCrispLabels = true,
   tracksWaveClass = '',
+  phone = false,
+  pickedRegionIds,
   onRegionClick,
 }) => {
   const carto = useMemo(() => getWotrCartography(), []);
@@ -44,9 +50,14 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
   );
 
   // Gentle counter-scaling so army badges stay crisp when zoomed 2x–3x
-  const tokenScale = Number((1 / Math.pow(Math.max(1, mapZoom), 0.48)).toFixed(3));
+  const tokenScale = phone
+    ? 1.22
+    : Number((1 / Math.pow(Math.max(1, mapZoom), 0.48)).toFixed(3));
+  const tokenShadow = phone ? undefined : 'url(#wotr-token-shadow)';
+  const hasTargets = moveTargets.size + attackTargets.size > 0;
   const selectedRegion = selectedRegionId ? carto.regionById[selectedRegionId] : null;
-  const activeTagRegion =
+  // While a phone player is choosing a place, the name tag would cover neighbouring armies.
+  const activeTagRegion = phone && hasTargets ? null :
     (hoveredRegionId ? carto.regionById[hoveredRegionId] : null) ?? selectedRegion;
 
   return (
@@ -148,7 +159,7 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
         width={WOTR_PAINTED_BOARD_RECT.width}
         height={WOTR_PAINTED_BOARD_RECT.height}
         preserveAspectRatio="none"
-        filter="url(#wotr-coast-reef-glow)"
+        filter={phone ? undefined : 'url(#wotr-coast-reef-glow)'}
         pointerEvents="none"
       />
 
@@ -170,8 +181,10 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
               className={`wotr-territory ${isSel ? 'is-selected' : ''} ${
                 isMove ? 'is-target-move' : ''
               } ${isAtk ? 'is-target-attack' : ''}`}
-              onMouseEnter={() => setHoveredRegionId(r.id)}
-              onMouseLeave={() => setHoveredRegionId((curr) => (curr === r.id ? null : curr))}
+              onMouseEnter={phone ? undefined : () => setHoveredRegionId(r.id)}
+              onMouseLeave={
+                phone ? undefined : () => setHoveredRegionId((curr) => (curr === r.id ? null : curr))
+              }
               onClick={() => onRegionClick(r.id)}
             >
               <title>
@@ -242,8 +255,26 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
               r.id === 'erech';
             const isTarget = moveTargets.has(r.id) || attackTargets.has(r.id);
 
-            const fontSize = isStronghold ? 10.6 : isCity ? 9.8 : isFortOrTown ? 8.6 : 8.1;
+            // While choosing a place on a phone, only the legal places keep their names.
+            if (phone && hasTargets && !isTarget && r.id !== selectedRegionId) return null;
+
+            const fontSize = phone
+              ? isMajor
+                ? 12.6
+                : 11.6
+              : isStronghold
+                ? 10.6
+                : isCity
+                  ? 9.8
+                  : isFortOrTown
+                    ? 8.6
+                    : 8.1;
             const yOff = isStronghold ? 24 : isCity ? 20 : isFortOrTown ? 15 : 2;
+            const reg = state.regions[r.id];
+            const armyOrHero =
+              phone &&
+              !isMajor &&
+              (getArmyUnitCount(reg.army) > 0 || reg.freeCompanions.length + reg.loneNazgul > 0);
             const lx = r.labelPos.x;
             const ly = r.labelPos.y + yOff;
 
@@ -272,7 +303,7 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
             return (
               <g
                 key={`clbl_${r.id}`}
-                transform={`translate(${lx}, ${ly}) scale(${tokenScale})`}
+                transform={`translate(${lx}, ${ly + (phone ? (armyOrHero || (isTarget && !isMajor) ? 25 : 4) : 0)}) scale(${phone ? 1 : tokenScale})`}
               >
                 <text
                   textAnchor="middle"
@@ -293,6 +324,28 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
                     </tspan>
                   ))}
                 </text>
+              </g>
+            );
+          })}
+        </g>
+      )}
+
+      {/* PHONE: beacons under the pieces, so every legal place is easy to spot and aim at */}
+      {phone && (
+        <g pointerEvents="none">
+          {carto.regions.map((r) => {
+            const isPicked = pickedRegionIds?.includes(r.id);
+            const isAtk = attackTargets.has(r.id);
+            if (!isAtk && !moveTargets.has(r.id)) return null;
+            return (
+              <g key={`bcn_${r.id}`} className="wotr-ph-beacon" data-beacon={r.id}>
+                {isPicked && <path d={r.pathD} className="wotr-ph-picked" />}
+                <circle
+                  cx={r.center.x}
+                  cy={r.center.y}
+                  r={isPicked ? 25 : 20}
+                  className={`${isAtk ? 'is-attack' : ''}${isPicked ? ' is-picked' : ''}`}
+                />
               </g>
             );
           })}
@@ -351,14 +404,15 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
             (armyCount >= 10 ? 7 : 0) +
             (hasLeader ? 9 : 0) +
             (siegeCount > 0 ? 18 : 0) +
-            (capturedFlag ? 11 : 0);
+            (capturedFlag ? 11 : 0) +
+            (phone ? 9 : 0);
 
           return (
             <g
               key={`tok_${r.id}`}
               className="wotr-svg-token"
               transform={`translate(${r.center.x}, ${r.center.y - 2}) scale(${tokenScale})`}
-              filter="url(#wotr-token-shadow)"
+              filter={tokenShadow}
               pointerEvents="none"
             >
               {armyCount > 0 && reg.army && spriteHref ? (
@@ -412,7 +466,7 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
                     y="3"
                     textAnchor="middle"
                     fill="#fde68a"
-                    fontSize="10.5"
+                    fontSize={phone ? 11 : 10.5}
                     fontWeight="900"
                     fontFamily="system-ui, sans-serif"
                   >
@@ -442,32 +496,38 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
               ? 24
               : 14)
           }) scale(${tokenScale})`}
-          filter="url(#wotr-token-shadow)"
+          filter={tokenShadow}
           pointerEvents="none"
         >
           <rect
             x="-32"
             y="-12"
-            width="64"
+            width={phone && state.fellowship.revealed ? 92 : 64}
             height="22"
             rx="11"
             fill={state.fellowship.revealed ? '#991b1b' : '#b45309'}
             stroke={state.fellowship.revealed ? '#fde047' : '#fef3c7'}
             strokeWidth="2"
           />
-          <image
-            href={WOTR_CUTOUT_ASSETS.tokens.fellowship}
-            x="-28"
-            y="-9"
-            width="16"
-            height="16"
-            preserveAspectRatio="xMidYMid slice"
-          />
+          {phone ? (
+            <svg x="-28" y="-9" width="16" height="16" viewBox="6 133 114 114">
+              <image href={WOTR_CUTOUT_ASSETS.tokens.fellowship} width="256" height="256" />
+            </svg>
+          ) : (
+            <image
+              href={WOTR_CUTOUT_ASSETS.tokens.fellowship}
+              x="-28"
+              y="-9"
+              width="16"
+              height="16"
+              preserveAspectRatio="xMidYMid slice"
+            />
+          )}
           <text
             x="-8"
             y="3"
             fill="#fffbeb"
-            fontSize="10.5"
+            fontSize={phone ? 11 : 10.5}
             fontWeight="900"
             fontFamily="system-ui, sans-serif"
           >
@@ -485,13 +545,14 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
             <g
               transform={`translate(${activeTagRegion.center.x}, ${
                 activeTagRegion.center.y +
+                (phone ? 6 : 0) +
                 (activeTagRegion.def.settlement === 'stronghold'
                   ? 28
                   : activeTagRegion.def.settlement === 'city'
                   ? 23
                   : 18)
               }) scale(${tokenScale})`}
-              filter="url(#wotr-token-shadow)"
+              filter={tokenShadow}
               pointerEvents="none"
             >
               <rect
@@ -508,7 +569,7 @@ export const WotrMiddleEarthBoard: React.FC<WotrMiddleEarthBoardProps> = ({
                 y="3"
                 textAnchor="middle"
                 fill="#fef3c7"
-                fontSize="10"
+                fontSize={phone ? 11 : 10}
                 fontWeight="800"
                 fontFamily="Georgia, 'Palatino Linotype', serif"
               >

@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type Ref } from 'react';
+import { PanZoomStage, type PanZoomHandle } from '../../../hub/PanZoomStage';
 import type { SetupChoreographyResult } from '../../../hub/useSetupChoreography';
 import { getIslandLayout } from '../engine/boards';
 import { buildingCount, canBuild, canRavage, getEffectiveDefend, hasMovableInLand, isSacredSite, landMatchesInvaderCard, pushCounts } from '../engine/coreOps';
@@ -16,9 +17,14 @@ interface IslandMapProps {
   setupAnim?: SetupChoreographyResult;
   suppressTargetHighlight?: boolean;
   onLandClick: (landId: string) => void;
+  /** Phones: the drawing sits in a pinch/drag stage driven by this handle. */
+  phoneStage?: Ref<PanZoomHandle>;
 }
 
-function targetsFor(state: GameState, suppressed?: boolean) {
+/** Phone map: CSS pixels per drawing unit at scale 1. */
+export const PHONE_MAP_UNIT = 2;
+
+export function targetsFor(state: GameState, suppressed?: boolean) {
   const p = state.pending;
   if (suppressed || !p) return null;
   const mark = (ids: string[], color: string, source?: string) => ({ ids: new Set(ids), color, source });
@@ -48,9 +54,9 @@ function targetsFor(state: GameState, suppressed?: boolean) {
 }
 
 type MarkKind = 'inner' | 'ravage' | 'build' | 'blocked' | 'defend' | 'skip' | 'wilds' | 'disease' | 'beasts' | 'strife';
-interface LandMark { kind: MarkKind; label: string; value?: number }
+export interface LandMark { kind: MarkKind; label: string; value?: number }
 
-function marksFor(state: GameState, land: LandState): LandMark[] {
+export function marksFor(state: GameState, land: LandState): LandMark[] {
   const marks: LandMark[] = [];
   if (state.innerLandIds?.includes(land.id)) marks.push({ kind: 'inner', label: buildingCount(land) ? 'Inner land, settled' : 'Inner land' });
   if (land.skipInvaderActions) {
@@ -122,7 +128,7 @@ function describeLand(land: LandState, state: GameState, marks: LandMark[]) {
   ].filter(Boolean).join(', ');
 }
 
-export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandClick }: IslandMapProps) {
+export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandClick, phoneStage }: IslandMapProps) {
   const prefix = useId();
   const { illustrated, toggle } = useTerrainArt();
   const feedback = useMapFeedback(state);
@@ -141,9 +147,7 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
   const activeLand = inspected ?? state.selectedLandId;
   const ink = illustrated ? '#443d2c' : '#142e33';
 
-  return <div className={'si-island-table' + (illustrated ? '' : ' si-plain-terrain')} data-multi-board={state.boards.length > 1 || undefined}
-    data-overview={!focusBoard && state.boards.length > 1 || undefined}>
-    <MapTools illustrated={illustrated} toggle={toggle} boards={state.boards} tokenPowers={Boolean(state.useBranchAndClawPowers)} boardView={focusBoard} onBoardView={setBoardView} />
+  const svg = (
     <svg className="island-svg si-island-drawing" role="group" aria-label="Island map"
       viewBox={[view.x, view.y, view.width, view.height].join(' ')} preserveAspectRatio="xMidYMid meet">
       <defs>{illustrated && <TerrainPaint prefix={prefix} />}</defs>
@@ -263,6 +267,15 @@ export function IslandMap({ state, setupAnim, suppressTargetHighlight, onLandCli
       </g>)}
       <MapFeedbackLayer batches={feedback} geometry={drawing.lands} pieces={pieces} />
     </svg>
+  );
+
+  return <div className={'si-island-table' + (illustrated ? '' : ' si-plain-terrain')} data-multi-board={state.boards.length > 1 || undefined}
+    data-overview={!focusBoard && state.boards.length > 1 || undefined}>
+    <MapTools illustrated={illustrated} toggle={toggle} boards={state.boards} tokenPowers={Boolean(state.useBranchAndClawPowers)} boardView={focusBoard} onBoardView={setBoardView} />
+    {phoneStage ? (
+      <PanZoomStage ref={phoneStage} className="si-ph-stage" maxScale={1.7}
+        contentWidth={view.width * PHONE_MAP_UNIT} contentHeight={view.height * PHONE_MAP_UNIT}>{svg}</PanZoomStage>
+    ) : svg}
     <MapAnnouncement batches={feedback} />
   </div>;
 }

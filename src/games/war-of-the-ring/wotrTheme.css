@@ -2535,3 +2535,1494 @@
 .wotr-battle-controls {
   padding-top: 4px;
 }
+
+/* ==========================================================================
+   PHONE — BOTH WAYS UP
+   Markup from WotrPhone.tsx only exists behind useIsPhone(), so desktop never
+   sees any .wotr-ph-* element. Orientation differences follow further down.
+   ========================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .wotr-ph {
+    --ph-gold: #f5d68a;
+    --ph-line: rgba(212, 175, 95, 0.35);
+    position: relative;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  /* Status strip */
+  .wotr-ph-status {
+    position: relative;
+    z-index: 60;
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 4px 5px;
+    background: linear-gradient(90deg, #131c2b 0%, #1b1713 55%, #261212 100%);
+    border-bottom: 1px solid var(--ph-line);
+  }
+
+  .wotr-ph-stat {
+    flex: 1 1 auto;
+    min-width: 34px;
+    height: 42px;
+    padding: 2px 3px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    border-radius: 8px;
+    border: 1px solid var(--ph-line);
+    background: rgba(15, 23, 42, 0.78);
+    color: #cbd5e1;
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .wotr-ph-stat strong {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 13px;
+    color: #fde68a;
+  }
+
+  .wotr-ph-counter {
+    flex: none;
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    background-size: 226% 226%;
+    background-position: 4% 93%;
+  }
+
+  .wotr-ph-counter.is-right {
+    background-position: 94% 93%;
+  }
+
+  .wotr-ph-place .wotr-ph-counter,
+  .wotr-ph-group h3 .wotr-ph-counter {
+    width: 22px;
+    height: 22px;
+  }
+
+  .wotr-ph-nation .wotr-ph-counter {
+    width: 34px;
+    height: 34px;
+    border-radius: 6px;
+  }
+
+  .wotr-ph-newsbar {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    right: 54px;
+    min-height: 40px;
+    padding: 4px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(96, 165, 250, 0.6);
+    background: rgba(11, 20, 38, 0.88);
+    color: #dbeafe;
+    font: inherit;
+    font-size: 12.5px;
+    line-height: 1.25;
+    text-align: left;
+  }
+
+  .wotr-ph-newsbar.is-shadow {
+    border-color: rgba(248, 113, 113, 0.6);
+    background: rgba(42, 14, 17, 0.9);
+    color: #fee2e2;
+  }
+
+  .wotr-ph-newsbar span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .wotr-ph-stat strong .wotr-ph-counter:nth-of-type(n + 2) {
+    margin-left: 3px;
+  }
+
+  .wotr-ph-stat strong img {
+    width: 15px;
+    height: 15px;
+    object-fit: contain;
+  }
+
+  .wotr-ph-stat strong img:nth-of-type(n + 2) {
+    margin-left: 3px;
+  }
+
+  .wotr-ph-stat.is-alert {
+    border-color: #f87171;
+    background: rgba(127, 29, 29, 0.55);
+  }
+
+  .wotr-ph-stat.is-fp {
+    border-color: rgba(96, 165, 250, 0.6);
+  }
+
+  .wotr-ph-stat.is-shadow {
+    border-color: rgba(248, 113, 113, 0.6);
+  }
+
+  .wotr-ph-pip {
+    width: 11px;
+    height: 11px;
+    margin-left: 4px;
+    border-radius: 3px;
+    border: 2px solid currentColor;
+  }
+
+  .wotr-ph-menu {
+    display: flex;
+    align-items: center;
+    flex: none;
+  }
+
+  /* Map */
+  .wotr-ph-map {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .wotr-ph-stage {
+    position: absolute;
+    inset: 0;
+  }
+
+  .wotr-ph-stage .wotr-territory:hover .wotr-territory-overlay {
+    fill: transparent;
+    stroke: none;
+  }
+
+  .wotr-ph-stage .wotr-territory.is-target-move .wotr-territory-overlay {
+    fill: #22c55e;
+    stroke: #86efac;
+    stroke-width: 2.6px;
+  }
+
+  .wotr-ph-stage .wotr-territory.is-target-attack .wotr-territory-overlay {
+    fill: #f43f5e;
+    stroke: #fda4af;
+    stroke-width: 2.6px;
+  }
+
+  .wotr-ph-beacon circle {
+    fill: rgba(34, 197, 94, 0.28);
+    stroke: #bbf7d0;
+    stroke-width: 2.4px;
+  }
+
+  .wotr-ph-beacon circle.is-attack {
+    fill: rgba(244, 63, 94, 0.32);
+    stroke: #fecdd3;
+  }
+
+  .wotr-ph-beacon circle.is-picked {
+    fill: rgba(250, 204, 21, 0.4);
+    stroke: #fde047;
+    stroke-width: 4px;
+  }
+
+  .wotr-ph-picked {
+    fill: rgba(250, 204, 21, 0.24);
+    stroke: #fde047;
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
+
+  .wotr-ph-zoom {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .wotr-ph-zoom button,
+  .wotr-ph-maptools button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid var(--ph-line);
+    background: rgba(11, 18, 28, 0.86);
+    color: #fde68a;
+    font: inherit;
+    font-weight: 700;
+  }
+
+  .wotr-ph-maptools {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    display: flex;
+    gap: 5px;
+  }
+
+  .wotr-ph-maptools button {
+    padding: 0 10px;
+  }
+
+  /* Dock: a fixed height, so the map never jumps when a step opens */
+  .wotr-ph-dock {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, #16202f 0%, #0c121c 100%);
+    border-top: 2px solid #3b82f6;
+  }
+
+  .wotr-ph-dock.is-shadow {
+    background: linear-gradient(180deg, #2a1416 0%, #120b0d 100%);
+    border-top-color: #b91c1c;
+  }
+
+  .wotr-ph-prompt {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    color: #cbd5e1;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.22;
+  }
+
+  .wotr-ph-prompt.is-mine {
+    color: #fde68a;
+  }
+
+  .wotr-ph-prompt img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+
+  .wotr-ph-prompt span {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .wotr-ph-prompt em {
+    flex: none;
+    font-style: normal;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #94a3b8;
+  }
+
+  .wotr-ph-dice {
+    flex: none;
+    display: flex;
+    gap: 5px;
+    padding: 2px 2px 3px;
+  }
+
+  .wotr-ph-dice .wotr-die {
+    flex: 1 1 0;
+    min-width: 32px;
+    max-width: 58px;
+    width: auto;
+    height: 46px;
+    padding: 1px;
+    overflow: hidden;
+  }
+
+  .wotr-ph-dice .wotr-die:disabled {
+    opacity: 0.72;
+  }
+
+  .wotr-ph-dice .wotr-die.is-selected {
+    transform: none;
+    outline-width: 3px;
+  }
+
+  .wotr-ph-dice .wotr-die-short {
+    font-size: 11px;
+    letter-spacing: 0;
+    margin-top: 1px;
+  }
+
+  .wotr-ph-dice.is-static {
+    flex-wrap: wrap;
+  }
+
+  .wotr-ph-dice.is-static .wotr-die {
+    flex: 0 0 44px;
+  }
+
+  .wotr-ph-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .wotr-ph-panel > * {
+    flex: none;
+  }
+
+  .wotr-ph-text {
+    margin: 0;
+    color: #e2e8f0;
+    font-size: 13px;
+    line-height: 1.38;
+  }
+
+  .wotr-ph-text.is-fp {
+    color: #bfdbfe;
+  }
+
+  .wotr-ph-text.is-shadow,
+  .wotr-ph-text.is-danger {
+    color: #fecaca;
+  }
+
+  .wotr-ph-text.is-system {
+    color: #fde68a;
+  }
+
+  .wotr-ph-text.is-quiet {
+    color: #a8b5c6;
+    font-size: 12px;
+  }
+
+  .wotr-ph-text svg,
+  .wotr-ph-lock svg {
+    vertical-align: -1px;
+  }
+
+  .wotr-ph-text small {
+    font-size: 11px;
+    opacity: 0.7;
+  }
+
+  .wotr-ph-news {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .wotr-ph-news p:nth-child(n + 2) {
+    opacity: 0.72;
+  }
+
+  .wotr-ph-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .wotr-ph-option {
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 9px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    text-align: left;
+    border-radius: 10px;
+    border: 1px solid var(--ph-line);
+    background: rgba(30, 41, 59, 0.82);
+    color: #f1f5f9;
+    font: inherit;
+  }
+
+  .wotr-ph-option strong {
+    font-size: 13.5px;
+    line-height: 1.2;
+  }
+
+  .wotr-ph-option > span {
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: #b6c2d1;
+  }
+
+  .wotr-ph-option.is-main {
+    border-color: #facc15;
+    background: rgba(113, 78, 16, 0.6);
+  }
+
+  .wotr-ph-option.is-picked {
+    border-color: #fde047;
+    box-shadow: 0 0 0 2px #facc15 inset;
+  }
+
+  .wotr-ph-option:disabled {
+    opacity: 1;
+    background: rgba(15, 23, 42, 0.5);
+    border-color: rgba(148, 163, 184, 0.25);
+    color: #a8b5c6;
+  }
+
+  .wotr-ph-option > .wotr-ph-lock,
+  .wotr-ph-lock {
+    font-size: 11.5px;
+    color: #fca5a5;
+  }
+
+  .wotr-ph-places {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .wotr-ph-place {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 40px;
+    padding: 4px 10px;
+    border-radius: 10px;
+    border: 1.5px solid #4ade80;
+    background: rgba(20, 60, 40, 0.72);
+    color: #ecfdf5;
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+  }
+
+  .wotr-ph-place.is-attack {
+    border-color: #fb7185;
+    background: rgba(90, 20, 34, 0.75);
+    color: #fff1f2;
+  }
+
+  .wotr-ph-place.is-picked {
+    border-color: #fde047;
+    background: rgba(133, 92, 14, 0.85);
+    color: #fffbeb;
+  }
+
+  .wotr-ph b.is-fp,
+  .wotr-ph b.is-shadow {
+    flex: none;
+    min-width: 22px;
+    padding: 1px 6px;
+    border-radius: 99px;
+    text-align: center;
+    font-size: 12px;
+    background: #1d4ed8;
+    color: #fff;
+  }
+
+  .wotr-ph b.is-shadow {
+    background: #991b1b;
+  }
+
+  .wotr-ph-seg,
+  .wotr-ph-eyes {
+    display: flex;
+    gap: 5px;
+  }
+
+  .wotr-ph-seg button,
+  .wotr-ph-eyes button {
+    flex: 1;
+    min-width: 40px;
+    min-height: 42px;
+    border-radius: 9px;
+    border: 1px solid var(--ph-line);
+    background: rgba(15, 23, 42, 0.8);
+    color: #e2e8f0;
+    font: inherit;
+    font-weight: 700;
+  }
+
+  .wotr-ph-eyes button {
+    min-height: 50px;
+    font-size: 18px;
+  }
+
+  .wotr-ph-seg button.is-on,
+  .wotr-ph-eyes button.is-on {
+    border-color: #fde047;
+    background: rgba(133, 92, 14, 0.8);
+    color: #fffbeb;
+  }
+
+  .wotr-ph-inline,
+  .wotr-ph-foot {
+    display: flex;
+    gap: 8px;
+  }
+
+  .wotr-ph-foot {
+    flex: none;
+  }
+
+  .wotr-ph-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 42px;
+    padding: 4px 13px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    background: rgba(30, 41, 59, 0.9);
+    color: #f1f5f9;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+
+  .wotr-ph-btn.is-main {
+    border-color: #fde047;
+    background: linear-gradient(180deg, #d4a017 0%, #a16207 100%);
+    color: #1c1206;
+  }
+
+  .wotr-ph-btn.is-danger {
+    border-color: #fca5a5;
+    background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+    color: #fff;
+  }
+
+  .wotr-ph-btn:disabled {
+    opacity: 1;
+    border-color: rgba(148, 163, 184, 0.25);
+    background: rgba(30, 41, 59, 0.55);
+    color: #94a3b8;
+  }
+
+  .wotr-ph-foot .wotr-ph-btn {
+    min-height: 48px;
+  }
+
+  .wotr-ph-btn.is-go {
+    flex: 1;
+    font-size: 15px;
+  }
+
+  /* Hand */
+  .wotr-ph-handrow {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .wotr-ph-hand-count {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 11px;
+    line-height: 1.15;
+    color: #a8b5c6;
+  }
+
+  .wotr-ph-hand-count strong {
+    font-size: 14px;
+    color: #fde68a;
+  }
+
+  .wotr-ph-hand {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .wotr-ph-card {
+    flex: 0 0 120px;
+    height: 52px;
+    padding: 4px 7px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: left;
+    scroll-snap-align: start;
+    border-radius: 8px;
+    border: 1.5px solid rgba(96, 165, 250, 0.55);
+    background: linear-gradient(160deg, #1e3a63 0%, #14213a 100%);
+    color: #eff6ff;
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.15;
+    overflow: hidden;
+  }
+
+  .wotr-ph-card.is-shadow {
+    border-color: rgba(248, 113, 113, 0.55);
+    background: linear-gradient(160deg, #571a1d 0%, #2a1012 100%);
+    color: #fff1f2;
+  }
+
+  .wotr-ph-card strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 11.5px;
+  }
+
+  .wotr-ph-card span {
+    white-space: nowrap;
+    color: #d5deea;
+  }
+
+  .wotr-ph-card.is-ready {
+    border-color: #4ade80;
+    box-shadow: 0 0 0 1px #4ade80 inset;
+  }
+
+  .wotr-ph-card.is-selected {
+    border-color: #fde047;
+    box-shadow: 0 0 0 2px #facc15 inset;
+  }
+
+  .wotr-ph-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 6px;
+  }
+
+  /* Details sheet */
+  .wotr-ph-sheet {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    flex-direction: column;
+    background: #0d141f;
+  }
+
+  .wotr-ph-sheet-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 6px;
+    background: #172233;
+    border-bottom: 1px solid var(--ph-line);
+  }
+
+  .wotr-ph-tabs {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 3px;
+  }
+
+  .wotr-ph-tabs button {
+    flex: 1 1 auto;
+    min-height: 42px;
+    padding: 0 4px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: none;
+    color: #cbd5e1;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .wotr-ph-tabs button.is-on {
+    border-color: #facc15;
+    background: rgba(113, 78, 16, 0.6);
+    color: #fef3c7;
+  }
+
+  .wotr-ph-x {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 9px;
+    border: 1px solid var(--ph-line);
+    background: rgba(15, 23, 42, 0.9);
+    color: #fff;
+  }
+
+  .wotr-ph-sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 9px 9px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .wotr-ph-sheet-body > * {
+    flex: none;
+  }
+
+  .wotr-ph-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 11px;
+    border-radius: 12px;
+    border: 1px solid var(--ph-line);
+    background: rgba(23, 33, 49, 0.85);
+  }
+
+  .wotr-ph-box.is-fp {
+    border-color: rgba(96, 165, 250, 0.6);
+  }
+
+  .wotr-ph-box.is-shadow {
+    border-color: rgba(248, 113, 113, 0.6);
+  }
+
+  .wotr-ph-box .hub-seed-badge,
+  .wotr-ph-box.is-row > :last-child {
+    min-height: 40px;
+  }
+
+  .wotr-ph-box.is-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .wotr-ph-box h3,
+  .wotr-ph-group h3 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14.5px;
+    color: var(--ph-gold);
+  }
+
+  .wotr-ph-box h3 img,
+  .wotr-ph-group h3 img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+
+  .wotr-ph-box dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    font-size: 13px;
+  }
+
+  .wotr-ph-box dt {
+    color: #b6c2d1;
+  }
+
+  .wotr-ph-box dd {
+    margin: 0;
+    text-align: right;
+    font-weight: 700;
+    color: #fef3c7;
+  }
+
+  .wotr-ph-bar {
+    height: 8px;
+    border-radius: 99px;
+    overflow: hidden;
+    background: rgba(148, 163, 184, 0.25);
+  }
+
+  .wotr-ph-bar i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #facc15, #dc2626);
+  }
+
+  .wotr-ph-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .wotr-ph-tags span {
+    padding: 3px 8px;
+    border-radius: 99px;
+    font-size: 12px;
+    background: rgba(127, 29, 29, 0.5);
+    color: #fee2e2;
+  }
+
+  .wotr-ph-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    color: #b6c2d1;
+  }
+
+  .wotr-ph-hero > .wotr-ph-btn:first-child {
+    border-color: rgba(96, 165, 250, 0.6);
+  }
+
+  .wotr-ph-hero.is-shadow > .wotr-ph-btn:first-child {
+    border-color: rgba(248, 113, 113, 0.6);
+  }
+
+  .wotr-ph-nation {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .wotr-ph-nation div {
+    display: flex;
+    flex-direction: column;
+    font-size: 12px;
+    color: #b6c2d1;
+  }
+
+  .wotr-ph-nation strong {
+    font-size: 14px;
+  }
+
+  .wotr-ph-steps {
+    text-align: right;
+  }
+
+  .wotr-ph-steps b {
+    font-size: 13px;
+    color: #fde68a;
+  }
+
+  .wotr-ph-steps.is-war b {
+    color: #fca5a5;
+  }
+
+  .wotr-ph-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 11px;
+    border-radius: 10px;
+    border: 1px solid var(--ph-line);
+    background: rgba(15, 23, 42, 0.9);
+  }
+
+  .wotr-ph-search input {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    border: 0;
+    outline: none;
+    background: none;
+    color: #fff;
+  }
+
+  .wotr-ph-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .wotr-ph-filters button {
+    min-height: 38px;
+    padding: 0 10px;
+    border-radius: 99px;
+    border: 1px solid var(--ph-line);
+    background: rgba(15, 23, 42, 0.9);
+    color: #e2e8f0;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .wotr-ph-filters button.is-on {
+    border-color: #facc15;
+    background: rgba(113, 78, 16, 0.7);
+  }
+
+  .wotr-ph-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .wotr-ph-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: rgba(23, 33, 49, 0.9);
+    color: #f1f5f9;
+    font: inherit;
+    text-align: left;
+  }
+
+  .wotr-ph-row > span {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .wotr-ph-row strong {
+    font-size: 14px;
+  }
+
+  .wotr-ph-row small {
+    font-size: 11.5px;
+    color: #a8b5c6;
+  }
+
+  .wotr-ph-row em {
+    font-style: normal;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: rgba(34, 197, 94, 0.25);
+    color: #bbf7d0;
+  }
+
+  .wotr-ph-row em.is-attack {
+    background: rgba(244, 63, 94, 0.3);
+    color: #fecdd3;
+  }
+
+  /* Region details: the desktop pop-up, as a full page */
+  .wotr-ph-sheet-body .wotr-region-popup {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    box-shadow: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+
+  .wotr-region-popup .wotr-dock-collapse-btn {
+    width: 42px;
+    height: 42px;
+  }
+
+  .wotr-region-popup .wotr-dock-collapse-btn[aria-label='Close region popup'] {
+    display: none;
+  }
+
+  .wotr-region-popup :is(
+      .wotr-region-popup-sub,
+      .wotr-region-settlement-tag,
+      .wotr-region-pill,
+      .wotr-region-rule-note,
+      .wotr-region-reserves-strip,
+      .wotr-region-section-label,
+      .wotr-region-empty-stage,
+      .wotr-region-army-header,
+      .wotr-region-army-header span,
+      .wotr-stat-k,
+      .wotr-stat-v,
+      .wotr-stat-sub,
+      .wotr-neighbor-chip,
+      .wotr-neighbor-count,
+      .wotr-mini-tag
+    ) {
+    font-size: 11.5px !important;
+  }
+
+  .wotr-region-popup .wotr-region-stats-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .wotr-region-popup .wotr-neighbor-chip {
+    min-height: 38px;
+    padding: 4px 10px;
+  }
+
+  .wotr-region-popup .wotr-region-fellowship-card div {
+    font-size: 12px !important;
+  }
+
+  /* Battle */
+  .wotr-battle-modal {
+    max-width: none !important;
+    max-height: 96vh;
+    max-height: 96dvh;
+    padding: 10px 10px 0 !important;
+    gap: 8px;
+  }
+
+  .wotr-battle-modal > * {
+    flex: none;
+  }
+
+  .wotr-battle-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-bottom: 7px;
+  }
+
+  .wotr-battle-title {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .wotr-battle-kicker {
+    font-size: 11px;
+    letter-spacing: 0;
+    gap: 3px 5px;
+  }
+
+  .wotr-battle-header-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .wotr-battle-arena {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  .wotr-battle-vs-col {
+    display: none;
+  }
+
+  .wotr-battle-side-card {
+    padding: 7px;
+    gap: 6px;
+  }
+
+  .wotr-battle-mini-stage {
+    min-height: 0;
+    padding: 5px 3px;
+  }
+
+  .wotr-battle-modal .wotr-mini-formation {
+    gap: 4px;
+  }
+
+  .wotr-battle-modal .wotr-mini-fig {
+    min-width: 0;
+    width: 36px;
+  }
+
+  .wotr-battle-modal .wotr-mini-fig.is-hero {
+    width: auto;
+  }
+
+  .wotr-battle-modal .wotr-mini-pedestal {
+    width: 34px;
+    height: 34px;
+  }
+
+  .wotr-battle-modal .wotr-mini-img {
+    width: 28px;
+    height: 28px;
+  }
+
+  .wotr-battle-modal .wotr-mini-tag {
+    padding: 0 3px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .wotr-battle-kicker span:first-of-type,
+  .wotr-battle-kicker svg {
+    display: none;
+  }
+
+  /* Dice land right under the title; the armies and their losses follow. */
+  .wotr-battle-dice-arena {
+    order: 1;
+  }
+
+  .wotr-battle-arena,
+  .wotr-battle-ready-banner {
+    order: 2;
+  }
+
+  .wotr-battle-outcome-banner,
+  .wotr-battle-controls {
+    order: 3;
+  }
+
+  .wotr-battle-outcome-banner:not(.is-visible) {
+    visibility: hidden;
+  }
+
+  /* These scans hold two counters side by side: crop to the left one. */
+  .wotr-mini-nation-pip,
+  .wotr-region-nation-crest {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    clip-path: inset(52% 53.5% 3.5% 2.5%);
+    transform-origin: 24.6% 74.2%;
+    transform: translate(25.4%, -24.2%) scale(2.2);
+  }
+
+  .wotr-battle-modal :is(
+      .wotr-battle-role-label,
+      .wotr-battle-origin,
+      .wotr-battle-dmg-badge,
+      .wotr-battle-side-stats,
+      .wotr-battle-card-chip,
+      .wotr-battle-dice-title,
+      .wotr-battle-dice-who,
+      .wotr-battle-hit-pill,
+      .wotr-battle-reroll-label,
+      .wotr-battle-notes,
+      .wotr-mini-tag
+    ) {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  .wotr-battle-side-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 8px;
+  }
+
+  .wotr-battle-card-chip {
+    min-height: 38px;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .wotr-battle-dice-arena {
+    padding: 7px;
+  }
+
+  .wotr-battle-dice-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  .wotr-battle-dice-col {
+    padding: 6px;
+  }
+
+  .wotr-battle-dice-head {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+
+  .wotr-battle-dice-row {
+    gap: 5px;
+  }
+
+  .wotr-combat-die-tag {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  .wotr-battle-outcome-banner {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex-direction: column;
+    align-items: stretch;
+    margin: 0 -10px;
+    border-radius: 0;
+    padding: 9px 10px calc(9px + env(safe-area-inset-bottom));
+    background-color: #131b28;
+  }
+
+  .wotr-battle-outcome-banner .btn,
+  .wotr-battle-controls .btn {
+    min-height: 46px;
+    justify-content: center;
+  }
+
+  .wotr-battle-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin: 0 -10px;
+    padding: 8px 10px calc(9px + env(safe-area-inset-bottom));
+    background: #0e1522;
+    border-top: 1px solid rgba(212, 175, 95, 0.35);
+  }
+
+  .wotr-battle-controls > div > .btn {
+    flex: 1 1 auto;
+  }
+
+  .wotr-ph-combat {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .wotr-ph-combat-ask {
+    font-size: 14px;
+    font-weight: 700;
+    color: #fde68a;
+  }
+
+  .wotr-ph-combat .wotr-ph-hand {
+    flex: none;
+  }
+
+  .wotr-ph-combat-read {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #e2e8f0;
+  }
+
+  .wotr-ph-combat-read span {
+    flex: 1;
+  }
+
+  .wotr-ph-combat-foot {
+    display: flex;
+    gap: 7px;
+  }
+
+  .wotr-ph-combat-foot .wotr-ph-btn {
+    flex: 1 1 0;
+    min-height: 48px;
+    line-height: 1.2;
+  }
+
+  .wotr-battle-peek-bar {
+    top: auto;
+    bottom: 18px;
+    width: calc(100vw - 24px);
+    max-width: 480px;
+    justify-content: space-between;
+    border-radius: 14px;
+    padding: 8px 10px;
+  }
+
+  .wotr-battle-peek-bar .btn {
+    min-height: 44px;
+    flex: none;
+  }
+
+  /* Enlarged card / character */
+  .wotr-zoom-backdrop .modal-card {
+    max-width: 440px !important;
+    gap: 12px !important;
+    overflow-y: auto;
+    justify-content: center;
+  }
+
+  .wotr-zoom-backdrop .btn[aria-label='Close'],
+  .wotr-ref-backdrop .btn[aria-label='Close'] {
+    position: sticky;
+    top: 0;
+    min-width: 42px;
+    min-height: 42px;
+    justify-content: center;
+  }
+
+  .wotr-ph-play {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 10px;
+  }
+
+  .wotr-ph-play .wotr-ph-btn {
+    min-height: 46px;
+  }
+
+  .wotr-ph-play .wotr-ph-lock {
+    font-size: 13px;
+  }
+
+  /* Rules and card browser */
+  .wotr-ref-backdrop .modal-card > div:first-child {
+    position: sticky;
+    top: -16px;
+    z-index: 2;
+    gap: 6px;
+    padding: 6px 0;
+    background: #131b28;
+  }
+
+  .wotr-ref-backdrop .modal-card > div:first-child > div {
+    flex-wrap: wrap;
+  }
+}
+
+/* ==========================================================================
+   PHONE — PORTRAIT
+   ========================================================================== */
+@media (max-width: 720px) {
+  .wotr-ph-dock {
+    height: 296px;
+  }
+
+  .wotr-setup-bg {
+    padding: 10px 10px 32px;
+  }
+
+  .wotr-setup-bg h1 {
+    font-size: 27px !important;
+  }
+
+  .wotr-setup-bg .wotr-panel {
+    padding: 14px 12px !important;
+  }
+
+  .wotr-setup-bg .wotr-panel [style*='1fr 1fr'] {
+    gap: 8px !important;
+  }
+
+  .wotr-setup-bg .wotr-panel [style*='1fr 1fr'] > button {
+    padding: 11px 9px !important;
+  }
+
+  .wotr-setup-bg .wotr-allegiance-head {
+    font-size: 14px;
+    line-height: 1.15;
+  }
+
+  .wotr-setup-bg .btn-sm {
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  .wotr-zoom-backdrop .wotr-card-sprite {
+    width: 194px !important;
+    height: 345px !important;
+  }
+}
+
+@media (max-width: 720px) and (min-height: 760px) {
+  .wotr-ph-dock {
+    height: 350px;
+  }
+}
+
+/* ==========================================================================
+   PHONE — LANDSCAPE: map on the left, everything you tap on the right
+   ========================================================================== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .wotr-ph {
+    grid-template-columns: minmax(0, 1fr) 372px;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .wotr-ph-map {
+    grid-column: 1;
+    grid-row: 1 / 3;
+  }
+
+  .wotr-ph-status,
+  .wotr-ph-dock {
+    grid-column: 2;
+  }
+
+  .wotr-ph-dock {
+    gap: 4px;
+    padding: 3px 8px calc(5px + env(safe-area-inset-bottom));
+    border-top-width: 0;
+    border-left: 2px solid #3b82f6;
+  }
+
+  .wotr-ph-dock.is-shadow {
+    border-left-color: #b91c1c;
+  }
+
+  .wotr-ph-prompt {
+    min-height: 26px;
+    font-size: 13.5px;
+  }
+
+  .wotr-ph-dice .wotr-die {
+    height: 42px;
+  }
+
+  /* The shared menu only shrinks to an icon below 680px wide. */
+  .wotr-ph-menu .hm-menu > summary {
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .wotr-ph-menu .hm-menu > summary > :not(svg:first-child) {
+    display: none;
+  }
+
+  .wotr-battle-header-actions {
+    flex-direction: row;
+  }
+
+  .wotr-ph-foot .wotr-ph-btn {
+    min-height: 42px;
+  }
+
+  .wotr-setup-bg {
+    padding: 10px 14px 24px;
+  }
+
+  .wotr-zoom-backdrop .modal-card {
+    max-width: 720px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .wotr-zoom-backdrop .wotr-card-sprite {
+    width: 160px !important;
+    height: 285px !important;
+  }
+}
+
+/* ==========================================================================
+   TOUCH POINTERS
+   ========================================================================== */
+@media (hover: none) and (pointer: coarse) {
+  .wotr-card-sprite:hover,
+  .wotr-mini-fig.is-clickable:hover,
+  .wotr-svg-token:hover {
+    transform: none;
+  }
+
+  .wotr-camera-hint {
+    display: none;
+  }
+}

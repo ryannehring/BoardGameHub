@@ -36,6 +36,7 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import {
   ActionDieView,
@@ -111,6 +112,7 @@ import {
 import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
 import { WotrBattleModal } from './WotrBattleModal';
 import { WotrMiddleEarthBoard } from './WotrMiddleEarthBoard';
+import { WotrPhoneTable, getCardPlayOptions } from './WotrPhone';
 import { RegionMiniaturesPopup } from './WotrMiniatures';
 import { WOTR_MAP_HEIGHT, WOTR_MAP_WIDTH, projectWotrPoint } from './wotrCartography';
 import './wotrTheme.css';
@@ -160,6 +162,8 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   onBackHome,
 }) => {
   // === ALL HOOKS AT TOP (NO HOOKS BELOW EARLY RETURNS) ===
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
   const [state, setState] = useState<WotrState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
 
@@ -1268,10 +1272,110 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
   const myHand = state.players[viewerSide].hand;
 
+  const gameMenu = (
+    <GameMenu
+      theme="temple"
+      toastLabel={menuToast}
+      lan={
+        isLan && lan.roomId
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+              extraContent: !lan.controlledPlayerId ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => lan.claimSeat('fp')}
+                  >
+                    Claim Free Peoples
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => lan.claimSeat('shadow')}
+                  >
+                    Claim Shadow
+                  </button>
+                </>
+              ) : undefined,
+            }
+          : null
+      }
+      actions={[
+        {
+          id: 'cutscenes',
+          label: 'Combat Cutscenes',
+          icon: <Film size={15} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: handleToggleCutscenes,
+        },
+        ...(isTouch
+          ? []
+          : [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeysModal(true),
+              },
+            ]),
+        {
+          id: 'rules',
+          label: 'Rules & 96-Card Reference',
+          icon: <BookOpen size={15} />,
+          onClick: () => setShowRulesModal(true),
+        },
+      ]}
+      onNewGame={handleBackToSetup}
+      newGameLabel={isLan ? 'Leave room' : 'New match'}
+      onBackHome={onBackHome}
+    />
+  );
+
+  const battleOnPeek =
+    isPhone && battlePeekBoard
+      ? ((state.phase === 'combat' ? state.battle : null) ?? pendingConcludedBattleReport)
+      : null;
+
   return (
     <div className="wotr-shell">
       <SetupStageToast setup={setupAnim} />
-      {aiToast && (
+      {isPhone && (
+        <WotrPhoneTable
+          state={state}
+          viewerSide={viewerSide}
+          canControlSide={canControlSide}
+          isSettingUp={setupAnim.isAnimating}
+          commitMove={commitMove}
+          selectedDieId={selectedDieId}
+          onSelectDie={setSelectedDieId}
+          selectedRegionId={selectedRegionId}
+          onSelectRegion={setSelectedRegionId}
+          fellowshipPos={fellowshipPos}
+          peekBattle={
+            battleOnPeek
+              ? { from: battleOnPeek.fromRegionId, to: battleOnPeek.targetRegionId }
+              : null
+          }
+          menu={gameMenu}
+          waveClass={setupAnim.waveClass}
+          onInspectCard={(cardId) => setZoomModal({ kind: 'event', cardId })}
+          onInspectCharacter={(kind, id) => {
+            if (kind === 'ring_bearers') setZoomModal({ kind: 'ring_bearers' });
+            else if (kind === 'companion') setZoomModal({ kind, id: id as CompanionId });
+            else setZoomModal({ kind, id: id as MinionId });
+          }}
+          onBrowseCards={() => {
+            setRulesTab('cards');
+            setShowRulesModal(true);
+          }}
+        />
+      )}
+      {aiToast && !isPhone && (
         <div
           className="wotr-ai-toast"
           role="status"
@@ -1289,6 +1393,8 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         </div>
       )}
 
+      {!isPhone && (
+        <>
       {/* === TOP COMMAND BAR === */}
       <header className="wotr-topbar">
         <div className="wotr-brand">
@@ -1333,63 +1439,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
           <SeedBadge seed={state.seed} />
 
-          <GameMenu
-            theme="temple"
-            toastLabel={menuToast}
-            lan={
-              isLan && lan.roomId
-                ? {
-                    roomId: lan.roomId,
-                    connected: lan.connected,
-                    clientsCount: lan.clientsCount,
-                    extraContent: !lan.controlledPlayerId ? (
-                      <>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => lan.claimSeat('fp')}
-                        >
-                          Claim Free Peoples
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => lan.claimSeat('shadow')}
-                        >
-                          Claim Shadow
-                        </button>
-                      </>
-                    ) : undefined,
-                  }
-                : null
-            }
-            actions={[
-              {
-                id: 'cutscenes',
-                label: 'Combat Cutscenes',
-                icon: <Film size={15} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: handleToggleCutscenes,
-              },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeysModal(true),
-              },
-              {
-                id: 'rules',
-                label: 'Rules & 96-Card Reference',
-                icon: <BookOpen size={15} />,
-                onClick: () => setShowRulesModal(true),
-              },
-            ]}
-            onNewGame={handleBackToSetup}
-            newGameLabel={isLan ? 'Leave room' : 'New match'}
-            onBackHome={onBackHome}
-          />
+          {gameMenu}
         </div>
       </header>
 
@@ -2716,8 +2766,11 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         </div>
       </div>
 
-      {/* === MODAL 1: HUNT DAMAGE RESOLUTION === */}
-      {state.phase === 'hunt_damage' && state.pendingHunt && (
+        </>
+      )}
+
+      {/* === MODAL 1: HUNT DAMAGE RESOLUTION (phones ask in the thumb dock instead) === */}
+      {!isPhone && state.phase === 'hunt_damage' && state.pendingHunt && (
         <div className="modal-backdrop" style={{ zIndex: 180 }}>
           <div className="modal-card" style={{ maxWidth: 520, borderColor: '#ef4444' }}>
             <h2 className="modal-title" style={{ color: '#fca5a5', marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2827,7 +2880,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       )}
 
       {/* === MODAL 3: HAND LIMIT DISCARD === */}
-      {state.pendingHandDiscardSide && canControlSide(state.pendingHandDiscardSide) && (() => {
+      {!isPhone && state.pendingHandDiscardSide && canControlSide(state.pendingHandDiscardSide) && (() => {
         const discardSide = state.pendingHandDiscardSide;
         const discardHand = state.players[discardSide].hand;
         const hoveredDiscardDef =
@@ -3055,6 +3108,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
         <WotrZoomModal
           target={zoomModal}
           onPlayEvent={
+            !isPhone &&
             zoomModal.kind === 'event' &&
             state.phase === 'action_resolution' &&
             state.activeSide === viewerSide &&
@@ -3070,6 +3124,32 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 }
               : undefined
           }
+          phonePlay={
+            isPhone && zoomModal.kind === 'event' && state.players[EVENT_CARD_BY_ID[zoomModal.cardId].side].hand.includes(zoomModal.cardId)
+              ? (() => {
+                  const cid = zoomModal.cardId;
+                  const side = EVENT_CARD_BY_ID[cid].side;
+                  const { dice, reason } = getCardPlayOptions(
+                    state,
+                    cid,
+                    state.phase === 'action_resolution' &&
+                      state.activeSide === side &&
+                      !state.pendingHandDiscardSide &&
+                      canControlSide(side)
+                  );
+                  return {
+                    reason,
+                    options: dice.map((d) => ({
+                      label: `Play with your ${DIE_FACE_META[d.face].label} die`,
+                      run: () => {
+                        setZoomModal(null);
+                        commitMove((s) => actionPlayEventCard(s, d.id, cid));
+                      },
+                    })),
+                  };
+                })()
+              : undefined
+          }
           onClose={() => setZoomModal(null)}
         />
       )}
@@ -3080,10 +3160,12 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 const WotrZoomModal: React.FC<{
   target: NonNullable<ZoomModalTarget>;
   onPlayEvent?: () => void;
+  /** Phones: one button per die that can play the card, or the printed reason none can. */
+  phonePlay?: { options: Array<{ label: string; run: () => void }>; reason: string | null };
   onClose: () => void;
-}> = ({ target, onPlayEvent, onClose }) => {
+}> = ({ target, onPlayEvent, phonePlay, onClose }) => {
   return (
-    <div className="modal-backdrop" style={{ zIndex: 220 }} onClick={onClose}>
+    <div className="modal-backdrop wotr-zoom-backdrop" style={{ zIndex: 220 }} onClick={onClose}>
       <div
         className="modal-card"
         style={{ maxWidth: 660, display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}
@@ -3126,6 +3208,16 @@ const WotrZoomModal: React.FC<{
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 13 }}>{c.combatSummary}</p>
                   </div>
+                  {phonePlay && (
+                    <div className="wotr-ph-play">
+                      {phonePlay.options.map((o) => (
+                        <button key={o.label} type="button" className="wotr-ph-btn is-main" onClick={o.run}>
+                          {o.label}
+                        </button>
+                      ))}
+                      {phonePlay.reason && <span className="wotr-ph-lock">{phonePlay.reason}</span>}
+                    </div>
+                  )}
                   {onPlayEvent && (
                     <button
                       type="button"
@@ -3237,7 +3329,7 @@ const WotrReferenceModal: React.FC<{
   onClose: () => void;
 }> = ({ tab, setTab, deckFilter, setDeckFilter, onZoom, onClose }) => {
   return (
-    <div className="modal-backdrop" style={{ zIndex: 210 }} onClick={onClose}>
+    <div className="modal-backdrop wotr-ref-backdrop" style={{ zIndex: 210 }} onClick={onClose}>
       <div
         className="modal-card"
         style={{ maxWidth: 920, maxHeight: '86dvh', overflowY: 'auto' }}

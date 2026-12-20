@@ -535,6 +535,9 @@ export function discardExcessCard(state: WotrState, side: Side, cardId: string):
     if (next.phase === 'recover_and_draw') {
       next.phase = 'fellowship_phase';
       next.activeSide = 'fp';
+    } else if (next.phase === 'action_resolution') {
+      // The extra card came from an action, and that action ends with this discard.
+      advanceActionTurn(next);
     }
   }
   return next;
@@ -915,6 +918,8 @@ export function useElvenRing(
       nRing.owner === 'shadow' ? 'Ring passes to Shadow' : 'Ring removed from game'
     })`
   );
+  // An Eye goes straight to the Hunt Box. If that was the last die, there is no action left to take.
+  if (getUnusedDice(next, side).length === 0) advanceActionTurn(next);
   return next;
 }
 

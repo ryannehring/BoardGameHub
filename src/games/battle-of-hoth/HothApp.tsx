@@ -73,6 +73,8 @@ import {
 import { HOTH_DELUXE_ASSETS } from './hothCutoutAssets';
 import { HothBoard, ScenarioMiniMap } from './HothBoard';
 import { HothHelpCard } from './HothHelpCard';
+import { HothPhoneTable } from './HothPhone';
+import { useIsPhone } from '../../hub/useViewport';
 import {
   airReady,
   attackUnit,
@@ -410,6 +412,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('battle-of-hoth');
   const [showHotkeys, setShowHotkeys] = useState(false);
+  const isPhone = useIsPhone();
+  const [showSupportPicker, setShowSupportPicker] = useState(false);
   const [clashDismissedSig, setClashDismissedSig] = useState<string | null>(null);
   const [clashPeekBoard, setClashPeekBoard] = useState(false);
   const hothHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -982,7 +986,18 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           </button>
         </div>
 
-        {campaignEnabled && (
+        {isPhone && campaignEnabled && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-expanded={showSupportPicker}
+            onClick={() => setShowSupportPicker((v) => !v)}
+          >
+            {showSupportPicker ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {showSupportPicker ? 'Hide the cards' : readOnly ? 'See the cards' : 'See or change the cards'}
+          </button>
+        )}
+        {campaignEnabled && (!isPhone || showSupportPicker) && (
           <div className="hoth-campaign-sides">
             {(
               [
@@ -1072,7 +1087,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         className="hoth-shell"
         style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
       >
-        <div className="hoth-setup-container">
+        <div className={`hoth-setup-container${isPhone && setupMode !== 'lan' ? ' has-launch-bar' : ''}`}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
               <ArrowLeft size={14} /> Back to Game Hub
@@ -1099,7 +1114,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           </div>
 
           <div
-            className="hoth-board-card"
+            className="hoth-board-card hoth-setup-hero"
             style={{
               marginBottom: 16,
               padding: '14px 18px',
@@ -1129,7 +1144,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
           <div className="hoth-setup-grid">
             {/* LEFT PANE: CLEAN COMPACT MISSION LIST (18 MISSIONS) */}
-            <div className="hoth-board-card" style={{ padding: 12 }}>
+            <div className="hoth-board-card hoth-mission-pane" style={{ padding: 12 }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: '#7dd3fc', letterSpacing: '0.08em', marginBottom: 8 }}>
                 SELECT MISSION ({SCENARIOS.length})
               </div>
@@ -1266,7 +1281,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                   {renderCampaignSelector(false)}
 
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                    {setupMode === 'ai' ? (
+                    {setupMode === 'ai' ? isPhone ? null : (
                       <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
                         <span style={{ fontSize: 12, color: '#94a3b8' }}>Your Side:</span>
                         <button
@@ -1303,14 +1318,16 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      style={{ padding: '11px 28px', fontSize: 14.5 }}
-                      onClick={startLocal}
-                    >
-                      <Swords size={15} /> Deploy &amp; Begin Battle!
-                    </button>
+                    {!isPhone && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ padding: '11px 28px', fontSize: 14.5 }}
+                        onClick={startLocal}
+                      >
+                        <Swords size={15} /> Deploy &amp; Begin Battle!
+                      </button>
+                    )}
                   </div>
                   <SeedInputRow value={seedInput} onChange={setSeedInput} />
                 </div>
@@ -1361,6 +1378,27 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             </div>
           </div>
         </div>
+        {isPhone && setupMode !== 'lan' && (
+          <div className="hoth-ph-launch">
+            {setupMode === 'ai' &&
+              (['rebel', 'empire'] as const).map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  aria-pressed={humanSide === side}
+                  className={`hoth-ph-side is-${side}${humanSide === side ? ' is-on' : ''}`}
+                  onClick={() => setHumanSide(side)}
+                >
+                  <img src={HOTH_EMBLEM_IMG[side]} alt="" />
+                  <span>{side === 'rebel' ? 'Rebels' : 'Empire'}</span>
+                </button>
+              ))}
+            <button type="button" className="hoth-ph-btn is-primary" onClick={startLocal}>
+              <span className="hoth-ph-launch-long">Deploy &amp; Begin Battle</span>
+              <span className="hoth-ph-launch-short" aria-hidden="true">Deploy</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -1937,12 +1975,109 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     }
   };
 
+  const gameMenu = (
+    <GameMenu
+      theme="ice"
+      lan={
+        lanRoomId
+          ? {
+              roomId: lanRoomId,
+              connected: lanConnected,
+              clientsCount: lanClientsCount,
+            }
+          : null
+      }
+      seed={state.seed}
+      infoItems={[
+        {
+          id: 'scenario',
+          icon: <Snowflake size={14} />,
+          label: state.scenarioName,
+        },
+      ]}
+      actions={[
+        {
+          id: 'cutscenes',
+          label: 'Combat Cutscenes',
+          icon: <Swords size={15} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: toggleCutscenes,
+        },
+        ...(isPhone
+          ? []
+          : [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+            ]),
+        {
+          id: 'rules',
+          label: 'Rules & Unit Charts',
+          icon: <HelpCircle size={15} />,
+          onClick: () => setShowHelp(true),
+        },
+      ]}
+      onNewGame={handleLeave}
+      newGameLabel={lanRoomId ? 'Leave room' : 'Change mission'}
+      onBackHome={onBackHome}
+    />
+  );
+
   return (
     <div
       className="hoth-shell hoth-shell-live"
       style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
     >
-      <SetupStageToast setup={setupAnim} />
+      {!isPhone && <SetupStageToast setup={setupAnim} />}
+      {isPhone ? (
+        <HothPhoneTable
+          state={state}
+          menu={gameMenu}
+          viewer={viewerPlayer}
+          acting={acting}
+          canAct={canAct}
+          covered={covered}
+          waiting={!iAmActive}
+          settingUp={setupAnim.isAnimating}
+          onSkipSetup={setupAnim.skip}
+          cards={dockFanItems}
+          fleetPick={fleetPick}
+          selectedId={selectedUnitId}
+          onSelect={(id) => {
+            setSelectedUnitId(id);
+            setErrorMsg(null);
+          }}
+          errorMsg={errorMsg}
+          commit={commit}
+          canUndo={canAct && (undoStack.length > 0 || canUndoCommand(state))}
+          onUndo={handleUndo}
+          onReveal={() => setRevealedKey(revealKey)}
+          onZoomCard={(side, uid) => setZoomCard({ side, uid })}
+          onRules={(tab) => {
+            setHelpTab(tab);
+            setShowHelp(true);
+          }}
+          onRematch={() => {
+            setSetupRunSeq((n) => n + 1);
+            setUndoStack([]);
+            mutateShared((current) => rematch(current));
+          }}
+          onLeave={handleLeave}
+          leaveLabel={lanRoomId ? 'Leave room' : 'Change mission'}
+          campaignReady={(uid) => campaignReady(state, uid)}
+          boardFx={{
+            activeRollPulse,
+            unitsWaveClass: setupAnim.waveClass('units', 'drop'),
+            unitsItemStyle: (idx) => setupAnim.itemStyle('units', idx, 45),
+          }}
+        />
+      ) : (
+      <>
       {/* SLIM TOP BAR */}
       <header className="hoth-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
@@ -2054,52 +2189,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             <span>Help Card</span>
           </button>
 
-          <GameMenu
-            theme="ice"
-            lan={
-              lanRoomId
-                ? {
-                    roomId: lanRoomId,
-                    connected: lanConnected,
-                    clientsCount: lanClientsCount,
-                  }
-                : null
-            }
-            seed={state.seed}
-            infoItems={[
-              {
-                id: 'scenario',
-                icon: <Snowflake size={14} />,
-                label: state.scenarioName,
-              },
-            ]}
-            actions={[
-              {
-                id: 'cutscenes',
-                label: 'Combat Cutscenes',
-                icon: <Swords size={15} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: toggleCutscenes,
-              },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
-              {
-                id: 'rules',
-                label: 'Rules & Unit Charts',
-                icon: <HelpCircle size={15} />,
-                onClick: () => setShowHelp(true),
-              },
-            ]}
-            onNewGame={handleLeave}
-            newGameLabel={lanRoomId ? 'Leave room' : 'Change mission'}
-            onBackHome={onBackHome}
-          />
+          {gameMenu}
         </div>
       </header>
 
@@ -2891,6 +2981,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           </div>
         </section>
       </main>
+      </>
+      )}
 
       {/* DISCARD PILE INSPECTOR MODAL */}
       {showDiscardModal && !covered && dockDiscard.length > 0 && (
@@ -2939,7 +3031,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           aria-label={`Inspect ${cardLabel(zoomCard.uid).name}`}
           onClick={() => setZoomCard(null)}
         >
-          <div className="modal-card" style={{ maxWidth: 380, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card hoth-zoom-modal" style={{ maxWidth: 380, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong style={{ color: '#fde68a', fontSize: 17 }}>{cardLabel(zoomCard.uid).name}</strong>
               <button
@@ -3085,7 +3177,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           onClick={() => setShowHelp(false)}
         >
           <div
-            className="modal-card"
+            className="modal-card hoth-ref-modal"
             style={{ maxWidth: 760, maxHeight: '88dvh', overflowY: 'auto' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -3143,6 +3235,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
             {helpTab === 'terrain' && (
               <img
+                className="hoth-ref-chart"
                 src={HOTH_REF_TERRAIN_IMG}
                 alt="Official Battle of Hoth Terrain Reference"
                 style={{ width: '100%', borderRadius: 10, border: '1px solid rgba(125,211,252,0.4)' }}
@@ -3151,6 +3244,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
             {helpTab === 'units' && (
               <img
+                className="hoth-ref-chart"
                 src={HOTH_REF_UNITS_IMG}
                 alt="Official Battle of Hoth Units Reference"
                 style={{ width: '100%', borderRadius: 10, border: '1px solid rgba(125,211,252,0.4)' }}

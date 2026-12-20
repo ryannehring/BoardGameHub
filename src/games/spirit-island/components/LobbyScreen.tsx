@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { LobbyState } from '../../../hub/lanSync';
+import { useIsTouch } from '../../../hub/useViewport';
 import { SPIRIT_LIST, spiritInnates, SPIRITS } from '../engine/spirits';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 import { MatchOptions, readMatchOptions, type SpiritMatchOptions } from './MatchOptions';
@@ -51,6 +52,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onStartGame,
   onLeaveLobby,
 }) => {
+  const touch = useIsTouch();
   const [copied, setCopied] = useState(false);
 
   const me = lobby.members.find((m) => m.clientId === clientId) ?? null;
@@ -408,7 +410,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                   }
                 >
                   {isMine
-                    ? '✓ Selected (Click to Change)'
+                    ? `✓ Selected (${touch ? 'Tap' : 'Click'} to Change)`
                     : takenByOther && owner
                     ? `Claimed by ${owner.name}`
                     : `Choose ${spirit.id === 'green' ? 'Rampant Green' : spirit.id === 'earth' ? 'Vital Earth' : spirit.id === 'ocean' ? 'Ocean' : spirit.name.split(' ')[0]}`}
@@ -420,6 +422,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
         {/* Start Game Footer */}
         <div
+          className="si-lobby-start"
           style={{
             marginTop: 22,
             display: 'flex',
@@ -446,7 +449,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
               {allPicked && !allReady && (
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Everyone has chosen a Spirit — you can start now or wait for everyone to click Ready.
+                  Everyone has chosen a Spirit — you can start now or wait for everyone to {touch ? 'tap' : 'click'} Ready.
                 </span>
               )}
             </>

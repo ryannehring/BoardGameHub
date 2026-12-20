@@ -1,14 +1,17 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { createSeededRng } from '../../hub/random';
 import { WarOfTheRingApp } from './WarOfTheRingApp';
 import { EVENT_CARD_BY_ID, EVENT_CARDS } from './cardsData';
 import { REGIONS, REGION_BY_ID } from './mapData';
 import { getWotrCartography } from './wotrCartography';
+import type { ActionDieFace, Side, WotrState } from './types';
 import { takeWotrAiStep } from './wotrAi';
 import {
   actionAdvancePolitics,
   actionAttack,
+  actionDrawEventCard,
   actionMoveArmy,
   actionMoveFellowship,
   actionMusterUnits,
@@ -19,15 +22,30 @@ import {
   continueOrEndBattle,
   createWotrGame,
   declareFellowship,
+  discardExcessCard,
   endFellowshipPhase,
   enterMordor,
   getArmyLeadership,
   getArmyUnitCount,
   getEventCardPlayability,
+  getUnusedDice,
   resolveHuntDamageChoice,
   submitCombatCard,
   useElvenRing,
 } from './wotrEngine';
+
+/** Action Resolution with `side` to act, a full hand of 6, and only the given Action Dice left. */
+function actionTurn(side: Side, dice: { fp: ActionDieFace[]; shadow: ActionDieFace[] }): WotrState {
+  let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', seed: 707 });
+  state = confirmHuntAllocation(endFellowshipPhase(state), 0);
+  state.activeSide = side;
+  state.dice = (['fp', 'shadow'] as const).flatMap((s) =>
+    dice[s].map((face, i) => ({ id: `${s}_${i}`, side: s, face, used: false, inHuntBox: false }))
+  );
+  const p = state.players[side];
+  while (p.hand.length < 6) p.hand.push(p.strategyDeck.shift()!);
+  return state;
+}
 
 describe('War of the Ring 2E Engine & Map', () => {
   it('has 105 symmetric, connected Middle-earth regions and all 96 official Event cards', () => {
@@ -392,5 +410,112 @@ describe('War of the Ring 2E Engine & Map', () => {
     expect(report!.roll.attackerDice.length).toBeGreaterThan(0);
     expect(report!.roll.defenderDice.length).toBeGreaterThan(0);
     expect(['ongoing', 'attacker_won', 'defender_won', 'mutual']).toContain(report!.outcome);
+  });
+
+  it('ends the action once a 7th card is discarded: the other side acts next', () => {
+    for (const side of ['fp', 'shadow'] as const) {
+      const other = side === 'fp' ? 'shadow' : 'fp';
+      let state = actionTurn(side, { fp: ['event', 'event'], shadow: ['event', 'event'] });
+      state = actionDrawEventCard(state, `${side}_0`, 'character');
+      expect(state.pendingHandDiscardSide).toBe(side);
+      expect(state.activeSide).toBe(side);
+
+      state = discardExcessCard(state, side, state.players[side].hand[0]);
+      expect(state.players[side].hand.length).toBe(6);
+      expect(state.pendingHandDiscardSide).toBeNull();
+      expect(state.phase).toBe('action_resolution');
+      expect(state.activeSide).toBe(other);
+    }
+  });
+
+  it('waits for every excess card before ending the action', () => {
+    let state = actionTurn('fp', { fp: ['event'], shadow: ['event'] });
+    state.players.fp.hand.push(state.players.fp.strategyDeck.shift()!);
+    state = actionDrawEventCard(state, 'fp_0', 'character');
+    expect(state.players.fp.hand.length).toBe(8);
+
+    state = discardExcessCard(state, 'fp', state.players.fp.hand[0]);
+    expect(state.pendingHandDiscardSide).toBe('fp');
+    expect(state.activeSide).toBe('fp');
+    state = discardExcessCard(state, 'fp', state.players.fp.hand[0]);
+    expect(state.pendingHandDiscardSide).toBeNull();
+    expect(state.activeSide).toBe('shadow');
+  });
+
+  it('keeps the turn after a discard only when the other side is out of dice', () => {
+    let state = actionTurn('fp', { fp: ['event', 'event'], shadow: [] });
+    state = actionDrawEventCard(state, 'fp_0', 'strategy');
+    state = discardExcessCard(state, 'fp', state.players.fp.hand[0]);
+    expect(state.activeSide).toBe('fp');
+    expect(getUnusedDice(state, 'fp').length).toBe(1);
+  });
+
+  it('starts the next round when a 7th card is drawn with the last die of the round', () => {
+    let state = actionTurn('shadow', { fp: [], shadow: ['event'] });
+    state = actionDrawEventCard(state, 'shadow_0', 'strategy');
+    state = discardExcessCard(state, 'shadow', state.players.shadow.hand[0]);
+
+    // Round 2 deals 2 more cards, so the Shadow is over the limit again before the Fellowship Phase.
+    expect(state.round).toBe(2);
+    expect(state.phase).toBe('recover_and_draw');
+    expect(state.pendingHandDiscardSide).toBe('shadow');
+    state = discardExcessCard(state, 'shadow', state.players.shadow.hand[0]);
+    state = discardExcessCard(state, 'shadow', state.players.shadow.hand[0]);
+    expect(state.round).toBe(2);
+    expect(state.phase).toBe('fellowship_phase');
+    expect(state.activeSide).toBe('fp');
+  });
+
+  it('passes the turn when an Elven Ring turns the last Shadow die into an Eye', () => {
+    const withRing = (dice: { fp: ActionDieFace[]; shadow: ActionDieFace[] }) => {
+      const state = actionTurn('shadow', dice);
+      state.rings[0].owner = 'shadow';
+      return useElvenRing(state, state.rings[0].id, 'shadow_0', 'eye');
+    };
+
+    // Dice left over: the ring is not an action, so the Shadow still takes one.
+    const more = withRing({ fp: ['event'], shadow: ['army', 'army'] });
+    expect(more.activeSide).toBe('shadow');
+    expect(more.ringUsedThisTurn).toBe(true);
+
+    const last = withRing({ fp: ['event'], shadow: ['army'] });
+    expect(last.phase).toBe('action_resolution');
+    expect(last.activeSide).toBe('fp');
+
+    const roundOver = withRing({ fp: [], shadow: ['army'] });
+    expect(roundOver.round).toBe(2);
+  });
+
+  it('never leaves the turn with a side that has no Action Dice', () => {
+    let discards = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const rng = createSeededRng(seed);
+      const random = () => rng.next();
+      const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+      let state = createWotrGame({ fpName: 'FP', shadowName: 'Shadow', fpAi: true, shadowAi: true, seed });
+
+      for (let step = 0; step < 250 && !state.winner; step++) {
+        const before = state;
+        const side = state.activeSide;
+        // Draw cards and spend rings far more often than the AI would: that is where turns used to stall.
+        if (state.phase === 'action_resolution' && !state.pendingHandDiscardSide && random() < 0.5) {
+          const die = pick(getUnusedDice(state, side));
+          const ring = state.rings.find((r) => r.owner === side);
+          if (ring && random() < 0.5) {
+            state = useElvenRing(state, ring.id, die.id, side === 'shadow' ? 'eye' : 'event');
+          } else {
+            state = actionDrawEventCard(state, die.id, pick(['strategy', 'character'] as const));
+          }
+        }
+        if (state === before) state = takeWotrAiStep(state);
+        if (before.pendingHandDiscardSide && before.phase === 'action_resolution') discards += 1;
+
+        expect(state, `seed ${seed}, step ${step}: nothing can happen`).not.toBe(before);
+        if (state.phase === 'action_resolution' && !state.pendingHandDiscardSide) {
+          expect(getUnusedDice(state, state.activeSide).length, `seed ${seed}, step ${step}`).toBeGreaterThan(0);
+        }
+      }
+    }
+    expect(discards).toBeGreaterThan(10);
   });
 });

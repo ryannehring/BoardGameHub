@@ -23,6 +23,8 @@ import type {
   WotrState,
 } from './types';
 import { EventCardArtLayer, isCharacterDeck } from './WotrCardArt';
+import { useIsPhone } from '../../hub/useViewport';
+import { PhoneCombatPicker } from './WotrPhone';
 import { ArmyMiniatureFormation } from './WotrMiniatures';
 import {
   getArmyCombatStrength,
@@ -76,6 +78,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
   onInspectCard,
 }) => {
   const b = state.phase === 'combat' ? state.battle : null;
+  const isPhone = useIsPhone();
   const isConcludedRecap = !b && Boolean(activeReport && activeReport.outcome !== 'ongoing');
 
   const [hoveredModalCardId, setHoveredModalCardId] = useState<string | null>(null);
@@ -273,7 +276,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                     rollKey={animateDice ? rollAnimId : null}
                     delayMs={animateDice ? idx * 95 : 0}
                     durationMs={animateDice ? 700 : 120}
-                    size={42}
+                    size={isPhone ? 28 : 42}
                     color={dieColor}
                     pipColor={pipColor}
                     selected={diceSettled && isHit}
@@ -309,7 +312,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                       rollKey={animateDice ? rollAnimId : null}
                       delayMs={animateDice ? 840 + idx * 105 : 0}
                       durationMs={animateDice ? 660 : 120}
-                      size={38}
+                      size={isPhone ? 26 : 38}
                       color={rerollColor}
                       pipColor={rerollPip}
                       selected={diceSettled && isHit}
@@ -410,7 +413,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                   afterStack={atkAfterStack}
                   revealCasualties={Boolean(displayedRoll && diceSettled)}
                   facing="right"
-                  size="md"
+                  size={isPhone ? 'sm' : 'md'}
                   onInspectCharacter={onInspectCharacter}
                 />
               ) : (
@@ -479,7 +482,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                   afterStack={defAfterStack}
                   revealCasualties={Boolean(displayedRoll && diceSettled)}
                   facing="left"
-                  size="md"
+                  size={isPhone ? 'sm' : 'md'}
                   onInspectCharacter={onInspectCharacter}
                 />
               ) : (
@@ -597,7 +600,15 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
         {b && (
           <div className="wotr-battle-controls">
             {b.step === 'choose_cards' ? (
-              pendingCardSide ? (
+              pendingCardSide && isPhone ? (
+                <PhoneCombatPicker
+                  key={`${pendingCardSide}-${b.round}`}
+                  state={state}
+                  side={pendingCardSide}
+                  onSubmit={onSubmitCombatCard}
+                  onInspect={onInspectCard}
+                />
+              ) : pendingCardSide ? (
                 (() => {
                   const combatHand = state.players[pendingCardSide].hand;
                   const hoveredCombatDef =
@@ -713,7 +724,9 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                 })()
               ) : (
                 <div style={{ fontSize: 13, color: '#94a3b8' }}>
-                  Waiting for Combat Card selection…
+                  {isPhone
+                    ? `Waiting for ${state.players[b.fpCardId === null ? 'fp' : 'shadow'].name} to choose a combat card…`
+                    : 'Waiting for Combat Card selection…'}
                 </div>
               )
             ) : canControlSide(b.attackerSide) ? (
@@ -732,6 +745,9 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                     ? 'Downgrade 1 Elite & Press Siege'
                     : `Press Attack (Round ${b.round + 1})`}
                 </button>
+                {isPhone && b.isSiege && !(liveAtkArmy?.units.some((u) => u.elite > 0) ?? false) && (
+                  <span className="wotr-ph-text is-quiet">No Elite left to downgrade, so the siege cannot go on.</span>
+                )}
                 {!b.isSiege &&
                   targetDef.settlement === 'stronghold' &&
                   state.regions[b.targetRegionId].control === otherSide(b.attackerSide) && (
@@ -756,7 +772,9 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
             ) : (
               <div style={{ fontSize: 13, color: '#94a3b8' }}>
                 {diceSettled
-                  ? 'Waiting for Attacker decision…'
+                  ? isPhone
+                    ? `Waiting for ${state.players[b.attackerSide].name} to press on or stop…`
+                    : 'Waiting for Attacker decision…'
                   : 'Resolving combat dice & casualties…'}
               </div>
             )}

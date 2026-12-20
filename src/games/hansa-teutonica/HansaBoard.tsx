@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { PanZoomStage, type PanZoomHandle } from '../../hub/PanZoomStage';
 import { HANSA_ASSETS } from './assets';
 import {
   ABILITY_META,
@@ -19,7 +20,7 @@ import {
   isCityCompleted,
   isRouteCompleteForPlayer,
 } from './engine';
-import type { HansaState, MovePieceStep, RouteDef } from './types';
+import type { HansaState, MovePieceStep, PlacedPiece, PieceType, RouteDef } from './types';
 
 export type BoardInteractionMode =
   | 'place'
@@ -30,6 +31,19 @@ export type BoardInteractionMode =
   | 'bonus-exchange'
   | 'bonus-move-3'
   | 'inspect';
+
+/** What a finger landed on: the nearest route space, or a city. */
+export type PhoneHit =
+  | { kind: 'slot'; routeId: string; slotIndex: number }
+  | { kind: 'city'; cityId: string };
+
+export interface HansaPhoneMap {
+  mapRef: React.Ref<PanZoomHandle>;
+  selected: PhoneHit | null;
+  /** Piece to preview on the selected space. */
+  ghost: { pieceType: PieceType; colorId: string } | null;
+  onPick: (hit: PhoneHit, legal: boolean) => void;
+}
 
 export interface HansaBoardProps {
   state: HansaState;
@@ -47,12 +61,15 @@ export interface HansaBoardProps {
   onClickBonusPlacementRoute: (routeId: string) => void;
   onClickCity: (cityId: string) => void;
   onInspectCity: (cityId: string) => void;
+  /** Phones: pinch / drag map where a tap goes to the nearest space, with larger labels. */
+  phone?: HansaPhoneMap | null;
 }
 
 /** Sample N evenly spaced points along a polyline (with exact per-endpoint city box clearance!) */
 function sampleRoutePoints(route: RouteDef, mapVariant: HansaState['mapVariant']): {
   pathD: string;
   slotPoints: Array<{ x: number; y: number }>;
+  phoneScale: number;
   midPoint: { x: number; y: number };
 } {
   const from = CITY_BY_ID[route.from];
@@ -164,12 +181,19 @@ function sampleRoutePoints(route: RouteDef, mapVariant: HansaState['mapVariant']
     slotPoints.push(sampleAtDist(dist));
   }
 
+  const gaps = slotPoints.slice(1).map((p, i) => Math.hypot(p.x - slotPoints[i].x, p.y - slotPoints[i].y));
+
   return {
     pathD,
     slotPoints,
+    /** Posts grow on phones as far as their neighbours allow. */
+    phoneScale: Math.min(1.25, Math.min(...gaps) / 26),
     midPoint: sampleAtDist((safeStart + safeEnd) / 2),
   };
 }
+
+/** The map inside its mosaic border. */
+const PHONE_BOUNDS = { x: 70, y: 60, width: 1260, height: 815 };
 
 export const HansaBoard: React.FC<HansaBoardProps> = ({
   state,
@@ -185,6 +209,7 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
   onClickBonusPlacementRoute,
   onClickCity,
   onInspectCity,
+  phone = null,
 }) => {
   const routeGeoms = useMemo(() => {
     const map: Record<string, ReturnType<typeof sampleRoutePoints>> = {};
@@ -193,6 +218,39 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
     }
     return map;
   }, [state.mapVariant]);
+
+  /** Phones: where a route's seal and its CLAIM / + BONUS pill sit so neither hides a post or a city. */
+  const phoneTags = useMemo(() => {
+    const out: Record<string, { seal: { x: number; y: number }; pill: { x: number; y: number } }> = {};
+    const posts = Object.values(routeGeoms).flatMap((g) => g.slotPoints);
+    for (const r of ROUTES) {
+      const { midPoint: mid, slotPoints } = routeGeoms[r.id];
+      const a = slotPoints[0];
+      const b = slotPoints[slotPoints.length - 1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const nx = (b.y - a.y) / len;
+      const ny = -(b.x - a.x) / len;
+      // Distance along the road's normal at which a half-w x half-h box clears the posts.
+      const place = (halfW: number, halfH: number, sides: number[]) => {
+        const off = halfW * Math.abs(nx) + halfH * Math.abs(ny) + 18;
+        return sides
+          .map((side, i) => {
+            const x = mid.x + nx * off * side;
+            const y = mid.y + ny * off * side;
+            const hits =
+              posts.filter((p) => Math.abs(p.x - x) < halfW + 13 && Math.abs(p.y - y) < halfH + 13).length +
+              CITIES.filter((c) => Math.abs(c.x - x) < halfW + 44 && Math.abs(c.y - y) < halfH + 28).length * 2 +
+              (x < 100 || x > 1300 || y < 90 || y > 850 ? 4 : 0);
+            return { x, y, side, cost: hits + i * 0.5 };
+          })
+          .sort((p, q) => p.cost - q.cost)[0];
+      };
+      const up = ny < 0 || (ny === 0 && nx > 0) ? 1 : -1;
+      const seal = place(44, 23, [up, -up]);
+      out[r.id] = { seal: { x: seal.x, y: seal.y - 7 }, pill: place(41, 15, [-seal.side]) };
+    }
+    return out;
+  }, [routeGeoms]);
 
   const networkHighlightSet = useMemo(() => {
     if (!highlightNetworkPlayerId) return null;
@@ -219,17 +277,128 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
     [stagedMoves]
   );
 
-  return (
-    <div className="ht-board-stage">
-      <div
-        className="ht-board-zoom-frame"
-        style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
-      >
+  /** Is this route space a legal tap in the current mode, and in which colour does it glow? */
+  const slotStatus = (
+    routeId: string,
+    sIdx: number
+  ): { highlight: 'none' | 'emerald' | 'gold' | 'crimson'; clickable: boolean } => {
+    const no = { highlight: 'none', clickable: false } as const;
+    const yes = (highlight: 'emerald' | 'gold' | 'crimson') => ({ highlight, clickable: true });
+    if (!canActLocally) return no;
+    const piece = state.routeSpaces[routeId]?.[sIdx];
+    if (relocatePrompt) {
+      return !piece && relocatePrompt.allowedRouteIds.includes(routeId) ? yes('gold') : no;
+    }
+    if (bonusPlacePrompt || state.pendingPrompt || !localActorId) return no;
+    const slotKey = `${routeId}:${sIdx}`;
+    const isMoveSrc = moveSource?.routeId === routeId && moveSource?.slotIndex === sIdx;
+    const isFrom = stagedFromKeys.has(slotKey);
+
+    if (mode === 'bonus-move-3' || (mode === 'move' && state.actionsRemaining > 0)) {
+      if (!moveSource) {
+        if (!piece || isFrom) return no;
+        const mine = piece.ownerId === localActorId;
+        if (mode === 'move') return mine ? yes('gold') : no;
+        return mine ? no : yes('crimson');
+      }
+      if (!piece && !stagedToKeys.has(slotKey)) return yes('emerald');
+      return isMoveSrc ? yes('gold') : no;
+    }
+    if (state.actionsRemaining > 0) {
+      if (mode === 'place' && !piece) return yes('emerald');
+      if (mode === 'displace' && piece && piece.ownerId !== localActorId) return yes('crimson');
+    }
+    if (mode === 'claim' && isRouteCompleteForPlayer(state, routeId, localActorId)) return yes('emerald');
+    return no;
+  };
+
+  const isBonusCity = (cityId: string): boolean => {
+    if (!canActLocally || state.pendingPrompt) return false;
+    if (mode === 'bonus-extra-post') return true;
+    if (mode !== 'bonus-exchange') return false;
+    const occ = state.cityOffices[cityId] ?? [];
+    return occ.some(
+      (o, i) => o && occ[i + 1] && (o.ownerId === localActorId || occ[i + 1]!.ownerId === localActorId)
+    );
+  };
+
+  /** Fingers are wider than a trading post, so a tap goes to the nearest one, legal ones first. */
+  const handlePhoneTap = (e: React.MouseEvent<SVGSVGElement>) => {
+    const m = e.currentTarget.getScreenCTM();
+    if (!phone || !m) return;
+    const k = m.a;
+    const x = (e.clientX - m.e) / k;
+    const y = (e.clientY - m.f) / k;
+
+    let any: { d: number; hit: PhoneHit } | null = null;
+    let legal: { d: number; hit: PhoneHit } | null = null;
+    for (const route of ROUTES) {
+      const complete =
+        canActLocally && localActorId !== null && mode === 'place' && !state.pendingPrompt
+          ? isRouteCompleteForPlayer(state, route.id, localActorId)
+          : false;
+      routeGeoms[route.id].slotPoints.forEach((pt, slotIndex) => {
+        const d = Math.hypot(pt.x - x, pt.y - y) * k;
+        const hit: PhoneHit = { kind: 'slot', routeId: route.id, slotIndex };
+        if (!any || d < any.d) any = { d, hit };
+        const ok =
+          complete || slotStatus(route.id, slotIndex).clickable || Boolean(eligibleBonusRoutes?.has(route.id));
+        if (ok && (!legal || d < legal.d)) legal = { d, hit };
+      });
+    }
+    let city: { d: number; id: string } | null = null;
+    for (const c of CITIES) {
+      const n = getCityOfficeDefs(c, state.mapVariant).length;
+      const half = Math.max(66, n * 27 + 11) / 2 + 4;
+      const dx = Math.max(c.x - half - x, 0, x - c.x - half - (c.upgradeTrack ? 27 : 0));
+      const dy = Math.max(c.y - 28 - y, 0, y - c.y - 30);
+      const d = Math.hypot(dx, dy) * k;
+      if (!city || d < (city as { d: number }).d) city = { d, id: c.id };
+    }
+    const nearAny = any as { d: number; hit: PhoneHit } | null;
+    const nearLegal = legal as { d: number; hit: PhoneHit } | null;
+    const nearCity = city as { d: number; id: string } | null;
+
+    const reach = Math.max(34, 52 * k);
+    const cityMode = mode === 'bonus-extra-post' || mode === 'bonus-exchange';
+    if (nearCity && cityMode && nearCity.d <= reach) {
+      phone.onPick({ kind: 'city', cityId: nearCity.id }, isBonusCity(nearCity.id));
+      return;
+    }
+    // A post touching a city box keeps its own footprint; the rest of the box is the city.
+    const onPost = nearAny !== null && nearAny.d <= 15 * k;
+    if (nearCity && nearCity.d === 0 && !onPost) {
+      phone.onPick({ kind: 'city', cityId: nearCity.id }, false);
+      return;
+    }
+    if (nearLegal && nearLegal.d <= reach && (!nearAny || nearLegal.d <= nearAny.d + Math.max(14, 20 * k))) {
+      phone.onPick(nearLegal.hit, true);
+    } else if (nearAny && nearAny.d <= reach) {
+      phone.onPick(nearAny.hit, false);
+    } else if (nearCity && nearCity.d <= 16) {
+      phone.onPick({ kind: 'city', cityId: nearCity.id }, false);
+    }
+  };
+
+  // Filters are redrawn at every zoom step, which a phone GPU feels; phones keep the plain strokes.
+  const fx = (url: string) => (phone ? undefined : url);
+
+  const stagedPieces = useMemo(() => {
+    const map = new Map<string, PlacedPiece>();
+    for (const m of stagedMoves) {
+      const p = state.routeSpaces[m.fromRouteId]?.[m.fromSlotIndex];
+      if (p) map.set(`${m.toRouteId}:${m.toSlotIndex}`, p);
+    }
+    return map;
+  }, [stagedMoves, state.routeSpaces]);
+
+  const svg = (
         <svg
           className="ht-board-svg"
           viewBox="0 0 1400 933"
           role="img"
           aria-label="Hansa Teutonica Big Box Map of Northern Germany"
+          onClick={phone ? handlePhoneTap : undefined}
         >
           <defs>
             <filter id="ht-piece-3d" x="-35%" y="-35%" width="170%" height="170%">
@@ -453,6 +622,16 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
 
               return (
                 <g key={route.id}>
+                  {phone?.selected?.kind === 'slot' && phone.selected.routeId === route.id && (
+                    <path
+                      d={geom.pathD}
+                      fill="none"
+                      stroke="#1d4ed8"
+                      strokeWidth={20}
+                      strokeLinecap="round"
+                      opacity={0.75}
+                    />
+                  )}
                   {/* Outer inked road edge */}
                   <path
                     d={geom.pathD}
@@ -468,13 +647,13 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                     }
                     strokeWidth={isClaimable || isRelocateAllowed || isBonusPlacementTarget || isNetworkEdge ? 13 : 10}
                     strokeLinecap="round"
-                    filter={
+                    filter={fx(
                       isClaimable
                         ? 'url(#ht-glow-emerald)'
                         : isRelocateAllowed || isBonusPlacementTarget
                         ? 'url(#ht-glow-gold)'
-                        : undefined
-                    }
+                        : ''
+                    ) || undefined}
                   />
                   {/* Inner cream road surface */}
                   <path
@@ -506,18 +685,9 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
               const boxW = Math.max(66, totalSlotsW + 14);
               const boxH = 44;
 
-              const isBonusCityTarget =
-                canActLocally &&
-                !state.pendingPrompt &&
-                (mode === 'bonus-extra-post' ||
-                  (mode === 'bonus-exchange' &&
-                    occupants.filter(Boolean).length >= 2 &&
-                    occupants.some(
-                      (o, i) =>
-                        o &&
-                        occupants[i + 1] &&
-                        (o.ownerId === localActorId || occupants[i + 1]!.ownerId === localActorId)
-                    )));
+              const isBonusCityTarget = isBonusCity(city.id);
+              const isPickedCity = phone?.selected?.kind === 'city' && phone.selected.cityId === city.id;
+              const ribbonW = phone ? Math.max(boxW + 8, city.name.length * 8.4 + 12) : boxW + 8;
 
               const bannerFill = city.isEastWest
                 ? '#9e2420'
@@ -532,13 +702,14 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                   key={city.id}
                   transform={`translate(${city.x}, ${city.y})`}
                   className="ht-clickable"
-                  onClick={() => {
+                  {...(phone ? { 'data-city': city.id, 'data-legal': isBonusCityTarget || undefined } : {})}
+                  onClick={phone ? undefined : () => {
                     if (isBonusCityTarget) onClickCity(city.id);
                     else onInspectCity(city.id);
                   }}
                 >
                   {/* Network highlight halo */}
-                  {(inHighlightNet || isBonusCityTarget) && (
+                  {(inHighlightNet || isBonusCityTarget || isPickedCity) && (
                     <rect
                       x={-boxW / 2 - 5}
                       y={-boxH / 2 - 12}
@@ -548,12 +719,12 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                       fill={isBonusCityTarget ? 'rgba(16, 185, 129, 0.22)' : 'rgba(251, 191, 36, 0.22)'}
                       stroke={isBonusCityTarget ? '#34d399' : '#fbbf24'}
                       strokeWidth={2.4}
-                      filter={isBonusCityTarget ? 'url(#ht-glow-emerald)' : 'url(#ht-glow-gold)'}
+                      filter={fx(isBonusCityTarget ? 'url(#ht-glow-emerald)' : 'url(#ht-glow-gold)')}
                     />
                   )}
 
                   {/* Medieval city facade box */}
-                  <g filter="url(#ht-city-shadow)">
+                  <g filter={fx('url(#ht-city-shadow)')}>
                     <rect
                       x={-boxW / 2}
                       y={-boxH / 2 - 6}
@@ -623,7 +794,7 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                               y={-11.5}
                               width={23}
                               height={23}
-                              filter="url(#ht-piece-3d)"
+                              filter={fx('url(#ht-piece-3d)')}
                               pointerEvents="none"
                             />
                           )}
@@ -633,10 +804,10 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
 
                     {/* City Name Ribbon */}
                     <rect
-                      x={-boxW / 2 - 4}
+                      x={-ribbonW / 2}
                       y={10}
-                      width={boxW + 8}
-                      height={17}
+                      width={ribbonW}
+                      height={phone ? 20 : 17}
                       rx={4}
                       fill={bannerFill}
                       stroke="#4a2e12"
@@ -644,9 +815,9 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                     />
                     <text
                       x={0}
-                      y={21.5}
+                      y={phone ? 25 : 21.5}
                       textAnchor="middle"
-                      fontSize={9.8}
+                      fontSize={phone ? 14 : 9.8}
                       fontWeight={900}
                       fill={bannerText}
                       letterSpacing="0.2px"
@@ -669,7 +840,7 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                       <g
                         transform={`translate(${boxW / 2 + 16}, ${-8})`}
                         pointerEvents="none"
-                        filter="url(#ht-city-shadow)"
+                        filter={fx('url(#ht-city-shadow)')}
                       >
                         <rect
                           x={-15}
@@ -683,12 +854,12 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                         />
                         <image
                           href={HANSA_ASSETS.trackIcon(city.upgradeTrack)}
-                          x={-11}
+                          x={phone ? -14 : -11}
                           y={-14}
-                          width={22}
-                          height={22}
+                          width={phone ? 28 : 22}
+                          height={phone ? 28 : 22}
                         />
-                        <text
+                        {!phone && <text
                           x={0}
                           y={14}
                           textAnchor="middle"
@@ -697,7 +868,7 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                           fill="#3e2308"
                         >
                           {ABILITY_META[city.upgradeTrack].shortName.split(' ')[0].toUpperCase()}
-                        </text>
+                        </text>}
                       </g>
                     )}
 
@@ -719,7 +890,7 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                                 y={-10}
                                 width={20}
                                 height={20}
-                                filter="url(#ht-piece-3d)"
+                                filter={fx('url(#ht-piece-3d)')}
                               />
                             </g>
                           );
@@ -755,69 +926,14 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                     const slotKey = `${route.id}:${sIdx}`;
                     const isStagedFrom = stagedFromKeys.has(slotKey);
                     const isStagedTo = stagedToKeys.has(slotKey);
+                    const isPicked =
+                      phone?.selected?.kind === 'slot' &&
+                      phone.selected.routeId === route.id &&
+                      phone.selected.slotIndex === sIdx;
                     const isSelectedMoveSrc =
                       moveSource?.routeId === route.id && moveSource?.slotIndex === sIdx;
 
-                    // Determine clickability
-                    let highlight: 'none' | 'emerald' | 'gold' | 'crimson' = 'none';
-                    let clickable = false;
-
-                    if (canActLocally) {
-                      if (relocatePrompt) {
-                        if (isRelocateRoute && !piece) {
-                          clickable = true;
-                          highlight = 'gold';
-                        }
-                      } else if (bonusPlacePrompt) {
-                        clickable = false;
-                      } else if (!state.pendingPrompt && localActorId) {
-                        if (mode === 'place' && !piece && state.actionsRemaining > 0) {
-                          clickable = true;
-                          highlight = 'emerald';
-                        } else if (
-                          mode === 'displace' &&
-                          piece &&
-                          piece.ownerId !== localActorId &&
-                          state.actionsRemaining > 0
-                        ) {
-                          clickable = true;
-                          highlight = 'crimson';
-                        } else if (mode === 'move' && state.actionsRemaining > 0) {
-                          if (!moveSource) {
-                            if (piece && piece.ownerId === localActorId && !isStagedFrom) {
-                              clickable = true;
-                              highlight = 'gold';
-                            }
-                          } else {
-                            if (!piece && !isStagedTo) {
-                              clickable = true;
-                              highlight = 'emerald';
-                            } else if (isSelectedMoveSrc) {
-                              clickable = true;
-                              highlight = 'gold';
-                            }
-                          }
-                        } else if (mode === 'bonus-move-3') {
-                          if (!moveSource) {
-                            if (piece && piece.ownerId !== localActorId && !isStagedFrom) {
-                              clickable = true;
-                              highlight = 'crimson';
-                            }
-                          } else {
-                            if (!piece && !isStagedTo) {
-                              clickable = true;
-                              highlight = 'emerald';
-                            } else if (isSelectedMoveSrc) {
-                              clickable = true;
-                              highlight = 'gold';
-                            }
-                          }
-                        } else if (mode === 'claim' && isClaimable) {
-                          clickable = true;
-                          highlight = 'emerald';
-                        }
-                      }
-                    }
+                    const { highlight, clickable } = slotStatus(route.id, sIdx);
 
                     const handleClick = () => {
                       if (mode === 'claim' && isClaimable && !state.pendingPrompt) {
@@ -830,12 +946,21 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                     return (
                       <g
                         key={slotKey}
-                        transform={`translate(${pt.x}, ${pt.y})`}
+                        transform={`translate(${pt.x}, ${pt.y})${phone ? ` scale(${geom.phoneScale})` : ''}`}
                         className={clickable ? 'ht-clickable' : undefined}
-                        onClick={clickable ? handleClick : undefined}
+                        {...(phone
+                          ? {
+                              'data-slot': slotKey,
+                              'data-legal': clickable || Boolean(eligibleBonusRoutes?.has(route.id)) || undefined,
+                            }
+                          : {})}
+                        onClick={clickable && !phone ? handleClick : undefined}
                       >
                         {/* Invisible hit circle for easy clicking */}
                         <circle r={17} fill="transparent" />
+                        {(isPicked || (phone && isSelectedMoveSrc)) && (
+                          <circle r={17.5} fill="#fff7d6" stroke="#1d4ed8" strokeWidth={4} />
+                        )}
 
                         {/* Stone roadside trading house socket */}
                         <path
@@ -866,13 +991,15 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                           }
                           strokeWidth={clickable || isSelectedMoveSrc ? 2.2 : 1.4}
                           filter={
-                            highlight === 'emerald'
-                              ? 'url(#ht-glow-emerald)'
-                              : highlight === 'gold' || isSelectedMoveSrc
-                              ? 'url(#ht-glow-gold)'
-                              : highlight === 'crimson'
-                              ? 'url(#ht-glow-crimson)'
-                              : undefined
+                            fx(
+                              highlight === 'emerald'
+                                ? 'url(#ht-glow-emerald)'
+                                : highlight === 'gold' || isSelectedMoveSrc
+                                ? 'url(#ht-glow-gold)'
+                                : highlight === 'crimson'
+                                ? 'url(#ht-glow-crimson)'
+                                : ''
+                            ) || undefined
                           }
                         />
 
@@ -881,7 +1008,7 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                           <g
                             pointerEvents="none"
                             opacity={isStagedFrom ? 0.35 : 1}
-                            filter="url(#ht-piece-3d)"
+                            filter={fx('url(#ht-piece-3d)')}
                           >
                             <image
                               href={
@@ -895,6 +1022,25 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                               height={26}
                             />
                           </g>
+                        )}
+
+                        {/* Phones: preview of the piece about to land here */}
+                        {phone && !piece && (isStagedTo || (isPicked && phone.ghost)) && (
+                          <image
+                            href={(() => {
+                              const staged = stagedPieces.get(slotKey);
+                              const type = staged?.pieceType ?? phone.ghost?.pieceType ?? 'trader';
+                              const color = staged
+                                ? getPlayerById(state, staged.ownerId).colorId
+                                : (phone.ghost?.colorId as keyof typeof HANSA_ASSETS.cubes);
+                              return (type === 'merchant' ? HANSA_ASSETS.discs : HANSA_ASSETS.cubes)[color];
+                            })()}
+                            x={-13}
+                            y={-13}
+                            width={26}
+                            height={26}
+                            opacity={0.72}
+                          />
                         )}
 
                         {/* Displace extra cost hint badge */}
@@ -920,10 +1066,14 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                   {/* Claim Route pill button directly on completed routes! */}
                   {isClaimable && (
                     <g
-                      transform={`translate(${geom.midPoint.x}, ${geom.midPoint.y - 24})`}
+                      transform={
+                        phone
+                          ? `translate(${phoneTags[route.id].pill.x}, ${phoneTags[route.id].pill.y}) scale(1.3)`
+                          : `translate(${geom.midPoint.x}, ${geom.midPoint.y - 24})`
+                      }
                       className="ht-clickable"
-                      onClick={() => onClickClaimRoute(route.id)}
-                      filter="url(#ht-glow-emerald)"
+                      onClick={phone ? undefined : () => onClickClaimRoute(route.id)}
+                      filter={fx('url(#ht-glow-emerald)')}
                     >
                       <rect
                         x={-31}
@@ -951,12 +1101,17 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                   {/* Replacement Bonus Marker placement target pill */}
                   {canActLocally &&
                     bonusPlacePrompt &&
+                    (!phone || (phone.selected?.kind === 'slot' && phone.selected.routeId === route.id)) &&
                     eligibleBonusRoutes?.has(route.id) && (
                       <g
-                        transform={`translate(${geom.midPoint.x}, ${geom.midPoint.y - 24})`}
+                        transform={
+                        phone
+                          ? `translate(${phoneTags[route.id].pill.x}, ${phoneTags[route.id].pill.y}) scale(1.3)`
+                          : `translate(${geom.midPoint.x}, ${geom.midPoint.y - 24})`
+                      }
                         className="ht-clickable"
-                        onClick={() => onClickBonusPlacementRoute(route.id)}
-                        filter="url(#ht-glow-gold)"
+                        onClick={phone ? undefined : () => onClickBonusPlacementRoute(route.id)}
+                        filter={fx('url(#ht-glow-gold)')}
                       >
                         <rect
                           x={-38}
@@ -984,9 +1139,13 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                   {/* Physical Bonus Marker Medallion resting beside route */}
                   {state.routeBonusMarkers[route.id] && (
                     <g
-                      transform={`translate(${geom.midPoint.x + 24}, ${geom.midPoint.y - 19})`}
+                      transform={
+                        phone
+                          ? `translate(${phoneTags[route.id].seal.x}, ${phoneTags[route.id].seal.y})`
+                          : `translate(${geom.midPoint.x + 24}, ${geom.midPoint.y - 19})`
+                      }
                       pointerEvents="none"
-                      filter="url(#ht-piece-3d)"
+                      filter={fx('url(#ht-piece-3d)')}
                     >
                       <image
                         href={
@@ -1000,10 +1159,10 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                         height={32}
                       />
                       <rect
-                        x={-30}
+                        x={phone ? -44 : -30}
                         y={13}
-                        width={60}
-                        height={13}
+                        width={phone ? 88 : 60}
+                        height={phone ? 17 : 13}
                         rx={4}
                         fill="rgba(26, 18, 10, 0.88)"
                         stroke="#d8b062"
@@ -1011,9 +1170,9 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
                       />
                       <text
                         x={0}
-                        y={22}
+                        y={phone ? 25.5 : 22}
                         textAnchor="middle"
-                        fontSize={7.3}
+                        fontSize={phone ? 11.5 : 7.3}
                         fontWeight={800}
                         fill="#fdecc4"
                       >
@@ -1027,6 +1186,29 @@ export const HansaBoard: React.FC<HansaBoardProps> = ({
           </g>
 
         </svg>
+  );
+
+  if (phone) {
+    return (
+      <PanZoomStage
+        ref={phone.mapRef}
+        className="ht-phone-map"
+        contentWidth={1400}
+        contentHeight={933}
+        bounds={PHONE_BOUNDS}
+      >
+        {svg}
+      </PanZoomStage>
+    );
+  }
+
+  return (
+    <div className="ht-board-stage">
+      <div
+        className="ht-board-zoom-frame"
+        style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
+      >
+        {svg}
       </div>
     </div>
   );

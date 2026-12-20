@@ -2655,3 +2655,1129 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
+
+/* ============================================================================
+   TOUCH — no hover lifts, no key hints
+   ============================================================================ */
+@media (hover: none) and (pointer: coarse) {
+  .rb .rb-kbd,
+  .rb .rb-pm-keycap,
+  .rb .rb-tile-keycap {
+    display: none;
+  }
+
+  .rb-map-card:hover,
+  .rb-edge-tab:hover,
+  .rb-hex-btn.is-legal:hover .rb-legal-hex {
+    transform: none;
+  }
+
+  .rb-landmark:hover {
+    filter: none;
+  }
+
+  .rb-zoom-fab::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}
+
+/* ============================================================================
+   PHONE — docked shell around a pinch / drag map (RebirthPhone.tsx).
+   Upright: scores, prompt, map, tile dock, panel tabs.
+   Sideways: map on the left, everything else in a right column.
+   ============================================================================ */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .rb {
+    -webkit-touch-callout: none;
+  }
+
+  /* --- Setup, lobby --- */
+  .rb-top {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .rb-back,
+  .rb-top .rb-btn {
+    min-height: 40px;
+  }
+
+  .rb:not(.is-live-table) .rb-play,
+  .rb-lobby-grid {
+    padding: 12px;
+  }
+
+  .rb-hero-title {
+    font-size: 2.1rem;
+    margin: 2px 0 6px;
+  }
+
+  .rb-hero-lede {
+    font-size: 0.86rem;
+    line-height: 1.4;
+    margin-bottom: 10px;
+  }
+
+  .rb-hero-col > .rb-kicker {
+    display: none;
+  }
+
+  .rb-map-picker {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .rb-map-thumb {
+    height: 112px;
+  }
+
+  .rb-map-card-info {
+    padding: 8px 10px;
+  }
+
+  .rb-zoom-fab {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rb-setup-grid {
+    gap: 12px;
+  }
+
+  .rb-card {
+    padding: 12px;
+  }
+
+  .rb-tab-btn,
+  .rb-setup-panel .rb-btn,
+  .rb-lobby-side .rb-btn,
+  .rb-go {
+    min-height: 44px;
+  }
+
+  .rb-setup-panel .rb-chip-row .rb-btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .rb-seat-row {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+  }
+
+  .rb-seat-row input:not([type='checkbox']) {
+    grid-column: 2 / -1;
+    min-height: 40px;
+  }
+
+  .rb-seat-row select {
+    grid-column: 1 / 3;
+    min-height: 40px;
+  }
+
+  .rb-check {
+    min-height: 40px;
+    padding: 0 6px;
+  }
+
+  .rb-seat-row .rb-check input,
+  .rb-check input {
+    width: 22px;
+    height: 22px;
+  }
+
+  .rb-field input,
+  .rb-field select {
+    min-height: 42px;
+  }
+
+  .rb-setup-panel > .rb-go,
+  .rb-host-box > .rb-go {
+    width: 100%;
+    margin-top: 10px;
+  }
+
+  .rb-clan-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .rb-link {
+    min-height: 40px;
+  }
+
+  /* --- Match shell --- */
+  .rb.is-live-table {
+    width: 100%;
+  }
+
+  .rb.is-live-table .rb-play {
+    padding: 0;
+    margin: 0;
+  }
+
+  .rb.is-live-table .rb-top {
+    height: 46px;
+    padding: 2px 4px 2px 6px;
+    gap: 6px;
+  }
+
+  /* Lobby: the room code must stay readable beside the invite button. */
+  .rb-top:has(.rb-conn) {
+    flex-wrap: wrap;
+  }
+
+  .rb-top:has(.rb-conn) .rb-top-title {
+    flex: 1 0 auto;
+  }
+
+  .rb-top:has(.rb-conn) .rb-kicker {
+    display: none;
+  }
+
+  .rb-top:has(.rb-conn) .rb-top-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .rb-claim-banner {
+    padding: 6px 10px;
+    flex-wrap: wrap;
+  }
+
+  .rb-ph-scores {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    display: flex;
+    gap: 5px;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+
+  .rb-ph-chip {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 150px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 6px 2px 4px;
+    border-radius: 9px;
+    border: 1.5px solid color-mix(in srgb, var(--cc) 40%, transparent);
+    background: rgba(9, 22, 16, 0.85);
+  }
+
+  .rb-ph-chip.is-turn {
+    border-color: var(--cc);
+    background: color-mix(in srgb, var(--cc) 24%, #0c1b14);
+  }
+
+  .rb-ph-chip img {
+    width: 25px;
+    height: 25px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .rb-ph-chip-txt {
+    min-width: 0;
+    line-height: 1.05;
+  }
+
+  .rb-ph-chip-txt b {
+    display: block;
+    font-family: Fraunces, Georgia, serif;
+    font-size: 17px;
+    color: #f9e7b0;
+  }
+
+  .rb-ph-chip-txt small {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .rb-ph-table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+
+  .rb-ph-prompt,
+  .rb-ph-dock,
+  .rb-ph-tabs {
+    background: #0b1c14;
+    z-index: 5;
+  }
+
+  .rb-ph-prompt {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 2px 4px 2px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .rb-ph-prompt p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #fbf3d4;
+  }
+
+  .rb-ph-zoom {
+    display: flex;
+    gap: 2px;
+  }
+
+  .rb-ph-zoom button {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .rb-ph-map {
+    grid-area: 2 / 1;
+    position: relative;
+    min-height: 0;
+  }
+
+  .rb-ph-map .hub-panzoom {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* --- Board pieces: laid out 1000px wide, then scaled by the stage --- */
+  .rb-ph-map .rb-board-canvas {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    transition: none;
+    will-change: auto;
+  }
+
+  /* Filters and loops on 50+ hexes make a zooming map stutter. */
+  .rb-ph-map .rb-board-img.is-island,
+  .rb-ph-map .rb-legal-hex-poly {
+    filter: none;
+    animation: none;
+  }
+
+  .rb-ph-map .rb-hex-btn,
+  .rb-ph-map .rb-landmark {
+    width: 7.84% !important;
+  }
+
+  .rb-ph-map .rb-legal-hex {
+    width: 94%;
+    height: 104%;
+    transition: none;
+  }
+
+  .rb-ph-map .rb-legal-hex-poly {
+    fill: rgba(255, 238, 145, 0.26);
+    stroke: #fff0a0;
+    stroke-width: 7;
+  }
+
+  .rb-ph-map .rb-hex-btn.is-legal:not(.is-picked) .rb-hover-ghost {
+    opacity: 0;
+  }
+
+  .rb-ph-map .rb-hex-btn.is-picked {
+    z-index: 16;
+  }
+
+  .rb-ph-map .rb-hex-btn.is-picked .rb-legal-hex {
+    transform: scale(1.22);
+  }
+
+  .rb-ph-map .rb-hex-btn.is-picked .rb-legal-hex-poly {
+    fill: rgba(16, 60, 34, 0.8);
+    stroke: #ffffff;
+    stroke-width: 9;
+  }
+
+  .rb-ph-map .rb-hex-btn.is-picked .rb-hover-ghost {
+    position: relative;
+    width: 92%;
+    height: 92%;
+    opacity: 1;
+  }
+
+  .rb-ph-map .rb-hex-btn.is-last::before {
+    content: '';
+    position: absolute;
+    inset: -4%;
+    border-radius: 50%;
+    border: 5px solid #fff5a8;
+  }
+
+  .rb-ph-map .is-inspected {
+    outline-width: 6px;
+  }
+
+  .rb-ph-map .is-event-spot {
+    outline-width: 7px;
+  }
+
+  .rb-ph-map .rb-cath-piece {
+    width: 37px;
+    height: 37px;
+    margin: -3px;
+  }
+
+  .rb-ph-map .rb-cath-dot {
+    width: 19px;
+    height: 19px;
+  }
+
+  .rb-ph-landmark-name {
+    position: absolute;
+    z-index: 14;
+    pointer-events: none;
+    transform: translate(-50%, 62%);
+    padding: 0 6px;
+    border-radius: 8px;
+    background: rgba(8, 20, 14, 0.82);
+    color: #fff6d8;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  /* Same colours as the printed hexes: pink castles, yellow cathedrals. */
+  .rb-ph-landmark-name.is-castle {
+    color: #ffc4e2;
+  }
+
+  .rb-ph-landmark-name.is-cathedral,
+  .rb-ph-landmark-name.is-tower {
+    color: #ffe070;
+  }
+
+  .rb-ph-map .rb-float-vp {
+    padding: 4px 16px;
+    border-width: 4px;
+    font-size: 30px;
+  }
+
+  /* --- Tile dock --- */
+  .rb-ph-dock {
+    grid-area: 3 / 1;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1.5px solid rgba(240, 190, 74, 0.55);
+  }
+
+  .rb-ph-dock-main {
+    height: 66px;
+    display: flex;
+    align-items: stretch;
+    gap: 9px;
+  }
+
+  .rb-ph-tiles {
+    display: flex;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .rb .rb-ph-tile {
+    width: 60px;
+    padding: 2px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    border-radius: 10px;
+    border: 1.5px solid var(--border);
+    background: rgba(255, 255, 255, 0.05);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .rb .rb-ph-tile.is-selected {
+    border-color: var(--gold);
+    background: rgba(240, 190, 74, 0.16);
+  }
+
+  .rb-ph-tile img {
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+  }
+
+  .rb-ph-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-size: 13px;
+    line-height: 1.25;
+    color: #e6efe0;
+  }
+
+  .rb-ph-info ul {
+    margin: auto 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+  }
+
+  .rb-ph-info li + li {
+    margin-top: 2px;
+  }
+
+  .rb-ph-vp {
+    flex-shrink: 0;
+    font-family: Fraunces, Georgia, serif;
+    font-size: 19px;
+    color: var(--gold);
+    white-space: nowrap;
+  }
+
+  .rb-ph-note {
+    color: #ffc9a3;
+    font-weight: 700;
+  }
+
+  .rb-ph-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 46px;
+  }
+
+  .rb-ph-actions button {
+    height: 46px;
+    min-height: 46px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-size: 14px;
+  }
+
+  .rb-ph-actions .rb-go,
+  .rb-ph-actions .rb-ph-views {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rb-ph-actions .rb-go {
+    font-size: 16px;
+    font-weight: 800;
+  }
+
+  .rb-ph-actions .rb-ph-sq {
+    width: 46px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .rb-ph-actions .is-warn {
+    border-color: #ff9d7a;
+    color: #ffc9a3;
+  }
+
+  .rb-ph-wait {
+    flex: 1;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+
+  /* --- Panel tabs --- */
+  .rb-ph-tabs {
+    grid-area: 4 / 1;
+    display: flex;
+    border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .rb-ph-tabs button {
+    flex: 1 1 auto;
+    height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 4px;
+    border: 0;
+    border-right: 1px solid var(--border);
+    background: none;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    color: #dfe9d8;
+  }
+
+  .rb-ph-tabs button.is-active {
+    background: rgba(240, 190, 74, 0.2);
+    color: #f6d57a;
+  }
+
+  /* --- Panels over the map --- */
+  .rb-ph-sheet {
+    position: absolute;
+    grid-area: 1 / 1 / 4 / 2;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    background: #0c1f16;
+  }
+
+  .rb-ph-sheet.is-picker {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+
+  .rb-ph-sheet > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border-bottom: 1px solid var(--border);
+    font-family: Fraunces, Georgia, serif;
+    font-size: 17px;
+    color: #f6d57a;
+  }
+
+  .rb-ph-sheet > header .rb-btn {
+    min-height: 40px;
+  }
+
+  .rb-ph-sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .rb-ph-sheet-body > * {
+    flex-shrink: 0;
+  }
+
+  .rb-ph-sheet-body h4 {
+    margin: 4px 0 0;
+    font-size: 14px;
+    color: #f6d57a;
+  }
+
+  .rb-ph-sheet-body p {
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .rb-ph-mission {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .rb-ph-mission.is-met {
+    border-color: var(--meadow);
+    background: rgba(118, 200, 122, 0.14);
+  }
+
+  .rb-ph-mission.is-picked {
+    border-color: var(--gold);
+    background: rgba(240, 190, 74, 0.16);
+  }
+
+  .rb-ph-mission-art {
+    width: 58px;
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .rb-ph-mission-art img {
+    width: 100%;
+    display: block;
+    border-radius: 7px;
+  }
+
+  .rb-ph-mission-txt {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    line-height: 1.25;
+  }
+
+  .rb-ph-mission-txt strong {
+    font-size: 14px;
+  }
+
+  .rb-ph-mission-txt span {
+    font-size: 12.5px;
+    color: #dbe6d6;
+  }
+
+  .rb-ph-mission-txt small {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f6d57a;
+  }
+
+  .rb-ph-winners {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+
+  .rb-ph-winners span {
+    color: inherit;
+  }
+
+  .rb .rb-ph-choose {
+    flex-shrink: 0;
+    min-height: 42px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .rb-ph-reserve {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .rb-ph-reserve span {
+    width: 80px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .rb-ph-reserve img {
+    width: 52px;
+    height: 52px;
+    object-fit: contain;
+  }
+
+  .rb-ph-clan-art {
+    padding: 0;
+    border: 0;
+    background: none;
+    max-width: 420px;
+  }
+
+  .rb-ph-clan-art img {
+    width: 100%;
+    display: block;
+    border-radius: 10px;
+  }
+
+  .rb-ph-log {
+    display: flex;
+    flex-direction: column;
+    font-size: 13.5px;
+    line-height: 1.35;
+  }
+
+  .rb-ph-log span {
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(163, 212, 156, 0.14);
+  }
+
+  .rb-ph-clan {
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    border-left: 5px solid var(--cc);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .rb-ph-clan.is-turn {
+    border-color: var(--cc);
+  }
+
+  .rb-ph-clan header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+  }
+
+  .rb-ph-clan header img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+  }
+
+  .rb-ph-clan header strong {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .rb-ph-clan header b {
+    font-family: Fraunces, Georgia, serif;
+    font-size: 19px;
+    color: var(--gold);
+  }
+
+  .rb-ph-clan dl {
+    margin: 6px 0 2px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 14px;
+  }
+
+  .rb-ph-clan dl div {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+  }
+
+  .rb-ph-clan dl img {
+    width: 18px;
+    height: 20px;
+    object-fit: contain;
+  }
+
+  .rb-ph-clan dt {
+    flex: 1;
+    color: var(--muted);
+  }
+
+  .rb-ph-clan dd {
+    margin: 0;
+    font-weight: 800;
+  }
+
+  .rb-ph-clan small {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* --- Pop-ups --- */
+  .rb .rb-modal-close {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .rb-modal-backdrop {
+    padding: 8px;
+  }
+
+  .rb-modal-card,
+  .rb-cutscene-card,
+  .rb-guide-card,
+  .rb-hotkeys-card {
+    width: 100%;
+    max-height: 94vh;
+    max-height: 94dvh;
+    border-radius: 14px;
+    overscroll-behavior: contain;
+  }
+
+  .rb-cutscene-card,
+  .rb-guide-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .rb-modal-head {
+    padding: 8px 10px 8px 12px;
+  }
+
+  .rb-modal-tabs {
+    padding: 6px 8px;
+  }
+
+  .rb-modal-tabs .rb-btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+    justify-content: center;
+    font-size: 13px;
+  }
+
+  .rb-modal-body {
+    padding: 10px;
+  }
+
+  .rb-guide-tile p,
+  .rb-payout-pills span,
+  .rb-tip-row {
+    font-size: 13px;
+  }
+
+  .rb-space-popup {
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 62vh;
+    max-height: 62dvh;
+    overscroll-behavior: contain;
+  }
+
+  .rb-space-title-wrap small,
+  .rb-space-piece-row small,
+  .rb-standing-row,
+  .rb-space-popup .rb-muted {
+    font-size: 13px;
+  }
+
+  .rb-cutscene-foot .rb-link {
+    width: 100%;
+  }
+
+  .rb-cutscene-foot .rb-go,
+  .rb-cutscene-foot .rb-btn {
+    flex: 1;
+    min-height: 46px;
+    justify-content: center;
+  }
+
+  .rb-cutscene-head-actions .rb-btn {
+    display: none;
+  }
+
+  .rb-cutscene-foot {
+    position: sticky;
+    bottom: -12px;
+    padding: 8px 0 12px;
+    margin-bottom: -12px;
+    background: #08130e;
+  }
+
+  .rb-peek-bar {
+    top: auto;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    width: calc(100% - 16px);
+    max-width: 440px;
+    border-radius: 14px;
+    padding: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .rb-peek-label {
+    width: 100%;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .rb-peek-bar .rb-btn {
+    flex: 1;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .rb-event-toast {
+    top: 96px;
+    right: 8px;
+    bottom: auto;
+    max-width: calc(100% - 16px);
+    font-size: 13px;
+  }
+
+  .rb:has(.rb-ph-sheet) .rb-event-toast {
+    display: none;
+  }
+
+  .rb-curtain {
+    margin: auto;
+  }
+
+  /* --- Final scores --- */
+  .rb:not(.is-live-table) .rb-play {
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .rb-final {
+    margin: 0 auto;
+  }
+
+  .rb-final-mgroup .rb-btn {
+    min-height: 40px;
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .rb-final h2 {
+    font-size: 1.5rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .rb-final-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px 6px;
+    padding: 8px;
+    font-size: 14px;
+    text-align: center;
+  }
+
+  .rb-final-row.is-head {
+    font-size: 11px;
+    text-transform: none;
+    padding-bottom: 0;
+  }
+
+  .rb-final-row.is-head > span:first-child {
+    display: none;
+  }
+
+  .rb-final-who {
+    grid-column: 1 / -1;
+  }
+
+  .rb-final-tot {
+    font-size: 15px;
+    white-space: nowrap;
+    text-align: center;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .rb.is-live-table .rb-top {
+    height: 44px;
+    padding-left: calc(6px + env(safe-area-inset-left));
+    padding-right: calc(4px + env(safe-area-inset-right));
+  }
+
+  .rb-ph-table {
+    grid-template-columns: minmax(0, 1fr) 282px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .rb-ph-map {
+    grid-area: 1 / 1 / 4 / 2;
+  }
+
+  .rb-ph-prompt {
+    grid-area: 1 / 2;
+  }
+
+  .rb-ph-dock {
+    grid-area: 2 / 2;
+    border-top: 0;
+    border-left: 1.5px solid rgba(240, 190, 74, 0.55);
+  }
+
+  .rb-ph-dock-main {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .rb-ph-tile {
+    height: 62px;
+  }
+
+  .rb-ph-tabs {
+    grid-area: 3 / 2;
+  }
+
+  .rb-ph-tabs button {
+    gap: 3px;
+    font-size: 12px;
+  }
+
+  .rb-ph-tabs svg {
+    display: none;
+  }
+
+  .rb-ph-actions button {
+    padding: 0 9px;
+  }
+
+  .rb-ph-actions .rb-go {
+    font-size: 14.5px;
+  }
+
+  .rb-ph-actions .rb-ph-sq {
+    width: 40px;
+  }
+
+  .rb-cutscene-foot {
+    flex-wrap: nowrap;
+  }
+
+  .rb-cutscene-foot .rb-link {
+    width: auto;
+    font-size: 13px;
+  }
+
+  .rb-cutscene-stage {
+    padding: 8px;
+  }
+
+  .rb-ph-sheet,
+  .rb-ph-sheet.is-picker {
+    grid-area: 1 / 1 / 4 / 2;
+  }
+
+  .rb-space-popup {
+    right: auto;
+    width: 350px;
+    max-height: calc(100vh - 60px);
+    max-height: calc(100dvh - 60px);
+  }
+
+  .rb-event-toast {
+    top: 50px;
+    left: 8px;
+    right: auto;
+    max-width: 400px;
+  }
+
+  .rb-peek-bar {
+    left: 8px;
+    transform: none;
+  }
+}

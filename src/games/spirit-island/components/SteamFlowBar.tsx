@@ -53,9 +53,9 @@ import { workshopMediaUrl } from '../workshopArt';
 import { TERRAIN_META } from './ElementIcon';
 import { WorkshopButton } from './WorkshopButton';
 
-const ROMAN = { 1: 'I', 2: 'II', 3: 'III' } as const;
+export const ROMAN = { 1: 'I', 2: 'II', 3: 'III' } as const;
 
-const INVADER_STEPS: Record<InvaderSubPhase, { step: number; title: string; action: string }> = {
+export const INVADER_STEPS: Record<InvaderSubPhase, { step: number; title: string; action: string }> = {
   blighted_island: { step: 1, title: 'Blighted Island', action: 'Check Island' },
   fear: { step: 2, title: 'Earned Fear', action: 'Resolve Fear' },
   immigration: { step: 3, title: 'Extra Build', action: 'Resolve extra Build' },
@@ -93,7 +93,15 @@ const ESCALATION_ART: Partial<Record<InvaderCardTerrain, string>> = {
 };
 const BACK_ART = { 1: 'b154befd', 2: 'c6ff3381', 3: '1ed9753b' } as const;
 
-function phaseDisplayName(state: GameState): string {
+export function invaderCardArt(card: InvaderCard | null, deckStage?: InvaderCard['stage']): string | null {
+  return card
+    ? (card.hasEscalation && ESCALATION_ART[card.terrain]) || FRONT_ART[card.terrain]
+    : deckStage
+    ? BACK_ART[deckStage]
+    : null;
+}
+
+export function phaseDisplayName(state: GameState): string {
   switch (state.phase) {
     case 'spirit_phase':
       return 'Spirit Phase';
@@ -360,6 +368,162 @@ interface SteamFlowBarProps {
   invadersClassName?: string;
 }
 
+export type SteamGameMenuProps = Pick<
+  SteamFlowBarProps,
+  | 'state'
+  | 'lanRoomId'
+  | 'lanConnected'
+  | 'lanClientsCount'
+  | 'savedToast'
+  | 'onSaveGame'
+  | 'onShowHelp'
+  | 'onShowHotkeys'
+  | 'cutscenesEnabled'
+  | 'onToggleCutscenes'
+  | 'onNewGame'
+  | 'onBackHome'
+>;
+
+export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
+  state,
+  lanRoomId,
+  lanConnected,
+  lanClientsCount,
+  savedToast,
+  onSaveGame,
+  onShowHelp,
+  onShowHotkeys,
+  cutscenesEnabled = true,
+  onToggleCutscenes,
+  onNewGame,
+  onBackHome,
+}) => {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const [copiedRoom, setCopiedRoom] = useState(false);
+
+  useEffect(() => {
+    const closeOutside = (e: PointerEvent) => {
+      if (menuRef.current?.open && e.target instanceof Node && !menuRef.current.contains(e.target)) {
+        menuRef.current.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, []);
+
+  const closeMenu = () => {
+    if (menuRef.current) menuRef.current.open = false;
+  };
+
+  return (
+    <details ref={menuRef} className="si-flow-menu">
+      <summary className="si-menu-parch-btn" aria-label="Game menu">
+        {savedToast ? <Check size={15} /> : <Menu size={15} />}
+        <span>{savedToast ? 'Saved' : 'Menu'}</span>
+      </summary>
+      <div className="si-flow-menu-sheet">
+        <div style={{ padding: '4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <strong style={{ fontFamily: 'var(--si-display)', color: '#f5dba5' }}>Spirit Island</strong>
+          <SeedBadge seed={state.seed} />
+        </div>
+        {lanRoomId && (
+          <div className="si-menu-info" style={{ justifyContent: 'space-between' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              {lanConnected ? <Wifi size={14} /> : <WifiOff size={14} />} Room {lanRoomId} ({lanClientsCount})
+            </span>
+            <button
+              type="button"
+              className="si-menu-action"
+              style={{ width: 'auto', padding: '3px 7px' }}
+              onClick={() => {
+                navigator.clipboard?.writeText(buildRoomInviteUrl()).catch(() => {});
+                setCopiedRoom(true);
+                setTimeout(() => setCopiedRoom(false), 1800);
+              }}
+            >
+              {copiedRoom ? <Check size={13} /> : <Link2 size={13} />}
+            </button>
+          </div>
+        )}
+        {onSaveGame ? (
+          <button
+            type="button"
+            className="si-menu-action"
+            onClick={() => {
+              closeMenu();
+              onSaveGame();
+            }}
+          >
+            <Save size={15} /> Save game locally
+          </button>
+        ) : (
+          <div className="si-menu-info">
+            <Save size={14} /> LAN server autosave
+          </div>
+        )}
+        <button
+          type="button"
+          className="si-menu-action"
+          onClick={() => {
+            closeMenu();
+            onShowHelp();
+          }}
+        >
+          <BookOpenCheck size={15} /> Rules &amp; victory guide
+        </button>
+        {onToggleCutscenes && (
+          <button
+            type="button"
+            className="si-menu-action"
+            onClick={onToggleCutscenes}
+            aria-pressed={cutscenesEnabled}
+          >
+            <Swords size={15} />
+            <span style={{ flex: 1 }}>Action Cutscenes</span>
+            <span className={`si-menu-badge ${cutscenesEnabled ? 'is-on' : 'is-off'}`}>
+              {cutscenesEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        )}
+        {onShowHotkeys && (
+          <button
+            type="button"
+            className="si-menu-action"
+            onClick={() => {
+              closeMenu();
+              onShowHotkeys();
+            }}
+          >
+            <Keyboard size={15} /> Keyboard shortcuts <kbd className="si-kbd">?</kbd>
+          </button>
+        )}
+        <WorkshopButton />
+        <div className="si-menu-divider" />
+        <button
+          type="button"
+          className="si-menu-action"
+          onClick={() => {
+            closeMenu();
+            onNewGame();
+          }}
+        >
+          <RotateCcw size={15} /> {lanRoomId ? 'Leave room' : 'New game'}
+        </button>
+        <button
+          type="button"
+          className="si-menu-action"
+          onClick={() => {
+            closeMenu();
+            onBackHome();
+          }}
+        >
+          <ArrowLeft size={15} /> Back to Board Game Hub
+        </button>
+      </div>
+    </details>
+  );
+};
+
 function FlowInvaderCard({
   label,
   card,
@@ -371,11 +535,7 @@ function FlowInvaderCard({
   deckStage?: InvaderCard['stage'];
   current: boolean;
 }) {
-  const art = card
-    ? (card.hasEscalation && ESCALATION_ART[card.terrain]) || FRONT_ART[card.terrain]
-    : deckStage
-    ? BACK_ART[deckStage]
-    : null;
+  const art = invaderCardArt(card, deckStage);
   const tooltip = card
     ? `${label}: ${card.label} (Stage ${ROMAN[card.stage]}${card.hasEscalation ? ', Escalation' : ''})`
     : deckStage
@@ -415,23 +575,6 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
   flowClassName,
   invadersClassName,
 }) => {
-  const menuRef = useRef<HTMLDetailsElement>(null);
-  const [copiedRoom, setCopiedRoom] = useState(false);
-
-  useEffect(() => {
-    const closeOutside = (e: PointerEvent) => {
-      if (menuRef.current?.open && e.target instanceof Node && !menuRef.current.contains(e.target)) {
-        menuRef.current.open = false;
-      }
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, []);
-
-  const closeMenu = () => {
-    if (menuRef.current) menuRef.current.open = false;
-  };
-
   const fearEarnedThisCard = Math.max(0, state.fearPoolMax - state.fearPool);
   const sub = state.phase === 'invader_phase' ? state.invaderSubPhase : null;
   const blightCard =
@@ -441,111 +584,20 @@ export const SteamFlowBar: React.FC<SteamFlowBarProps> = ({
     <footer className="si-flow-bar" aria-label="Game flow and island status">
       {/* Left: Menu + Phase & Turn */}
       <div className="si-flow-cluster">
-        <details ref={menuRef} className="si-flow-menu">
-          <summary className="si-menu-parch-btn" aria-label="Game menu">
-            {savedToast ? <Check size={15} /> : <Menu size={15} />}
-            <span>{savedToast ? 'Saved' : 'Menu'}</span>
-          </summary>
-          <div className="si-flow-menu-sheet">
-            <div style={{ padding: '4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontFamily: 'var(--si-display)', color: '#f5dba5' }}>Spirit Island</strong>
-              <SeedBadge seed={state.seed} />
-            </div>
-            {lanRoomId && (
-              <div className="si-menu-info" style={{ justifyContent: 'space-between' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  {lanConnected ? <Wifi size={14} /> : <WifiOff size={14} />} Room {lanRoomId} ({lanClientsCount})
-                </span>
-                <button
-                  type="button"
-                  className="si-menu-action"
-                  style={{ width: 'auto', padding: '3px 7px' }}
-                  onClick={() => {
-                    navigator.clipboard?.writeText(buildRoomInviteUrl()).catch(() => {});
-                    setCopiedRoom(true);
-                    setTimeout(() => setCopiedRoom(false), 1800);
-                  }}
-                >
-                  {copiedRoom ? <Check size={13} /> : <Link2 size={13} />}
-                </button>
-              </div>
-            )}
-            {onSaveGame ? (
-              <button
-                type="button"
-                className="si-menu-action"
-                onClick={() => {
-                  closeMenu();
-                  onSaveGame();
-                }}
-              >
-                <Save size={15} /> Save game locally
-              </button>
-            ) : (
-              <div className="si-menu-info">
-                <Save size={14} /> LAN server autosave
-              </div>
-            )}
-            <button
-              type="button"
-              className="si-menu-action"
-              onClick={() => {
-                closeMenu();
-                onShowHelp();
-              }}
-            >
-              <BookOpenCheck size={15} /> Rules &amp; victory guide
-            </button>
-            {onToggleCutscenes && (
-              <button
-                type="button"
-                className="si-menu-action"
-                onClick={onToggleCutscenes}
-                aria-pressed={cutscenesEnabled}
-              >
-                <Swords size={15} />
-                <span style={{ flex: 1 }}>Action Cutscenes</span>
-                <span className={`si-menu-badge ${cutscenesEnabled ? 'is-on' : 'is-off'}`}>
-                  {cutscenesEnabled ? 'ON' : 'OFF'}
-                </span>
-              </button>
-            )}
-            {onShowHotkeys && (
-              <button
-                type="button"
-                className="si-menu-action"
-                onClick={() => {
-                  closeMenu();
-                  onShowHotkeys();
-                }}
-              >
-                <Keyboard size={15} /> Keyboard shortcuts <kbd className="si-kbd">?</kbd>
-              </button>
-            )}
-            <WorkshopButton />
-            <div className="si-menu-divider" />
-            <button
-              type="button"
-              className="si-menu-action"
-              onClick={() => {
-                closeMenu();
-                onNewGame();
-              }}
-            >
-              <RotateCcw size={15} /> {lanRoomId ? 'Leave room' : 'New game'}
-            </button>
-            <button
-              type="button"
-              className="si-menu-action"
-              onClick={() => {
-                closeMenu();
-                onBackHome();
-              }}
-            >
-              <ArrowLeft size={15} /> Back to Board Game Hub
-            </button>
-          </div>
-        </details>
+        <SteamGameMenu
+          state={state}
+          lanRoomId={lanRoomId}
+          lanConnected={lanConnected}
+          lanClientsCount={lanClientsCount}
+          savedToast={savedToast}
+          onSaveGame={onSaveGame}
+          onShowHelp={onShowHelp}
+          onShowHotkeys={onShowHotkeys}
+          cutscenesEnabled={cutscenesEnabled}
+          onToggleCutscenes={onToggleCutscenes}
+          onNewGame={onNewGame}
+          onBackHome={onBackHome}
+        />
 
         <div className="si-phase-readout">
           <strong>{phaseDisplayName(state)}</strong>

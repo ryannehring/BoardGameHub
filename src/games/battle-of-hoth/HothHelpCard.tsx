@@ -1,5 +1,6 @@
 import React from 'react';
 import { BookOpen, X } from 'lucide-react';
+import { useIsTouch } from '../../hub/useViewport';
 import {
   getHothUnitMiniImage,
   HOTH_BADGE_IMG,
@@ -183,6 +184,7 @@ export const HothHelpCard: React.FC<HothHelpCardProps> = ({
   onClearPin,
   onOpenCharts,
 }) => {
+  const isTouch = useIsTouch();
   const effectiveKind = unit?.kind ?? previewKind;
   const stats = effectiveKind ? UNIT_STATS[effectiveKind] : null;
   const meta = effectiveKind ? UNIT_HELP_META[effectiveKind] : null;
@@ -437,7 +439,7 @@ export const HothHelpCard: React.FC<HothHelpCardProps> = ({
       ) : (
         /* DEFAULT IDLE PROMPT */
         <div className="hoth-help-idle">
-          Click any miniature or hex on the board to view its full <strong>Help Card</strong> (attack dice by range, hit dice, movement &amp; terrain cover).
+          {isTouch ? 'Tap' : 'Click'} any miniature or hex on the board to view its full <strong>Help Card</strong> (attack dice by range, hit dice, movement &amp; terrain cover).
         </div>
       )}
 

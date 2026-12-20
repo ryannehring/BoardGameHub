@@ -15,6 +15,7 @@ import {
   SPACE_ICON_META,
 } from './data';
 import { getPlayer, getSwordmasterCost } from './engine';
+import { useIsTouch } from '../../hub/useViewport';
 import type { BoardSpaceId, DuneUprisingState, LeaderId } from './types';
 
 export type DuneInspectTarget =
@@ -29,10 +30,13 @@ export type DuneInspectTarget =
 interface DuneHelpCardProps {
   target: DuneInspectTarget;
   state: DuneUprisingState | null;
+  /** Why the player cannot use this right now (phone: there is no hover tooltip). */
+  note?: string;
   onClose: () => void;
 }
 
-export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, onClose }) => {
+export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note, onClose }) => {
+  const tapWord = useIsTouch() ? 'tap' : 'click';
   const [tab, setTab] = useState<'rules' | 'uprising' | 'leaders' | 'spaces' | 'cards'>(
     target.kind === 'guide' ? (target.tab ?? 'rules') : 'rules'
   );
@@ -76,6 +80,8 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, onClo
             <X size={16} />
           </button>
         </div>
+
+        {note && <p className="diu-help-note">{note}</p>}
 
         {/* === CONTEXTUAL INSPECTOR MODES === */}
         {target.kind === 'space' && (() => {
@@ -424,11 +430,11 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, onClo
                 <ol className="diu-rule-list">
                   <li>
                     <strong>Agent Turns:</strong> Select a card from your hand with a matching Agent
-                    Icon and click a glowing board space to send an Agent, pay its cost, and claim its
+                    Icon and {tapWord} a glowing board space to send an Agent, pay its cost, and claim its
                     rewards. On Combat spaces, deploy up to 2 garrison troops plus newly recruited troops.
                   </li>
                   <li>
-                    <strong>Reveal Turn:</strong> When out of Agents (or whenever you choose), click{' '}
+                    <strong>Reveal Turn:</strong> When out of Agents (or whenever you choose), {tapWord}{' '}
                     <strong>Reveal Turn</strong> to reveal your remaining hand for{' '}
                     <strong>Persuasion</strong> (to buy Imperium Row cards or <em>The Spice Must Flow</em>{' '}
                     for +1 VP) and <strong>Swords</strong> (to boost Conflict Strength).

@@ -2368,3 +2368,1691 @@
   color: #ffedd5;
   font-weight: 800;
 }
+
+/* ==========================================================================
+   TOUCH POINTERS (phones and tablets): finger-sized targets, no sticky hover
+   ========================================================================== */
+@media (hover: none) and (pointer: coarse) {
+  .diu-kbd,
+  .diu-card-keycap,
+  .diu-hover-card-preview {
+    display: none;
+  }
+
+  .diu-shell .diu-btn,
+  .diu-shell .diu-buy-btn,
+  .diu-shell .diu-mini-toggle,
+  .diu-shell .diu-pill-btn,
+  .diu-shell .diu-dock-tabs button,
+  .diu-shell .diu-pile-pill,
+  .diu-shell .diu-my-contract-chip,
+  .diu-shell .diu-intrigue-play-btn {
+    min-height: 40px;
+  }
+
+  .diu-shell .diu-icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .diu-shell .diu-icon-close-btn {
+    min-width: 42px;
+    min-height: 42px;
+  }
+
+  .diu-shell .diu-info-pip,
+  .diu-shell .diu-card-inspect-btn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .diu-setup-shell .diu-seat-name-input,
+  .diu-setup-shell .diu-input,
+  .diu-setup-shell .diu-select {
+    min-height: 42px;
+  }
+
+  .diu-btn:hover:not(:disabled),
+  .diu-choice-btn:hover:not(:disabled),
+  .diu-deploy-btn:hover,
+  .diu-trash-item:hover {
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   PHONE (both orientations): DunePhoneTable, setup screen and every overlay
+   ========================================================================== */
+.diu-ph-board {
+  position: absolute;
+}
+
+.diu-ph-board > img,
+.diu-ph-board > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  /* iOS paints fixed backgrounds badly while scrolling */
+  .diu-shell {
+    background-attachment: scroll;
+  }
+
+  .diu-game-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .diu-game-shell::before {
+    position: absolute;
+  }
+
+  .diu-phone {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 44px auto minmax(0, 1fr) 200px auto;
+    grid-template-areas: 'bar' 'players' 'map' 'dock' 'nav';
+    background: #0f0b08;
+  }
+
+  /* --- Top bar: round, my resources, menu --- */
+  .diu-ph-bar {
+    grid-area: bar;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px;
+    background: #17110c;
+    min-width: 0;
+  }
+
+  .diu-ph-round {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 1.2;
+    color: #cbb891;
+  }
+
+  .diu-ph-round b {
+    font-size: 13px;
+    color: #fef3c7;
+  }
+
+  .diu-ph-res {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 40px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 185, 66, 0.35);
+    background: #231910;
+    color: #fff7e2;
+  }
+
+  .diu-ph-res > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 15px;
+  }
+
+  .diu-ph-res img {
+    width: 19px;
+    height: 19px;
+    object-fit: contain;
+  }
+
+  .diu-ph-bar .hm-menu {
+    flex: 0 0 auto;
+  }
+
+  /* --- Houses --- */
+  .diu-ph-players {
+    grid-area: players;
+    display: flex;
+    gap: 3px;
+    padding: 3px 4px 4px;
+    background: #17110c;
+    border-bottom: 1px solid rgba(217, 165, 76, 0.4);
+    min-width: 0;
+  }
+
+  .diu-ph-player {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 42px;
+    padding: 2px 5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-bottom-width: 4px;
+    background: #211812;
+    color: #f8fafc;
+    text-align: left;
+    font-size: 12px;
+  }
+
+  .diu-ph-player.is-active {
+    background: #4a3113;
+    border-top-color: #fbbf24;
+    border-left-color: #fbbf24;
+    border-right-color: #fbbf24;
+  }
+
+  .diu-ph-player-top,
+  .diu-ph-player-stats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+    min-width: 0;
+    line-height: 1.15;
+  }
+
+  .diu-ph-player-top > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .diu-ph-player-top > b {
+    flex-shrink: 0;
+    color: #fde68a;
+  }
+
+  .diu-ph-player-stats > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    font-weight: 700;
+  }
+
+  .diu-ph-player-stats > span {
+    gap: 2px;
+  }
+
+  /* Four houses: the numbers take two lines so the hand count always shows */
+  .diu-ph-players.is-four .diu-ph-player {
+    height: 48px;
+    padding: 1px 5px;
+    gap: 1px;
+    font-size: 11px;
+  }
+
+  .diu-ph-players.is-four .diu-ph-player-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 6px;
+  }
+
+  .diu-ph-cube {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: #d9b98a;
+    border: 1px solid #fff3da;
+  }
+
+  .diu-ph-pawn {
+    width: 10px;
+    height: 13px;
+    fill: #f0dcb8;
+  }
+
+  .diu-ph-cardback {
+    width: 8px;
+    height: 11px;
+    margin-right: 2px;
+    border-radius: 2px;
+    border: 1px solid #fde68a;
+    background: #8a5a1c;
+  }
+
+  /* --- Map --- */
+  .diu-ph-map-area {
+    grid-area: map;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #1a120b;
+  }
+
+  .diu-ph-map {
+    position: absolute;
+    inset: 0;
+  }
+
+  .diu-ph-board {
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+  }
+
+  .diu-ph-conflict-chip {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    max-width: calc(100% - 64px);
+    height: 40px;
+    padding: 0 11px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 10px;
+    border: 1.5px solid #f97316;
+    background: rgba(32, 16, 8, 0.95);
+    color: #fed7aa;
+    text-align: left;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .diu-ph-conflict-chip svg {
+    flex-shrink: 0;
+  }
+
+  .diu-ph-conflict-chip > span {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .diu-ph-conflict-chip > span > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .diu-ph-zoom {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .diu-ph-zoom button {
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 185, 66, 0.5);
+    background: rgba(24, 17, 12, 0.94);
+    color: #fde68a;
+  }
+
+  /* --- Dock: strip + hand, or the confirm panel in the same place --- */
+  .diu-ph-dock {
+    grid-area: dock;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #17110c;
+    border-top: 1px solid rgba(217, 165, 76, 0.5);
+  }
+
+  .diu-ph-strip {
+    flex: 0 0 68px;
+    min-width: 0;
+    display: flex;
+  }
+
+  .diu-ph-message {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px 4px 11px;
+  }
+
+  .diu-ph-message-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .diu-ph-message-text strong {
+    font-size: 15px;
+    line-height: 1.2;
+    color: #fef3c7;
+  }
+
+  .diu-ph-message-text span {
+    font-size: 12.5px;
+    line-height: 1.25;
+    color: #d9ccb4;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .diu-ph-message-text .is-error {
+    color: #fca5a5;
+    font-weight: 700;
+  }
+
+  .diu-ph-log {
+    flex: 0 0 44px;
+    height: 46px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 185, 66, 0.35);
+    background: #231910;
+    color: #fde68a;
+    font-size: 11px;
+  }
+
+  .diu-ph-picker {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .diu-ph-picker-head {
+    flex: 0 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 0 10px;
+  }
+
+  .diu-ph-picker-head strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: #fde68a;
+  }
+
+  .diu-ph-x {
+    flex: 0 0 auto;
+    position: relative;
+    width: 40px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: #fde68a;
+  }
+
+  .diu-ph-picker .diu-ph-skip {
+    min-height: 32px;
+    padding: 2px 16px;
+    margin-top: 3px;
+  }
+
+  .diu-ph-chips {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .diu-ph-chips::-webkit-scrollbar,
+  .diu-ph-hand::-webkit-scrollbar {
+    display: none;
+  }
+
+  .diu-ph-chip {
+    flex: 0 0 auto;
+    max-width: 190px;
+    height: 42px;
+    padding: 2px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 9px;
+    border: 1.5px solid #fbbf24;
+    background: #3b260b;
+    color: #fff7e2;
+    text-align: left;
+  }
+
+  .diu-ph-chip strong {
+    font-size: 13px;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+
+  .diu-ph-chip > span {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    line-height: 1.2;
+    color: #e6d8bd;
+  }
+
+  .diu-ph-chip.is-card > span,
+  .diu-ph-chip.is-combat > span,
+  .diu-ph-chip.is-spy > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .diu-ph-chip em {
+    display: inline-flex;
+    padding: 0 3px;
+    border-radius: 5px;
+    background: rgba(185, 28, 28, 0.6);
+  }
+
+  .diu-ph-chip.is-locked {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: #1c1713;
+    color: #b9ad9a;
+  }
+
+  .diu-ph-chip.is-locked > span {
+    color: #f0a8a8;
+  }
+
+  .diu-ph-chip.is-spy {
+    border-color: #38bdf8;
+    background: #0c2c3d;
+  }
+
+  .diu-ph-chip.is-combat {
+    border-color: #f87171;
+    background: #3d1212;
+  }
+
+  .diu-ph-glyphs {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .diu-ph-note {
+    margin: 0;
+    padding: 6px;
+    font-size: 13px;
+    line-height: 1.35;
+    color: #d9ccb4;
+  }
+
+  /* --- Hand --- */
+  .diu-ph-hand {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    justify-content: safe center;
+    gap: 6px;
+    padding: 2px 8px 7px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding: 8px;
+    scrollbar-width: none;
+  }
+
+  .diu-ph-card {
+    position: relative;
+    flex: 0 0 112px;
+    scroll-snap-align: start;
+    border-radius: 10px;
+    border: 2px solid rgba(217, 165, 76, 0.5);
+    background: linear-gradient(180deg, #2b2018, #17120e);
+    overflow: hidden;
+  }
+
+  .diu-ph-card.is-idle {
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  .diu-ph-card.is-picked {
+    border-color: #fff7e2;
+    background: linear-gradient(180deg, #5a3508, #2b1a08);
+  }
+
+  .diu-ph-card-main {
+    width: 100%;
+    height: 100%;
+    padding: 0 0 4px;
+    display: flex;
+    flex-direction: column;
+    border: 0;
+    background: none;
+    color: #f8fafc;
+    text-align: left;
+  }
+
+  .diu-ph-card-main > strong {
+    padding: 3px 6px 0;
+    font-size: 12px;
+    line-height: 1.15;
+    color: #fef3c7;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+  }
+
+  .diu-ph-card-art {
+    position: relative;
+    display: block;
+    width: 100%;
+    flex: 0 0 34px;
+    overflow: hidden;
+  }
+
+  .diu-ph-card-art > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .diu-ph-dots {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .diu-ph-card-art .diu-ph-dots {
+    position: absolute;
+    left: 4px;
+    bottom: 3px;
+  }
+
+  .diu-phone .diu-icon-dot {
+    width: 18px;
+    height: 18px;
+    font-size: 12px;
+    border: 1px solid #14100d;
+  }
+
+  .diu-ph-card-text {
+    flex: 1 1 0;
+    min-height: 0;
+    margin: 2px 6px 0;
+    font-size: 11px;
+    line-height: 1.2;
+    color: #e6d8bd;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .diu-ph-card-foot {
+    flex: 0 0 18px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .diu-ph-card-foot em {
+    margin-left: auto;
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fbbf24;
+  }
+
+  .diu-phone .diu-pers-orb,
+  .diu-phone .diu-sword-orb {
+    font-size: 11.5px;
+    padding: 0 4px;
+  }
+
+  .diu-ph-card-zoom {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-bottom-left-radius: 12px;
+    background: rgba(12, 10, 9, 0.6);
+    color: #fde68a;
+  }
+
+  /* --- Confirm --- */
+  .diu-ph-confirm {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #2a1c0e;
+    border-top: 2px solid #fbbf24;
+  }
+
+  .diu-ph-confirm-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 12px 4px;
+  }
+
+  .diu-ph-confirm h4 {
+    margin: 0 0 5px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: 17px;
+    line-height: 1.2;
+    color: #fff7e2;
+  }
+
+  .diu-ph-tag {
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-family: Inter, system-ui, sans-serif;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .diu-ph-tag.is-combat {
+    background: #7f1d1d;
+    color: #fecaca;
+  }
+
+  .diu-ph-deal {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    margin-bottom: 5px;
+  }
+
+  .diu-ph-deal > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+  }
+
+  .diu-ph-deal i {
+    font-style: normal;
+    font-size: 12px;
+    color: #cbb891;
+  }
+
+  .diu-ph-confirm p {
+    margin: 0 0 4px;
+    font-size: 13px;
+    line-height: 1.35;
+    color: #e9dcc3;
+  }
+
+  .diu-ph-confirm p.is-warn {
+    color: #fdba74;
+  }
+
+  .diu-ph-confirm p.is-good {
+    color: #86efac;
+  }
+
+  .diu-ph-confirm-foot {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 8px;
+    padding: 5px 10px 8px;
+  }
+
+  .diu-ph-confirm-foot .diu-btn {
+    min-height: 46px;
+    justify-content: center;
+    font-size: 15px;
+  }
+
+  .diu-ph-back {
+    flex: 0 1 112px;
+  }
+
+  .diu-ph-go {
+    flex: 1 1 0;
+  }
+
+  .diu-ph-go img {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+  }
+
+  /* --- Bottom bar --- */
+  .diu-ph-nav {
+    grid-area: nav;
+    z-index: 12;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px 5px calc(4px + env(safe-area-inset-bottom));
+    background: #100c09;
+    border-top: 1px solid rgba(217, 165, 76, 0.4);
+  }
+
+  .diu-ph-tab {
+    position: relative;
+    flex: 0 0 54px;
+    height: 46px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: #cbb891;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .diu-ph-tab.is-active {
+    background: #3a2810;
+    color: #fde68a;
+  }
+
+  .diu-ph-tab b {
+    position: absolute;
+    top: 1px;
+    right: 7px;
+    min-width: 17px;
+    height: 17px;
+    border-radius: 9px;
+    background: #7e22ce;
+    color: #fff;
+    font-size: 11px;
+    line-height: 17px;
+  }
+
+  .diu-ph-nav .diu-ph-primary {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 46px;
+    margin-left: 4px;
+    padding: 0 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    font-size: 13px;
+  }
+
+  .diu-ph-primary strong {
+    font-size: 15px;
+    line-height: 1.15;
+  }
+
+  .diu-ph-primary.is-empty {
+    color: #94866f;
+  }
+
+  /* --- Panels over the map --- */
+  .diu-ph-panel {
+    grid-row: map / dock;
+    grid-column: 1;
+    z-index: 11;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #17110c;
+  }
+
+  .diu-ph-panel-head {
+    flex: 0 0 46px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 2px 0 12px;
+    border-bottom: 1px solid rgba(217, 165, 76, 0.4);
+  }
+
+  .diu-ph-panel-head h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: 17px;
+    color: #fef3c7;
+    white-space: nowrap;
+  }
+
+  .diu-ph-panel-head .diu-ph-x {
+    width: 44px;
+    height: 44px;
+  }
+
+  .diu-ph-seg {
+    display: flex;
+    border: 1px solid rgba(245, 185, 66, 0.4);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+
+  .diu-ph-seg button {
+    min-height: 36px;
+    padding: 0 11px;
+    border: 0;
+    background: none;
+    color: #cbb891;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .diu-ph-seg button[aria-selected='true'] {
+    background: #6b4310;
+    color: #fff7e2;
+  }
+
+  .diu-ph-panel-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .diu-ph-panel-scroll > * {
+    flex-shrink: 0;
+  }
+
+  .diu-ph-panel-scroll > h4 {
+    margin: 6px 0 0;
+    font-size: 15px;
+    color: #fde68a;
+  }
+
+  .diu-ph-lead {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #d9ccb4;
+  }
+
+  .diu-ph-lead b {
+    color: #fff7e2;
+  }
+
+  .diu-ph-buy-row {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 5px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(255, 255, 255, 0.15);
+    background: #211812;
+  }
+
+  .diu-ph-buy-row.is-affordable {
+    border-color: #fbbf24;
+    background: #2f2010;
+  }
+
+  .diu-ph-buy-info {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    display: flex;
+    gap: 8px;
+    border: 0;
+    background: none;
+    color: #f8fafc;
+    text-align: left;
+  }
+
+  .diu-ph-buy-art {
+    flex: 0 0 56px;
+    min-height: 60px;
+    border-radius: 7px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .diu-ph-buy-art > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .diu-ph-buy-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.25;
+    color: #e6d8bd;
+  }
+
+  .diu-ph-buy-text strong {
+    font-size: 14px;
+    color: #fef3c7;
+  }
+
+  .diu-ph-buy-text i {
+    font-style: normal;
+    font-weight: 700;
+    color: #fbbf24;
+  }
+
+  .diu-ph-buy-text i.is-reveal {
+    color: #7dd3fc;
+  }
+
+  .diu-ph-buy-text i {
+    margin-right: 4px;
+  }
+
+  .diu-ph-buy-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    font-size: 11px;
+  }
+
+  .diu-ph-panel .diu-ph-buy-btn {
+    flex: 0 0 62px;
+    padding: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    font-size: 12px;
+  }
+
+  .diu-ph-buy-btn b {
+    font-size: 17px;
+  }
+
+  .diu-ph-buy-btn:disabled {
+    opacity: 1;
+    border-color: rgba(255, 255, 255, 0.12);
+    background: #17120e;
+    color: #a8997f;
+  }
+
+  .diu-ph-line {
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 185, 66, 0.35);
+    background: #241a12;
+    color: #e6d8bd;
+    text-align: left;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .diu-ph-line.is-mine {
+    border-color: rgba(74, 222, 128, 0.5);
+    background: #13291b;
+  }
+
+  .diu-ph-line strong {
+    font-size: 14px;
+    color: #fde68a;
+  }
+
+  .diu-ph-line b {
+    color: #86efac;
+  }
+
+  .diu-ph-intrigue {
+    display: flex;
+    gap: 10px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(192, 132, 252, 0.5);
+    background: #21152e;
+  }
+
+  .diu-ph-intrigue.is-combat {
+    border-color: rgba(248, 113, 113, 0.6);
+    background: #2c1414;
+  }
+
+  .diu-ph-intrigue > img {
+    width: 72px;
+    height: 84px;
+    border-radius: 7px;
+    object-fit: cover;
+  }
+
+  .diu-ph-intrigue > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .diu-ph-intrigue strong {
+    font-size: 15px;
+    color: #fef3c7;
+  }
+
+  .diu-ph-intrigue i {
+    margin-left: 8px;
+    font-style: normal;
+    font-size: 12px;
+    color: #d8b4fe;
+    text-transform: capitalize;
+  }
+
+  .diu-ph-intrigue p {
+    margin: 4px 0 8px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .diu-ph-leader {
+    padding: 8px;
+    display: flex;
+    gap: 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(245, 185, 66, 0.4);
+    background: #241a12;
+    color: #e6d8bd;
+    text-align: left;
+  }
+
+  .diu-ph-leader > img {
+    width: 74px;
+    height: 92px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .diu-ph-leader > span {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  .diu-ph-leader strong {
+    font-size: 16px;
+    color: #fef3c7;
+  }
+
+  .diu-ph-piles {
+    display: flex;
+    gap: 6px;
+  }
+
+  .diu-ph-piles .diu-btn {
+    flex: 1;
+    min-height: 44px;
+    padding: 4px;
+    justify-content: center;
+    font-size: 13px;
+  }
+
+  .diu-ph-influence {
+    display: grid;
+    align-items: center;
+    gap: 5px 4px;
+    padding: 8px;
+    border-radius: 10px;
+    background: #211812;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .diu-ph-influence b {
+    font-size: 15px;
+  }
+
+  .diu-ph-influence .is-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: #d9ccb4;
+  }
+
+  .diu-ph-influence .is-name i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 4px;
+    border-radius: 50%;
+  }
+
+  .diu-ph-conflict-card {
+    display: flex;
+    gap: 12px;
+    padding: 8px;
+    border-radius: 10px;
+    border: 1.5px solid #f97316;
+    background: #2a160c;
+  }
+
+  .diu-ph-conflict-card > img {
+    width: 104px;
+    height: 104px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .diu-ph-conflict-card > div {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  .diu-ph-conflict-card strong {
+    font-size: 16px;
+    color: #fff7e2;
+  }
+
+  .diu-ph-conflict-card b {
+    color: #fbbf24;
+  }
+
+  .diu-ph-standing {
+    min-height: 50px;
+    padding: 5px 12px 5px 9px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-left-width: 6px;
+    background: #211812;
+    color: #e6d8bd;
+    text-align: left;
+    font-size: 12.5px;
+  }
+
+  .diu-ph-standing > b {
+    font-size: 17px;
+    color: #fde68a;
+  }
+
+  .diu-ph-standing > .is-str {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+
+  .diu-ph-standing > span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .diu-ph-standing strong {
+    font-size: 14px;
+    color: #fef3c7;
+  }
+
+  /* --- Overlays --- */
+  .diu-modal-backdrop {
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    backdrop-filter: none;
+    background: rgba(6, 5, 4, 0.86);
+  }
+
+  /* Keep my resources and the board readable while choosing */
+  .diu-modal-backdrop:has(> .diu-prompt-card) {
+    background: rgba(6, 5, 4, 0.55);
+  }
+
+  .diu-prompt-card,
+  .diu-help-modal,
+  .diu-victory-modal,
+  .diu-market-gallery-modal {
+    width: 100%;
+    max-width: 640px;
+    max-height: 94vh;
+    max-height: 94dvh;
+    overscroll-behavior: contain;
+  }
+
+  .diu-prompt-head,
+  .diu-help-head {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    padding: 9px 10px 9px 13px;
+    background: #211913;
+  }
+
+  .diu-prompt-head .diu-btn {
+    flex-shrink: 0;
+  }
+
+  .diu-prompt-head h3,
+  .diu-help-head h3 {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .diu-kicker {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+
+  .diu-prompt-body,
+  .diu-help-body {
+    padding: 11px 13px 14px;
+  }
+
+  .diu-prompt-sub {
+    margin-bottom: 10px;
+  }
+
+  .diu-choice-btn {
+    min-height: 48px;
+    gap: 4px;
+  }
+
+  .diu-choice-btn p {
+    font-size: 13px;
+  }
+
+  .diu-choice-btn.is-disabled {
+    opacity: 1;
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #94866f;
+  }
+
+  .diu-choice-btn.is-disabled p {
+    color: #94866f;
+  }
+
+  .diu-lock-pill {
+    font-size: 12px;
+    padding: 4px 8px;
+    align-self: flex-start;
+  }
+
+  .diu-trash-list {
+    max-height: none;
+  }
+
+  .diu-trash-item {
+    min-height: 48px;
+    font-size: 13px;
+  }
+
+  .diu-trash-item strong,
+  .diu-trash-item span {
+    display: block;
+  }
+
+  .diu-trash-item span {
+    font-size: 12px;
+    color: #cbd5e1;
+  }
+
+  .diu-help-tabs {
+    flex-wrap: wrap;
+  }
+
+  .diu-help-tabs button {
+    min-height: 40px;
+  }
+
+  .diu-help-note {
+    margin: 10px 13px 0;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: #4a1414;
+    color: #fecaca;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .diu-ph-leader-link {
+    width: 100%;
+    min-height: 42px;
+    margin-bottom: 12px;
+    justify-content: center;
+  }
+
+  .diu-help-modal .diu-card-inspect-art > img {
+    width: 100%;
+    max-height: 28vh;
+    max-height: 28dvh;
+    object-fit: cover;
+  }
+
+  .diu-inspect-row {
+    font-size: 14px;
+  }
+
+  .diu-help-modal .diu-muted,
+  .diu-help-modal .diu-tag,
+  .diu-help-modal small,
+  .diu-pile-card-meta span {
+    font-size: 12px;
+  }
+
+  .diu-pile-grid {
+    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  }
+
+  .diu-peek-bar {
+    left: 8px;
+    right: 8px;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    transform: none;
+    justify-content: space-between;
+    padding: 6px 6px 6px 14px;
+  }
+
+  .diu-peek-label {
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .diu-chronicle-drawer {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    max-width: none;
+    height: auto;
+    z-index: 80;
+    border: 0;
+    border-radius: 0;
+    background: #14100d;
+  }
+
+  .diu-chronicle-list {
+    overscroll-behavior: contain;
+  }
+
+  .diu-log-row {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  .diu-log-round {
+    font-size: 11px;
+  }
+
+  .diu-standing-row {
+    padding: 7px 8px;
+  }
+
+  .diu-victory-modal {
+    padding: 16px 12px;
+  }
+
+  .diu-victory-actions .diu-btn {
+    min-height: 46px;
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* --- Setup --- */
+  .diu-setup-shell {
+    padding: 8px 8px 0;
+  }
+
+  .diu-setup-hero {
+    height: auto;
+    min-height: 190px;
+  }
+
+  .diu-setup-hero-img {
+    position: absolute;
+    inset: 0;
+  }
+
+  .diu-setup-hero-content {
+    position: relative;
+    inset: auto;
+    min-height: 190px;
+    padding: 10px 12px 12px;
+    gap: 12px;
+  }
+
+  .diu-hero-badge {
+    display: none;
+  }
+
+  .diu-hero-nav-btns {
+    width: 100%;
+    justify-content: space-between;
+    flex-direction: row-reverse;
+  }
+
+  .diu-setup-hero-content h1 {
+    font-size: 25px;
+    line-height: 1.15;
+  }
+
+  .diu-setup-hero-content p {
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+
+  .diu-setup-body {
+    padding: 12px 10px 14px;
+  }
+
+  .diu-mode-tabs {
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .diu-mode-tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 46px;
+    padding: 4px 6px;
+    justify-content: center;
+    line-height: 1.2;
+  }
+
+  .diu-mode-tabs button svg {
+    display: none;
+  }
+
+  .diu-setup-controls-row {
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .diu-control-group {
+    width: 100%;
+  }
+
+  .diu-count-pills .diu-pill-btn {
+    flex: 1;
+  }
+
+  .diu-seat-card {
+    padding: 10px;
+  }
+
+  .diu-seat-leader-preview p,
+  .diu-seat-leader-preview small {
+    font-size: 12.5px;
+  }
+
+  .diu-setup-cta-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 0 -10px -14px;
+    padding: 9px 10px calc(9px + env(safe-area-inset-bottom));
+    background: rgba(16, 12, 9, 0.97);
+    border-top: 1px solid rgba(245, 185, 66, 0.35);
+  }
+
+  .diu-setup-container {
+    overflow: clip;
+  }
+
+  .diu-setup-cta-row .diu-btn.is-xl {
+    width: 100%;
+    justify-content: center;
+    min-height: 50px;
+  }
+
+  .diu-lan-box {
+    padding: 13px;
+  }
+
+  .diu-lan-box .diu-btn {
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .diu-lan-member-row {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 720px) {
+  .diu-trash-zones,
+  .diu-choice-grid,
+  .diu-post-choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .diu-inspect-row {
+    flex-direction: column;
+    gap: 1px;
+    margin-bottom: 8px;
+  }
+
+  .diu-inspect-row strong {
+    white-space: normal;
+  }
+
+  /* Choices slide up to the thumb */
+  .diu-modal-backdrop:has(> .diu-prompt-card) {
+    align-items: flex-end;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .diu-phone {
+    grid-template-columns: minmax(0, 1fr) 336px;
+    grid-template-rows: 46px minmax(0, 1fr) auto;
+    grid-template-areas: 'bar players' 'map dock' 'map nav';
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  .diu-ph-bar,
+  .diu-ph-players {
+    border-bottom: 1px solid rgba(217, 165, 76, 0.4);
+  }
+
+  .diu-ph-players {
+    padding: 1px 4px;
+  }
+
+  .diu-ph-players.is-four .diu-ph-player {
+    height: 44px;
+    gap: 0;
+    line-height: 1.05;
+  }
+
+  .diu-ph-res {
+    max-width: 400px;
+  }
+
+  .diu-ph-bar > :last-child {
+    margin-left: auto;
+  }
+
+  .diu-ph-dock {
+    border-top: 0;
+    border-left: 1px solid rgba(217, 165, 76, 0.5);
+  }
+
+  .diu-ph-nav {
+    border-left: 1px solid rgba(217, 165, 76, 0.5);
+  }
+
+  .diu-ph-panel {
+    grid-row: 2 / 4;
+    grid-column: 1;
+  }
+
+  .diu-ph-card-art {
+    flex-basis: 52px;
+  }
+
+  .diu-ph-tab {
+    flex-basis: 50px;
+  }
+
+  .diu-ph-card-text {
+    -webkit-line-clamp: 4;
+  }
+
+  .diu-setup-hero,
+  .diu-setup-hero-content {
+    min-height: 130px;
+  }
+
+  .diu-card-inspect-grid {
+    grid-template-columns: 190px 1fr;
+  }
+
+  .diu-help-modal .diu-card-inspect-art > img {
+    max-height: 60vh;
+    max-height: 60dvh;
+  }
+}

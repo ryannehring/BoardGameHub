@@ -12,6 +12,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   AID_TIES_ART,
   AID_TOWERS_ART,
@@ -233,6 +234,7 @@ export const RebirthCutsceneModal: React.FC<{
   onDisableCutscenes,
   onClose,
 }) => {
+  const isPhone = useIsPhone();
   const actor = game.players[event.actorSeat]!;
   const rival = event.rivalSeat !== undefined ? game.players[event.rivalSeat] : null;
 
@@ -428,6 +430,11 @@ export const RebirthCutsceneModal: React.FC<{
           >
             Prefer faster play? Turn Cutscenes Off
           </button>
+          {isPhone ? (
+            <button type="button" className="rb-btn" onClick={onTogglePeek}>
+              <Eye size={15} /> Peek Board
+            </button>
+          ) : null}
           <button type="button" className="rb-go" onClick={onClose}>
             Continue <kbd className="rb-kbd is-dark">Enter</kbd>
           </button>
@@ -736,6 +743,7 @@ export const RebirthGuideModal: React.FC<{
   onClose: () => void;
 }> = ({ mapId, onClose }) => {
   const [tab, setTab] = useState<'scoring' | 'tips' | 'aids'>('scoring');
+  const isTouch = useIsTouch();
   const [aidImg, setAidImg] = useState<'ties' | 'towers' | 'board'>('ties');
 
   return (
@@ -753,8 +761,13 @@ export const RebirthGuideModal: React.FC<{
             <div>
               <h3>Rebirth Scoring, Tips &amp; Rules</h3>
               <p>
-                {mapId === 'scotland' ? 'Scotland (Classic)' : 'Ireland (Advanced)'} · Toggle anytime with{' '}
-                <kbd className="rb-kbd">G</kbd>
+                {mapId === 'scotland' ? 'Scotland (Classic)' : 'Ireland (Advanced)'}
+                {isTouch ? null : (
+                  <>
+                    {' '}
+                    · Toggle anytime with <kbd className="rb-kbd">G</kbd>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -870,7 +883,7 @@ export const RebirthGuideModal: React.FC<{
             <div className="rb-tip-row">
               <Lightbulb size={15} color="#f0be4a" />
               <span>
-                <b>Click any Castle, Cathedral, Tower, or occupied hex</b> to pop up live majority
+                <b>{isTouch ? 'Tap' : 'Click'} any Castle, Cathedral, Tower, or occupied hex</b> to pop up live majority
                 standings and piece breakdowns without cluttering the map.
               </span>
             </div>
@@ -890,11 +903,18 @@ export const RebirthGuideModal: React.FC<{
             </div>
             <div className="rb-tip-row">
               <Lightbulb size={15} color="#f0be4a" />
-              <span>
-                <b>Camera &amp; Keyboard</b>: Use <b>Ctrl+Scroll</b> (or <b>+ / - / 0</b>) to zoom into
-                the island, <b>Right-Drag</b> to pan, <b>Arrows / Tab + Enter</b> to place tiles from
-                the keyboard, and <b>Menu → Event Cutscenes</b> to toggle cutscenes ON/OFF.
-              </span>
+              {isTouch ? (
+                <span>
+                  <b>Map</b>: drag with one finger to move, pinch to zoom. Use{' '}
+                  <b>Menu → Event Cutscenes</b> to turn cutscenes ON/OFF.
+                </span>
+              ) : (
+                <span>
+                  <b>Camera &amp; Keyboard</b>: Use <b>Ctrl+Scroll</b> (or <b>+ / - / 0</b>) to zoom into
+                  the island, <b>Right-Drag</b> to pan, <b>Arrows / Tab + Enter</b> to place tiles from
+                  the keyboard, and <b>Menu → Event Cutscenes</b> to toggle cutscenes ON/OFF.
+                </span>
+              )}
             </div>
           </div>
         )}

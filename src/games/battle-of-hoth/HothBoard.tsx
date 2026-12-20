@@ -73,7 +73,23 @@ export interface HothBoardProps {
   unitsItemStyle?: (index: number) => React.CSSProperties | undefined;
   onHoverHex: (key: string | null) => void;
   onHex: (col: number, row: number) => void;
+  /** Phone table only: larger labels, lighter effects, and highlights for tap-then-confirm play. */
+  phone?: HothBoardPhone;
 }
+
+export interface HothBoardPhone {
+  /** Screen px per board unit at the opening zoom. */
+  scale: number;
+  /** Units the card being read could order. */
+  previewIds: Set<string>;
+  /** Legal hexes that cost the unit its attack. */
+  rushedKeys: Set<string>;
+  /** The target, hex or unit waiting for the confirm button. */
+  pickedKey: string | null;
+}
+
+/** Smallest board label on a phone, in screen px. */
+const PHONE_LABEL_PX = 11.5;
 
 export const HothBoard: React.FC<HothBoardProps> = ({
   state,
@@ -85,7 +101,9 @@ export const HothBoard: React.FC<HothBoardProps> = ({
   unitsItemStyle,
   onHoverHex,
   onHex,
+  phone,
 }) => {
+  const labelSize = phone ? Math.min(hexSize(state) * 0.52, PHONE_LABEL_PX / phone.scale) : 0;
   const moveHexes = useMemo(() => {
     const set = new Set<string>();
     if ((state.phase === 'move' || state.phase === 'relocate') && selectedId) {
@@ -317,7 +335,10 @@ export const HothBoard: React.FC<HothBoardProps> = ({
         const isHovered = hoveredHexKey === key;
         const isInspected = inspectedHexKey === key;
         const actionStatus = unit ? unitActionState.get(unit.id) ?? null : null;
-        const isReadyUnit = actionStatus === 'ready';
+        const isReadyUnit =
+          actionStatus === 'ready' || Boolean(unit && phone?.previewIds.has(unit.id));
+        const rushed = Boolean(phone?.rushedKeys.has(key));
+        const picked = phone?.pickedKey === key;
         const isMovedUnit = actionStatus === 'moved';
         const isExhaustedUnit = actionStatus === 'exhausted';
         const isBattleReady = isReadyUnit && state.phase === 'battle';
@@ -327,12 +348,16 @@ export const HothBoard: React.FC<HothBoardProps> = ({
           ? 'rgba(226, 240, 250, 0.94)'
           : 'rgba(205, 228, 244, 0.89)';
 
-        const strokeColor = selected
-          ? '#ffffff'
+        const strokeColor = selected || picked
+          ? phone
+            ? '#eab308'
+            : '#ffffff'
           : shot
           ? '#ef4444'
           : move
-          ? '#10b981'
+          ? rushed
+            ? '#f59e0b'
+            : '#10b981'
           : isExhaustedUnit
           ? '#64748b'
           : isMovedUnit
@@ -349,8 +374,12 @@ export const HothBoard: React.FC<HothBoardProps> = ({
           ? '#0284c7'
           : 'rgba(51, 95, 130, 0.34)';
 
-        const strokeW = selected
-          ? 3.4
+        const strokeW = picked
+          ? 4.6
+          : selected
+          ? phone
+            ? 4.6
+            : 3.4
           : shot || move
           ? 2.8
           : isReadyUnit || ordered
@@ -392,7 +421,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
             {move && (
               <polygon
                 points={hexPoints(x, y, size - 1.5)}
-                fill="rgba(16, 185, 129, 0.28)"
+                fill={rushed ? 'rgba(245, 158, 11, 0.32)' : 'rgba(16, 185, 129, 0.28)'}
               />
             )}
             {shot && (
@@ -421,7 +450,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                     ? 'rgba(245, 158, 11, 0.24)'
                     : 'rgba(16, 185, 129, 0.2)'
                 }
-                className="hoth-ready-pulse"
+                className={phone ? undefined : 'hoth-ready-pulse'}
               />
             )}
             {ordered && !selected && !isReadyUnit && !isExhaustedUnit && !isMovedUnit && (
@@ -456,7 +485,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                 cx={x}
                 cy={y}
                 r={size * 0.22}
-                fill="#10b981"
+                fill={rushed ? '#f59e0b' : '#10b981'}
                 stroke="#ecfdf5"
                 strokeWidth="1.5"
                 opacity="0.9"
@@ -467,7 +496,7 @@ export const HothBoard: React.FC<HothBoardProps> = ({
       })}
 
       {/* LAYER 2: FAINT RED SECTOR DIVIDER LINES (~15% OPACITY) */}
-      <g pointerEvents="none" opacity="0.16">
+      <g pointerEvents="none" opacity={phone ? 0.42 : 0.16}>
         {flankCutXs.map((cutX, idx) => (
           <g key={`flank_cut_${idx}`}>
             {/* Subtle red dashed flank line edge-to-edge */}
@@ -523,6 +552,8 @@ export const HothBoard: React.FC<HothBoardProps> = ({
           pieceIdx += 1;
           const ordered = Boolean(unit && state.orderedIds.includes(unit.id));
           const selected = unit?.id === selectedId;
+          const structW = labelSize ? labelSize * (structure?.kind === 'ion' ? 2.6 : 4.6) : 36;
+          const structH = labelSize ? labelSize * 1.2 : 11;
           const shot = Boolean((unit && targets.has(unit.id)) || (structure && targets.has(structure.id)));
 
           return (
@@ -555,10 +586,10 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                   preserveAspectRatio="xMidYMid meet"
                 />
                 <rect
-                  x={x - 18}
+                  x={x - structW / 2}
                   y={y + size * 0.36}
-                  width={36}
-                  height={11}
+                  width={structW}
+                  height={structH}
                   rx="4"
                   fill="rgba(15, 23, 42, 0.88)"
                   stroke="#f97316"
@@ -566,10 +597,10 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                 />
                 <text
                   x={x}
-                  y={y + size * 0.36 + 8.3}
+                  y={y + size * 0.36 + (labelSize ? labelSize * 0.95 : 8.3)}
                   textAnchor="middle"
                   fill="#fed7aa"
-                  fontSize="7.5"
+                  fontSize={labelSize || '7.5'}
                   fontWeight="800"
                 >
                   {structure.kind === 'ion' ? 'ION' : 'SHIELD'}
@@ -579,10 +610,12 @@ export const HothBoard: React.FC<HothBoardProps> = ({
 
             {/* Officer Objective Token */}
             {officerHere && (
-              <g transform={`translate(${x}, ${y - size * 0.56})`}>
+              <g
+                transform={`translate(${x}, ${y - size * 0.56})${labelSize ? ` scale(${labelSize / 8.5})` : ''}`}
+              >
                 <rect x="-15" y="-6" width="30" height="12" rx="6" fill="#facc15" stroke="#422006" strokeWidth="1" />
                 <text x="0" y="3" textAnchor="middle" fill="#422006" fontSize="7.5" fontWeight="900">
-                  ★ OFF
+                  {phone ? '★' : '★ OFF'}
                 </text>
               </g>
             )}
@@ -599,6 +632,8 @@ export const HothBoard: React.FC<HothBoardProps> = ({
                 attackable={shot}
                 actionStatus={unitActionState.get(unit.id) ?? null}
                 isBattlePhase={state.phase === 'battle'}
+                labelSize={labelSize}
+                previewed={Boolean(phone?.previewIds.has(unit.id))}
               />
             )}
           </g>
@@ -705,13 +740,18 @@ const UnitHexGroup: React.FC<{
   attackable: boolean;
   actionStatus: 'ready' | 'moved' | 'exhausted' | null;
   isBattlePhase: boolean;
-}> = ({ unit, x, y, size, ordered, selected, attackable, actionStatus, isBattlePhase }) => {
+  /** Phone label size in board units; 0 keeps the desktop labels. */
+  labelSize: number;
+  previewed: boolean;
+}> = ({ unit, x, y, size, ordered, selected, attackable, actionStatus, isBattlePhase, labelSize, previewed }) => {
   const isRebel = unit.side === 'rebel';
   const maxFigs = UNIT_STATS[unit.kind].figures;
   const imgHref = getHothUnitMiniImage(unit.kind, unit.figures);
-  const isReady = actionStatus === 'ready';
+  const isReady = actionStatus === 'ready' || previewed;
   const isMoved = actionStatus === 'moved';
   const isExhausted = actionStatus === 'exhausted';
+  const pillW = labelSize ? labelSize * (unit.medalValue > 1 ? 3.5 : 2.1) + (unit.pinned ? labelSize : 0) : 32;
+  const badgeScale = labelSize ? labelSize / 8.6 : 1;
 
   // Give sculpted miniatures generous tabletop presence overflowing slightly above the hex top (like Spirit Island!)
   const isGiant = unit.kind === 'atat' || unit.kind === 'artillery';
@@ -766,7 +806,10 @@ const UnitHexGroup: React.FC<{
         height={spriteH}
         preserveAspectRatio="xMidYMax meet"
         style={{
-          filter: selected
+          // SVG shadows on every unit make dragging the map stutter on a phone.
+          filter: labelSize && !selected && !isExhausted
+            ? undefined
+            : selected
             ? 'drop-shadow(0 0 6px rgba(255,255,255,0.95)) drop-shadow(0 3px 3px rgba(0,0,0,0.55))'
             : isExhausted
             ? 'grayscale(0.82) brightness(0.68) contrast(0.92) drop-shadow(0 2px 2px rgba(2,10,20,0.45))'
@@ -794,7 +837,14 @@ const UnitHexGroup: React.FC<{
       )}
 
       {/* Status Badge: Exhausted (EXH) / Moved (✓) / Active Ordered Star (★) */}
-      {ordered && isExhausted ? (
+      {ordered && isExhausted && labelSize ? (
+        <g transform={`translate(${x - size * 0.5}, ${y - size * 0.5}) scale(${badgeScale})`}>
+          <circle r="6.8" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.1" />
+          <text y="3" textAnchor="middle" fill="#cbd5e1" fontSize="8.5" fontWeight="900">
+            ✕
+          </text>
+        </g>
+      ) : ordered && isExhausted ? (
         <g transform={`translate(${x - size * 0.44}, ${y - size * 0.56})`}>
           <rect
             x="-12"
@@ -811,14 +861,14 @@ const UnitHexGroup: React.FC<{
           </text>
         </g>
       ) : ordered && isMoved ? (
-        <g transform={`translate(${x - size * 0.48}, ${y - size * 0.56})`}>
+        <g transform={`translate(${x - size * 0.48}, ${y - size * 0.56})${labelSize ? ` scale(${badgeScale})` : ''}`}>
           <circle r="6.8" fill="#334155" stroke="#94a3b8" strokeWidth="1.1" />
           <text y="3" textAnchor="middle" fill="#e2e8f0" fontSize="8.5" fontWeight="900">
             ✓
           </text>
         </g>
       ) : ordered ? (
-        <g transform={`translate(${x - size * 0.48}, ${y - size * 0.56})`}>
+        <g transform={`translate(${x - size * 0.48}, ${y - size * 0.56})${labelSize ? ` scale(${badgeScale})` : ''}`}>
           <circle r="6.8" fill="#facc15" stroke="#422006" strokeWidth="1.2" />
           <text y="3" textAnchor="middle" fill="#422006" fontSize="9" fontWeight="900">
             ★
@@ -829,21 +879,21 @@ const UnitHexGroup: React.FC<{
       {/* Compact Bottom Figure / Medal Counter Pill */}
       <g transform={`translate(${x}, ${y + size * 0.58})`}>
         <rect
-          x={-16}
-          y={-6}
-          width={32}
-          height={11.5}
-          rx="5.5"
+          x={-pillW / 2}
+          y={labelSize ? -labelSize * 0.72 : -6}
+          width={pillW}
+          height={labelSize ? labelSize * 1.2 : 11.5}
+          rx={labelSize ? labelSize * 0.5 : '5.5'}
           fill={isRebel ? 'rgba(124, 45, 18, 0.94)' : 'rgba(15, 23, 42, 0.94)'}
           stroke={isRebel ? '#fdba74' : '#7dd3fc'}
           strokeWidth="0.9"
         />
         <text
           x="0"
-          y="2.7"
+          y={labelSize ? labelSize * 0.24 : '2.7'}
           textAnchor="middle"
           fill="#f8fafc"
-          fontSize="8.2"
+          fontSize={labelSize || '8.2'}
           fontWeight="900"
         >
           {unit.figures}/{maxFigs}

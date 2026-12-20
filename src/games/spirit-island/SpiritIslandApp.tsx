@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { MapActionBanner, PendingActionModal } from './components/ActionModal';
 import { CardReader, type CardInspection } from './components/CardReader';
 import { DialogPeekContext, TableDialog } from './components/TableDialog';
+import { SpiritPhoneTable } from './components/SpiritPhone';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { cardZone, type HandCardAction } from './powerPresentation';
 import { EndGameOverlay, RulesHelpModal } from './components/EndGameOverlay';
 import { IslandMap } from './components/IslandMap';
@@ -18,6 +20,7 @@ import {
   FloatingChronicleDrawer,
   FloatingLandDrawer,
   SteamFlowBar,
+  SteamGameMenu,
   SteamLeftRibbon,
   SteamRightFlowDock,
 } from './components/SteamFlowBar';
@@ -154,6 +157,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [openPopover, setOpenPopover] = useState<'land' | 'chronicle' | null>(null);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('spirit-island');
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
   const [choicePeek, setChoicePeek] = useState(false);
   const [landClashEvent, setLandClashEvent] = useState<SpiritLandClashEvent | null>(null);
   const [landClashPeek, setLandClashPeek] = useState(false);
@@ -888,9 +893,112 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const activeSpiritPlayer =
     gameState.players[gameState.activePlayerIndex] ?? gameState.players[0];
 
+  const mapActionBanner = (
+    <MapActionBanner
+      state={gameState}
+      selectedPushType={selectedPushType}
+      onSelectPushType={setSelectedPushType}
+      onSelectPresenceTrack={(track) =>
+        mutateShared((s) => selectPresenceTrack(s, track))
+      }
+      onToggleShadowsReach={() =>
+        mutateShared((s) => toggleShadowsReach(s))
+      }
+      onCancelTarget={() =>
+        mutateShared((s) => cancelPendingTargeting(s))
+      }
+      onPushOne={(t, destId) =>
+        mutateShared((s) => pushOneToken(s, t, destId))
+      }
+      onChooseEffectLand={(landId) => mutateShared((s) => chooseEffectLand(s, landId))}
+      onFinishPush={() => mutateShared((s) => finishPushTokens(s))}
+      onGatherOne={(srcId, t) =>
+        mutateShared((s) => gatherOneToken(s, srcId, t))
+      }
+      onFinishGather={() =>
+        mutateShared((s) => finishGatherTokens(s))
+      }
+      onInspectFearCard={(fearId) =>
+        setZoomItem({ kind: 'fear', id: fearId })
+      }
+    />
+  );
+
+  const phoneTable = isPhone && (
+    <SpiritPhoneTable
+      state={gameState}
+      seatId={controlledPlayerId}
+      online={Boolean(lanRoomId)}
+      waitingFor={isWaitingForOtherLanPlayer ? pendingOwnerPlayer : null}
+      menu={
+        <SteamGameMenu
+          state={gameState}
+          lanRoomId={lanRoomId}
+          lanConnected={lanConnected}
+          lanClientsCount={lanClientsCount}
+          savedToast={savedToast}
+          onSaveGame={localGameState ? handleManualSave : undefined}
+          onShowHelp={() => setShowHelp(true)}
+          onShowHotkeys={isTouch ? undefined : () => setShowHotkeys(true)}
+          cutscenesEnabled={cutscenesEnabled}
+          onToggleCutscenes={toggleCutscenes}
+          onNewGame={handleLeaveLobby}
+          onBackHome={onBackHome}
+        />
+      }
+      toast={<SetupStageToast setup={setupAnim} />}
+      board={(stage, onTapLand) => (
+        <IslandMap
+          state={gameState}
+          setupAnim={setupAnim}
+          suppressTargetHighlight={isWaitingForOtherLanPlayer || needsToClaimSeat}
+          onLandClick={onTapLand}
+          phoneStage={stage}
+        />
+      )}
+      fallbackPrompt={mapActionBanner}
+      peeking={choicePeek}
+      onEndPeek={() => setChoicePeek(false)}
+      pushType={selectedPushType}
+      onPushType={setSelectedPushType}
+      onSelectLand={(landId) => setGameState((prev) => (prev ? setSelectedLand(prev, landId) : prev))}
+      onConfirmLand={handleLandClick}
+      onGather={(landId, type) => mutateShared((s) => gatherOneToken(s, landId, type))}
+      onTrack={(track) => mutateShared((s) => selectPresenceTrack(s, track))}
+      onShadowsReach={() => mutateShared((s) => toggleShadowsReach(s))}
+      onCancelTarget={() => mutateShared((s) => cancelPendingTargeting(s))}
+      onSkipLand={() => mutateShared((s) => chooseEffectLand(s, ''))}
+      onFinishPush={() => mutateShared((s) => finishPushTokens(s))}
+      onFinishGather={() => mutateShared((s) => finishGatherTokens(s))}
+      onInspect={setZoomItem}
+      onInspectCard={inspectPlayerCard}
+      onSelectPlayer={(idx) => setGameState((s) => (s ? setActivePlayerIndex(s, idx) : s))}
+      onGrowth={(pid, gid) => {
+        if (canControlPlayer(pid)) updateSpiritPlan(pid, (s) => chooseGrowthOption(s, pid, gid));
+      }}
+      onReady={(pid) => {
+        if (canControlPlayer(pid)) updateSpiritPlan(pid, (s) => togglePlayerReady(s, pid));
+      }}
+      onFinishPowers={() => mutateShared((s) => advanceFromPowersPhase(s))}
+      onStepInvader={() => mutateShared((s) => stepInvaderPhase(s))}
+      onAutoInvader={handleAutoRunInvader}
+      onInnate={(pid, innateId) => {
+        if (canControlPlayer(pid)) mutateShared((s) => beginUsePower(s, pid, 'innate', innateId));
+      }}
+      onAnyElement={(pid) => {
+        if (canControlPlayer(pid)) mutateShared((s) => beginAnyElement(s, pid));
+      }}
+      onRitual={() => mutateShared((s) => beginRitual(s))}
+      onCardAction={handleHandCardAction}
+      onReclaimOne={(pid) => {
+        if (canControlPlayer(pid)) updateSpiritPlan(pid, (s) => beginReclaimOne(s, pid));
+      }}
+    />
+  );
+
   return (
-    <div className="app-shell si-game si-steam">
-      <SetupStageToast setup={setupAnim} />
+    <div className={`app-shell si-game si-steam${isPhone ? ' is-phone' : ''}`}>
+      {!isPhone && <SetupStageToast setup={setupAnim} />}
 
       {lanRoomId && lobbyError && (
         <p role="alert" className="room-action-error" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 80 }}>
@@ -898,6 +1006,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         </p>
       )}
 
+      {phoneTable || (<>
       {/* Full-Bleed Ocean Canvas + Island Map + 4-Corner Spirit Hubs (Handelabra Steam UI) */}
       <main id="si-table-island" className="si-ocean-stage" aria-label="Spirit Island tabletop">
         {/* Top-Center Interactive Map Targeting Prompt */}
@@ -914,36 +1023,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
               </div>
             </div>
           ) : (
-            !needsToClaimSeat && (
-              <MapActionBanner
-                state={gameState}
-                selectedPushType={selectedPushType}
-                onSelectPushType={setSelectedPushType}
-                onSelectPresenceTrack={(track) =>
-                  mutateShared((s) => selectPresenceTrack(s, track))
-                }
-                onToggleShadowsReach={() =>
-                  mutateShared((s) => toggleShadowsReach(s))
-                }
-                onCancelTarget={() =>
-                  mutateShared((s) => cancelPendingTargeting(s))
-                }
-                onPushOne={(t, destId) =>
-                  mutateShared((s) => pushOneToken(s, t, destId))
-                }
-                onChooseEffectLand={(landId) => mutateShared((s) => chooseEffectLand(s, landId))}
-                onFinishPush={() => mutateShared((s) => finishPushTokens(s))}
-                onGatherOne={(srcId, t) =>
-                  mutateShared((s) => gatherOneToken(s, srcId, t))
-                }
-                onFinishGather={() =>
-                  mutateShared((s) => finishGatherTokens(s))
-                }
-                onInspectFearCard={(fearId) =>
-                  setZoomItem({ kind: 'fear', id: fearId })
-                }
-              />
-            )
+            !needsToClaimSeat && mapActionBanner
           )}
         </div>
 
@@ -1133,6 +1213,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         />
       )}
 
+      </>)}
+
       {needsToClaimSeat && (
         <TableDialog label="Choose Your Spirit Seat" maxWidth={500}>
           <h2 className="modal-title">Choose Your Spirit Seat</h2>
@@ -1238,7 +1320,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         />
         </DialogPeekContext.Provider>
       )}
-      {choicePeek && gameState.pending && (
+      {choicePeek && !isPhone && gameState.pending && (
         <div className="si-clash-peek-bar">
           <button type="button" className="si-clash-btn is-primary" onClick={() => setChoicePeek(false)}>
             Return to Choice <kbd className="si-kbd">P</kbd>

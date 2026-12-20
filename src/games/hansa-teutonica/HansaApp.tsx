@@ -33,6 +33,8 @@ import { formatSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useLanRoom } from '../../hub/useLanRoom';
+import type { PanZoomHandle } from '../../hub/PanZoomStage';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import type { GameAppProps } from '../../hub/types';
 import { chooseAiAction } from './ai';
 import { HANSA_ASSETS } from './assets';
@@ -72,8 +74,17 @@ import {
   getPlayerPrivilege,
   isRouteCompleteForPlayer,
 } from './engine';
-import { HansaBoard, type BoardInteractionMode } from './HansaBoard';
+import { HansaBoard, type BoardInteractionMode, type PhoneHit } from './HansaBoard';
 import { HansaHelpCard } from './HansaHelpCard';
+import {
+  PhoneBar,
+  PhoneDeskSheet,
+  PhoneDock,
+  cityRect,
+  describeTarget,
+  resolveSlot,
+  routesRect,
+} from './HansaPhone';
 import type {
   AbilityTrack,
   BonusMarker,
@@ -104,6 +115,14 @@ const HOTKEY_SPECS: HotkeySpec[] = [
   { keys: ['?'], label: 'Show / Hide Keyboard Controls' },
   { keys: ['Esc'], label: 'Cancel Mode / Close Modal / Un-Peek' },
 ];
+
+// A fresh code per room, so a second group never collides with the first group's room.
+function randomRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'HT';
+  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
 
 const DEFAULT_SEATS: HansaSeatConfig[] = PLAYER_COLOR_ORDER.map((cid, idx) => ({
   name: idx === 0 ? 'You' : `${PLAYER_COLORS[cid].defaultName} AI`,
@@ -173,6 +192,14 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
   const [actionError, setActionError] = useState<string | null>(null);
   const [aiToast, setAiToast] = useState<{ text: string; color: string } | null>(null);
   const aiToastTimerRef = useRef<number | null>(null);
+
+  // Phones: pinch / drag map, tap a target -> confirm in the bar above the thumb dock
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const mapRef = useRef<PanZoomHandle>(null);
+  const [phoneSel, setPhoneSel] = useState<PhoneHit | null>(null);
+  const [showPhoneDesk, setShowPhoneDesk] = useState<boolean>(false);
+  const [confirmEndTurn, setConfirmEndTurn] = useState<boolean>(false);
 
   // Sync setup mapVariant default when playerCount changes
   const handleSelectPlayerCount = (cnt: 3 | 4 | 5) => {
@@ -263,6 +290,17 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
         setMoveSource(null);
         setStagedMoves([]);
         setChoicePeekBoard(false);
+        // Phones: keep the tapped route only while the next piece could go on it too
+        const again =
+          action.type === 'place-tradesman'
+            ? next.actionsRemaining > 0 &&
+              (next.routeSpaces[action.routeId].includes(null) ||
+                isRouteCompleteForPlayer(next, action.routeId, action.playerId))
+            : action.type === 'resolve-displace-relocate' &&
+              next.pendingPrompt?.kind === 'displace-relocate' &&
+              next.pendingPrompt.allowedRouteIds.includes(action.routeId) &&
+              next.routeSpaces[action.routeId].includes(null);
+        if (!again) setPhoneSel(null);
         if (mode === 'bonus-extra-post' || mode === 'bonus-exchange' || mode === 'bonus-move-3') {
           setMode('place');
         }
@@ -334,6 +372,27 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
     if (!state || !activePlayer) return false;
     return ROUTES.some((r) => isRouteCompleteForPlayer(state, r.id, activePlayer.id));
   }, [state, activePlayer]);
+
+  // Phones: a selection belongs to one decision; a forced choice brings its routes into view.
+  const promptKind = state?.pendingPrompt?.kind ?? null;
+  const forcedRoutes =
+    canActLocally && state?.pendingPrompt?.kind === 'displace-relocate'
+      ? state.pendingPrompt.allowedRouteIds.join()
+      : '';
+  const decisionKey = canActLocally ? `${actingPlayerId}:${promptKind ?? ''}` : 'waiting';
+  useEffect(() => {
+    setPhoneSel(null);
+    setConfirmEndTurn(false);
+  }, [decisionKey]);
+  useEffect(() => {
+    if (!canActLocally) return;
+    if (forcedRoutes) {
+      const rect = routesRect(forcedRoutes.split(','));
+      if (rect) mapRef.current?.focus(rect);
+    } else if (promptKind === 'place-replacement-bonus') {
+      mapRef.current?.reset();
+    }
+  }, [canActLocally, forcedRoutes, promptKind]);
 
   // Check if any explicit choice modal is open
   const hasClaimModal = Boolean(
@@ -640,6 +699,59 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
     }
   };
 
+  // ---------- Phone taps ----------
+  const handlePhonePick = (hit: PhoneHit, legal: boolean) => {
+    setActionError(null);
+    setConfirmEndTurn(false);
+    if (hasChoiceModal) return;
+    if (canActLocally && !state?.pendingPrompt && (mode === 'move' || mode === 'bonus-move-3')) {
+      // Picking up and dropping is undoable until "Confirm", so it needs no extra step.
+      if (legal && hit.kind === 'slot') handleClickRouteSlot(hit.routeId, hit.slotIndex);
+      return;
+    }
+    const sameSpot =
+      phoneSel &&
+      (hit.kind === 'slot'
+        ? phoneSel.kind === 'slot' && phoneSel.routeId === hit.routeId
+        : phoneSel.kind === 'city' && phoneSel.cityId === hit.cityId);
+    setPhoneSel(hit);
+    if (sameSpot) return;
+    const rect = hit.kind === 'slot' ? routesRect([hit.routeId]) : cityRect(hit.cityId);
+    if (rect) mapRef.current?.focus(rect);
+  };
+
+  const choosePhoneMode = (next: 'place' | 'displace' | 'move' | 'claim') => {
+    if (!state || !activePlayer) return;
+    setMode(next);
+    setMoveSource(null);
+    setStagedMoves([]);
+    setActiveBonusMarker(null);
+    setActionError(null);
+    setConfirmEndTurn(false);
+    const holds = (routeId: string, mine: boolean) =>
+      state.routeSpaces[routeId].some((s) => s && (s.ownerId === activePlayer.id) === mine);
+    const legal =
+      next === 'claim'
+        ? ROUTES.filter((r) => isRouteCompleteForPlayer(state, r.id, activePlayer.id))
+        : next === 'place'
+        ? []
+        : ROUTES.filter((r) => holds(r.id, next === 'move'));
+    const keeps =
+      phoneSel?.kind === 'slot' && (next === 'place' || legal.some((r) => r.id === phoneSel.routeId));
+    if (keeps && next !== 'move') {
+      if (next === 'displace') {
+        const rival = state.routeSpaces[phoneSel.routeId].findIndex((s) => s && s.ownerId !== activePlayer.id);
+        setPhoneSel({ ...phoneSel, slotIndex: rival });
+      }
+      return;
+    }
+    setPhoneSel(
+      next === 'claim' && legal.length === 1 ? { kind: 'slot', routeId: legal[0].id, slotIndex: 0 } : null
+    );
+    const rect = routesRect(legal.map((r) => r.id));
+    if (rect) mapRef.current?.focus(rect);
+  };
+
   // Start Local / LAN match
   const handleStartLocal = () => {
     const resolvedSeed = resolveGameSeed(seedInput);
@@ -654,10 +766,13 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
     setState(next);
     setMode('place');
     setInspectedDeskPlayerId(null);
+    setPhoneSel(null);
   };
 
   const handleCreateLan = async () => {
-    await lan.createLobby('', seats[0]?.name || 'Host Guild', { playerCount, mapVariant });
+    // The solo default is "You", which would make everyone else in the room read "Waiting for You…".
+    const hostName = seats[0]?.name.trim();
+    await lan.createLobby(randomRoomCode(), hostName && hostName !== 'You' ? hostName : 'Host Guild', { playerCount, mapVariant });
   };
 
   const handleStartLanMatch = async () => {
@@ -936,6 +1051,196 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
         : `0 Actions remaining — spend any Bonus Markers or click End Turn (E).`;
   }
 
+  if (isTouch) {
+    promptBannerText = promptBannerText.replace(/\bClick\b/g, 'Tap').replace(/\bclick\b/g, 'tap').replace(' (E)', '');
+  }
+
+  // ---------- Phone bar: the prompt, or the tapped target with its confirm button ----------
+  const me = canActLocally && actingPlayer ? actingPlayer : viewedPlayer;
+  const phoneActor = canActLocally ? actingPlayer : null;
+  const humansHere = isLan ? 1 : state.players.filter((p) => !p.ai).length;
+  const phoneTurnName = humansHere > 1 && actingPlayer ? `${actingPlayer.name}'s turn` : 'Your turn';
+  const isMoveMode = canActLocally && !state.pendingPrompt && (mode === 'move' || mode === 'bonus-move-3');
+  const phoneTarget =
+    phoneSel && !isMoveMode ? describeTarget(state, phoneSel, mode, phoneActor, selectedPieceType) : null;
+  const phoneWantsEmpty = mode === 'place' || state.pendingPrompt?.kind === 'displace-relocate';
+  const phoneShownSel: PhoneHit | null =
+    phoneSel?.kind === 'slot'
+      ? {
+          ...phoneSel,
+          slotIndex: phoneActor
+            ? Math.max(0, resolveSlot(state, phoneSel, phoneWantsEmpty))
+            : phoneSel.slotIndex,
+        }
+      : phoneSel;
+  const phoneGhost =
+    phoneActor && phoneTarget?.cta?.act === 'slot' && !phoneTarget.cta.disabled
+      ? {
+          pieceType:
+            state.pendingPrompt?.kind === 'displace-relocate'
+              ? state.pendingPrompt.remainingPieces[0]
+              : selectedPieceType,
+          colorId: phoneActor.colorId,
+        }
+      : null;
+
+  const cancelPhoneMode = () => {
+    setMoveSource(null);
+    setStagedMoves([]);
+    setActiveBonusMarker(null);
+    setActionError(null);
+    setMode('place');
+    setPhoneSel(null);
+  };
+
+  const closePhoneDesk = () => {
+    setShowPhoneDesk(false);
+    setInspectedDeskPlayerId(null);
+  };
+
+  const endTurnOnPhone = () => {
+    if (!activePlayer) return;
+    if (state.actionsRemaining > 0 && !confirmEndTurn) {
+      setActionError(null);
+      setPhoneSel(null);
+      setConfirmEndTurn(true);
+      return;
+    }
+    setConfirmEndTurn(false);
+    setPhoneSel(null);
+    setMode('place');
+    commitAction({ type: 'end-turn', playerId: activePlayer.id });
+  };
+
+  const phoneBar = (): React.ComponentProps<typeof PhoneBar> => {
+    if (phoneTarget) {
+      const cta = phoneTarget.cta;
+      return {
+        tone: cta && !cta.quiet ? 'warn' : promptTone,
+        title: phoneTarget.title,
+        detail: phoneTarget.detail,
+        primary: cta
+          ? {
+              label: cta.label,
+              disabled: cta.disabled,
+              quiet: cta.quiet,
+              onClick: () => {
+                if (cta.act === 'inspect') setHelpState({ open: true, tab: 'inspect', cityId: cta.cityId! });
+                else if (cta.act === 'city') handleClickCity(cta.cityId!);
+                else if (cta.act === 'claim') handleClickClaimRoute(cta.routeId!);
+                else if (cta.act === 'bonus-route') handleClickBonusPlacementRoute(cta.routeId!);
+                else handleClickRouteSlot(cta.routeId!, cta.slotIndex!);
+              },
+            }
+          : null,
+        onCancel: () => {
+          setPhoneSel(null);
+          setActionError(null);
+        },
+      };
+    }
+    if (state.phase === 'game-over') return { tone: 'human', title: promptBannerText };
+    if (!canActLocally) {
+      return {
+        tone: 'ai',
+        title: `Waiting for ${actingPlayer?.name ?? 'the next player'}…`,
+        detail: state.log[state.log.length - 1]?.text,
+      };
+    }
+    const prompt = state.pendingPrompt;
+    if (prompt?.kind === 'displace-relocate') {
+      const rem = prompt.remainingPieces;
+      return {
+        tone: 'warn',
+        title: `${humansHere > 1 ? `${actingPlayer?.name} was` : 'You were'} displaced!`,
+        detail: `Tap a glowing route for your ${rem[0] === 'merchant' ? 'disc' : 'cube'} (${rem.length} to place).`,
+      };
+    }
+    if (prompt?.kind === 'place-replacement-bonus') {
+      return {
+        tone: 'warn',
+        title: 'Place a new bonus marker',
+        detail: `${BONUS_MARKER_META[prompt.markersToPlace[0].kind].shortTitle}: tap any glowing route.`,
+      };
+    }
+    if (prompt) return { tone: 'warn', title: 'Choose your reward' };
+    if (isMoveMode) {
+      const cap = mode === 'bonus-move-3' ? 3 : getPlayerLiberMax(activePlayer!);
+      const n = stagedMoves.length;
+      return {
+        tone: 'warn',
+        title: moveSource
+          ? 'Tap a free space to drop it'
+          : n >= cap
+          ? `All ${cap} moves chosen`
+          : mode === 'bonus-move-3'
+          ? 'Tap a rival piece to pick up'
+          : 'Tap one of your pieces',
+        detail: `${n} of ${cap} moved${moveSource ? ' · tap it again to put it back' : ''}`,
+        primary:
+          n > 0 && !moveSource
+            ? {
+                label: `Confirm ${n}`,
+                onClick: () =>
+                  mode === 'bonus-move-3' && activeBonusMarker
+                    ? commitAction({
+                        type: 'use-bonus-marker',
+                        playerId: activePlayer!.id,
+                        markerId: activeBonusMarker.id,
+                        opponentMoves: stagedMoves,
+                      })
+                    : commitAction({ type: 'move-tradesmen', playerId: activePlayer!.id, moves: stagedMoves }),
+              }
+            : null,
+        onCancel: cancelPhoneMode,
+      };
+    }
+    if (mode === 'bonus-extra-post' || mode === 'bonus-exchange') {
+      return {
+        tone: 'warn',
+        title: mode === 'bonus-extra-post' ? 'Add a trading post' : 'Swap two offices',
+        detail:
+          mode === 'bonus-extra-post'
+            ? 'Tap any city.'
+            : CITIES.some((c) =>
+                state.cityOffices[c.id].some((o, i, all) => {
+                  const next = all[i + 1];
+                  return o && next && (o.ownerId === activePlayer!.id || next.ownerId === activePlayer!.id);
+                })
+              )
+            ? 'Tap a glowing city with your office.'
+            : 'No city fits yet: your office must sit beside another one.',
+        onCancel: cancelPhoneMode,
+      };
+    }
+    if (confirmEndTurn) {
+      const n = state.actionsRemaining;
+      return {
+        tone: 'warn',
+        title: 'End your turn now?',
+        detail: `You still have ${n} action${n === 1 ? '' : 's'}.`,
+        primary: { label: 'End turn', onClick: endTurnOnPhone },
+        onCancel: () => setConfirmEndTurn(false),
+      };
+    }
+    const left = state.actionsRemaining;
+    const supply = activePlayer!.supplyTraders + activePlayer!.supplyMerchants;
+    return {
+      tone: 'human',
+      title: `${phoneTurnName} · ${left}/${state.actionsMaxThisTurn} actions left`,
+      detail:
+        left < 1
+          ? 'Use a bonus marker from your desk, or tap End Turn.'
+          : mode === 'displace'
+          ? 'Tap a rival piece to bump it.'
+          : mode === 'claim'
+          ? 'Tap a route that is all yours.'
+          : supply < 1
+          ? 'Supply empty: take Income to hire pieces.'
+          : 'Tap a route to place a piece.',
+    };
+  };
+
   return (
     <div
       className="ht-viewport"
@@ -973,21 +1278,25 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   id: 'rules',
                   label: 'Rules & 15 Bonus Markers',
                   icon: <BookOpen size={15} />,
-                  badge: 'G',
+                  badge: isTouch ? undefined : 'G',
                   onClick: () => setHelpState({ open: true, tab: 'rules', cityId: null }),
                 },
-                {
-                  id: 'hotkeys',
-                  label: 'Keyboard Controls',
-                  icon: <Keyboard size={15} />,
-                  badge: '?',
-                  onClick: () => setShowHotkeys(true),
-                },
+                ...(isTouch
+                  ? []
+                  : [
+                      {
+                        id: 'hotkeys',
+                        label: 'Keyboard Controls',
+                        icon: <Keyboard size={15} />,
+                        badge: '?',
+                        onClick: () => setShowHotkeys(true),
+                      },
+                    ]),
                 {
                   id: 'log',
                   label: 'Chronicle Log',
                   icon: <ScrollText size={15} />,
-                  badge: 'L',
+                  badge: isTouch ? undefined : 'L',
                   onClick: () => setShowLogDrawer((v) => !v),
                 },
               ]}
@@ -1001,7 +1310,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
               Cities <strong>{state.completedCitiesCount}/{TARGET_COMPLETED_CITIES}</strong>
             </span>
             <span className="ht-meta-pill" title="Game ends immediately if stack empties on replenish">
-              Bonus Stack <strong>{state.bonusStack.length}</strong>
+              {isPhone ? 'Markers' : 'Bonus Stack'} <strong>{state.bonusStack.length}</strong>
             </span>
             <span className="ht-meta-pill" title="Game ends immediately when anyone reaches 20 PP">
               Goal <strong>{TARGET_VP_END} PP</strong>
@@ -1022,14 +1331,25 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                 type="button"
                 className={`ht-player-chip${isAct ? ' is-active' : ''}${isViewed ? ' is-viewed' : ''}`}
                 style={{ ['--p-hex' as string]: p.colorHex }}
-                onClick={() => setInspectedDeskPlayerId(p.id)}
+                onClick={() => {
+                  setInspectedDeskPlayerId(p.id);
+                  if (isPhone) setShowPhoneDesk(true);
+                }}
                 title={`${p.name}: ${p.vp} PP · ${ctrlCount} controlled cities · Largest network ${net.size}×${getPlayerClavisMultiplier(p)} · Click to inspect Writing Desk`}
               >
                 <img src={HANSA_ASSETS.cubes[p.colorId]} alt="" className="ht-chip-cube" />
                 <span className="ht-chip-name">{p.name}</span>
                 <span className="ht-chip-vp">{p.vp} PP</span>
                 <span className="ht-chip-sub">
-                  ★{ctrlCount} · Net {net.size}
+                  {isPhone ? (
+                    <>
+                      <Network size={11} aria-label="Network" /> {net.size}
+                    </>
+                  ) : (
+                    <>
+                      ★{ctrlCount} · Net {net.size}
+                    </>
+                  )}
                 </span>
               </button>
             );
@@ -1042,7 +1362,9 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
             className={`ht-icon-btn${highlightNetworkPlayerId ? ' is-active' : ''}`}
             onClick={() =>
               viewedPlayer &&
-              setHighlightNetworkPlayerId((cur) => (cur === viewedPlayer.id ? null : viewedPlayer.id))
+              setHighlightNetworkPlayerId((cur) =>
+                cur === viewedPlayer.id || (isPhone && cur) ? null : viewedPlayer.id
+              )
             }
             aria-label="Highlight Largest Connected Network"
             title="Highlight Largest Connected Network (N)"
@@ -1069,7 +1391,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           </button>
           <button
             type="button"
-            className="ht-icon-btn"
+            className="ht-icon-btn ht-keys-btn"
             onClick={() => setShowHotkeys(true)}
             aria-label="Keyboard Controls"
             title="Keyboard Controls (?)"
@@ -1080,6 +1402,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       </header>
 
       {/* 2. CONTEXTUAL ACTION RIBBON */}
+      {!isPhone && (
       <div className={`ht-prompt-ribbon is-${promptTone}`} role="status" aria-live="polite">
         <span className="ht-prompt-text">{promptBannerText}</span>
         {actionError && (
@@ -1177,6 +1500,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           </button>
         </div>
       </div>
+      )}
 
       {/* 3. CENTERPIECE FULL-BLEED MEDIEVAL PARCHMENT MAP */}
       <main className="ht-main-board">
@@ -1194,11 +1518,68 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           onClickBonusPlacementRoute={handleClickBonusPlacementRoute}
           onClickCity={handleClickCity}
           onInspectCity={(cid) => setHelpState({ open: true, tab: 'inspect', cityId: cid })}
+          phone={isPhone ? { mapRef, selected: phoneShownSel, ghost: phoneGhost, onPick: handlePhonePick } : null}
         />
+        {isPhone && (
+          <div className="ht-phone-zoom">
+            <button type="button" onClick={() => mapRef.current?.zoomBy(1.5)} aria-label="Zoom in">
+              <Plus size={18} />
+            </button>
+            <button type="button" onClick={() => mapRef.current?.zoomBy(1 / 1.5)} aria-label="Zoom out">
+              <Minus size={18} />
+            </button>
+            <button type="button" onClick={() => mapRef.current?.reset()} aria-label="Show whole map">
+              <Maximize2 size={16} />
+            </button>
+          </div>
+        )}
       </main>
 
+      {isPhone && <PhoneBar {...phoneBar()} error={actionError} />}
+      {isPhone && me && (
+        <PhoneDock
+          state={state}
+          me={me}
+          canAct={canActLocally}
+          mode={mode}
+          pieceType={selectedPieceType}
+          hasClaimable={hasClaimableRoute}
+          hasRivalPieces={ROUTES.some((r) => state.routeSpaces[r.id].some((s) => s && s.ownerId !== me.id))}
+          hasOwnPieces={ROUTES.some((r) => state.routeSpaces[r.id].some((s) => s && s.ownerId === me.id))}
+          onPieceType={setSelectedPieceType}
+          onMode={choosePhoneMode}
+          onIncome={openIncomeModal}
+          onEndTurn={endTurnOnPhone}
+          onOpenDesk={() => {
+            setInspectedDeskPlayerId(me.id);
+            setShowPhoneDesk(true);
+          }}
+        />
+      )}
+      {isPhone && showPhoneDesk && viewedPlayer && (
+        <PhoneDeskSheet
+          state={state}
+          player={viewedPlayer}
+          isMine={viewedPlayer.id === me?.id}
+          canSpend={canActLocally && !state.pendingPrompt && activePlayer?.id === viewedPlayer.id}
+          networkShown={highlightNetworkPlayerId === viewedPlayer.id}
+          onShowNetwork={() => {
+            setHighlightNetworkPlayerId((cur) => (cur === viewedPlayer.id ? null : viewedPlayer.id));
+            closePhoneDesk();
+            mapRef.current?.reset();
+          }}
+          onUseMarker={(bm) => {
+            closePhoneDesk();
+            setPhoneSel(null);
+            handleActivateBonusMarker(bm);
+            if (bm.kind !== 'develop') mapRef.current?.reset();
+          }}
+          onClose={closePhoneDesk}
+        />
+      )}
+
       {/* 4. BOTTOM TACTILE CARVED-OAK WRITING DESK & ACTION DOCK */}
-      {viewedPlayer && (
+      {!isPhone && viewedPlayer && (
         <section className="ht-desk-dock" aria-label="Writing Desk and Actions">
           {/* Left: Actions & Piece Selector */}
           <div className="ht-dock-actions">
@@ -2169,7 +2550,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       })()}
 
       {/* 11. NON-BLOCKING BOTTOM-RIGHT AI SPOTLIGHT TOAST (suppressed while Log Drawer open) */}
-      {aiToast && !showLogDrawer && (
+      {aiToast && !showLogDrawer && !isPhone && (
         <div
           className="ht-ai-toast"
           style={{ borderLeftColor: aiToast.color }}

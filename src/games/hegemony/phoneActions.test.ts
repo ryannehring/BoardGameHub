@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { runHegemonyAiStep } from './ai';
+import {
+  continueFromProduction,
+  continueFromScoring,
+  createHegemonyGame,
+  forceResolveElection,
+  getActiveRole,
+  performBasicAction,
+  performFreeAction,
+} from './engine';
+import { movableWorkers, openCompaniesFor, phoneActions, withPicks, type Pick } from './phoneActions';
+import type { BasicActionPayload, FreeActionPayload, HegemonyState } from './types';
+
+function checkLocks(s: HegemonyState, seen: Set<string>) {
+  const role = getActiveRole(s);
+  const cardId = s.players[role].hand[0].id;
+  for (const def of phoneActions(s, role)) {
+    if (def.key === 'assign_workers') {
+      const picks: Pick[] = [];
+      for (let n = 0; n < 3; n++) {
+        const sim = withPicks(s, picks);
+        const next = movableWorkers(sim, role)
+          .map((m) => ({ m, to: openCompaniesFor(sim, m)[0] }))
+          .find((x) => x.to);
+        if (!next) break;
+        picks.push({ workerId: next.m.worker.id, companyUid: next.to.uid });
+      }
+      expect(picks.length > 0).toBe(def.options[0].lock === null);
+      if (picks.length) {
+        const after = performBasicAction(s, role, cardId, { kind: 'assign_workers', assignments: picks });
+        expect(after).not.toBe(s);
+        for (const p of picks) {
+          const co = after.companies.find((c) => c.uid === p.companyUid)!;
+          expect([...co.workers, co.bonusWorker].some((w) => w?.id === p.workerId)).toBe(true);
+        }
+        seen.add(`${role}:assign${picks.length}`);
+      }
+      continue;
+    }
+    for (const o of def.options) {
+      // The engine would accept setting a wage or price to what it already is; the phone does not offer that.
+      if (o.lock?.startsWith('Current')) continue;
+      const after = def.free
+        ? performFreeAction(s, role, o.payload as FreeActionPayload)
+        : performBasicAction(s, role, cardId, o.payload as BasicActionPayload);
+      expect({ key: def.key, id: o.id, lock: o.lock, legal: after !== s }).toEqual({
+        key: def.key,
+        id: o.id,
+        lock: o.lock,
+        legal: o.lock === null,
+      });
+      if (!o.lock) seen.add(`${role}:${def.key}`);
+    }
+  }
+}
+
+describe('phone action lists', () => {
+  it('lock exactly what the engine refuses, through whole games at every table size', () => {
+    const seen = new Set<string>();
+    for (const playerCount of [2, 3, 4] as const) {
+      for (const seed of [7, 2026]) {
+        let s = createHegemonyGame({
+          playerCount,
+          seats: {
+            working: { name: 'W', isAi: true },
+            middle: { name: 'M', isAi: true },
+            capitalist: { name: 'C', isAi: true },
+            state: { name: 'S', isAi: true },
+          },
+          seed,
+        });
+        for (let i = 0; i < 400 && s.phase !== 'game_over'; i++) {
+          if (s.activeElection) s = forceResolveElection(s);
+          else if (s.phase === 'production') s = continueFromProduction(s);
+          else if (s.phase === 'scoring') s = continueFromScoring(s);
+          else {
+            if (i % 3 === 0) checkLocks(s, seen);
+            s = runHegemonyAiStep(s);
+          }
+        }
+        expect(s.phase).toBe('game_over');
+      }
+    }
+    for (const key of [
+      'working:assign3',
+      'working:buy_goods',
+      'working:strike',
+      'working:propose_bill',
+      'middle:build_company',
+      'middle:extra_shift',
+      'middle:adjust_price',
+      'capitalist:business_deal',
+      'capitalist:adjust_wage',
+      'capitalist:buy_storage',
+      'state:state_event',
+      'state:meet_mps',
+      'state:campaign',
+      'state:export_goods',
+    ]) {
+      expect(seen).toContain(key);
+    }
+  }, 60_000);
+});

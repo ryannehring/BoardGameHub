@@ -13,6 +13,9 @@ import {
   Flame,
   Info,
   Keyboard,
+  Maximize,
+  Minus,
+  Plus,
   RefreshCw,
   ScrollText,
   Shield,
@@ -31,8 +34,10 @@ import { resolveGameSeed } from '../../hub/random';
 import { RollingCustomDie } from '../../hub/RollingDie';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
+import type { PanZoomHandle, PanZoomRect } from '../../hub/PanZoomStage';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsPhone, useIsPhoneLandscape, useIsTouch } from '../../hub/useViewport';
 import { chooseAiAction } from './ai';
 import { FOTF_ASSETS, getFactionMiniAsset } from './assets';
 import {
@@ -63,7 +68,8 @@ import {
   getThreatRate,
   getTotalActionsLeftThisTurn,
 } from './engine';
-import { FateBoard } from './FateBoard';
+import { FateBoard, fateLocationsRect } from './FateBoard';
+import { FatePhoneDock, FatePhoneSheet, FatePhoneStatus, type PhoneLocks, type PhoneSheet } from './FatePhone';
 import { FateHelpCard, type InspectTarget } from './FateHelpCard';
 import type {
   BattleDieFace,
@@ -73,6 +79,7 @@ import type {
   FateGameState,
   GameMode,
   LocationId,
+  PlayerCard,
   SearchDieFace,
   SetupConfig,
   SymbolType,
@@ -163,6 +170,14 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
   const [aiToast, setAiToast] = useState<string | null>(null);
   const [dismissedEventId, setDismissedEventId] = useState<string | null>(null);
   const [rollAnimTick, setRollAnimTick] = useState<number>(1);
+  // Phones: pinch / drag map, status strip with a details sheet, and a thumb dock.
+  const isPhone = useIsPhone();
+  const isPhoneLandscape = useIsPhoneLandscape();
+  const isTouch = useIsTouch();
+  const mapRef = useRef<PanZoomHandle>(null);
+  const lastFocusRef = useRef<PanZoomRect | null>(null);
+  const [phoneSheet, setPhoneSheet] = useState<PhoneSheet | null>(null);
+  const [discardPick, setDiscardPick] = useState<string | null>(null);
   const aiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // LAN multiplayer room sync
@@ -359,7 +374,9 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
     }
     if (!gameState || gameState.status !== 'playing') return;
     if (!isAiControllingNow || !isLanHost) return;
-    if (activeShadowEventCutscene) return;
+    // Event cutscenes wait behind a pending prompt, so the AI must answer its own prompt first
+    // (pausing here as well would leave both waiting for each other).
+    if (activeShadowEventCutscene && !gameState.pendingPrompt) return;
 
     aiTimerRef.current = setTimeout(() => {
       try {
@@ -478,6 +495,32 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
     },
     [gameState, targeting, highlightLocations, canActLocally, selectedCharId, travelTroops, travelCloaks, dispatchAction]
   );
+
+  // Phone map: follow the player's own hero or the places they can pick. While somebody else is
+  // playing the last rectangle is kept, so the map never moves under the player's finger.
+  const phoneFocusRect = useMemo<PanZoomRect | null>(() => {
+    if (!isPhone || !gameState) return null;
+    const seat = gameState.players[gameState.activePlayerIndex];
+    if (canActLocally && selectedCharId && seat.characterIds.includes(selectedCharId)) {
+      const here = gameState.characters[selectedCharId].location;
+      lastFocusRef.current =
+        targeting && highlightLocations.size > 0
+          ? fateLocationsRect([...(targeting.kind === 'event' ? [] : [here]), ...highlightLocations], 260, 200)
+          : fateLocationsRect([here]);
+    } else if (!lastFocusRef.current) {
+      const mine = gameState.players.find((p) => !p.isAi) ?? gameState.players[0];
+      lastFocusRef.current = fateLocationsRect([gameState.characters[mine.characterIds[0]].location]);
+    }
+    return lastFocusRef.current;
+  }, [isPhone, gameState, canActLocally, selectedCharId, targeting, highlightLocations]);
+
+  // Turning the phone resets the map view; look at the same place again afterwards.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (lastFocusRef.current) mapRef.current?.focus(lastFocusRef.current);
+    }, 80);
+    return () => clearTimeout(t);
+  }, [isPhoneLandscape]);
 
   // Global Keyboard-First Hotkeys (guarded with isTypingInInput)
   useEffect(() => {
@@ -652,24 +695,28 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       },
       {
         id: 'rules',
-        label: 'Rules, Heroes & Dice (G)',
+        label: isTouch ? 'Rules, Heroes & Dice' : 'Rules, Heroes & Dice (G)',
         icon: <BookOpen size={15} />,
         onClick: () => setInspectTarget({ kind: 'rules', tab: 'rules' }),
       },
-      {
-        id: 'hotkeys',
-        label: 'Keyboard Hotkeys (?)',
-        icon: <Keyboard size={15} />,
-        onClick: () => setHotkeysOpen(true),
-      },
+      ...(isTouch
+        ? []
+        : [
+            {
+              id: 'hotkeys',
+              label: 'Keyboard Hotkeys (?)',
+              icon: <Keyboard size={15} />,
+              onClick: () => setHotkeysOpen(true),
+            },
+          ]),
       {
         id: 'chronicle',
-        label: 'Chronicle Log (L)',
+        label: isTouch ? 'Chronicle Log' : 'Chronicle Log (L)',
         icon: <ScrollText size={15} />,
         onClick: () => setLogOpen((o) => !o),
       },
     ],
-    [cutscenesEnabled, toggleCutscenes]
+    [cutscenesEnabled, toggleCutscenes, isTouch]
   );
 
   // =========================================================================
@@ -764,7 +811,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
 
             {/* Hero Roster Customization */}
             <div className="fotf-setup-card">
-              <h3>2. Fellowship Roster (Click any companion to swap from 13 Heroes)</h3>
+              <h3>{`2. Fellowship Roster (${isTouch ? 'Tap' : 'Click'} any companion to swap from 13 Heroes)`}</h3>
               <div className="fotf-seats-list">
                 {setupSeats.map((seat, si) => (
                   <div key={si} className="fotf-seat-setup-row">
@@ -969,14 +1016,296 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
         : `Select a glowing target location for ${EVENT_CARDS[targeting.eventId as keyof typeof EVENT_CARDS]?.title ?? 'Event'} (Esc to cancel)`
     : null;
 
+  const gameMenu = (
+    <GameMenu
+      theme="burgundy"
+      seed={gameState.seed}
+      lan={
+        isLanActive
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+            }
+          : null
+      }
+      infoItems={[
+        {
+          id: 'diff',
+          label: `${DIFFICULTY_CONFIG[gameState.difficulty].label} · Round ${gameState.round}`,
+        },
+        {
+          id: 'supply',
+          label: `Supply: ${gameState.friendlySupply} Free · ${gameState.shadowSupply} Shadow`,
+        },
+      ]}
+      actions={menuActions}
+      onNewGame={handleNewGame}
+      onBackHome={onBackHome}
+    />
+  );
+
+  // =========================================================================
+  // PHONE LAYOUT (same state and actions, arranged for one thumb)
+  // =========================================================================
+  const spent = curCharActions <= 0 ? 'No actions left' : null;
+  const phoneLocks: PhoneLocks = {
+    travel: spent,
+    prepare: spent ?? (canPrepareHere ? null : 'Needs a Haven'),
+    muster:
+      spent ??
+      (canMusterHere ? null : gameState.friendlySupply <= 0 ? 'No troops left' : 'Haven or Valor'),
+    attack:
+      spent ??
+      (canAttackHere ? null : curLocState.shadowTroops <= 0 ? 'No foe here' : 'No troops here'),
+    capture:
+      spent ??
+      (canCaptureHere
+        ? null
+        : !curLocState.hasShadowStronghold
+          ? 'No Stronghold'
+          : curLocState.shadowTroops > 0
+            ? 'Clear foes first'
+            : 'Troop or Valor'),
+    share:
+      spent ??
+      (sharePartners.length === 0
+        ? gameState.players.length === 1
+          ? 'Solo game'
+          : 'No ally here'
+        : curSeat.hand.length === 0
+          ? 'No cards'
+          : null),
+    ability: abilityAvailable
+      ? null
+      : curCharState.abilityUsedThisTurn
+        ? 'Used this turn'
+        : curCharId === 'frodo-sam' || curCharId === 'gandalf'
+          ? 'Needs a Haven'
+          : curCharId === 'aragorn' || curCharId === 'faramir' || curCharId === 'legolas'
+            ? 'No foe in reach'
+            : curCharId === 'gimli' || curCharId === 'boromir'
+              ? 'No troops left'
+              : curCharId === 'elrond'
+                ? 'No discards'
+                : 'Not available',
+  };
+  const localSeat =
+    (isLanActive && lan.controlledPlayerId ? gameState.players[Number(lan.controlledPlayerId)] : null) ??
+    gameState.players.find((p) => !p.isAi) ??
+    curSeat;
+  const handSeat = canActLocally ? curSeat : localSeat;
+  const phoneTargetId = focusedLocationId && highlightLocations.has(focusedLocationId) ? focusedLocationId : null;
+
+  const startPhoneTravel = (dest: LocationId | null = null) => {
+    setTravelTroops(0);
+    setTravelCloaks(0);
+    setFocusedLocationId(dest);
+    setInspectTarget(null);
+    setTargeting({ kind: 'travel' });
+  };
+  const startEvent = (card: PlayerCard) => {
+    if (!card.eventId) return;
+    if (EVENT_CARDS[card.eventId].needsLocation) {
+      setFocusedLocationId(null);
+      setTargeting({ kind: 'event', playerIndex: curSeat.index, cardUid: card.uid, eventId: card.eventId });
+    } else {
+      dispatchAction({ type: 'PLAY_EVENT', playerIndex: curSeat.index, cardUid: card.uid });
+    }
+  };
+  const showOnMap = (locId: LocationId) => {
+    setPhoneSheet(null);
+    setFocusedLocationId(locId);
+    mapRef.current?.focus(fateLocationsRect([locId]));
+  };
+
+  /** The button at the foot of a tapped card or place. */
+  const phoneInspectAction = (() => {
+    if (!isPhone || !inspectTarget || gameState.status !== 'playing' || gameState.pendingPrompt) return null;
+    if (inspectTarget.kind === 'location') {
+      const dest = inspectTarget.locationId;
+      if (!canActLocally || gameState.phase !== 'actions' || targeting) return null;
+      if (!curLocDef.connections.includes(dest)) return null;
+      return {
+        label: `Travel here with ${curCharDef.name}`,
+        lock: spent ? `${curCharDef.name}: no actions left` : null,
+        onClick: () => startPhoneTravel(dest),
+      };
+    }
+    if (inspectTarget.kind === 'card') {
+      const { card } = inspectTarget;
+      if (!handSeat.hand.some((c) => c.uid === card.uid)) return null;
+      const notYourTurn = canActLocally ? null : 'Wait for your turn';
+      if (card.kind === 'event') {
+        return {
+          label: 'Play event (free)',
+          lock:
+            notYourTurn ??
+            (card.eventId === 'horn-of-the-mark' && gameState.phase !== 'actions'
+              ? 'Only while you are taking actions'
+              : card.eventId === 'anduril-reforged' && !LOCATION_IDS.some((id) => gameState.locations[id].shadowTroops > 0)
+                ? 'There are no Shadow troops on the map'
+                : null),
+          onClick: () => {
+            setInspectTarget(null);
+            startEvent(card);
+          },
+        };
+      }
+      return {
+        label: `Prepare with ${curCharDef.name} (1 action${card.region === curLocDef.region ? ', +1 bonus' : ''})`,
+        lock:
+          notYourTurn ??
+          (gameState.phase !== 'actions'
+            ? 'Only while you are taking actions'
+            : phoneLocks.prepare === 'Needs a Haven'
+              ? `${curCharDef.name} must be at a Haven to Prepare`
+              : phoneLocks.prepare),
+        onClick: () => {
+          setInspectTarget(null);
+          dispatchAction({ type: 'PREPARE', characterId: curCharId, cardUid: card.uid });
+        },
+      };
+    }
+    return null;
+  })();
+
+  const phoneTable = isPhone ? (
+    <>
+      <FatePhoneStatus state={gameState} menu={gameMenu} onSheet={setPhoneSheet} onLog={() => setLogOpen(true)} />
+      <main className="fotf-ph-stage">
+        <FateBoard
+          state={gameState}
+          selectedCharacterId={curCharId}
+          highlightLocations={highlightLocations}
+          focusedLocationId={focusedLocationId}
+          targetingHint={null}
+          zoom={1}
+          onZoomChange={setZoom}
+          onLocationClick={(locId) => {
+            // Choosing a place selects it; the dock's big button commits.
+            if (targeting && highlightLocations.has(locId)) setFocusedLocationId(locId);
+            else {
+              if (!targeting) setFocusedLocationId(locId);
+              setInspectTarget({ kind: 'location', locationId: locId });
+            }
+          }}
+          onInspectLocation={(locId) => setInspectTarget({ kind: 'location', locationId: locId })}
+          phoneMap
+          phoneMapRef={mapRef}
+          phoneFocusRect={phoneFocusRect}
+        />
+        <div className="fotf-ph-zoom">
+          <button type="button" aria-label="Zoom in map" onClick={() => mapRef.current?.zoomBy(1.35)}>
+            <Plus size={18} />
+          </button>
+          <button type="button" aria-label="Zoom out map" onClick={() => mapRef.current?.zoomBy(1 / 1.35)}>
+            <Minus size={18} />
+          </button>
+          <button type="button" aria-label="Show the whole map" onClick={() => mapRef.current?.reset()}>
+            <Maximize size={17} />
+          </button>
+        </div>
+      </main>
+      <FatePhoneDock
+        state={gameState}
+        curCharId={curCharId}
+        handSeat={handSeat}
+        canAct={canActLocally}
+        isAiTurn={isAiControllingNow}
+        locks={phoneLocks}
+        readyObjectives={readyObjectivesHere.map((o) => o.id)}
+        sharePartners={sharePartners}
+        maxCarryTroops={maxCarryTroops}
+        maxAttackDice={maxAttackDice}
+        merryTagsAlong={
+          curCharId !== 'merry-pippin' &&
+          gameState.characters['merry-pippin']?.location === curCharState.location
+        }
+        targeting={
+          targeting
+            ? targeting.kind === 'travel'
+              ? {
+                  kind: 'travel',
+                  title: 'Travel to',
+                  prompt: `Where should ${curCharDef.name} go from ${curLocDef.name}?`,
+                }
+              : targeting.kind === 'ability'
+                ? {
+                    kind: 'ability',
+                    title: curCharId === 'legolas' ? 'Shoot at' : 'Ride to',
+                    prompt: `${curCharDef.abilityName}: pick a place`,
+                  }
+                : {
+                    kind: 'event',
+                    title:
+                      targeting.eventId === 'eagles-of-the-misty-mountains'
+                        ? 'Fly to'
+                        : targeting.eventId === 'lighting-the-beacons'
+                          ? 'Place troops at'
+                          : 'Strike',
+                    prompt:
+                      targeting.eventId === 'eagles-of-the-misty-mountains'
+                        ? `Eagles: which Haven should ${curCharDef.name} fly to?`
+                        : `${EVENT_CARDS[targeting.eventId as keyof typeof EVENT_CARDS]?.title ?? 'Event'}: pick a place`,
+                  }
+            : null
+        }
+        targetIds={[...highlightLocations]}
+        targetId={phoneTargetId}
+        travelTroops={Math.min(travelTroops, maxCarryTroops)}
+        travelCloaks={travelCloaks}
+        handOpen={handOpen}
+        onTravelTroops={setTravelTroops}
+        onTravelCloaks={setTravelCloaks}
+        onPickTarget={setFocusedLocationId}
+        onConfirmTarget={() => {
+          if (!phoneTargetId) return;
+          handleLocationClick(phoneTargetId);
+          setFocusedLocationId(null);
+        }}
+        onCancelTarget={() => setTargeting(null)}
+        onStartTravel={() => startPhoneTravel()}
+        onUseAbility={() => {
+          setFocusedLocationId(null);
+          handleTriggerAbility();
+        }}
+        onSelectHero={(cid) => {
+          mapRef.current?.focus(fateLocationsRect([gameState.characters[cid].location]));
+          if (cid === curCharId || getCharacterRemainingActions(gameState, cid) <= 0) return;
+          setSelectedCharId(cid);
+          dispatchAction({ type: 'SELECT_ACTIVE_CHARACTER', characterId: cid });
+        }}
+        onToggleHand={() => setHandOpen((o) => !o)}
+        onInspect={setInspectTarget}
+        onShowLocation={showOnMap}
+        onNewGame={handleNewGame}
+        dispatch={dispatchAction}
+      />
+      {phoneSheet && (
+        <FatePhoneSheet
+          state={gameState}
+          tab={phoneSheet}
+          curCharId={curCharId}
+          onTab={setPhoneSheet}
+          onClose={() => setPhoneSheet(null)}
+          onInspect={setInspectTarget}
+          onShowLocation={showOnMap}
+        />
+      )}
+    </>
+  ) : null;
+
   // =========================================================================
   // ACTIVE TABLETOP UI
   // =========================================================================
   return (
     <div
-      className="fotf-root fotf-active-tabletop"
+      className={`fotf-root fotf-active-tabletop${isPhone ? ' is-phone' : ''}`}
       style={{ backgroundImage: `url(${FOTF_ASSETS.playmat})` }}
     >
+      {phoneTable ?? (
+      <>
       {/* TIER 1: SLIM SINGLE-ROW TOP FLOW BAR */}
       <header className="fotf-topbar">
         <div className="fotf-topbar-left">
@@ -1048,32 +1377,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
           >
             <ScrollText size={14} /> Chronicle <kbd>L</kbd>
           </button>
-          <GameMenu
-            theme="burgundy"
-            seed={gameState.seed}
-            lan={
-              isLanActive
-                ? {
-                    roomId: lan.roomId,
-                    connected: lan.connected,
-                    clientsCount: lan.clientsCount,
-                  }
-                : null
-            }
-            infoItems={[
-              {
-                id: 'diff',
-                label: `${DIFFICULTY_CONFIG[gameState.difficulty].label} · Round ${gameState.round}`,
-              },
-              {
-                id: 'supply',
-                label: `Supply: ${gameState.friendlySupply} Free · ${gameState.shadowSupply} Shadow`,
-              },
-            ]}
-            actions={menuActions}
-            onNewGame={handleNewGame}
-            onBackHome={onBackHome}
-          />
+          {gameMenu}
         </div>
       </header>
 
@@ -1652,6 +1956,9 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
         )}
       </section>
 
+      </>
+      )}
+
       {/* CHRONICLE SLIDE-OVER DRAWER */}
       {logOpen && (
         <div
@@ -1686,7 +1993,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       )}
 
       {/* NON-BLOCKING BOTTOM-RIGHT AI SPOTLIGHT TOAST (Suppressed when Chronicle open) */}
-      {aiToast && !logOpen && (
+      {aiToast && !logOpen && !isPhone && (
         <div className="fotf-ai-toast" role="status" aria-live="polite">
           <span className="fotf-ai-toast-kicker">FELLOWSHIP AI</span>
           <p>{aiToast}</p>
@@ -1764,6 +2071,12 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
             }}
           >
             <div className="fotf-cutscene-dice-tray">
+              {isPhone && (
+                <p className="fotf-ph-outcome">
+                  You lose <strong>{b.friendlyRemoved}</strong> of {b.friendlyBefore} · Shadow loses{' '}
+                  <strong>{b.shadowRemoved}</strong> of {b.shadowBefore}
+                </p>
+              )}
               <div className="fotf-dice-strip">
                 {b.diceFaces.map((face, idx) => (
                   <div key={idx} className="fotf-die-column">
@@ -2007,20 +2320,41 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
                   <button
                     key={card.uid}
                     type="button"
-                    className="fotf-discard-pick-btn"
+                    className={`fotf-discard-pick-btn${isPhone && discardPick === card.uid ? ' is-selected' : ''}`}
                     onClick={() =>
-                      dispatchAction({
-                        type: 'DISCARD_HAND_CARD',
-                        playerIndex: gameState.pendingPrompt!.kind === 'discard-to-limit' ? gameState.pendingPrompt!.playerIndex : 0,
-                        cardUid: card.uid,
-                      })
+                      isPhone
+                        ? setDiscardPick(card.uid)
+                        : dispatchAction({
+                            type: 'DISCARD_HAND_CARD',
+                            playerIndex: gameState.pendingPrompt!.kind === 'discard-to-limit' ? gameState.pendingPrompt!.playerIndex : 0,
+                            cardUid: card.uid,
+                          })
                     }
                   >
                     <strong>{card.title}</strong>
                     <span>{card.symbols.map((s) => SYMBOL_META[s].label).join(' · ') || 'Event'}</span>
+                    {isPhone && card.kind === 'event' && <span>{card.description}</span>}
                   </button>
                 ))}
               </div>
+              {isPhone && (
+                <button
+                  type="button"
+                  className="fotf-ph-btn is-main is-danger"
+                  disabled={!discardPick}
+                  onClick={() => {
+                    if (!discardPick || gameState.pendingPrompt?.kind !== 'discard-to-limit') return;
+                    dispatchAction({
+                      type: 'DISCARD_HAND_CARD',
+                      playerIndex: gameState.pendingPrompt.playerIndex,
+                      cardUid: discardPick,
+                    });
+                    setDiscardPick(null);
+                  }}
+                >
+                  {discardPick ? 'Discard this card' : 'Pick a card to discard'}
+                </button>
+              )}
             </div>
           </div>
         )
@@ -2116,6 +2450,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
         target={inspectTarget}
         state={gameState}
         onClose={() => setInspectTarget(null)}
+        action={phoneInspectAction}
       />
 
       {/* KEYBOARD HOTKEYS MODAL (`?`) */}

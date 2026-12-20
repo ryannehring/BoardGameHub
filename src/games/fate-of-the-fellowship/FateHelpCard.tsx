@@ -32,9 +32,11 @@ export interface FateHelpCardProps {
   target: InspectTarget | null;
   state: FateGameState;
   onClose: () => void;
+  /** Phones: what the player can do with the open card or place. A lock reason is printed, not a tooltip. */
+  action?: { label: string; lock: string | null; onClick: () => void } | null;
 }
 
-export const FateHelpCard: React.FC<FateHelpCardProps> = ({ target, state, onClose }) => {
+export const FateHelpCard: React.FC<FateHelpCardProps> = ({ target, state, onClose, action = null }) => {
   const [tab, setTab] = useState<'rules' | 'characters' | 'objectives' | 'dice'>('rules');
 
   useEffect(() => {
@@ -375,6 +377,20 @@ export const FateHelpCard: React.FC<FateHelpCardProps> = ({ target, state, onClo
                 </section>
               </div>
             )}
+          </div>
+        )}
+
+        {action && (
+          <div className="fotf-help-action">
+            {action.lock && <p className="fotf-ph-reason">{action.lock}</p>}
+            <button
+              type="button"
+              className="fotf-ph-btn is-main"
+              disabled={Boolean(action.lock)}
+              onClick={action.onClick}
+            >
+              {action.label}
+            </button>
           </div>
         )}
       </div>

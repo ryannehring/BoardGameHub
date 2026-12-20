@@ -1782,6 +1782,35 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
           )}
         </div>
 
+        {/* PHONES & TABLETS: opponent's hidden hand in one line (the corner HUD pods do not fit) */}
+        <div
+          className={`tb-opp-strip ${oppPlayerIndex === 0 ? 'is-blue' : 'is-red'}${
+            state.currentPlayerIndex === oppPlayerIndex && state.winnerIndex === null ? ' is-turn' : ''
+          }`}
+          role="img"
+          aria-label={`${oppPlayer.name} holds ${oppPlayer.rack.length} of ${MAX_RACK_SIZE} troops, ${oppPlayer.reserve.length} left in the bag`}
+        >
+          <span className="tb-opp-strip-name">{oppPlayer.name}</span>
+          <span className="tb-opp-strip-backs">
+            {Array.from({ length: MAX_RACK_SIZE }, (_, i) => {
+              const tile = oppPlayer.rack[i];
+              return tile ? (
+                <img
+                  key={tile.id}
+                  src={getTroopBackUrl(oppPlayerIndex)}
+                  alt=""
+                  className={oppPlayer.pinnedTileId === tile.id ? 'is-pinned' : undefined}
+                />
+              ) : (
+                <span key={`empty-${i}`} className="tb-opp-strip-slot" />
+              );
+            })}
+          </span>
+          <span className="tb-opp-strip-count">
+            <strong>{oppPlayer.rack.length}</strong>/{MAX_RACK_SIZE} in hand
+          </span>
+        </div>
+
         {/* LEFT FLOATING HUD POD: Terrain Power & Quick Battle Feed */}
         <aside
           className={`tb-corner-hud tb-corner-left ${setupAnim.waveClass('hud', 'slide')}`}

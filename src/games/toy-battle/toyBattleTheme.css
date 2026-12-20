@@ -912,6 +912,10 @@
   overflow: hidden;
 }
 
+.tb-opp-strip {
+  display: none;
+}
+
 /* Floating Contextual Prompt Ribbon */
 .tb-prompt-ribbon {
   display: inline-flex;
@@ -2719,6 +2723,101 @@
   }
 }
 
+/* ==========================================================================
+   PHONES & TOUCH TABLETS — the opponent's hand as a row of face-down tiles.
+   Empty slots keep the row still while tiles come and go.
+   ========================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape),
+  (max-width: 1120px) and (hover: none) and (pointer: coarse) {
+  .tb-tabletop {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+
+  .tb-opp-strip {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    max-width: 520px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid rgba(244, 63, 94, 0.4);
+    border-radius: 10px;
+    background: rgba(60, 14, 28, 0.72);
+    color: #fda4af;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .tb-opp-strip.is-blue {
+    border-color: rgba(56, 189, 248, 0.4);
+    background: rgba(10, 38, 66, 0.72);
+    color: #7dd3fc;
+  }
+
+  .tb-opp-strip.is-turn {
+    border-color: #facc15;
+  }
+
+  .tb-opp-strip-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tb-opp-strip-backs {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .tb-opp-strip-backs > img {
+    width: 18px;
+    height: 23px;
+    object-fit: contain;
+    animation: tbOppTileIn 320ms ease-out;
+  }
+
+  .tb-opp-strip-backs > img.is-pinned {
+    transform: rotate(90deg) scale(0.85);
+    opacity: 0.6;
+  }
+
+  .tb-opp-strip-slot {
+    box-sizing: border-box;
+    width: 17px;
+    height: 20px;
+    margin: 0 1px;
+    border: 1px dashed rgba(203, 213, 225, 0.28);
+    border-radius: 4px;
+  }
+
+  .tb-opp-strip-count {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    color: #e2e8f0;
+  }
+
+  .tb-opp-strip-count strong {
+    font-size: 15px;
+    color: #fde68a;
+  }
+}
+
+@keyframes tbOppTileIn {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+
 /* Touch pointers: no keyboard hints, and finger-sized controls. */
 @media (hover: none) and (pointer: coarse) {
   .tb-draw-bag-btn.is-ready .tb-bag-sub {
@@ -2778,14 +2877,20 @@
 
   .tb-tabletop {
     grid-template-columns: minmax(0, 1fr) minmax(250px, 40%);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-areas:
+      'board opp'
       'board prompt'
       'board dock';
     align-items: start;
     overflow: hidden;
     padding: 6px 8px;
     gap: 6px 8px;
+  }
+
+  .tb-opp-strip {
+    grid-area: opp;
+    max-width: none;
   }
 
   .tb-prompt-ribbon {

@@ -22,6 +22,7 @@ export const starWarsDeckbuildingModule: GameModule = {
   turnLabel: 'Turn',
   playersSeparator: ' vs ',
   maxPlayers: 2,
+  phoneOrientation: 'landscape',
   titleColor: '#fbbf24',
   badgeBg: 'rgba(251, 191, 36, 0.18)',
   badgeColor: '#fde68a',

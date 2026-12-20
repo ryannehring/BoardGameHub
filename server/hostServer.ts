@@ -38,6 +38,10 @@ function isHttps(req: IncomingMessage): boolean {
   }
 }
 
+// The Home Screen icon and app name load without cookies, so they are the only public files.
+const appFiles = new Set(['manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png']
+  .map((name) => '/assets/app/' + name));
+
 function reply(res: ServerResponse, status: number, body: string, type = 'text/plain') {
   res.writeHead(status, { 'Content-Type': type + '; charset=utf-8' });
   res.end(body);
@@ -46,9 +50,15 @@ function reply(res: ServerResponse, status: number, body: string, type = 'text/p
 function loginPage(message = ''): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d171c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Board Games">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="/assets/app/manifest.json">
+<link rel="apple-touch-icon" href="/assets/app/icon-180.png">
 <title>Join the table · BoardGameHub</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;
-background:radial-gradient(ellipse at top,#24423e,#0d171c 75%);color:#f7efdb;font:1rem/1.5 system-ui}
+background:#0d171c radial-gradient(ellipse at top,#24423e,#0d171c 75%);color:#f7efdb;font:1rem/1.5 system-ui}
 main{width:min(90vw,25rem);padding:2rem;border:1px solid #46625e;border-radius:1rem;background:#122526}
 h1{font:2rem Georgia,serif;margin:1rem 0 1.6rem}strong{color:#eac789;letter-spacing:.07em}
 input,button{width:100%;border-radius:.5rem;font:inherit;padding:.7rem;margin-top:.5rem}
@@ -66,6 +76,8 @@ function createLogin(passcode: string) {
   const expected = Buffer.from(passcode);
   // Cookies on loopback can also reach other local ports. Keep the public
   // credential independent from the one used by the host on localhost.
+  // A Home Screen app forgets session cookies when it closes, so keep the login for 30 days.
+  // A server restart still signs everyone out, because the cookie value changes.
   const publicCookie = '__Host-bgh_session=' + randomBytes(32).toString('hex');
   const localCookie = 'bgh_session=' + randomBytes(32).toString('hex');
   const attempts = new Map<string, number>();
@@ -95,7 +107,7 @@ function createLogin(passcode: string) {
     attempts.delete(ip);
     const cookie = secure ? publicCookie : localCookie;
     res.writeHead(303, {
-      'Set-Cookie': cookie + '; Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : ''),
+      'Set-Cookie': cookie + '; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : ''),
       Location: '/' + url.search,
     });
     res.end();
@@ -173,6 +185,7 @@ export function createHostServer(options: HostOptions) {
     }
     if (url.pathname === '/favicon.ico') return res.writeHead(204).end();
     if (url.pathname === '/' && req.method === 'POST') return auth.login(req, res, url, secure);
+    if (read && appFiles.has(url.pathname)) return serveAsset(res, dist, url.pathname);
     if (!auth.authenticated(req, secure)) {
       if (url.pathname === '/' && read) return reply(res, 200, loginPage(), 'text/html');
       return reply(res, 401, '{"error":"Enter the table passcode."}', 'application/json');

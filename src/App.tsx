@@ -77,7 +77,7 @@ export const App: React.FC = () => {
             initialRoomCode={pendingRoomCode}
             onBackHome={handleBackHome}
           />
-          {activeModule.phoneOrientation !== 'portrait' && <RotateHint gameName={activeModule.name} />}
+          {activeModule.phoneOrientation === 'landscape' && <RotateHint gameName={activeModule.name} />}
         </Suspense>
       ) : (
         <HomeScreen onSelectGame={handleSelectGame} />

@@ -15,7 +15,7 @@ function canLockLandscape(): boolean {
 }
 
 /**
- * Most tables are wider than they are tall, so games open sideways on phones by default.
+ * For the few games whose table only works wide (`phoneOrientation: 'landscape'`).
  * Disappears as soon as the phone is turned; "Keep upright" is remembered for the session.
  */
 export const RotateHint: React.FC<{ gameName: string }> = ({ gameName }) => {

@@ -22,6 +22,8 @@ describe('standalone public host', () => {
     mkdirSync(path.join(dist, 'assets'), { recursive: true });
     writeFileSync(path.join(dist, 'index.html'), '<head></head><body>GAME</body>');
     writeFileSync(path.join(dist, 'assets', 'hub.js'), 'boot()');
+    mkdirSync(path.join(dist, 'assets', 'app'));
+    writeFileSync(path.join(dist, 'assets', 'app', 'manifest.json'), '{}');
     urlFile = path.join(dir, 'url');
     writeFileSync(urlFile, publicUrl);
     server = createHostServer({
@@ -60,13 +62,17 @@ describe('standalone public host', () => {
     for (const resource of ['/assets/hub.js', '/api/rooms', '/api/network-info', '/api/rooms/SHIP/events']) {
       expect((await fetch(origin + resource)).status).toBe(401);
     }
+    expect((await fetch(origin + '/assets/app/manifest.json')).status).toBe(200);
+    for (const resource of ['/assets/app/other.json', '/assets/app/..%2fhub.js', '/assets/app/%2e%2e/hub.js']) {
+      expect((await fetch(origin + resource)).status).toBe(401);
+    }
     expect((await login('wrong')).status).toBe(401);
     expect((await login(passcode, { origin: 'https://example.net' })).status).toBe(403);
     const result = await login(passcode, { 'cf-visitor': '{"scheme":"https"}' });
     expect(result.status).toBe(303);
     expect(result.headers.get('location')).toBe(invite);
     const cookie = result.headers.get('set-cookie')!;
-    expect(cookie).toMatch(/^__Host-bgh_session=.*; Path=\/; HttpOnly; SameSite=Lax; Secure$/);
+    expect(cookie).toMatch(/^__Host-bgh_session=.*; Path=\/; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure$/);
     expect(cookie).not.toContain(passcode);
     const headers = { cookie: cookie.split(';')[0], 'x-forwarded-proto': 'https' };
     const local = await login();

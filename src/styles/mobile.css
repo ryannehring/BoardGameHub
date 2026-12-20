@@ -215,3 +215,50 @@ html {
     transition: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+   "Play full screen" card on the hub (src/hub/PlayFullScreen.tsx, touch only)
+   -------------------------------------------------------------------------- */
+.hub-fullscreen-card {
+  margin-bottom: 16px;
+  border: 1px solid rgba(232, 193, 112, 0.36);
+  border-radius: 12px;
+  background: rgba(16, 28, 42, 0.86);
+  overflow: hidden;
+}
+
+.hub-fullscreen-toggle {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+  border: 0;
+  background: none;
+}
+
+.hub-fullscreen-steps {
+  padding: 2px 16px 16px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #dbe5ee;
+}
+
+.hub-fullscreen-steps ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.hub-fullscreen-steps li {
+  margin: 6px 0;
+}
+
+.hub-fullscreen-steps p {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: #aebccb;
+}
+
+.hub-fullscreen-steps .btn {
+  width: 100%;
+  margin-top: 12px;
+  justify-content: center;
+}

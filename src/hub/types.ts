@@ -26,7 +26,7 @@ export interface GameModule {
   turnLabel: 'Turn' | 'Round';
   playersSeparator: string;
   maxPlayers: number;
-  /** How the game is best held on a phone. Defaults to 'landscape' (players are asked to turn the phone). */
+  /** How the game is best held on a phone. Defaults to 'portrait'; 'landscape' asks players to turn the phone. */
   phoneOrientation?: 'landscape' | 'portrait';
   titleColor: string;
   badgeBg: string;

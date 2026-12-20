@@ -24,6 +24,7 @@ import {
 } from './lanSync';
 import type { JackboxViewMode } from './lanNetwork';
 import { getPublicUrl } from './publicUrl';
+import { PlayFullScreen } from './PlayFullScreen';
 import type { GameGenreGroup } from './types';
 import './HomeScreen.css';
 
@@ -269,6 +270,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
             </div>
           </div>
         </header>
+
+        <PlayFullScreen />
 
         {/* ACTIVE LAN ROOMS BAR */}
         {rooms.length > 0 && (

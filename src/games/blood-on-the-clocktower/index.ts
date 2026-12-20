@@ -28,7 +28,6 @@ export const bloodOnTheClocktowerModule: GameModule = {
   turnLabel: 'Round',
   playersSeparator: ' · ',
   maxPlayers: 15,
-  phoneOrientation: 'portrait',
   titleColor: '#f87171',
   badgeBg: 'rgba(185, 28, 28, 0.26)',
   badgeColor: '#fecaca',

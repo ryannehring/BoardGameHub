@@ -42,7 +42,9 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  background: radial-gradient(circle at 25% 15%, #12253a 0%, var(--bg-deep) 65%);
+  /* The solid color matters: Safari paints it beside the notch and behind its toolbars,
+     and falls back to white when only a gradient is set. */
+  background: var(--bg-deep) radial-gradient(circle at 25% 15%, #12253a 0%, var(--bg-deep) 65%);
   color: var(--text-primary);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;

@@ -20,6 +20,7 @@ export const hothModule: GameModule = {
   turnLabel: 'Turn',
   playersSeparator: ' vs ',
   maxPlayers: 2,
+  phoneOrientation: 'landscape',
   titleColor: '#7dd3fc',
   badgeBg: 'rgba(125, 211, 252, 0.18)',
   badgeColor: '#bae6fd',

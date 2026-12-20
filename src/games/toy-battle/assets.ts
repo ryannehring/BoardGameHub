@@ -33,6 +33,7 @@ export const TERRAIN_BOARD_URLS: Record<TerrainId, string> = {
   volcano: `${BASE}/board_volcano.webp`,
   cemetery: `${BASE}/board_cemetery.webp`,
   caribbean: `${BASE}/board_caribbean.webp`,
+  croisette: `${BASE}/board_croisette.webp`,
   battlefield: `${BASE}/board_battlefield.webp`,
   pool: `${BASE}/board_pool.webp`,
   metalx: `${BASE}/board_metalx.webp`,

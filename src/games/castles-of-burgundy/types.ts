@@ -6,7 +6,10 @@ export type TileCategory =
   | 'building'
   | 'knowledge';
 
-export type AnimalType = 'chicken' | 'sheep' | 'pig' | 'cow';
+/** What a hex tile can be. Inns have no colour of their own and fit on any space. */
+export type TileKind = TileCategory | 'inn';
+
+export type AnimalType = 'chicken' | 'sheep' | 'pig' | 'cow' | 'goose';
 
 export type BuildingType =
   | 'warehouse'
@@ -16,19 +19,38 @@ export type BuildingType =
   | 'boarding_house'
   | 'bank'
   | 'city_hall'
-  | 'watchtower';
+  | 'watchtower'
+  // Expansion tiles
+  | 'white_castle'
+  | 'crane';
 
 export type PhaseLetter = 'A' | 'B' | 'C' | 'D' | 'E';
 
 export interface HexTile {
   id: string;
-  category: TileCategory;
+  category: TileKind;
   /** True for dark-backed tiles stocked in the Central Black Market */
   isBlackDepot?: boolean;
   animalType?: AnimalType;
   animalCount?: 2 | 3 | 4;
   buildingType?: BuildingType;
-  knowledgeId?: number; // 1..26
+  knowledgeId?: number; // 1..26, plus 27-29 from the expansions
+}
+
+export type ShieldKind = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+export interface ShieldTile {
+  id: string;
+  kind: ShieldKind;
+}
+
+/** Official expansion modules, each switched on separately at setup. */
+export interface CobExpansions {
+  /** Bridge #27, Workers #28, Crane and Geese */
+  bonusTiles?: boolean;
+  whiteCastles?: boolean;
+  inns?: boolean;
+  shields?: boolean;
 }
 
 export interface GoodsTile {
@@ -53,6 +75,8 @@ export interface EstateMapDef {
   subtitle: string;
   difficulty: 'Standard' | 'Tactical';
   hexes: EstateHexDef[];
+  /** Border Posts duchies: each post with the edge hexes that touch it */
+  borderPosts?: { q: number; r: number; hexIds: string[] }[];
 }
 
 export interface GoodsSlot {
@@ -94,12 +118,20 @@ export interface CobPlayerState {
   shipTrackPos: number;
   /** Tie-breaker stack order on ship track (higher = on top = goes first!) */
   shipStackOrder: number;
+  /** Shields expansion: the Shield on each Castle tile, keyed by estate hex */
+  shields?: Record<string, ShieldTile>;
+  /** Shield 6: whose Monastery tiles this player shares, and which tiles those currently are */
+  shieldCopyPlayerId?: string | null;
+  copiedKnowledge?: number[];
+  /** Border Posts duchy: how many posts are connected */
+  borderPostsConnected?: number;
 }
 
 export interface DepotState {
   number: 1 | 2 | 3 | 4 | 5 | 6;
   tiles: HexTile[];
   goods: GoodsTile[];
+  shields?: ShieldTile[];
 }
 
 export type CobPendingAction =
@@ -118,7 +150,7 @@ export type CobPendingAction =
       type: 'building_take_tile';
       playerId: string;
       buildingType: 'workshop' | 'church' | 'market';
-      allowedCategories: TileCategory[];
+      allowedCategories: TileKind[];
     }
   | {
       type: 'building_city_hall_place';
@@ -134,7 +166,18 @@ export type CobPendingAction =
       incomingTile: HexTile;
       /** If triggered by a die/black-market/building, tile is already removed from depot */
       sourceLabel: string;
-    };
+    }
+  /** White Castle: one action with the white die's value (Workers may adjust it) */
+  | { type: 'white_die_action'; playerId: string }
+  | { type: 'crane_choose'; playerId: string }
+  | { type: 'geese_choose'; playerId: string; options: { animalType: AnimalType; vp: number }[] }
+  | { type: 'ship_choose_color'; playerId: string }
+  | { type: 'shield_choose_player'; playerId: string }
+  | { type: 'shield_tribute'; playerId: string }
+  /** Shield 4 was lost while more than 3 tiles were stored */
+  | { type: 'storage_trim'; playerId: string }
+  /** Border Posts duchy: pick which Castle space holds the starting Castle */
+  | { type: 'choose_start_castle'; playerId: string };
 
 export interface CobLogEntry {
   id: string;
@@ -154,6 +197,8 @@ export interface FinalScoreBreakdown {
   unsoldGoodsVp: number;
   knowledgeVp: number;
   knowledgeDetails: string[];
+  /** Shields still on the estate at game end */
+  shieldVp?: number;
   totalVp: number;
   emptyEstateHexes: number;
 }
@@ -166,9 +211,17 @@ export interface CobConfig {
   }[];
   totalPhases?: 3 | 5; // 5 = full official game (A-E), 3 = quick game (A-C)
   seed?: number;
+  expansions?: CobExpansions;
 }
 
 export interface CobGameState {
+  expansions?: CobExpansions;
+  /** Inns expansion: face-down supply and the stack beside the Black Depot (last = top) */
+  innSupply?: HexTile[];
+  innStack?: HexTile[];
+  /** True while players pay Shield tribute before the Mines pay out */
+  phaseEnding?: boolean;
+  borderBonusAvailable?: { large: boolean; small: boolean };
   seed?: number;
   rng?: number;
   phaseIndex: number; // 0..totalPhases-1 (0=A .. 4=E)

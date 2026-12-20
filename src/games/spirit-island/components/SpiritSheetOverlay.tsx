@@ -14,7 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  getMaxCardPlays,
+  cardPlaysUsed, getMaxCardPlays,
   getMaxEnergyPerTurn,
   getPlayerElements,
   hasReclaimOneUnlocked,
@@ -129,7 +129,7 @@ export const SpiritSheetOverlay: React.FC<SpiritSheetOverlayProps> = ({
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, fontWeight: 800 }}>
               <span>⚡ {player.energy} Energy (+{getMaxEnergyPerTurn(player)}/turn)</span>
-              <span>🃏 {player.played.length}/{getMaxCardPlays(player)} Plays</span>
+              <span>🃏 {cardPlaysUsed(player)}/{getMaxCardPlays(player)} Plays</span>
               {readOnly && <span style={{ color: '#8a3d1c' }}>(Teammate · View Only)</span>}
             </div>
             <button
@@ -336,7 +336,7 @@ export const SteamHandDrawer: React.FC<SteamHandDrawerProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, color: '#f5dba5' }}>
-              ⚡ {player.energy} Energy · 🃏 {player.played.length}/{getMaxCardPlays(player)} Plays
+              ⚡ {player.energy} Energy · 🃏 {cardPlaysUsed(player)}/{getMaxCardPlays(player)} Plays
             </span>
             {canReclaim && (
               <button

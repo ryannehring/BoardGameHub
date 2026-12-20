@@ -1,6 +1,6 @@
 import { cryptoFloat, shuffleArray } from '../../../hub/random';
 import { UNIQUE_POWERS } from './spirits';
-import { BRANCH_AND_CLAW_POWERS } from './branchAndClaw';
+import { BRANCH_AND_CLAW_BLIGHT, BRANCH_AND_CLAW_FEARS, BRANCH_AND_CLAW_MAJORS, BRANCH_AND_CLAW_POWERS } from './branchAndClaw';
 import {
   BlightCardDef,
   FearCardDef,
@@ -1099,13 +1099,14 @@ export const MAJOR_POWERS: Record<string, PowerCardDef> = {
 
 export const ALL_POWERS: Record<string, PowerCardDef> = {
   ...BRANCH_AND_CLAW_POWERS,
+  ...BRANCH_AND_CLAW_MAJORS,
   ...UNIQUE_POWERS,
   ...MINOR_POWERS,
   ...MAJOR_POWERS,
 };
 
 // === ALL 15 OFFICIAL BASEGAME FEAR CARDS ===
-export const FEAR_CARDS: Record<string, FearCardDef> = {
+export const BASE_FEAR_CARDS: Record<string, FearCardDef> = {
   avoid_the_dahan: {
     id: 'avoid_the_dahan',
     name: 'Avoid the Dahan',
@@ -1229,7 +1230,7 @@ export const FEAR_CARDS: Record<string, FearCardDef> = {
 };
 
 // === OFFICIAL BASEGAME BLIGHTED ISLAND CARDS ===
-export const BLIGHT_CARDS: Record<string, BlightCardDef> = {
+export const BASE_BLIGHT_CARDS: Record<string, BlightCardDef> = {
   downward_spiral: {
     id: 'downward_spiral',
     name: 'Downward Spiral',
@@ -1249,6 +1250,10 @@ export const BLIGHT_CARDS: Record<string, BlightCardDef> = {
       'At the start of each Invader Phase: Each Spirit Forgets a Power Card or destroys 1 of their Presence.',
   },
 };
+
+// Every card this table knows. A match shuffles only the sets it uses.
+export const FEAR_CARDS: Record<string, FearCardDef> = { ...BASE_FEAR_CARDS, ...BRANCH_AND_CLAW_FEARS };
+export const BLIGHT_CARDS: Record<string, BlightCardDef> = { ...BASE_BLIGHT_CARDS, ...BRANCH_AND_CLAW_BLIGHT };
 
 export { shuffleArray };
 

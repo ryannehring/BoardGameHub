@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { SetupChoreographyResult } from '../../../hub/useSetupChoreography';
 import { getIslandLayout } from '../engine/boards';
-import { getEffectiveDefend, isSacredSite, landMatchesInvaderCard } from '../engine/coreOps';
+import { canBuild, canRavage, getEffectiveDefend, hasMovableInLand, isSacredSite, landMatchesInvaderCard } from '../engine/coreOps';
 import type { BoardId, GameState, LandState } from '../engine/types';
 import { TERRAIN_META } from './ElementIcon';
 import { drawIsland } from './islandCartography';
@@ -27,17 +27,18 @@ function targetsFor(state: GameState, suppressed?: boolean) {
     case 'blight_cascade': return mark(p.validLandIds, '#ff8994', p.sourceLandId);
     case 'destroy_presence': return mark(p.validLandIds, '#ff8994');
     case 'choose_fear_land': return mark(p.validLandIds, '#e6b2ff');
+    case 'choose_effect_land': return mark(p.validLandIds, '#ffdc63');
     case 'prussia_land_rush': return mark(p.validLandIds, '#ffce81');
     case 'push_tokens': {
       const source = state.lands[p.sourceLandId];
       if (!source) return null;
-      const canMove = p.allowedTypes.some(type => type === 'dahan' ? source.dahan > 0 : source.invaders.some(unit => unit.type === type));
-      return mark(canMove ? source.adjacentLandIds : [], '#76f1fc', p.sourceLandId);
+      const canMove = hasMovableInLand(source, p.allowedTypes);
+      return mark(canMove ? p.destLandIds ?? source.adjacentLandIds : [], '#76f1fc', p.sourceLandId);
     }
     case 'gather_tokens': {
       const sources = state.lands[p.targetLandId]?.adjacentLandIds.filter(id => {
         const land = state.lands[id];
-        return land && p.allowedTypes.some(type => type === 'dahan' ? land.dahan > 0 : land.invaders.some(unit => unit.type === type));
+        return land && hasMovableInLand(land, p.allowedTypes);
       });
       return mark(sources ?? [], '#96f7be', p.targetLandId);
     }
@@ -45,7 +46,7 @@ function targetsFor(state: GameState, suppressed?: boolean) {
   }
 }
 
-type MarkKind = 'ravage' | 'build' | 'blocked' | 'defend' | 'skip' | 'wilds' | 'disease';
+type MarkKind = 'ravage' | 'build' | 'blocked' | 'defend' | 'skip' | 'wilds' | 'disease' | 'beasts' | 'strife';
 interface LandMark { kind: MarkKind; label: string; value?: number }
 
 function marksFor(state: GameState, land: LandState): LandMark[] {
@@ -53,8 +54,8 @@ function marksFor(state: GameState, land: LandState): LandMark[] {
   if (land.skipInvaderActions) {
     marks.push({ kind: 'skip', label: 'Invader actions skipped' });
   } else if (land.invaders.length) {
-    if (landMatchesInvaderCard(land, state.ravageCard)) marks.push({ kind: 'ravage', label: 'Ravage threatened' });
-    if (landMatchesInvaderCard(land, state.buildCard)) {
+    if (canRavage(land) && landMatchesInvaderCard(land, state.ravageCard)) marks.push({ kind: 'ravage', label: 'Ravage threatened' });
+    if (canBuild(land) && landMatchesInvaderCard(land, state.buildCard)) {
       marks.push(land.disease ? { kind: 'blocked', label: 'Disease will prevent Build' } : { kind: 'build', label: 'Build threatened' });
     }
   }
@@ -62,11 +63,22 @@ function marksFor(state: GameState, land: LandState): LandMark[] {
   if (defend > 0) marks.push({ kind: 'defend', label: defend + ' Defend', value: defend });
   if (land.wilds) marks.push({ kind: 'wilds', label: land.wilds + ' Wilds', value: land.wilds });
   if (land.disease) marks.push({ kind: 'disease', label: land.disease + ' Disease', value: land.disease });
+  if (land.beasts) marks.push({ kind: 'beasts', label: land.beasts + ' Beasts', value: land.beasts });
+  const strife = land.invaders.reduce((sum, unit) => sum + (unit.strife ?? 0), 0);
+  if (strife) marks.push({ kind: 'strife', label: strife + ' Strife', value: strife });
   return marks;
 }
 
 function LandMarks({ marks, width }: { marks: LandMark[]; width: number }) {
   if (!marks.length) return null;
+  // A full row would run past the edge of a narrow land, so it wraps onto a second.
+  if (marks.length > 3) {
+    const half = Math.ceil(marks.length / 2);
+    return <g>
+      <LandMarks marks={marks.slice(0, half)} width={width} />
+      <g transform="translate(0,11.5)"><LandMarks marks={marks.slice(half)} width={width} /></g>
+    </g>;
+  }
   const sizes = marks.map(mark => mark.value ? 12.5 + String(mark.value).length * 4.8 : 13.5);
   const total = sizes.reduce((a, b) => a + b, 0);
   const scale = Math.min(1, width / total);
@@ -83,6 +95,8 @@ function LandMarks({ marks, width }: { marks: LandMark[]; width: number }) {
         {mark.kind === 'wilds' ?
           <path className="si-mark-glyph" d="M-2.6,2.3 Q-3.4,-2.3 2.8,-3 Q3.4,2.3 -2.6,2.3 M-2.7,2.5 1.4,-1.5" /> :
           mark.kind === 'disease' ? <g className="si-mark-spores"><circle cy="-1.9" r="1.4" /><circle cx="-1.8" cy="1.5" r="1.4" /><circle cx="1.8" cy="1.5" r="1.4" /></g> :
+          mark.kind === 'beasts' ? <g className="si-mark-spores"><ellipse cy="1.5" rx="2" ry="1.6" /><circle cx="-2.6" cy="-.6" r=".85" /><circle cx="-.95" cy="-2.2" r=".85" /><circle cx=".95" cy="-2.2" r=".85" /><circle cx="2.6" cy="-.6" r=".85" /></g> :
+          mark.kind === 'strife' ? <path className="si-mark-glyph" d="M1,-3.4 -1.6,.2 1.6,-.2 -1,3.4" /> :
           <text className="si-mark-letter" y="2.7">{({ ravage: 'R', build: 'B', blocked: 'B', defend: 'D', skip: '×' })[mark.kind]}</text>}
         {mark.kind === 'blocked' && <path className="si-mark-glyph" d="M-3.5,3.7 3.5,-3.6" />}
         {mark.value && <text x="5.3" y="3.2" className="si-mark-value">{mark.value}</text>}

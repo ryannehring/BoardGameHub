@@ -1,4 +1,4 @@
-import { getMaxCardPlays } from './engine/coreOps';
+import { cardPlaysUsed, getMaxCardPlays } from './engine/coreOps';
 import { getPowerAvailability } from './engine/gameEngine';
 import type { GameState, LandFilterType, PlayerState, PowerCardDef, PowerTargetDef } from './engine/types';
 
@@ -8,7 +8,8 @@ const landLabels: Record<LandFilterType, string> = {
   has_dahan: 'With Dahan', has_blight: 'With Blight', no_blight: 'No Blight',
   jungle_or_sands: 'Jungle or Sands', jungle_or_wetlands: 'Jungle or Wetlands',
   mountain_or_wetlands: 'Mountain or Wetlands', wetlands_or_sands: 'Wetlands or Sands',
-  mountain_or_jungle: 'Mountain or Jungle',
+  mountain_or_jungle: 'Mountain or Jungle', mountain: 'Mountain',
+  coastal_or_wetlands: 'Coastal or Wetlands', has_city: 'With a City',
 };
 
 export function powerRangeLabel(target: PowerTargetDef): string {
@@ -51,8 +52,9 @@ export function handCardCommand(state: GameState, player: PlayerState, card: Pow
   if (state.phase === 'spirit_phase') {
     if (!player.growthDone) return command('Choose growth first');
     if (player.readyForNextPhase) return command('Unready to change cards');
+    if (card.id === player.aidCard) return command('In play every turn');
     if (zone === 'played') return command('Return to hand', 'return');
-    if (player.played.length >= getMaxCardPlays(player)) return command('No card plays left');
+    if (cardPlaysUsed(player) >= getMaxCardPlays(player)) return command('No card plays left');
     if (player.energy < card.cost) return command(`Need ${card.cost - player.energy} more Energy`);
     return command('Play card', 'play');
   }
@@ -60,7 +62,7 @@ export function handCardCommand(state: GameState, player: PlayerState, card: Pow
   const availability = getPowerAvailability(state, player, 'card', card.id);
   if (availability.canUse) return {
     kind: 'resolve',
-    label: availability.isRepeat ? 'Repeat power' : availability.usesSlowAsFast ? 'Resolve as Fast' : 'Resolve power',
+    label: availability.isRepeat ? 'Repeat power' : availability.usesSlowAsFast ? (card.speed === 'fast' ? 'Resolve as Slow' : 'Resolve as Fast') : 'Resolve power',
     isRepeat: availability.isRepeat, usesSlowAsFast: availability.usesSlowAsFast,
   };
   if (player.resolvedPowers.includes(card.id)) return command('Resolved');

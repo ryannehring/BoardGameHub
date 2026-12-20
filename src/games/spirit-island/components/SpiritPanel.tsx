@@ -3,7 +3,7 @@ import {
   Check, CheckCircle2, ChevronDown, CircleDot, Eye, Layers, RefreshCw, Sparkles, Sprout, Zap,
 } from 'lucide-react';
 import {
-  getMaxCardPlays, getMaxEnergyPerTurn, getTotalSlowAsFastAllowance, hasReclaimOneUnlocked,
+  cardPlaysUsed, getMaxCardPlays, getMaxEnergyPerTurn, getTotalSlowAsFastAllowance, hasReclaimOneUnlocked,
 } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
 import { SPIRITS } from '../engine/spirits';
@@ -29,7 +29,7 @@ interface SpiritPanelProps {
 function seatSummary(state: GameState, player: PlayerState) {
   if (state.phase === 'spirit_phase') {
     if (player.readyForNextPhase) return 'Ready';
-    return player.growthDone ? `${player.played.length}/${getMaxCardPlays(player)} played` : 'Growth';
+    return player.growthDone ? `${cardPlaysUsed(player)}/${getMaxCardPlays(player)} played` : 'Growth';
   }
   if (state.phase === 'fast_powers' || state.phase === 'slow_powers') {
     const usable = player.played.filter(id => getPowerAvailability(state, player, 'card', id).canUse).length
@@ -93,8 +93,8 @@ export function SpiritPanel({
           <span title={`${player.energy} Energy available, ${income} Energy income per turn`}>
             <Zap size={15} className="si-tableau-energy" /><strong>{player.energy}</strong> Energy
           </span>
-          <span title={`${player.played.length} of ${plays} card plays used this turn`}>
-            <Layers size={15} /><strong>{player.played.length}/{plays}</strong> Plays
+          <span title={`${cardPlaysUsed(player)} of ${plays} card plays used this turn`}>
+            <Layers size={15} /><strong>{cardPlaysUsed(player)}/{plays}</strong> Plays
           </span>
           {canReclaim && <button type="button" onClick={() => onReclaimOne(player.id)}><RefreshCw size={12} />Reclaim 1</button>}
         </div>

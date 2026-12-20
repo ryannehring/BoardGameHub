@@ -10,7 +10,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {
-  getMaxCardPlays,
+  cardPlaysUsed, getMaxCardPlays,
   getMaxEnergyPerTurn,
   getPlayerElements,
   meetsElementThreshold,
@@ -77,7 +77,7 @@ export const SpiritCornerHub: React.FC<SpiritCornerHubProps> = ({
   const elements = getPlayerElements(player);
   const income = getMaxEnergyPerTurn(player);
   const maxPlays = getMaxCardPlays(player);
-  const playsRemaining = Math.max(0, maxPlays - player.played.length);
+  const playsRemaining = Math.max(0, maxPlays - cardPlaysUsed(player));
   const spiritPhase = state.phase === 'spirit_phase';
   const powersPhase = state.phase === 'fast_powers' || state.phase === 'slow_powers';
 

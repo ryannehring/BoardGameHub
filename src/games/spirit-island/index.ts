@@ -20,7 +20,7 @@ export const spiritIslandModule: GameModule = {
   features: [
     '7 Playable Spirits',
     'Brandenburg-Prussia Levels 0–6',
-    'Branch & Claw Token Powers',
+    'Branch & Claw Expansion',
     'Workshop Collection',
   ],
   ctaLabel: 'Play Spirit Island',

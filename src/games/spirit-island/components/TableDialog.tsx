@@ -1,4 +1,7 @@
-import { useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react';
+
+/** Lets a forced choice step aside so the player can look at the island first. */
+export const DialogPeekContext = createContext<(() => void) | null>(null);
 
 interface TableDialogProps {
   children: ReactNode;
@@ -12,6 +15,7 @@ interface TableDialogProps {
 
 export function TableDialog({ children, label, labelledBy, className = 'modal-card si-choice-dialog', maxWidth, onDismiss, onKeyDown }: TableDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const onPeek = useContext(DialogPeekContext);
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -26,7 +30,14 @@ export function TableDialog({ children, label, labelledBy, className = 'modal-ca
     };
   }, []);
   return <dialog ref={ref} className={className} aria-label={label} aria-labelledby={labelledBy} style={{ maxWidth }}
-    onKeyDown={onKeyDown}
+    onKeyDown={event => {
+      onKeyDown?.(event);
+      if (!onPeek || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== 'p') return;
+      if ((event.target as HTMLElement).closest('input, textarea, select')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onPeek();
+    }}
     onCancel={event => { event.preventDefault(); onDismiss?.(); }}
     onClick={event => {
       if (!onDismiss || event.target !== event.currentTarget) return;
@@ -34,5 +45,6 @@ export function TableDialog({ children, label, labelledBy, className = 'modal-ca
       if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onDismiss();
     }}>
     {children}
+    {onPeek && <button type="button" className="si-ph-peek" onClick={onPeek}>Peek Board <kbd className="si-kbd">P</kbd></button>}
   </dialog>;
 }

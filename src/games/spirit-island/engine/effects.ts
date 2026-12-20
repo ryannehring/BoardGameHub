@@ -13,16 +13,18 @@ import {
   getPlayerElements,
   hasMovableInAdjacent,
   hasMovableInLand,
-  invaderMaxHp,
+  invaderHealth,
   isSacredSite,
   meetsElementThreshold,
   nextUnitId,
+  powerThresholdMet,
   queuePending,
   removeBlightFromLand,
   removeInvaderOfType,
 } from './coreOps';
 import { nextStateRandom } from '../../../hub/random';
 import { ALL_POWERS, FEAR_CARDS, shuffleArray } from './powers';
+import { answerEffect, hasFearScript, hasPowerScript, queueFearContinue, queueFearScript, queuePowerScript } from './branchAndClawEffects';
 import { SPIRITS } from './spirits';
 import {
   GameState,
@@ -105,7 +107,7 @@ function queueMinorDraftForPlayer(state: GameState, playerId: string): void {
   }
 }
 
-function offerWatchersGather(state: GameState, caster: PlayerState, land: LandState): void {
+export function offerWatchersGather(state: GameState, caster: PlayerState, land: LandState): void {
   if (caster.spiritId !== 'eyes' || state.winner) return;
   maybeQueueGather(state, caster.id, land.id, ['dahan'], 1, 'Dahan Trust the Watchers', undefined, true);
 }
@@ -200,10 +202,7 @@ export function resolvePowerCardOnLand(
   if (!card || !land) return;
   const previousDefend = land.defend;
 
-  const elements = getPlayerElements(player);
-  const thresholdMet = card.threshold
-    ? meetsElementThreshold(elements, card.threshold.elements)
-    : false;
+  const thresholdMet = powerThresholdMet(player, cardId);
 
   addLog(
     state,
@@ -211,6 +210,11 @@ export function resolvePowerCardOnLand(
     `${player.name} resolves ${card.name} on ${landId}${thresholdMet ? ' (Threshold met!)' : ''}.`
   );
   state.stats.powersUsed += 1;
+
+  if (hasPowerScript(cardId)) {
+    queuePowerScript(state, player, cardId, { landId });
+    return;
+  }
 
   switch (cardId) {
     case 'animated_wrackroot': {
@@ -569,7 +573,7 @@ export function resolvePowerCardOnLand(
           land.invaders.find((u) => u.type === 'town' || u.type === 'city');
         if (targetUnit) {
           targetUnit.damage += 1;
-          if (targetUnit.damage >= invaderMaxHp(targetUnit.type)) {
+          if (targetUnit.damage >= invaderHealth(state, targetUnit)) {
             destroyInvaderUnit(state, landId, targetUnit.id);
             addLog(state, 'power', `Stem the Flow of Fresh Water destroyed 1 ${targetUnit.type} in ${landId}.`);
           } else {
@@ -1306,8 +1310,8 @@ export function resolvePowerCardOnLand(
     }
     case 'dissolve_the_bonds': {
       if (land.invaders.some((u) => u.type === 'city')) {
-        removeInvaderOfType(state, landId, 'city');
-        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
+        const city = removeInvaderOfType(state, landId, 'city');
+        land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0, ...(city?.strife ? { strife: city.strife } : {}) });
         land.invaders.push({ id: nextUnitId(state), type: 'explorer', damage: 0 });
       }
       if (land.invaders.some((u) => u.type === 'town')) {
@@ -1349,10 +1353,7 @@ export function resolvePowerCardOnSpirit(
   const target = getPlayer(state, targetPlayerId);
   if (!card) return;
 
-  const elements = getPlayerElements(caster);
-  const thresholdMet = card.threshold
-    ? meetsElementThreshold(elements, card.threshold.elements)
-    : false;
+  const thresholdMet = powerThresholdMet(caster, cardId);
 
   addLog(
     state,
@@ -1360,6 +1361,11 @@ export function resolvePowerCardOnSpirit(
     `${caster.name} resolves ${card.name} on ${target.name}${thresholdMet ? ' (Threshold met!)' : ''}.`
   );
   state.stats.powersUsed += 1;
+
+  if (hasPowerScript(cardId)) {
+    queuePowerScript(state, caster, cardId, { targetPlayerId: target.id });
+    return;
+  }
 
   switch (cardId) {
     case 'boon_of_watchful_guarding': {
@@ -1663,7 +1669,7 @@ export function resolveInnatePower(
       if (tcUnits.length > 0) {
         const u = tcUnits[0];
         u.damage += 1;
-        if (u.damage >= invaderMaxHp(u.type)) destroyInvaderUnit(state, targetId, u.id);
+        if (u.damage >= invaderHealth(state, u)) destroyInvaderUnit(state, targetId, u.id);
       }
     } else if (maxTier === 1) {
       if (tcUnits.length >= 2) {
@@ -1671,7 +1677,7 @@ export function resolveInnatePower(
       } else if (tcUnits.length === 1) {
         const u = tcUnits[0];
         u.damage += 2;
-        if (u.damage >= invaderMaxHp(u.type)) destroyInvaderUnit(state, targetId, u.id);
+        if (u.damage >= invaderHealth(state, u)) destroyInvaderUnit(state, targetId, u.id);
       }
     } else {
       addFear(state, 1);
@@ -1814,8 +1820,13 @@ export function resolveChooseOption(
   optionId: string,
   playerId: string,
   landId?: string,
-  relatedPlayerId?: string
+  relatedPlayerId?: string,
+  effectKey?: string
 ): void {
+  if (callbackTag === 'effect') {
+    answerEffect(state, effectKey, optionId);
+    return;
+  }
   const player = getPlayer(state, playerId);
   const land = landId ? state.lands[landId] : undefined;
 
@@ -1905,7 +1916,7 @@ export function resolveChooseOption(
       let kills = 0;
       for (const u of targets) {
         u.damage += 1;
-        if (u.damage >= invaderMaxHp(u.type)) {
+        if (u.damage >= invaderHealth(state, u)) {
           destroyInvaderUnit(state, landId, u.id);
           kills += 1;
         }
@@ -2012,7 +2023,8 @@ function replaceUnit(
   if (!land) return;
   const removed = removeInvaderOfType(state, landId, fromType);
   if (removed) {
-    land.invaders.push({ id: nextUnitId(state), type: toType, damage: 0 });
+    // Strife stays with the piece that takes its place.
+    land.invaders.push({ id: nextUnitId(state), type: toType, damage: 0, ...(removed.strife ? { strife: removed.strife } : {}) });
     addLog(state, 'power', `Replaced 1 ${fromType} with 1 ${toType} in ${landId}.`);
   }
 }
@@ -2033,6 +2045,12 @@ export function resolveNextFearCard(
     const tl = state.terrorLevel;
     const text = tl === 1 ? card.terror1 : tl === 2 ? card.terror2 : card.terror3;
     addLog(state, 'fear', `Fear Card "${card.name}" (Terror ${tl}): ${text}`);
+
+    if (hasFearScript(fearId)) {
+      queueFearScript(state, fearId, card.name);
+      queueFearContinue(state, queue);
+      return true;
+    }
 
     const allLands = Object.values(state.lands);
 

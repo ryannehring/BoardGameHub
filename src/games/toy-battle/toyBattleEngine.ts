@@ -229,7 +229,7 @@ export function satisfiesBaseRestriction(
   if (!state.specialBasesEnabled) return true;
   if (base.special !== 'pool_limit' || !base.allowedStrengths?.length) return true;
   const str = TROOP_DEFS[tile.kind].strength;
-  if (str === null) return false; // Kwak Joker has no numeric value for buoy restrictions
+  if (str === null) return base.allowsJoker === true; // Pool buoys refuse Kwak; Croisette piers admit it
   return base.allowedStrengths.includes(str);
 }
 
@@ -367,7 +367,7 @@ function processDeferredSpecialBases(
           addToyLog(
             state,
             'ability',
-            `City of Clouds (${node.label}): ${player.name} drew 1 bonus Troop!`
+            `${terrain.id === 'croisette' ? 'Ice Cream Kiosk' : 'City of Clouds'} (${node.label}): ${player.name} drew 1 bonus Troop!`
           );
         }
         break;
@@ -382,7 +382,7 @@ function processDeferredSpecialBases(
           addToyLog(
             state,
             'ability',
-            `Battlefield Sniper (${node.label}): Pinned 1 Troop on ${opp.name}’s Rack face-down for their next turn!`
+            `${terrain.id === 'croisette' ? 'Police Station' : 'Battlefield Sniper'} (${node.label}): Pinned 1 Troop on ${opp.name}’s Rack face-down for their next turn!`
           );
         }
         break;

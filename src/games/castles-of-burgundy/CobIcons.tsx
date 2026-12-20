@@ -6,6 +6,7 @@ import {
   getHexTileImageUrl,
   GOODS_IMAGE_URLS,
   HEX_BACK_BLACK_URL,
+  SHIELD_IMAGE_URLS,
   WORKER_IMAGE_URL,
 } from './assets';
 import { getEstateMap } from './cobEngine';
@@ -20,6 +21,7 @@ import {
   KNOWLEDGE_TILES,
   PHASE_COMPLETION_BONUS,
   PHASE_LETTERS,
+  SHIELD_META,
 } from './data';
 import {
   AnimalType,
@@ -27,6 +29,7 @@ import {
   CobPlayerState,
   HexTile,
   TileCategory,
+  TileKind,
 } from './types';
 
 /** Adds a layout box around its children on phones only; on desktop they render exactly where they always did. */
@@ -56,9 +59,15 @@ export function hexPoints(cx: number, cy: number, r: number): string {
 
 /** DIGIDICED warm sunlit tabletop terrain palette */
 export const DIGI_TERRAIN: Record<
-  TileCategory,
+  TileKind,
   { fill: string; emptyFill: string; bevel: string; stroke: string }
 > = {
+  inn: {
+    fill: '#e8dc94',
+    emptyFill: '#f5edb8',
+    bevel: '#fffbeb',
+    stroke: '#8a7424',
+  },
   castle: {
     fill: '#8f242c',
     emptyFill: '#a6333d',
@@ -150,6 +159,7 @@ export const DiePipsGroup: React.FC<{
 
 function renderAnimalGlyph(animal: AnimalType): React.ReactNode {
   switch (animal) {
+    case 'goose':
     case 'chicken':
       return (
         <g transform="translate(50,49)">
@@ -276,6 +286,8 @@ function renderBuildingGlyph(bType: BuildingType): React.ReactNode {
           <rect x="9" y="3" width="5" height="6" fill="#0284c7" />
         </g>
       );
+    case 'white_castle':
+    case 'crane':
     case 'watchtower':
       return (
         <g transform="translate(50,46)">
@@ -973,17 +985,18 @@ export const IconHelpModal: React.FC<{
   playerCount: number;
   onClose: () => void;
 }> = ({ open, playerCount, onClose }) => {
-  const [tab, setTab] = useState<'terrains' | 'buildings' | 'knowledge' | 'scoring'>('terrains');
+  const [tab, setTab] = useState<'terrains' | 'buildings' | 'knowledge' | 'shields' | 'scoring'>('terrains');
 
   if (!open) return null;
 
-  const sampleTiles: { cat: TileCategory; tile: HexTile }[] = [
+  const sampleTiles: { cat: TileKind; tile: HexTile }[] = [
     { cat: 'castle', tile: { id: 'help_c', category: 'castle' } },
     { cat: 'mine', tile: { id: 'help_m', category: 'mine' } },
     { cat: 'ship', tile: { id: 'help_s', category: 'ship' } },
     { cat: 'animal', tile: { id: 'help_a', category: 'animal', animalType: 'cow', animalCount: 4 } },
     { cat: 'building', tile: { id: 'help_b', category: 'building', buildingType: 'city_hall' } },
     { cat: 'knowledge', tile: { id: 'help_k', category: 'knowledge', knowledgeId: 8 } },
+    { cat: 'inn', tile: { id: 'help_i', category: 'inn', isBlackDepot: true } },
   ];
 
   return (
@@ -1029,8 +1042,9 @@ export const IconHelpModal: React.FC<{
           {(
             [
               ['terrains', 'Terrains & Die Actions'],
-              ['buildings', 'All 8 Buildings'],
-              ['knowledge', 'All 26 Knowledge Tiles'],
+              ['buildings', 'Buildings'],
+              ['knowledge', 'Knowledge Tiles'],
+              ['shields', 'Shields & Expansions'],
               ['scoring', 'Scoring & Phases'],
             ] as const
           ).map(([id, label]) => (
@@ -1150,7 +1164,7 @@ export const IconHelpModal: React.FC<{
 
           {tab === 'buildings' && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 9 }}>
-              {ALL_BUILDINGS.map((bt) => {
+              {[...ALL_BUILDINGS, 'white_castle' as const, 'crane' as const].map((bt) => {
                 const m = BUILDING_META[bt];
                 return (
                   <div
@@ -1159,7 +1173,7 @@ export const IconHelpModal: React.FC<{
                     style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 10 }}
                   >
                     <div style={{ flexShrink: 0 }}>
-                      <HexTileSvg tile={{ id: `help_${bt}`, category: 'building', buildingType: bt }} size={64} />
+                      <HexTileSvg tile={{ id: `help_${bt}`, category: 'building', buildingType: bt, isBlackDepot: bt === 'crane' }} size={64} />
                     </div>
                     <div>
                       <div style={{ fontWeight: 800, fontSize: 14, color: '#5c1018' }}>{m.name}</div>
@@ -1192,6 +1206,40 @@ export const IconHelpModal: React.FC<{
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === 'shields' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="cob-parchment-inset" style={{ padding: 12, fontSize: 12.5, color: '#3b2412', lineHeight: 1.5 }}>
+                <strong style={{ color: '#5c1018' }}>The Shields.</strong> With both dice unspent, turn them into a pair
+                (Workers may help) and take a Shield from that Depot instead of your 2 actions. Place it on one of your
+                Castles, replacing any Shield there. At the end of every phase, before Mines pay out, each Shield costs
+                1 Silverling or leaves the game. A Shield overrides a Knowledge tile with the same effect.
+                <br />
+                <strong style={{ color: '#5c1018' }}>The Inns.</strong> One Inn joins the stack beside the Black Market
+                each phase and costs 2 Silverlings, using your one purchase for the turn.
+                <br />
+                <strong style={{ color: '#5c1018' }}>The Border Posts.</strong> On Estate #11, connecting 2 posts scores
+                the current phase bonus. The 3rd post scores it again, plus the large bonus for the first player and the
+                small bonus for the second.
+                <br />
+                <strong style={{ color: '#5c1018' }}>Geese.</strong> They score 2 VP plus one other livestock type in the
+                pasture, and 2 VP again whenever you add livestock there. They count as a species for #24.
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 8 }}>
+                {Object.values(SHIELD_META).map((s) => (
+                  <div key={s.kind} className="cob-parchment-inset" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 10 }}>
+                    <img src={SHIELD_IMAGE_URLS[s.kind]} alt="" width={50} height={57} />
+                    <div style={{ fontSize: 12, color: '#3b2412', lineHeight: 1.4 }}>
+                      <strong style={{ color: '#5c1018', fontSize: 13 }}>
+                        {s.name} (+{s.endVp} VP)
+                      </strong>
+                      <div>{s.description}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1260,7 +1308,7 @@ export const IconHelpModal: React.FC<{
                   <li><strong>Unsold Goods:</strong> +1 VP each</li>
                   <li><strong>Leftover Silverlings:</strong> +1 VP each</li>
                   <li><strong>Leftover Workers:</strong> +1 VP per 2 Workers</li>
-                  <li><strong>Yellow Endgame Knowledge Tiles (#15–#26):</strong> Scored per tile condition</li>
+                  <li><strong>Yellow Endgame Knowledge Tiles (#15–#26, #29):</strong> Scored per tile condition</li>
                   <li><strong>Tie-breaker:</strong> Fewest empty spaces remaining on your Estate!</li>
                 </ul>
               </div>

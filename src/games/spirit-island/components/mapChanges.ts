@@ -1,7 +1,7 @@
-import { getEffectiveDefend, invaderAttack, landMatchesInvaderCard } from '../engine/coreOps';
+import { getEffectiveDefend, landMatchesInvaderCard, ravageAttack } from '../engine/coreOps';
 import type { GameState, InvaderUnit } from '../engine/types';
 
-export type MapTone = 'presence' | 'dahan' | 'blight' | 'defend' | 'invader' | 'damage' | 'wilds' | 'disease';
+export type MapTone = 'presence' | 'dahan' | 'blight' | 'defend' | 'invader' | 'damage' | 'wilds' | 'disease' | 'beasts' | 'strife';
 
 interface ChangeLabel {
   tone: MapTone;
@@ -57,7 +57,7 @@ export function collectMapChanges(before: GameState | null, after: GameState): M
     const previousDefend = getEffectiveDefend(before, old);
     if (before.phase === 'invader_phase' && before.invaderSubPhase !== after.invaderSubPhase && !old.skipInvaderActions) {
       if (before.invaderSubPhase === 'ravage' && !after.winner && previousDefend > 0 && landMatchesInvaderCard(old, before.ravageCard)) {
-        const attack = old.invaders.reduce((sum, unit) => sum + invaderAttack(unit.type), 0);
+        const attack = ravageAttack(old);
         if (attack > 0 && previousDefend >= attack) changes.push({ tone: 'defend', label: 'Ravage defended' });
       }
       if (before.invaderSubPhase === 'build' && diseaseDelta < 0 && old.invaders.length && landMatchesInvaderCard(old, before.buildCard)) {
@@ -70,6 +70,9 @@ export function collectMapChanges(before: GameState | null, after: GameState): M
     }
     signed('wilds', wildsDelta, 'Wilds');
     signed('disease', diseaseDelta, 'Disease');
+    signed('beasts', (land.beasts ?? 0) - (old.beasts ?? 0), 'Beasts');
+    const strifeIn = (where: typeof land) => where.invaders.reduce((sum, unit) => sum + (unit.strife ?? 0), 0);
+    signed('strife', strifeIn(land) - strifeIn(old), 'Strife');
     signed('blight', land.blight - old.blight, 'Blight');
     for (const player of after.players) {
       signed('presence', (land.presence[player.id] ?? 0) - (old.presence[player.id] ?? 0), 'Presence', player.name);

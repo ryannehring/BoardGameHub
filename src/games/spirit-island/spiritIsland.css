@@ -55,6 +55,7 @@
 .si-adversary-badge { background: #382f28; color: #f3d9a5; border: 1px solid #725642; white-space: nowrap; }
 .si-wilds { background: #214237; color: #b5e8a6; }
 .si-disease { background: #493b21; color: #f7db86; }
+.si-beasts { background: #4a2f19; color: #f2c99a; }
 .si-land-rush { border-color: #e4b35d; }
 .si-selected-spirit, .si-spirit-heading { display: flex; align-items: flex-start; gap: .7rem; }
 .si-selected-spirit .si-portrait, .si-spirit-heading .si-portrait { width: 52px; height: 64px; object-fit: cover; object-position: center 38%; border-radius: 5px; flex-shrink: 0; }

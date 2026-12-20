@@ -237,8 +237,8 @@ describe('Spirit Island Game Engine', () => {
     expect(Object.keys(UNIQUE_POWERS)).toHaveLength(28);
     expect(Object.keys(MINOR_POWERS)).toHaveLength(36);
     expect(Object.keys(MAJOR_POWERS)).toHaveLength(22);
-    expect(Object.keys(FEAR_CARDS)).toHaveLength(15);
-    expect(Object.keys(BLIGHT_CARDS)).toHaveLength(2);
+    expect(Object.keys(FEAR_CARDS)).toHaveLength(15 + 13);
+    expect(Object.keys(BLIGHT_CARDS)).toHaveLength(2 + 7);
 
     for (const card of [...Object.values(ALL_POWERS), ...Object.values(FEAR_CARDS), ...Object.values(BLIGHT_CARDS)]) {
       expect(workshopCardArt(card.name), card.name).toMatch(/^\/assets\/spirit-island\/workshop\/[a-f0-9]+\.webp$/);

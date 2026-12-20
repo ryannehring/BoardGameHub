@@ -1,4 +1,4 @@
-import { AnimalType, BuildingType, HexTile } from './types';
+import { AnimalType, BuildingType, HexTile, ShieldKind } from './types';
 import { COB_CUTOUT_ASSETS } from './cobCutoutAssets';
 
 /**
@@ -22,7 +22,13 @@ export const GOODS_IMAGE_URLS: Record<1 | 2 | 3 | 4 | 5 | 6, string> = {
   6: `${BASE}/goods_6.webp`,
 };
 
+/** Shield, White Castle, Inn, Crane, Geese and #27-28 art comes from the official rulebook's component pictures. */
+export const SHIELD_IMAGE_URLS = Object.fromEntries(
+  [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => [k, `${BASE}/shields/shield_${k}.webp`])
+) as Record<ShieldKind, string>;
+
 const BLACK_MARKET_ANIMALS = new Set<string>([
+  'goose_2',
   'sheep_3',
   'sheep_4',
   'pig_3',
@@ -54,6 +60,8 @@ export function getHexTileImageUrl(tile: HexTile): string | null {
   switch (tile.category) {
     case 'castle':
       return `${BASE}/castle${black ? '_black' : ''}.webp`;
+    case 'inn':
+      return `${BASE}/inn_black.webp`;
     case 'mine':
       return `${BASE}/mine${black ? '_black' : ''}.webp`;
     case 'ship':
@@ -65,7 +73,7 @@ export function getHexTileImageUrl(tile: HexTile): string | null {
       if (!tile.animalType) return null;
       return getAnimalImageUrl(tile.animalType, tile.animalCount ?? 2, black);
     case 'knowledge':
-      if (!tile.knowledgeId || tile.knowledgeId < 1 || tile.knowledgeId > 26) return null;
+      if (!tile.knowledgeId || tile.knowledgeId < 1 || tile.knowledgeId > 28) return null;
       return `${BASE}/knowledge_${tile.knowledgeId}.webp`;
     default:
       return null;

@@ -2,7 +2,7 @@ import {
   ArrowRight, Castle, ChevronDown, CircleDot, FastForward, Footprints,
   MapPin, Play, ScrollText, Shield, Ship, Sprout, Star, Swords, Zap,
 } from 'lucide-react';
-import { getEffectiveDefend, invaderAttack, invaderMaxHp, isSacredSite, landMatchesInvaderCard } from '../engine/coreOps';
+import { canBuild, canRavage, dahanLossFrom, getEffectiveDefend, invaderHealth, isSacredSite, landMatchesInvaderCard, ravageAttack } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
 import { BLIGHT_CARDS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
@@ -39,12 +39,14 @@ function pendingGuidance(action: PendingInteraction): Guidance {
     case 'target_power': return action.targetDef.targetType === 'land'
       ? ['Target a power', action.validLandIds.length ? `Choose a highlighted land for ${action.powerName}.` : 'No land is in range. Cancel targeting to choose another power.']
       : ['Target a spirit', `Choose a spirit for ${action.powerName}.`];
-    case 'push_tokens': return ['Push pieces', 'Choose an adjacent destination on the island, or finish the push.'];
-    case 'gather_tokens': return ['Gather pieces', 'Choose an adjacent source on the island, or finish gathering.'];
+    case 'push_tokens': return ['Push pieces', action.required ? 'Choose a highlighted adjacent destination on the island.' : 'Choose an adjacent destination on the island, or finish the push.'];
+    case 'gather_tokens': return ['Gather pieces', action.required ? 'Choose an adjacent source on the island.' : 'Choose an adjacent source on the island, or finish gathering.'];
     case 'blight_cascade': return ['Blight cascade', `Choose an adjacent land to receive Blight from ${action.sourceLandId}.`];
     case 'destroy_presence': return ['Remove Presence', 'Choose a highlighted land with Presence.'];
     case 'prussia_land_rush': return ['Land Rush', `Choose a highlighted land on board ${action.boardId} for the new Town.`];
     case 'choose_fear_land': return ['Resolve Fear', 'Choose a highlighted land for the Fear effect.'];
+    case 'choose_effect_land': return [action.title, action.description];
+    case 'effect_step': return ['Resolving', 'The effect is finishing.'];
     case 'assign_damage': return ['Assign damage', `Assign the remaining ${action.remainingDamage} damage in land ${action.landId}.`];
     case 'gain_power_deck': return ['Gain a power', 'Choose the Minor or Major Power deck.'];
     case 'gain_power_draft': return ['Choose a power', 'Choose one of the drawn Power cards.'];
@@ -142,18 +144,32 @@ function PhaseController({ state, controlledPlayerId, onStepInvader, onAutoRunIn
   );
 }
 
+/** Branch & Claw effects on a land that last until the end of the turn. */
+export function landEffects(land: LandState): string[] {
+  return [
+    land.skipRavage && 'No Ravage this turn',
+    land.skipBuild && 'No Build this turn',
+    land.skipExplore && 'No Explore this turn',
+    land.ravageBecomesBuild && 'Ravage becomes a Build',
+    land.ravageTurnedBy && 'Ravage hits adjacent Invaders',
+    land.mistsBy && 'New Invaders may be Pushed',
+    land.portents && `Next destroyed Invader: +${land.portents} Fear`,
+    land.dahanHealthBonus && `Dahan +${land.dahanHealthBonus} Health`,
+  ].filter((label): label is string => Boolean(label));
+}
+
 function LandContent({ land, state }: { land: LandState; state: GameState }) {
   const { terrain, invaders } = land;
   const defend = getEffectiveDefend(state, land);
-  const attack = invaders.reduce((total, unit) => total + invaderAttack(unit.type), 0);
+  const attack = ravageAttack(land);
   const damage = Math.max(0, attack - defend);
-  const survivors = land.dahanInvulnerable ? land.dahan : Math.max(0, land.dahan - Math.floor(damage / 2));
+  const survivors = land.dahan - dahanLossFrom(land, damage).lost;
   const counter = 2 * (land.dahanStrikeSimultaneous ? land.dahan : survivors);
   const nextStep = state.phase === 'invader_phase' && state.invaderSubPhase ? invaderSteps[state.invaderSubPhase].step : 0;
   const nextTurn = state.phase === 'slow_powers';
   const invadersAct = invaders.length > 0 && (nextTurn || !land.skipInvaderActions) && !state.winner;
-  const ravaging = invadersAct && nextStep <= invaderSteps.ravage.step && landMatchesInvaderCard(land, state.ravageCard);
-  const building = invadersAct && nextStep <= invaderSteps.build.step && landMatchesInvaderCard(land, state.buildCard);
+  const ravaging = invadersAct && (nextTurn || canRavage(land)) && nextStep <= invaderSteps.ravage.step && landMatchesInvaderCard(land, state.ravageCard);
+  const building = invadersAct && (nextTurn || canBuild(land)) && nextStep <= invaderSteps.build.step && landMatchesInvaderCard(land, state.buildCard);
   const presences = state.players.filter(player => (land.presence[player.id] ?? 0) > 0);
   return (
     <div className="si-land-content">
@@ -164,6 +180,8 @@ function LandContent({ land, state }: { land: LandState; state: GameState }) {
         {defend > 0 && <span><Shield size={12} /> Defend {defend}</span>}
         {(land.wilds ?? 0) > 0 && <span className="si-wilds" title="Remove one Wilds to prevent the next Explore here.">Wilds ×{land.wilds}</span>}
         {(land.disease ?? 0) > 0 && <span className="si-disease" title="Remove one Disease to prevent the next Build here.">Disease ×{land.disease}</span>}
+        {(land.beasts ?? 0) > 0 && <span className="si-beasts" title="Beasts strengthen some powers and Fear cards.">Beasts ×{land.beasts}</span>}
+        {landEffects(land).map(effect => <span key={effect}>{effect}</span>)}
         {land.skipInvaderActions && <span>Skip Invader actions</span>}
         {land.dahanInvulnerable && <span>Dahan protected</span>}
         {land.dahanStrikeSimultaneous && <span>Dahan strike simultaneously</span>}
@@ -185,7 +203,7 @@ function LandContent({ land, state }: { land: LandState; state: GameState }) {
       {invaders.length > 0 && (
         <ul className="si-land-units">
           {invaders.map(unit => (
-            <li key={unit.id}><span><img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens[unit.type]} alt="" width="14" height="14" style={{ objectFit: 'contain', verticalAlign: '-2px', marginRight: 4 }} />{unit.type}</span><span className={unit.damage ? 'damaged' : ''}>{invaderMaxHp(unit.type) - unit.damage}/{invaderMaxHp(unit.type)} HP</span></li>
+            <li key={unit.id}><span><img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens[unit.type]} alt="" width="14" height="14" style={{ objectFit: 'contain', verticalAlign: '-2px', marginRight: 4 }} />{unit.type}</span><span className={unit.damage ? 'damaged' : ''}>{unit.strife ? `${unit.strife} Strife · ` : ''}{invaderHealth(state, unit) - unit.damage}/{invaderHealth(state, unit)} HP</span></li>
           ))}
         </ul>
       )}

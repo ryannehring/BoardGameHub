@@ -7,7 +7,11 @@ import {
   GoodsTile,
   HexTile,
   PhaseLetter,
+  ShieldKind,
+  ShieldTile,
   TileCategory,
+  TileKind,
+  CobExpansions,
 } from './types';
 
 export const PHASE_LETTERS: PhaseLetter[] = ['A', 'B', 'C', 'D', 'E'];
@@ -34,7 +38,7 @@ export function getColorBonusVp(playerCount: number, size: 'large' | 'small'): n
 export const PLAYER_COLORS = ['#ef4444', '#38bdf8', '#facc15', '#c084fc'];
 
 export interface CategoryMeta {
-  id: TileCategory;
+  id: TileKind;
   name: string;
   shortName: string;
   fill: string;
@@ -44,7 +48,18 @@ export interface CategoryMeta {
   summary: string;
 }
 
-export const CATEGORY_META: Record<TileCategory, CategoryMeta> = {
+export const CATEGORY_META: Record<TileKind, CategoryMeta> = {
+  inn: {
+    id: 'inn',
+    name: 'Inn',
+    shortName: 'Inn',
+    fill: '#e8dc94',
+    stroke: '#fef9c3',
+    bgTint: 'rgba(232, 220, 148, 0.3)',
+    textColor: '#fef9c3',
+    summary:
+      'Place it on any empty space, following the usual die and adjacency rules. It has no effect of its own, but it counts as 1 extra hex when its region is completed (8 at most). Only 1 Inn per region.',
+  },
   castle: {
     id: 'castle',
     name: 'Castle',
@@ -178,6 +193,21 @@ export const BUILDING_META: Record<BuildingType, BuildingMeta> = {
     roofColor: '#0f766e',
     summary: 'Immediately score +4 Victory Points.',
   },
+  white_castle: {
+    id: 'white_castle',
+    name: 'White Castle',
+    shortName: 'White Castle',
+    roofColor: '#475569',
+    summary: 'Immediately take 1 action with the value of the white die. Workers may adjust it.',
+  },
+  crane: {
+    id: 'crane',
+    name: 'Crane',
+    shortName: 'Crane',
+    roofColor: '#92400e',
+    summary:
+      'Immediately use the effect of any building. At game end it also counts as 1 building of your choice for Knowledge #16–#23 and #29.',
+  },
 };
 
 export const ALL_BUILDINGS: BuildingType[] = [
@@ -203,6 +233,7 @@ export const ANIMAL_META: Record<AnimalType, AnimalMeta> = {
   sheep: { id: 'sheep', name: 'Sheep', color: '#f8fafc', accent: '#cbd5e1' },
   pig: { id: 'pig', name: 'Pigs', color: '#f472b6', accent: '#fbcfe8' },
   cow: { id: 'cow', name: 'Cattle', color: '#9a3412', accent: '#fef3c7' },
+  goose: { id: 'goose', name: 'Geese', color: '#f1f5f9', accent: '#fdba74' },
 };
 
 export interface GoodsMeta {
@@ -333,8 +364,8 @@ export const KNOWLEDGE_TILES: Record<number, KnowledgeMeta> = {
     id: 15,
     name: 'Exotic Imports',
     kind: 'endgame',
-    shortIconText: '3/Type',
-    description: 'Endgame: Score +3 VP for each different Goods color you sold during the game.',
+    shortIconText: '2/Type',
+    description: 'Endgame: Score +2 VP for each different Goods color you sold during the game.',
   },
   16: {
     id: 16,
@@ -418,10 +449,67 @@ export const KNOWLEDGE_TILES: Record<number, KnowledgeMeta> = {
     id: 26,
     name: 'Royal Favor',
     kind: 'endgame',
-    shortIconText: '2/Bns',
-    description: 'Endgame: Score +2 VP for every Color Bonus Tile you claimed.',
+    shortIconText: '3/Bns',
+    description: 'Endgame: Score +3 VP for every Color Bonus Tile you claimed.',
+  },
+  27: {
+    id: 27,
+    name: 'Bridge',
+    kind: 'passive',
+    shortIconText: 'Top',
+    description: 'Your turn order piece is always on top of its stack, so you go first among tied players.',
+  },
+  28: {
+    id: 28,
+    name: 'Workers for Hire',
+    kind: 'passive',
+    shortIconText: '1$ = 2W',
+    description: 'On your turn you may buy Workers: 2 Workers cost 1 Silverling.',
+  },
+  29: {
+    id: 29,
+    name: 'White Castles',
+    kind: 'endgame',
+    shortIconText: '4/WCas',
+    description: 'Endgame: Score +4 VP for each White Castle in your Estate.',
+    buildingTarget: 'white_castle',
   },
 };
+
+export interface ShieldMeta {
+  kind: ShieldKind;
+  name: string;
+  endVp: number;
+  description: string;
+}
+
+export const SHIELD_META: Record<ShieldKind, ShieldMeta> = {
+  1: { kind: 1, name: 'Open Pastures', endVp: 12, description: 'All your Pasture spaces count as connected when you score livestock.' },
+  2: { kind: 2, name: 'Shared Labor', endVp: 12, description: 'Whenever another player gets a Worker, you also get a Worker.' },
+  3: { kind: 3, name: 'Worker Tribute', endVp: 12, description: 'You may pay Shield tribute with Workers, Silverlings or any mix of both.' },
+  4: { kind: 4, name: 'Endless Storage', endVp: 12, description: 'You can store any number of hex tiles.' },
+  5: { kind: 5, name: 'Goods Fleet', endVp: 12, description: 'When you place a Ship, also choose a type of Goods and take all of it from every Depot.' },
+  6: { kind: 6, name: 'Shared Monasteries', endVp: 12, description: 'Choose one player. Their Knowledge tiles, including new ones, also count as yours.' },
+  7: { kind: 7, name: 'Double Bonus', endVp: 8, description: 'Your color bonus tiles score double.' },
+  8: { kind: 8, name: 'Double Mines', endVp: 8, description: 'Your Mines pay out twice the Silverlings.' },
+  9: { kind: 9, name: 'Bulk Trade', endVp: 8, description: 'You gain 1 Silverling for each Goods tile you sell, not 1 per sale.' },
+};
+
+/** Shields laid out per Depot 1-6 for 2, 3 and 4 players */
+export const SHIELDS_PER_DEPOT: Record<number, number[]> = {
+  2: [1, 1, 1, 1, 1, 1],
+  3: [1, 2, 1, 2, 1, 2],
+  4: [2, 2, 2, 2, 2, 2],
+};
+
+/** 18 Shields: two of each of the nine abilities */
+export function createShields(rng: () => number): ShieldTile[] {
+  const all: ShieldTile[] = [];
+  for (const kind of [1, 2, 3, 4, 5, 6, 7, 8, 9] as const) {
+    for (const copy of [1, 2]) all.push({ id: `shield_${kind}_${copy}`, kind });
+  }
+  return shuffleArray(all, rng);
+}
 
 // === AXIAL HEX GRID HELPERS (37-HEX RADIUS-3 HEXAGON) ===
 // Coordinates (q, r) where |q|<=3, |r|<=3, |q+r|<=3 -> exactly 37 hexes!
@@ -697,6 +785,54 @@ const ESTATE_4_SPECS: RawHexSpec[] = [
   { q: 0, r: 3, c: 'building', d: 5 },
 ];
 
+/** Duchy from "The Border Posts" expansion, as printed in the official rulebook (12B/6S/6A/6K/4C/3M) */
+const ESTATE_11_SPECS: RawHexSpec[] = [
+  // r = -3
+  { q: 0, r: -3, c: 'castle', d: 6 },
+  { q: 1, r: -3, c: 'building', d: 5 },
+  { q: 2, r: -3, c: 'building', d: 4 },
+  { q: 3, r: -3, c: 'castle', d: 3 },
+  // r = -2
+  { q: -1, r: -2, c: 'knowledge', d: 2 },
+  { q: 0, r: -2, c: 'knowledge', d: 1 },
+  { q: 1, r: -2, c: 'knowledge', d: 6 },
+  { q: 2, r: -2, c: 'knowledge', d: 5 },
+  { q: 3, r: -2, c: 'knowledge', d: 4 },
+  // r = -1
+  { q: -2, r: -1, c: 'ship', d: 5 },
+  { q: -1, r: -1, c: 'animal', d: 4 },
+  { q: 0, r: -1, c: 'building', d: 3 },
+  { q: 1, r: -1, c: 'building', d: 1 },
+  { q: 2, r: -1, c: 'ship', d: 2 },
+  { q: 3, r: -1, c: 'animal', d: 3 },
+  // r = 0
+  { q: -3, r: 0, c: 'building', d: 6 },
+  { q: -2, r: 0, c: 'ship', d: 1 },
+  { q: -1, r: 0, c: 'building', d: 2 },
+  { q: 0, r: 0, c: 'building', d: 6 },
+  { q: 1, r: 0, c: 'building', d: 5 },
+  { q: 2, r: 0, c: 'animal', d: 4 },
+  { q: 3, r: 0, c: 'mine', d: 1 },
+  // r = 1
+  { q: -3, r: 1, c: 'building', d: 2 },
+  { q: -2, r: 1, c: 'ship', d: 5 },
+  { q: -1, r: 1, c: 'building', d: 4 },
+  { q: 0, r: 1, c: 'building', d: 3 },
+  { q: 1, r: 1, c: 'animal', d: 1 },
+  { q: 2, r: 1, c: 'mine', d: 2 },
+  // r = 2
+  { q: -3, r: 2, c: 'castle', d: 6 },
+  { q: -2, r: 2, c: 'ship', d: 1 },
+  { q: -1, r: 2, c: 'knowledge', d: 2 },
+  { q: 0, r: 2, c: 'animal', d: 5 },
+  { q: 1, r: 2, c: 'castle', d: 6 },
+  // r = 3
+  { q: -3, r: 3, c: 'mine', d: 3 },
+  { q: -2, r: 3, c: 'ship', d: 4 },
+  { q: -1, r: 3, c: 'animal', d: 1 },
+  { q: 0, r: 3, c: 'building', d: 3 },
+];
+
 export const ESTATE_MAPS: Record<string, EstateMapDef> = {
   estate_1: buildEstateMap(
     'estate_1',
@@ -726,6 +862,20 @@ export const ESTATE_MAPS: Record<string, EstateMapDef> = {
     'Tactical',
     ESTATE_4_SPECS
   ),
+  estate_11: {
+    ...buildEstateMap(
+      'estate_11',
+      'Estate #11 — The Border Posts',
+      'Expansion duchy: connect the 3 Border Posts to score phase points, and choose your starting Castle space',
+      'Tactical',
+      ESTATE_11_SPECS
+    ),
+    borderPosts: [
+      { q: -2, r: -2, hexIds: ['-1,-2', '-2,-1'] },
+      { q: 4, r: -2, hexIds: ['3,-2', '3,-1'] },
+      { q: -2, r: 4, hexIds: ['-2,3', '-1,3'] },
+    ],
+  },
 };
 
 export const ESTATE_LIST: EstateMapDef[] = [
@@ -733,10 +883,14 @@ export const ESTATE_LIST: EstateMapDef[] = [
   ESTATE_MAPS.estate_2,
   ESTATE_MAPS.estate_3,
   ESTATE_MAPS.estate_4,
+  ESTATE_MAPS.estate_11,
 ];
 
 // === OFFICIAL SUPPLY BAG GENERATORS ===
-export function createSupplyBags(rng: () => number = cryptoFloat): {
+export function createSupplyBags(
+  rng: () => number = cryptoFloat,
+  expansions: CobExpansions = {}
+): {
   tileBags: Record<TileCategory, HexTile[]>;
   blackTileBag: HexTile[];
   goodsBag: GoodsTile[];
@@ -800,6 +954,18 @@ export function createSupplyBags(rng: () => number = cryptoFloat): {
   }
   for (const kid of allKIds.slice(20)) {
     blackTiles.push({ id: nextId('b_know'), category: 'knowledge', knowledgeId: kid, isBlackDepot: true });
+  }
+
+  // Expansion tiles are shuffled into their matching piles
+  if (expansions.bonusTiles) {
+    for (const kid of [27, 28]) knowledge.push({ id: nextId('know'), category: 'knowledge', knowledgeId: kid });
+    blackTiles.push({ id: nextId('b_bldg'), category: 'building', buildingType: 'crane', isBlackDepot: true });
+    blackTiles.push({ id: nextId('b_anim'), category: 'animal', animalType: 'goose', animalCount: 2, isBlackDepot: true });
+  }
+  if (expansions.whiteCastles) {
+    for (let i = 0; i < 6; i++) buildings.push({ id: nextId('bldg'), category: 'building', buildingType: 'white_castle' });
+    for (let i = 0; i < 2; i++) blackTiles.push({ id: nextId('b_bldg'), category: 'building', buildingType: 'white_castle', isBlackDepot: true });
+    knowledge.push({ id: nextId('know'), category: 'knowledge', knowledgeId: 29 });
   }
 
   // Goods Bag: 7 of each color 1..6 = 42 Goods tiles

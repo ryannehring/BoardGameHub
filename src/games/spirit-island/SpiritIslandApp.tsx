@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MapActionBanner, PendingActionModal } from './components/ActionModal';
 import { CardReader, type CardInspection } from './components/CardReader';
-import { TableDialog } from './components/TableDialog';
+import { DialogPeekContext, TableDialog } from './components/TableDialog';
 import { cardZone, type HandCardAction } from './powerPresentation';
 import { EndGameOverlay, RulesHelpModal } from './components/EndGameOverlay';
 import { IslandMap } from './components/IslandMap';
@@ -34,6 +34,7 @@ import {
   cancelPendingTargeting,
   chooseBlightCascadeLand,
   chooseDestroyPresenceLand,
+  chooseEffectLand,
   chooseFearLand,
   chooseGrowthOption,
   chooseLandRushLand,
@@ -87,6 +88,7 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import { useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { countMovable } from './engine/coreOps';
 import { SPIRITS } from './engine/spirits';
 
 const HOTKEYS: [string[], string][] = [
@@ -99,7 +101,7 @@ const HOTKEYS: [string[], string][] = [
   [['[', ']'], 'Previous / next spirit'],
   [['L'], 'Land info'],
   [['C'], 'Chronicle / log'],
-  [['P'], 'Peek Board during Land Clash cutscene'],
+  [['P'], 'Peek Board during a choice or Land Clash cutscene'],
   [['V'], 'Toggle Land Damage Cutscenes ON / OFF'],
   [['K'], 'Map key'],
   [['G'], 'Rules & victory guide'],
@@ -149,6 +151,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [openPopover, setOpenPopover] = useState<'land' | 'chronicle' | null>(null);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('spirit-island');
+  const [choicePeek, setChoicePeek] = useState(false);
   const [landClashEvent, setLandClashEvent] = useState<SpiritLandClashEvent | null>(null);
   const [landClashPeek, setLandClashPeek] = useState(false);
   const prevGameStateRef = useRef<GameState | null>(null);
@@ -293,10 +296,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       const p = gameState.pending;
       const src = gameState.lands[p.sourceLandId];
       if (src) {
-        const available = p.allowedTypes.filter((t) =>
-          t === 'dahan'
-            ? src.dahan > 0
-            : src.invaders.some((u) => u.type === t)
+        const available = p.allowedTypes.filter((t) => countMovable(src, t) > 0
         );
         if (available.length > 0 && !available.includes(selectedPushType)) {
           setSelectedPushType(available[0]);
@@ -557,6 +557,9 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     settleDurationMs: 560,
   });
 
+  const pendingType = gameState?.pending?.type;
+  useEffect(() => setChoicePeek(false), [pendingType]);
+
   // Detect Land Damage / Ravage / Blight clashes when Action Cutscenes are enabled
   useEffect(() => {
     const prev = prevGameStateRef.current;
@@ -619,6 +622,12 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       setHandOpen(false);
       setShowHotkeys(false);
       document.querySelectorAll<HTMLDetailsElement>('.si-map-key, .si-flow-menu').forEach((d) => { d.open = false; });
+      return;
+    }
+
+    if (choicePeek && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      setChoicePeek(false);
       return;
     }
 
@@ -801,6 +810,10 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         mutateShared((s) => chooseFearLand(s, landId));
         return;
       }
+      if (p.type === 'choose_effect_land' && p.validLandIds.includes(landId)) {
+        mutateShared((s) => chooseEffectLand(s, landId));
+        return;
+      }
       if (p.type === 'prussia_land_rush' && p.validLandIds.includes(landId)) {
         mutateShared(s => chooseLandRushLand(s, landId));
         return;
@@ -808,10 +821,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       if (p.type === 'push_tokens') {
         const src = gameState.lands[p.sourceLandId];
         if (src && src.adjacentLandIds.includes(landId)) {
-          const avail = p.allowedTypes.filter((t) =>
-            t === 'dahan'
-              ? src.dahan > 0
-              : src.invaders.some((u) => u.type === t)
+          const avail = p.allowedTypes.filter((t) => countMovable(src, t) > 0
           );
           const activeType = avail.includes(selectedPushType)
             ? selectedPushType
@@ -826,10 +836,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         const tgt = gameState.lands[p.targetLandId];
         const src = gameState.lands[landId];
         if (tgt && src && tgt.adjacentLandIds.includes(landId)) {
-          const eligible = p.allowedTypes.find((t) =>
-            t === 'dahan'
-              ? src.dahan > 0
-              : src.invaders.some((u) => u.type === t)
+          const eligible = p.allowedTypes.find((t) => countMovable(src, t) > 0
           );
           if (eligible) {
             mutateShared((s) => gatherOneToken(s, landId, eligible));
@@ -921,6 +928,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
                 onPushOne={(t, destId) =>
                   mutateShared((s) => pushOneToken(s, t, destId))
                 }
+                onChooseEffectLand={(landId) => mutateShared((s) => chooseEffectLand(s, landId))}
                 onFinishPush={() => mutateShared((s) => finishPushTokens(s))}
                 onGatherOne={(srcId, t) =>
                   mutateShared((s) => gatherOneToken(s, srcId, t))
@@ -1177,7 +1185,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         </TableDialog>
       )}
 
-      {!isWaitingForOtherLanPlayer && !needsToClaimSeat && (
+      {!isWaitingForOtherLanPlayer && !needsToClaimSeat && !choicePeek && (
+        <DialogPeekContext.Provider value={() => setChoicePeek(true)}>
         <PendingActionModal
           state={gameState}
           onChoosePowerDeck={(deck) =>
@@ -1219,6 +1228,14 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           onSkipRepeat={() => mutateShared((s) => skipRepeatPower(s))}
           onZoomCard={(id, choices) => setZoomItem({ kind: 'power', id, choices })}
         />
+        </DialogPeekContext.Provider>
+      )}
+      {choicePeek && gameState.pending && (
+        <div className="si-clash-peek-bar">
+          <button type="button" className="si-clash-btn is-primary" onClick={() => setChoicePeek(false)}>
+            Return to Choice <kbd className="si-kbd">P</kbd>
+          </button>
+        </div>
       )}
 
       {landClashEvent && cutscenesEnabled && !gameState.winner && (

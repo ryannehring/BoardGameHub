@@ -51,6 +51,8 @@ function getSpecialBadgeMeta(
             allowedStrengths[0] === 3 &&
             allowedStrengths[2] === 5
             ? '3-5'
+            : allowedStrengths.length === 4
+            ? `${allowedStrengths[0]}-${allowedStrengths[3]}`
             : allowedStrengths.join('/')
           : '!';
       return { label: text, bg: '#0e7490', stroke: '#67e8f9', text: '#ecfeff' };
@@ -288,7 +290,7 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
                   : ' — Empty'}
                 {stack.length > 1 ? ` [Stack ×${stack.length}]` : ''}
                 {base.special && state.specialBasesEnabled
-                  ? ` • ${terrain.specialTitle}`
+                  ? ` • ${base.specialTitle ?? terrain.specialTitle}`
                   : ''}
               </title>
 

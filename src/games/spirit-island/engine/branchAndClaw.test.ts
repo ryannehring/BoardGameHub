@@ -25,12 +25,14 @@ function explorers(land: LandState) {
 }
 
 describe('optional Branch & Claw powers', () => {
-  it('adds six unique Minor Powers only to games that choose the pack', () => {
+  it('adds its Minor Powers only to games that choose the pack', () => {
     expect(setup().minorDeck).toHaveLength(36);
     expect(setup(false).minorDeck).toEqual(setup().minorDeck);
     const game = setup(true);
     expect(game.useBranchAndClawPowers).toBe(true);
-    expect(game.minorDeck).toHaveLength(42);
+    expect(game.minorDeck).toHaveLength(67);
+    expect(setup().majorDeck).toHaveLength(22);
+    expect(game.majorDeck).toHaveLength(43);
     for (const id of cards) {
       expect(setup().minorDeck).not.toContain(id);
       expect(game.minorDeck.filter(card => card === id)).toHaveLength(1);

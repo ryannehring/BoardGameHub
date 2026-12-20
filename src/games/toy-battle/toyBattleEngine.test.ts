@@ -42,8 +42,8 @@ describe('Toy Battle Official 8-Terrain Engine', () => {
     expect(state.medalGoal).toBe(7);
   });
 
-  it('defines all 8 official terrains with valid HQs, symmetric paths, and medal regions', () => {
-    expect(TERRAIN_LIST).toHaveLength(8);
+  it('defines all 9 official terrains with valid HQs, symmetric paths, and medal regions', () => {
+    expect(TERRAIN_LIST).toHaveLength(9);
     for (const t of TERRAIN_LIST) {
       const ids = new Set(t.bases.map((b) => b.id));
       const blueHqs = t.bases.filter((b) => b.hqOwner === 0);
@@ -112,6 +112,42 @@ describe('Toy Battle Official 8-Terrain Engine', () => {
     expect(state.pending?.type).toBe('jumbo_discard');
     state = resolveJumboDiscard(state, 'b12');
     expect(getTopTile(state, 'b12')?.id).toBe('b_under');
+  });
+
+  it('La Croisette mixes piers, kiosks, police stations and an ability-free pier', () => {
+    const game = () =>
+      createToyBattleGame(
+        { terrainId: 'croisette', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+        makeRng(21)
+      );
+    const t = (kind: 'skully' | 'star' | 'hook' | 'kwak') => ({ id: `c_${kind}`, kind, ownerIndex: 0 as const });
+    expect(TERRAINS.croisette.regions.reduce((n, r) => n + r.medals, 0)).toBe(11);
+    expect(game().medalGoal).toBe(5);
+
+    // Outer piers refuse strengths 1-3 but admit 4-7 and Kwak.
+    const piers = game();
+    expect(getValidTargetBaseIds(piers, 0, t('skully'))).not.toContain('lc_p3');
+    expect(getValidTargetBaseIds(piers, 0, t('hook'))).toContain('lc_p3');
+    expect(getValidTargetBaseIds(piers, 0, t('kwak'))).toContain('lc_p3');
+
+    // Middle pier: Skully does not draw. Ice cream kiosk: any Troop draws 1.
+    for (const [via, target, kind, rackAfter] of [
+      ['lc_p3', 'lc_p2', 'skully', 0],
+      ['lc_r4', 'lc_ie', 'hook', 1],
+    ] as const) {
+      let s = game();
+      s.baseStacks[via].push({ id: 'own', kind: 'roxy', ownerIndex: 0 });
+      s.players[0].rack = [t(kind)];
+      s = deployTroop(s, `c_${kind}`, target, makeRng(5));
+      expect(s.players[0].rack).toHaveLength(rackAfter);
+    }
+
+    // Police station locks one opposing Troop.
+    let police = game();
+    police.baseStacks['lc_r4'].push({ id: 'own', kind: 'roxy', ownerIndex: 0 });
+    police.players[0].rack = [t('hook')];
+    police = deployTroop(police, 'c_hook', 'lc_pe', makeRng(6));
+    expect(police.players[1].rack.map((x) => x.id)).toContain(police.players[1].pinnedTileId);
   });
 
   it('automates Special Base rules across Castle, Clouds, Battlefield, Cemetery, Volcano, Pool, and Metal-X', () => {
@@ -201,7 +237,7 @@ describe('Toy Battle Official 8-Terrain Engine', () => {
     expect(getTopTile(vol, 'v7')?.id).toBe('rv10');
   });
 
-  it('runs tactical AI smoothly across all 8 official terrains', () => {
+  it('runs tactical AI smoothly across all 9 official terrains', () => {
     for (const t of TERRAIN_LIST) {
       let state = createToyBattleGame(
         {

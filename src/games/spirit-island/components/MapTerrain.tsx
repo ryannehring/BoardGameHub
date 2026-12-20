@@ -101,6 +101,8 @@ export function MapTools({ illustrated, toggle, boards, boardView, onBoardView, 
           {tokenPowers && <>
             <span><b className="si-key-wilds" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5,9 Q1.2,2.5 9,2 Q10,8 2.5,9 M3,8.5 7.5,4" fill="none" stroke="currentColor" strokeWidth="1.1" /></svg></b>Wilds</span>
             <span><b className="si-key-disease" aria-hidden="true"><svg viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="3" r="1.8" /><circle cx="3.5" cy="7.6" r="1.8" /><circle cx="8.5" cy="7.6" r="1.8" /></svg></b>Disease</span>
+            <span><b className="si-key-beasts" aria-hidden="true"><svg viewBox="0 0 12 12" fill="currentColor"><ellipse cx="6" cy="8" rx="2.5" ry="2" /><circle cx="2.6" cy="5.4" r="1.1" /><circle cx="4.8" cy="3.3" r="1.1" /><circle cx="7.2" cy="3.3" r="1.1" /><circle cx="9.4" cy="5.4" r="1.1" /></svg></b>Beasts</span>
+            <span><b className="si-key-strife" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M7.2,1.8 4,6.2 8,5.8 4.8,10.2" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></b>Strife</span>
           </>}
         </div>
         <button type="button" className="si-terrain-switch" aria-pressed={illustrated} onClick={toggle}>

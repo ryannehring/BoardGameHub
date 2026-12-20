@@ -47,7 +47,11 @@ import {
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   buyBlackMarketTile,
+  buyWorkers,
+  canBuyWorkers,
   canEndPlayerTurn,
+  chooseShieldPlayer,
+  chooseStartCastle,
   circularDieDistance,
   createCobGame,
   describeTile,
@@ -56,15 +60,24 @@ import {
   getLegalPlacementHexes,
   getPhaseLetter,
   getPlayer,
+  getSellSilver,
+  getShieldWorkerCost,
   getWorkersNeededForDie,
   hasKnowledge,
+  hasShield,
   resolveBuildingTakeTile,
   resolveCityHallPlace,
+  resolveCrane,
+  resolveGeese,
+  resolveShieldTribute,
+  resolveShipChooseColor,
   resolveShipChooseDepot,
   resolveStorageReplace,
+  resolveStorageTrim,
   resolveWarehouseSell,
   runCobAiStep,
   skipCastleFreeAction,
+  takeShield,
   useDiePlaceTile,
   useDieSellGoods,
   useDieTakeTile,
@@ -83,6 +96,15 @@ import {
   SilverlingTokenIcon,
   WorkerTokenIcon,
 } from './CobIcons';
+import {
+  EXPANSION_PROMPT_TEXT,
+  ExpansionPicker,
+  ExpansionPrompt,
+  ShieldIcon,
+  ShieldPlayerDialog,
+  ShieldsPanel,
+  ShieldTakeModal,
+} from './CobExpansions';
 import './cobTheme.css';
 import {
   BUILDING_META,
@@ -93,9 +115,10 @@ import {
   KNOWLEDGE_TILES,
   PHASE_COMPLETION_BONUS,
   PHASE_LETTERS,
+  SHIELD_META,
 } from './data';
 import { EstateBoard } from './EstateBoard';
-import { CobGameState, CobPlayerState, GoodsTile, HexTile } from './types';
+import { CobExpansions, CobGameState, CobPlayerState, GoodsTile, HexTile } from './types';
 
 interface RoundAnimState {
   key: string;
@@ -173,6 +196,17 @@ type PieceAction =
   | { blocked: string; cta?: undefined; run?: undefined };
 
 
+/** Lobby settings travel as plain JSON, so only known switches are read back. */
+function readLobbyExpansions(settings: Record<string, unknown> | undefined): CobExpansions {
+  const raw = (settings?.expansions ?? {}) as Record<string, unknown>;
+  return {
+    bonusTiles: raw.bonusTiles === true,
+    whiteCastles: raw.whiteCastles === true,
+    inns: raw.inns === true,
+    shields: raw.shields === true,
+  };
+}
+
 export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
@@ -184,6 +218,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     initialRoomCode ? 'lan' : 'ai'
   );
   const [totalPhases, setTotalPhases] = useState<3 | 5>(5);
+  const [expansions, setExpansions] = useState<CobExpansions>({});
+  const [shieldPick, setShieldPick] = useState<{ depot: 1 | 2 | 3 | 4 | 5 | 6; shieldId: string } | null>(null);
+  const [choosingShieldPlayer, setChoosingShieldPlayer] = useState(false);
   const [seedInput, setSeedInput] = useState<string>('');
 
   // Solo vs AI setup
@@ -328,6 +365,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   // Clear pre-grab warning if active player/turn changes
   useEffect(() => {
     setStorageFullWarn(null);
+    setShieldPick(null);
+    setChoosingShieldPlayer(false);
   }, [gameState?.currentTurnIndex, gameState?.phaseIndex, gameState?.roundInPhase, gameState?.pending?.type]);
 
   const { mutateShared } = lan;
@@ -518,8 +557,12 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   useEffect(() => {
     if (!gameState) return;
     const active = getActivePlayer(gameState);
-    if (!lan.roomId && !active.isAi) {
-      setViewedPlayerId(active.id);
+    const startChooser =
+      gameState.pending?.type === 'choose_start_castle'
+        ? getPlayer(gameState, gameState.pending.playerId)
+        : active;
+    if (!lan.roomId && !startChooser.isAi) {
+      setViewedPlayerId(startChooser.id);
     }
     const stillValid = active.dice.some((d) => d.id === selectedDieId && !d.used);
     if (!stillValid) {
@@ -551,6 +594,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       setPhoneTab('market');
     } else if (
       pending.type === 'building_city_hall_place' ||
+      pending.type === 'choose_start_castle' ||
       pending.type === 'building_warehouse_sell'
     ) {
       setPhoneTab('estate');
@@ -617,7 +661,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         isAi: true,
       })),
     ];
-    const fresh = createCobGame({ players, totalPhases, seed: resolveGameSeed(seedInput) });
+    const fresh = createCobGame({ players, totalPhases, expansions, seed: resolveGameSeed(seedInput) });
     setSetupRunSeq((n) => n + 1);
     setGameState(fresh);
     setViewedPlayerId(fresh.players[0].id);
@@ -632,6 +676,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         isAi: false,
       })),
       totalPhases,
+      expansions,
       seed: resolveGameSeed(seedInput),
     });
     setSetupRunSeq((n) => n + 1);
@@ -654,6 +699,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         isAi: false,
       })),
       totalPhases: phasesVal,
+      expansions: readLobbyExpansions(lan.lobby.settings),
       seed: resolveGameSeed(seedInput),
     });
     const owners: Record<string, string> = {};
@@ -770,6 +816,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 </span>
               )}
             </div>
+
+            <ExpansionPicker
+              value={readLobbyExpansions(lan.lobby.settings)}
+              onChange={isHost ? (next) => lan.updateSettings({ expansions: next }) : undefined}
+            />
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
               {lan.lobby.members.map((m) => {
@@ -917,7 +968,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               The Castles of Burgundy
             </h1>
             <p style={{ margin: 0, fontSize: 14, color: '#f6e7c8', maxWidth: 680, marginInline: 'auto' }}>
-              Compass-ring 37-hex estates, pipped die tiles, all 8 Buildings &amp; 26 Knowledge tiles, interactive Icon Guide, AI Bots &amp; LAN Multiplayer.
+              Compass-ring 37-hex estates, pipped die tiles, all 8 Buildings &amp; 26 Knowledge tiles, 5 official expansions, interactive Icon Guide, AI Bots &amp; LAN Multiplayer.
             </p>
           </div>
 
@@ -1012,6 +1063,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 </div>
               </div>
 
+              <ExpansionPicker value={expansions} onChange={setExpansions} />
               <div style={{ marginBottom: 14 }}>
                 <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
               </div>
@@ -1107,6 +1159,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 ))}
               </div>
 
+              <div className="cob-parchment-panel" style={{ padding: 14, marginBottom: 14 }}>
+                <ExpansionPicker value={expansions} onChange={setExpansions} />
+              </div>
               <div style={{ maxWidth: 420, margin: '0 auto 14px', textAlign: 'left' }}>
                 <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
               </div>
@@ -1201,7 +1256,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   type="button"
                   className="cob-btn-burgundy"
                   onClick={() =>
-                    lan.createLobby(roomCodeInput, lanName, { totalPhases })
+                    lan.createLobby(roomCodeInput, lanName, { totalPhases, expansions: { ...expansions } })
                   }
                 >
                   <Play size={15} /> Create Lobby ({sanitizeRoomCode(roomCodeInput)})
@@ -1234,6 +1289,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
   const isCastleFree =
     canControlNow && gameState.pending?.type === 'castle_free_action';
+  // White Castle: the white die stands in for one of the player's own dice
+  const isWhiteDie =
+    canControlNow && gameState.pending?.type === 'white_die_action';
+  const isStartCastle =
+    canControlNow && gameState.pending?.type === 'choose_start_castle';
   const isCityHallPlace =
     canControlNow && gameState.pending?.type === 'building_city_hall_place';
   const isBuildingTake =
@@ -1245,8 +1305,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const isStorageReplace =
     canControlNow && gameState.pending?.type === 'storage_replace';
 
-  const activeDie =
-    !isCastleFree && !gameState.pending
+  const dieOpen = !gameState.pending || isWhiteDie;
+  const activeDie = isWhiteDie
+    ? { id: 'white_die', value: gameState.whiteDie, used: false }
+    : !gameState.pending
       ? activePlayer.dice.find((d) => d.id === selectedDieId && !d.used) ??
         activePlayer.dice.find((d) => !d.used) ??
         null
@@ -1256,12 +1318,17 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     gameState.players.find((p) => p.id === viewedPlayerId) ?? activePlayer;
 
   const validHexCosts: Record<string, number> = {};
+  if (isStartCastle && displayedPlayer.id === actingPlayer.id) {
+    for (const h of ESTATE_MAPS[actingPlayer.estateId].hexes) {
+      if (h.category === 'castle') validHexCosts[h.id] = 0;
+    }
+  }
   if (
     canControlNow &&
     displayedPlayer.id === actingPlayer.id &&
     selectedStorageIdx !== null &&
     actingPlayer.storage[selectedStorageIdx] &&
-    (isCastleFree || isCityHallPlace || (!gameState.pending && activeDie && !buyWithSilverMode))
+    (isCastleFree || isCityHallPlace || (dieOpen && activeDie && !buyWithSilverMode))
   ) {
     const tile = actingPlayer.storage[selectedStorageIdx]!;
     const dieVal = isCastleFree || isCityHallPlace ? undefined : activeDie?.value;
@@ -1284,7 +1351,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     actionSummary: string,
     execute: () => void
   ) => {
-    const storageIsFull = player.storage.every((slot) => slot !== null);
+    const storageIsFull = !hasShield(player, 4) && player.storage.every((slot) => slot !== null);
     if (storageIsFull) {
       setStorageFullWarn({ tile, actionSummary, confirm: execute });
       return;
@@ -1298,7 +1365,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
   /** A finger cannot try the other die by hovering, so a blocked take or sale says when that die would work. */
   const otherDieHint = (target: number, context: 'depot' | 'sell'): string => {
-    if (!activeDie) return '';
+    if (!activeDie || isWhiteDie) return '';
     const other = activePlayer.dice.find(
       (d) =>
         !d.used &&
@@ -1350,7 +1417,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           ),
       };
     }
-    if (!gameState.pending && activeDie) {
+    if (dieOpen && activeDie) {
       const wNeeded = getWorkersNeededForDie(activePlayer, activeDie.value, depotNum, 'depot');
       if (activePlayer.workers >= wNeeded) {
         const costLabel =
@@ -1397,7 +1464,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         cta: 'Buy for 2 Silverlings',
         run: () =>
           attemptGrabTile(activePlayer, tile, '2 Silverlings (Black Market)', () =>
-            mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, 'black', tile.id))
+            mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, tile.category === 'inn' ? 'inn' : 'black', tile.id))
           ),
       };
     }
@@ -1429,7 +1496,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     const slot = displayedPlayer.goodsStorage.find((g) => g.colorIndex === colorIndex);
     const isOwner = displayedPlayer.id === actingPlayer.id && canControlNow;
     const wCost =
-      isOwner && !gameState.pending && activeDie
+      isOwner && dieOpen && activeDie
         ? getWorkersNeededForDie(activePlayer, activeDie.value, colorIndex, 'sell')
         : null;
     const canSell =
@@ -1492,6 +1559,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   };
 
   const handleEstateHexClick = (hexId: string) => {
+    if (isStartCastle) {
+      mutateShared((s) => chooseStartCastle(s, actingPlayer.id, hexId));
+      return;
+    }
     if (!canControlNow || selectedStorageIdx === null) return;
     if (isCityHallPlace) {
       mutateShared((s) => resolveCityHallPlace(s, actingPlayer.id, selectedStorageIdx, hexId));
@@ -1503,15 +1574,17 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       setSelectedStorageIdx(null);
       return;
     }
-    if (!gameState.pending && activeDie) {
+    if (dieOpen && activeDie) {
       mutateShared((s) => useDiePlaceTile(s, activePlayer.id, activeDie.id, selectedStorageIdx, hexId));
       setSelectedStorageIdx(null);
     }
   };
 
-  const activePassives = Object.values(displayedPlayer.estateTiles)
-    .filter((t) => t.category === 'knowledge' && t.knowledgeId)
-    .map((t) => KNOWLEDGE_TILES[t.knowledgeId!])
+  const ownKnowledge = Object.values(displayedPlayer.estateTiles).flatMap((t) =>
+    t.knowledgeId ? [t.knowledgeId] : []
+  );
+  const activePassives = [...new Set([...ownKnowledge, ...(displayedPlayer.copiedKnowledge ?? [])])]
+    .map((id) => KNOWLEDGE_TILES[id])
     .filter(Boolean);
 
   // Touch: an inspector opened from a depot tile, Black Market tile or Goods stack carries the
@@ -1524,7 +1597,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         touchAction = getDepotTileAction(touchPick.depot, tile);
       }
     } else if (touchPick.kind === 'black' && inspectorTarget.kind === 'tile') {
-      const tile = gameState.blackDepot.find((t) => t.id === touchPick.tileId);
+      const tile = [...gameState.blackDepot, ...(gameState.innStack ?? [])].find(
+        (t) => t.id === touchPick.tileId
+      );
       if (tile && tile.id === inspectorTarget.tile.id) touchAction = getBlackMarketAction(tile);
     } else if (
       touchPick.kind === 'goods' &&
@@ -1599,7 +1674,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     ? null
     : isBuildingTake || isShipDepot
     ? 'market'
-    : isCityHallPlace || isWarehouseSell || selectedStorageTile
+    : isCityHallPlace || isStartCastle || isWarehouseSell || selectedStorageTile
     ? 'estate'
     : null;
 
@@ -1733,7 +1808,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         {([1, 2, 3, 4, 5, 6] as const).map((num) => {
           const depot = gameState.depots[num];
           const workersForDepot =
-            canControlNow && !gameState.pending && activeDie
+            canControlNow && dieOpen && activeDie
               ? getWorkersNeededForDie(activePlayer, activeDie.value, num, 'depot')
               : null;
           const canReachDepot =
@@ -1942,6 +2017,28 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     })
                   )}
                 </div>
+                {(depot.shields?.length ?? 0) > 0 && (
+                  <div style={{ display: 'flex', gap: 3, marginLeft: 'auto' }}>
+                    {depot.shields!.map((sh) => {
+                      const cost = canControlNow ? getShieldWorkerCost(gameState, activePlayer.id, num) : null;
+                      const ready = cost !== null && activePlayer.workers >= cost;
+                      return (
+                        <button
+                          key={sh.id}
+                          type="button"
+                          className={`cob-exp-depot-shield${ready ? ' is-ready' : ''}`}
+                          title={`${SHIELD_META[sh.kind].name} Shield: ${SHIELD_META[sh.kind].description}`}
+                          aria-label={`${SHIELD_META[sh.kind].name} Shield on Depot ${num}${
+                            ready ? ` — can be taken with both dice${cost ? ` and ${cost} Workers` : ''}` : ''
+                          }`}
+                          onClick={() => setShieldPick({ depot: num, shieldId: sh.id })}
+                        >
+                          <ShieldIcon shield={sh} size={24} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {shipCanPickThis && (
                   <button
                     type="button"
@@ -1968,6 +2065,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               <div className="cob-pending-text" style={{ fontWeight: 800, color: '#fef08a' }}>
                 {!canControlNow
                   ? `Waiting for ${actingPlayer.name} to resolve bonus action...`
+                  : EXPANSION_PROMPT_TEXT[gameState.pending.type]
+                  ? EXPANSION_PROMPT_TEXT[gameState.pending.type]
+                  : gameState.pending.type === 'white_die_action'
+                  ? `White Castle: take 1 action with the white die [${gameState.whiteDie}]. Workers may adjust it.`
                   : gameState.pending.type === 'castle_free_action'
                   ? isPhone
                     ? 'Castle Bonus: take 1 FREE action as if with any die (1–6).'
@@ -2001,14 +2102,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {canControlNow && (
             <div className="cob-pending-actions" style={{ display: 'flex', gap: 6 }}>
-              {gameState.pending.type === 'castle_free_action' && (
+              {(gameState.pending.type === 'castle_free_action' || isWhiteDie) && (
                 <>
                   <button
                     type="button"
                     className="cob-btn-brass"
                     style={{ fontSize: 12, padding: '5px 10px' }}
                     onClick={() =>
-                      mutateShared((s) => useDieTakeWorkers(s, actingPlayer.id, 'castle_free'))
+                      mutateShared((s) => useDieTakeWorkers(s, actingPlayer.id, isWhiteDie ? 'white_die' : 'castle_free'))
                     }
                   >
                     <WorkerTokenIcon size={18} /> Free +{hasKnowledge(actingPlayer, 14) ? 4 : 2} Workers
@@ -2354,6 +2455,25 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 ))
               )}
             </div>
+            {(gameState.innStack?.length ?? 0) > 0 && (
+              <div className="cob-exp-inn">
+                {(() => {
+                  const inn = gameState.innStack![gameState.innStack!.length - 1];
+                  return (
+                    <button
+                      type="button"
+                      className="cob-tile-btn"
+                      title={`Inn — ${canBuyBlackMarket ? 'Click to Buy for 2 Silverlings' : 'Click to Enlarge'}`}
+                      onClick={() => handleBlackMarketTileClick(inn)}
+                      style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+                    >
+                      <HexTileSvg tile={inn} size={58} highlight={canBuyBlackMarket} />
+                    </button>
+                  );
+                })()}
+                <span>Inns in stack: {gameState.innStack!.length}</span>
+              </div>
+            )}
           </div>
 
           {/* VERTICAL PHASE A-E RIBBON + UPCOMING PHASE GOODS */}
@@ -2503,6 +2623,15 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             </div>
 
             <div className="cob-dice-actions">
+              {canControlNow && canBuyWorkers(gameState, activePlayer.id) && (
+                <button
+                  type="button"
+                  className="cob-btn-parchment"
+                  onClick={() => mutateShared((s) => buyWorkers(s, activePlayer.id))}
+                >
+                  <SilverlingTokenIcon size={15} /> 1 → <WorkerTokenIcon size={16} /> 2 (#28)
+                </button>
+              )}
               {canControlNow && !gameState.pending && activeDie && (
                 <button
                   type="button"
@@ -2558,7 +2687,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           >
             <div className="cob-storage-head">
               <span style={{ fontSize: 10.5, fontWeight: 900, color: '#5c1018', letterSpacing: '0.05em' }}>
-                TILE STORAGE ({displayedPlayer.storage.filter(Boolean).length}/3)
+                TILE STORAGE ({displayedPlayer.storage.filter(Boolean).length}/{hasShield(displayedPlayer, 4) ? '∞' : 3})
               </span>
               <span style={{ fontSize: 9.5, fontWeight: 600, color: '#6b4a2b' }}>
                 Click hex → Estate
@@ -2701,7 +2830,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                           opacity: canSell ? 1 : 0.72,
                         }}
                         title={`Sell ${slot.count}× ${GOODS_META[slot.colorIndex].name} for +${vpGain} VP & +${
-                          hasKnowledge(displayedPlayer, 3) ? 2 : 1
+                          getSellSilver(displayedPlayer, slot.count)
                         } Silverling`}
                         aria-label={`Sell ${slot.count} ${GOODS_META[slot.colorIndex].name} for +${vpGain} VP${
                           wCost !== null && wCost > 0 && !isWarehouseSell && !isCastleFree
@@ -2759,6 +2888,15 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             </div>
           </div>
           </PhoneWrap>
+
+          {gameState.expansions?.shields && (
+            <ShieldsPanel
+              state={gameState}
+              player={displayedPlayer}
+              canChoosePlayer={canControlNow && !gameState.pending && displayedPlayer.id === activePlayer.id}
+              onChoosePlayer={() => setChoosingShieldPlayer(true)}
+            />
+          )}
 
           {/* Unlocked Knowledge Passives */}
           <div
@@ -3013,6 +3151,57 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         </div>
       )}
 
+      {/* EXPANSION PROMPTS */}
+      {canControlNow && gameState.pending && !clashEvent && (
+        <ExpansionPrompt
+          state={gameState}
+          pending={gameState.pending}
+          onCrane={(b) => mutateShared((s) => resolveCrane(s, actingPlayer.id, b))}
+          onGeese={(a) => mutateShared((s) => resolveGeese(s, actingPlayer.id, a))}
+          onShipColor={(c) => mutateShared((s) => resolveShipChooseColor(s, actingPlayer.id, c))}
+          onShieldPlayer={(id) => mutateShared((s) => chooseShieldPlayer(s, actingPlayer.id, id))}
+          onTribute={(keep, workers) =>
+            mutateShared((s) => resolveShieldTribute(s, actingPlayer.id, keep, workers))
+          }
+          onTrim={(i) => mutateShared((s) => resolveStorageTrim(s, actingPlayer.id, i))}
+        />
+      )}
+      {choosingShieldPlayer && canControlNow && (
+        <ShieldPlayerDialog
+          state={gameState}
+          playerId={actingPlayer.id}
+          onLater={() => setChoosingShieldPlayer(false)}
+          onPick={(id) => {
+            setChoosingShieldPlayer(false);
+            mutateShared((s) => chooseShieldPlayer(s, actingPlayer.id, id));
+          }}
+        />
+      )}
+      {(() => {
+        const shield = shieldPick && gameState.depots[shieldPick.depot].shields?.find((s) => s.id === shieldPick.shieldId);
+        if (!shieldPick || !shield) return null;
+        return (
+          <ShieldTakeModal
+            shield={shield}
+            depot={shieldPick.depot}
+            player={activePlayer}
+            workerCost={canControlNow ? getShieldWorkerCost(gameState, activePlayer.id, shieldPick.depot) : null}
+            blockedReason={
+              !canControlNow
+                ? notYourTurnReason
+                : gameState.pending
+                ? 'Finish the bonus action first.'
+                : 'Taking a Shield needs both of your dice unspent.'
+            }
+            onTake={(hexId) => {
+              setShieldPick(null);
+              mutateShared((s) => takeShield(s, activePlayer.id, shieldPick.depot, shield.id, hexId));
+            }}
+            onClose={() => setShieldPick(null)}
+          />
+        );
+      })()}
+
       {/* LAN SEAT CLAIM MODAL */}
       {needsSeatClaim && (
         <div className="modal-backdrop" style={{ zIndex: 115 }}>
@@ -3086,6 +3275,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     </span>
                     <span>Unsold Goods: <strong>+{sc.unsoldGoodsVp}</strong></span>
                     <span>Knowledge: <strong>+{sc.knowledgeVp}</strong></span>
+                    {gameState.expansions?.shields && (
+                      <span>Shields: <strong>+{sc.shieldVp ?? 0}</strong></span>
+                    )}
                     <span style={{ color: '#785a3a' }}>({sc.emptyEstateHexes} empty hexes)</span>
                   </div>
                   {sc.knowledgeDetails.length > 0 && (
@@ -3208,7 +3400,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             setShowHelp((v) => !v);
             return;
           }
-          if (showHelp || inspectorTarget || !canControlNow) return;
+          if (showHelp || inspectorTarget || shieldPick || !canControlNow) return;
           if (k === '1' || k === '2') {
             const die = activePlayer.dice[Number(k) - 1];
             if (die && !die.used) {

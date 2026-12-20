@@ -54,6 +54,69 @@ export function invaderMaxHp(type: InvaderUnit['type']): number {
   return 1;
 }
 
+/** Health including a Fear card that weakens Invaders by their Strife. */
+export function invaderHealth(state: GameState, unit: InvaderUnit): number {
+  const max = invaderMaxHp(unit.type);
+  return state.strifeSapsHealth ? Math.max(1, max - (unit.strife ?? 0)) : max;
+}
+
+/** Attack this land would Ravage with. Invaders with Strife spend it instead of dealing Damage. */
+export function ravageAttack(land: LandState): number {
+  return land.invaders.reduce((sum, unit) => sum + (unit.strife ? 0 : invaderAttack(unit.type)), 0);
+}
+
+export function canRavage(land: LandState): boolean {
+  return land.invaders.length > 0 && !land.skipInvaderActions && !land.skipRavage;
+}
+
+export function canBuild(land: LandState): boolean {
+  return land.invaders.length > 0 && !land.skipInvaderActions && !land.skipBuild;
+}
+
+export function dahanHealth(land: LandState): number {
+  return 2 + (land.dahanHealthBonus ?? 0);
+}
+
+/** Dahan destroyed by this much Damage, wounded Dahan first. */
+export function dahanLossFrom(land: LandState, damage: number): { lost: number; wounds: number } {
+  if (land.dahanInvulnerable || land.dahan <= 0 || damage <= 0) return { lost: 0, wounds: land.dahanDamage };
+  const health = dahanHealth(land);
+  let wounds = land.dahanDamage;
+  let lost = 0;
+  if (health === 2) {
+    // Each wound sits on a different Dahan.
+    const finished = Math.min(wounds, damage, land.dahan);
+    const left = damage - finished;
+    const healthy = land.dahan - wounds;
+    const killed = Math.min(healthy, Math.floor(left / 2));
+    lost = finished + killed;
+    wounds = wounds - finished + (healthy > killed && left % 2 ? 1 : 0);
+  } else {
+    lost = Math.min(land.dahan, Math.floor((damage + wounds) / health));
+    wounds = (damage + wounds) % health;
+  }
+  return { lost, wounds: lost < land.dahan ? wounds : 0 };
+}
+
+export function damageDahan(land: LandState, damage: number): number {
+  const { lost, wounds } = dahanLossFrom(land, damage);
+  land.dahan -= lost;
+  land.dahanDamage = wounds;
+  return lost;
+}
+
+/** Cards that use up a card play. Aid from Lesser Spirits does not. */
+export function cardPlaysUsed(player: PlayerState): number {
+  return player.played.filter((id) => id !== player.aidCard).length;
+}
+
+export function powerThresholdMet(player: PlayerState, cardId: string): boolean {
+  const threshold = ALL_POWERS[cardId]?.threshold;
+  if (!threshold) return false;
+  return Boolean(player.thresholdCards?.includes(cardId)) ||
+    meetsElementThreshold(getPlayerElements(player), threshold.elements);
+}
+
 export function invaderAttack(type: InvaderUnit['type']): number {
   if (type === 'city') return 3;
   if (type === 'town') return 2;
@@ -75,7 +138,7 @@ export function getMaxEnergyPerTurn(player: PlayerState): number {
 export function getMaxCardPlays(player: PlayerState): number {
   const spirit = SPIRITS[player.spiritId];
   const idx = Math.min(player.playsTrackRevealed - 1, spirit.playsTrack.length - 1);
-  return spirit.playsTrack[Math.max(0, idx)].value;
+  return spirit.playsTrack[Math.max(0, idx)].value + (player.extraPlays ?? 0);
 }
 
 export function hasReclaimOneUnlocked(player: PlayerState): boolean {
@@ -244,6 +307,12 @@ export function matchesLandFilter(
       return land.terrain === 'wetlands' || land.terrain === 'sands';
     case 'mountain_or_jungle':
       return land.terrain === 'mountain' || land.terrain === 'jungle';
+    case 'mountain':
+      return land.terrain === 'mountain';
+    case 'coastal_or_wetlands':
+      return land.isCoastal || land.terrain === 'wetlands';
+    case 'has_city':
+      return land.invaders.some((u) => u.type === 'city');
     default:
       return true;
   }
@@ -279,6 +348,11 @@ export function getValidTargetLands(
   if (origins.length === 0) return [];
   const effectiveRange = Math.max(0, targetDef.range + (player.bonusRange ?? 0) + extraRange);
   const inRange = getLandsWithinRange(state, origins, effectiveRange);
+  if (player.coastalRange) {
+    for (const id of getLandsWithinRange(state, origins, effectiveRange + player.coastalRange)) {
+      if (state.lands[id].isCoastal && !inRange.includes(id)) inRange.push(id);
+    }
+  }
   return inRange.filter((id) => matchesLandFilter(state.lands[id], targetDef.landFilter));
 }
 
@@ -294,7 +368,14 @@ export function getPresenceCountForPlayer(
 }
 
 export function hasMovableInLand(land: LandState, types: MovableTokenType[]): boolean {
-  return (types.includes('dahan') && land.dahan > 0) || land.invaders.some(unit => types.includes(unit.type));
+  return types.some(type => countMovable(land, type) > 0);
+}
+
+export function countMovable(land: LandState, type: MovableTokenType): number {
+  if (type === 'dahan') return land.dahan;
+  if (type === 'beasts') return land.beasts ?? 0;
+  if (type === 'blight') return land.blight;
+  return land.invaders.filter(unit => unit.type === type).length;
 }
 
 export function hasMovableInAdjacent(state: GameState, land: LandState, types: MovableTokenType[]): boolean {
@@ -306,7 +387,9 @@ export function queuePending(
   interaction: PendingInteraction,
   front = false
 ): void {
-  if (!state.pending) {
+  if (interaction.type === 'effect_step') {
+    state.pendingQueue.push(interaction);
+  } else if (!state.pending) {
     state.pending = interaction;
   } else if (front) {
     state.pendingQueue.unshift(interaction);
@@ -316,13 +399,15 @@ export function queuePending(
 }
 
 export function advancePending(state: GameState): void {
-  state.pending = state.pendingQueue.shift() ?? null;
+  // A waiting effect step runs in settleEffects, after the current answer has been applied.
+  const take = () => state.pendingQueue[0]?.type === 'effect_step' ? null : state.pendingQueue.shift() ?? null;
+  state.pending = take();
   // Earlier effects can move the last eligible piece before an optional Gather begins.
   while (
     state.pending?.type === 'gather_tokens' && !state.pending.onCompleteTag &&
     !hasMovableInAdjacent(state, state.lands[state.pending.targetLandId], state.pending.allowedTypes)
   ) {
-    state.pending = state.pendingQueue.shift() ?? null;
+    state.pending = take();
   }
 }
 
@@ -387,6 +472,12 @@ export function destroyInvaderUnit(
   if (fear > 0) {
     addFear(state, fear);
   }
+  if (land.portents) {
+    const extra = land.portents;
+    land.portents = 0;
+    addFear(state, extra);
+    addLog(state, 'power', `Portents of Disaster generated ${extra} Fear in ${landId}.`);
+  }
   checkVictoryDefeat(state);
   return removed;
 }
@@ -434,7 +525,7 @@ export function dealDamageToEachInvader(
   for (const unit of land.invaders) {
     if (types && !types.includes(unit.type)) continue;
     unit.damage += damagePerUnit;
-    if (unit.damage >= invaderMaxHp(unit.type)) {
+    if (unit.damage >= invaderHealth(state, unit)) {
       toDestroy.push(unit.id);
     }
   }
@@ -463,7 +554,7 @@ export function autoDistributeDamage(
     const killable = land.invaders
       .map((u) => ({
         unit: u,
-        hpLeft: invaderMaxHp(u.type) - u.damage,
+        hpLeft: invaderHealth(state, u) - u.damage,
         priority: u.type === 'city' ? 3 : u.type === 'town' ? 2 : 1,
       }))
       .filter((x) => x.hpLeft <= rem)
@@ -499,7 +590,7 @@ export function applyDamageOrPrompt(
   if (!land || amount <= 0 || land.invaders.length === 0) return;
 
   const totalHpLeft = land.invaders.reduce(
-    (sum, u) => sum + (invaderMaxHp(u.type) - u.damage),
+    (sum, u) => sum + (invaderHealth(state, u) - u.damage),
     0
   );
 
@@ -525,7 +616,7 @@ export function applyDamageOrPrompt(
   if (land.invaders.length === 1) {
     const u = land.invaders[0];
     u.damage += amount;
-    if (u.damage >= invaderMaxHp(u.type)) {
+    if (u.damage >= invaderHealth(state, u)) {
       destroyInvaderUnit(state, landId, u.id);
       addLog(state, 'power', `${title} destroyed a ${u.type} in ${landId}.`);
       if (fearOnDestroy) addFear(state, fearOnDestroy);
@@ -600,23 +691,14 @@ export function addBlightToLand(
         'blight',
         `THE ISLAND IS BLIGHTED! Revealed "${card.name}": ${card.immediateText}`
       );
-      if (card.id === 'tipping_point') {
-        const playersWithPresence = state.players.filter(
-          (p) => getPresenceCountForPlayer(state, p.id) > 0
-        );
-        if (playersWithPresence.length > 0) {
-          const [first, ...rest] = playersWithPresence;
-          const validLandIds = Object.values(state.lands)
-            .filter((l) => (l.presence[first.id] ?? 0) > 0)
-            .map((l) => l.id);
-          queuePending(state, {
-            type: 'destroy_presence',
-            playerId: first.id,
-            validLandIds,
-            reason: `Tipping Point: ${first.name} must destroy 1 Presence.`,
-            remainingPlayerIds: rest.map((p) => p.id),
-          });
-        }
+      if (card.immediateEffect) {
+        queuePending(state, {
+          type: 'effect_step',
+          playerId: state.players[0].id,
+          script: `blight:${card.id}`,
+          step: 0,
+          data: {},
+        });
       }
     } else {
       state.blightPool = 0;
@@ -657,9 +739,9 @@ export function removeBlightFromLand(state: GameState, landId: string): boolean 
   return true;
 }
 
-export function addLandToken(state: GameState, land: LandState, token: 'wilds' | 'disease'): void {
+export function addLandToken(state: GameState, land: LandState, token: 'wilds' | 'disease' | 'beasts'): void {
   land[token] = (land[token] ?? 0) + 1;
-  const name = token === 'wilds' ? 'Wilds' : 'Disease';
+  const name = token === 'wilds' ? 'Wilds' : token === 'beasts' ? 'Beasts' : 'Disease';
   addLog(state, 'power', `Added 1 ${name} to ${land.id}.`);
 }
 

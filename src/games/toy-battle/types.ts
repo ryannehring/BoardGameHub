@@ -16,7 +16,8 @@ export type TerrainId =
   | 'caribbean'
   | 'battlefield'
   | 'pool'
-  | 'metalx';
+  | 'metalx'
+  | 'croisette';
 
 export type SpecialBaseKind =
   | 'castle_retreat'
@@ -55,6 +56,11 @@ export interface BaseNodeDef {
   special?: SpecialBaseKind;
   /** For Tropical Pool buoys (and 6/7 HQs): allowed numeric troop strengths */
   allowedStrengths?: number[];
+  /** La Croisette piers also admit Kwak; Tropical Pool buoys do not. */
+  allowsJoker?: boolean;
+  /** Overrides the terrain's special text when a terrain mixes several kinds of special base. */
+  specialTitle?: string;
+  specialRule?: string;
   neighbors: string[];
 }
 

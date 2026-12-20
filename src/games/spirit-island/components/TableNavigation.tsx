@@ -22,7 +22,7 @@ export function openLandDetails() {
 function needsMap(pending?: PendingInteraction | null) {
   if (!pending) return false;
   if (pending.type === 'target_power') return pending.targetDef.targetType === 'land';
-  return ['place_presence', 'blight_cascade', 'destroy_presence', 'choose_fear_land',
+  return ['place_presence', 'blight_cascade', 'destroy_presence', 'choose_fear_land', 'choose_effect_land',
     'prussia_land_rush', 'push_tokens', 'gather_tokens'].includes(pending.type);
 }
 

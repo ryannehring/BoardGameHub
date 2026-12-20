@@ -18,9 +18,10 @@ export const castlesOfBurgundyModule: GameModule = {
   architectureSummary: 'SVG 37-Hex Estate + 76 SE WebP Tiles + Hub RollingDie + Inspector',
   playersLabel: '1–4 Players / vs AI',
   description:
-    'Roll dice to draft hex tiles, trade goods, and construct a thriving medieval French estate! Features 4 37-hex estates, all 8 Buildings, all 26 Knowledge tiles, custom deluxe piece icons, and an interactive Icon Guide.',
+    'Roll dice to draft hex tiles, trade goods, and construct a thriving medieval French estate! Features 37-hex estates, all 8 Buildings, all 26 Knowledge tiles, and an interactive Icon Guide. Add Bonus Tiles, White Castles, Inns, Shields and the Border Posts estate during setup.',
   features: [
-    '4 Estates (37 Hexes)',
+    '5 Estates (37 Hexes)',
+    '4 Optional Expansions',
     '8 Buildings • 26 Knowledge Tiles',
     'Interactive Icon Guide',
     'LAN 2–4P / Local / AI',

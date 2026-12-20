@@ -17,6 +17,7 @@ export const TERRAIN_SHORT_TAGS: Record<TerrainId, string> = {
   battlefield: 'Tank Sniper Pin',
   pool: 'Buoy Strength Limits',
   metalx: 'Shield Nullifies Powers',
+  croisette: '4 Special Base Kinds',
 };
 
 export type ToyHelpContext =
@@ -222,11 +223,13 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
               <div>
                 <strong>
                   {specialBasesEnabled
-                    ? terrain.specialTitle
-                    : `${terrain.specialTitle} (Disabled in Beginner Mode)`}
+                    ? (base.specialTitle ?? terrain.specialTitle)
+                    : `${base.specialTitle ?? terrain.specialTitle} (Disabled in Beginner Mode)`}
                 </strong>
                 <p>
-                  {base.allowedStrengths
+                  {base.specialRule
+                    ? base.specialRule
+                    : base.allowedStrengths
                     ? `Only Troops with strength ${base.allowedStrengths.join(' / ')} may be placed on this base.`
                     : terrain.specialRule}
                 </p>
@@ -312,7 +315,7 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
             className={`tb-guide-tab${activeTab === 'terrains' ? ' is-active' : ''}`}
             onClick={() => onChangeContext({ ...context, tab: 'terrains' })}
           >
-            <MapIcon size={14} /> 8 Terrains &amp; Special Bases
+            <MapIcon size={14} /> 9 Terrains &amp; Special Bases
           </button>
           <button
             type="button"

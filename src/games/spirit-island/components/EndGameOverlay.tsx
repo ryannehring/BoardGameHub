@@ -134,6 +134,7 @@ export const RulesHelpModal: React.FC<RulesHelpModalProps> = ({
             <li>Two or more of your Presence in a land form a Sacred Site. River Surges in Sunlight also treats a single Presence in Wetlands as a Sacred Site.</li>
             {state.prussiaLevel != null && <li>Brandenburg-Prussia’s Land Rush adds a Town on each settled board before Explore when the Stage II Escalation symbol appears.</li>}
             {state.useBranchAndClawPowers && <li>A Wilds token prevents one Explore that would add an Explorer. A Disease token prevents one Build. Remove the token when it prevents the action.</li>}
+            {state.useBranchAndClawPowers && <li>An Invader with Strife loses one Strife instead of dealing Damage when it Ravages. Beasts do nothing by themselves, but many powers and Fear cards use them.</li>}
           </ul>
         </details>
       </div>

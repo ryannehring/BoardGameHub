@@ -1084,7 +1084,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
             </div>
             <h1 className="font-display tb-hero-title">TOY BATTLE</h1>
             <div className="tb-hero-badges">
-              <span>8 Illustrated Terrains</span>
+              <span>9 Illustrated Terrains</span>
               <span> · </span>
               <span>Supply-Line Tactics</span>
               <span> · </span>

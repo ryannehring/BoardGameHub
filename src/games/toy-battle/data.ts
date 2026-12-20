@@ -130,6 +130,24 @@ function verifySymmetric(terrain: TerrainDef): TerrainDef {
   return terrain;
 }
 
+const CROISETTE_ICE_CREAM = {
+  specialTitle: 'Ice Cream Kiosk — Bonus Draw',
+  specialRule: 'Immediately draw 1 Troop from your Reserve and place it on your Rack (if < 8).',
+};
+const CROISETTE_POLICE = {
+  specialTitle: 'Police Station — Lock Up!',
+  specialRule:
+    'Randomly turns 1 Troop on your opponent’s Rack face-down. They cannot deploy it on their next turn.',
+};
+const CROISETTE_PIER = {
+  specialTitle: 'Guarded Pier — Strength 4 to 7',
+  specialRule: 'Only Troops with strength 4, 5, 6 or 7, or Kwak the Joker, may be placed here.',
+};
+const CROISETTE_SHIELD = {
+  specialTitle: 'Middle Pier — No Abilities',
+  specialRule: 'A Troop placed here does not use its ability.',
+};
+
 export const TERRAINS: Record<TerrainId, TerrainDef> = {
   // === 1. CASTLE FIELD (Goal: 7 Medals | 14 Medals on board | 4 Watchtower Retreat bases) ===
   castle: verifySymmetric({
@@ -465,6 +483,46 @@ export const TERRAINS: Record<TerrainId, TerrainDef> = {
       { id: 'mx_s', name: 'Thruster Bay', medals: 1, borderBaseIds: ['x9', 'x12', 'x14'], centerX: 336, centerY: 788, fillColor: 'rgba(56,189,248,0.16)' },
     ],
   }),
+
+  // === 9. LA CROISETTE (official promo terrain | Goal: 5 Medals | 11 on board | 4 kinds of special base) ===
+  croisette: verifySymmetric({
+    id: 'croisette',
+    name: 'La Croisette',
+    subtitle: 'Cannes Seafront Promo • 5 Medals to Win',
+    specialTitle: 'Seafront Mix — 4 Kinds of Special Base',
+    specialRule:
+      'Ice cream kiosks draw 1 Troop. Police stations pin 1 random enemy Troop. The outer piers only admit strength 4–7 or Kwak. The middle pier suppresses Troop abilities.',
+    medalGoal: 5,
+    bgGradient: ['#0e4a63', '#0a2533'],
+    pathColor: '#fde68a',
+    bases: [
+      { id: 'hq_r', label: 'RED HQ (Yacht)', x: 426, y: 70, hqOwner: 1, neighbors: ['lc_p1', 'lc_r1', 'lc_lw'] },
+      { id: 'lc_p1', label: 'North Pier', x: 511, y: 290, special: 'pool_limit', allowedStrengths: [4, 5, 6, 7], allowsJoker: true, ...CROISETTE_PIER, neighbors: ['hq_r', 'lc_p2'] },
+      { id: 'lc_p2', label: 'Middle Pier', x: 511, y: 495, special: 'metalx_shield', ...CROISETTE_SHIELD, neighbors: ['lc_p1', 'lc_p3', 'lc_r2', 'lc_r3'] },
+      { id: 'lc_p3', label: 'South Pier', x: 511, y: 702, special: 'pool_limit', allowedStrengths: [4, 5, 6, 7], allowsJoker: true, ...CROISETTE_PIER, neighbors: ['lc_p2', 'hq_b'] },
+      { id: 'lc_r1', label: 'North Crossing', x: 318, y: 230, neighbors: ['hq_r', 'lc_r2', 'lc_iw', 'lc_pw'] },
+      { id: 'lc_r2', label: 'Beach Road N', x: 280, y: 405, neighbors: ['lc_p2', 'lc_r1', 'lc_r3', 'lc_pw'] },
+      { id: 'lc_r3', label: 'Beach Road S', x: 280, y: 580, neighbors: ['lc_p2', 'lc_r2', 'lc_r4', 'lc_pe'] },
+      { id: 'lc_r4', label: 'South Crossing', x: 318, y: 760, neighbors: ['lc_r3', 'hq_b', 'lc_pe', 'lc_ie'] },
+      { id: 'lc_lw', label: 'North Corner', x: 221, y: 85, neighbors: ['hq_r', 'lc_iw'] },
+      { id: 'lc_le', label: 'South Corner', x: 221, y: 908, neighbors: ['hq_b', 'lc_ie'] },
+      { id: 'lc_iw', label: 'North Ice Cream Kiosk', x: 123, y: 225, special: 'clouds_draw', ...CROISETTE_ICE_CREAM, neighbors: ['lc_r1', 'lc_lw'] },
+      { id: 'lc_ie', label: 'South Ice Cream Kiosk', x: 123, y: 770, special: 'clouds_draw', ...CROISETTE_ICE_CREAM, neighbors: ['lc_r4', 'lc_le'] },
+      { id: 'lc_pw', label: 'North Police Station', x: 93, y: 370, special: 'battlefield_pin', ...CROISETTE_POLICE, neighbors: ['lc_r1', 'lc_r2', 'lc_pe'] },
+      { id: 'lc_pe', label: 'South Police Station', x: 93, y: 615, special: 'battlefield_pin', ...CROISETTE_POLICE, neighbors: ['lc_r3', 'lc_r4', 'lc_pw'] },
+      { id: 'hq_b', label: 'BLUE HQ (Palais)', x: 423, y: 920, hqOwner: 0, neighbors: ['lc_p3', 'lc_r4', 'lc_le'] },
+    ],
+    regions: [
+      { id: 'lc_wn', name: 'North Bay', medals: 2, borderBaseIds: ['lc_p1', 'lc_p2', 'lc_r2', 'lc_r1'], centerX: 418, centerY: 335, fillColor: 'rgba(56,189,248,0.18)' },
+      { id: 'lc_ws', name: 'South Bay', medals: 2, borderBaseIds: ['lc_p2', 'lc_p3', 'lc_r4', 'lc_r3'], centerX: 418, centerY: 652, fillColor: 'rgba(56,189,248,0.18)' },
+      { id: 'lc_tr', name: 'Boardwalk Triangle', medals: 1, borderBaseIds: ['lc_p2', 'lc_r2', 'lc_r3'], centerX: 381, centerY: 491, fillColor: 'rgba(56,189,248,0.18)' },
+      { id: 'lc_bn', name: 'North Block', medals: 1, borderBaseIds: ['lc_r1', 'lc_iw', 'lc_lw'], centerX: 228, centerY: 165, fillColor: 'rgba(250,204,21,0.18)' },
+      { id: 'lc_gn', name: 'North Garden', medals: 1, borderBaseIds: ['lc_r1', 'lc_r2', 'lc_pw'], centerX: 228, centerY: 346, fillColor: 'rgba(34,197,94,0.18)' },
+      { id: 'lc_pl', name: 'Red Carpet Plaza', medals: 2, borderBaseIds: ['lc_r2', 'lc_r3', 'lc_pe', 'lc_pw'], centerX: 180, centerY: 484, fillColor: 'rgba(239,68,68,0.18)' },
+      { id: 'lc_gs', name: 'South Garden', medals: 1, borderBaseIds: ['lc_r3', 'lc_r4', 'lc_pe'], centerX: 228, centerY: 640, fillColor: 'rgba(34,197,94,0.18)' },
+      { id: 'lc_bs', name: 'South Block', medals: 1, borderBaseIds: ['lc_r4', 'lc_le', 'lc_ie'], centerX: 228, centerY: 824, fillColor: 'rgba(250,204,21,0.18)' },
+    ],
+  }),
 };
 
 export const TERRAIN_LIST: TerrainDef[] = [
@@ -476,4 +534,5 @@ export const TERRAIN_LIST: TerrainDef[] = [
   TERRAINS.battlefield,
   TERRAINS.pool,
   TERRAINS.metalx,
+  TERRAINS.croisette,
 ];

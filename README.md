@@ -7,7 +7,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | Game | Players | Highlights |
 | --- | --- | --- |
 | **Dune: Imperium – Uprising** (`src/games/dune-imperium-uprising`) | 1–4 / vs AI / LAN | Painted Arrakis board, 8 asymmetric Leaders & Signet Rings, 22 worker-placement spaces, 12 Spy Observation Posts (Infiltrate & Gather Intel), Sandworms (2× Conflict rewards), destructible Shield Wall, CHOAM Contracts, Combat Cutscenes, AI & LAN 2–4P |
-| **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | Seven playable spirits including Eyes Watch from the Trees, Brandenburg-Prussia levels 0–6, six optional Branch & Claw Minor Powers, four modular boards and animated land actions |
+| **Spirit Island** (`src/games/spirit-island`) | 1–4 Co-op | Seven playable spirits including Eyes Watch from the Trees, Brandenburg-Prussia levels 0–6, optional Branch & Claw tokens, Powers, Fear and Blight cards, four modular boards and animated land actions |
 | **The Old King's Crown** (`src/games/old-kings-crown`) | 1–4 / vs AI / LAN | All 4 asymmetric Factions (Nobility, Uprising, Clans, Gathering), Sites of Power, HQs & 16 Tactics, 51 Base + 15 Wild Kingdom Cards, Great Road Bidding, 3 Regions / 6 Locations, 3 Councils, Solo AI & LAN 2–4P |
 | **War of the Ring (2E)** (`src/games/war-of-the-ring`) | 1–2 / vs AI / LAN | All 105 Middle-earth regions, 8 Nations & Political Track, Action Dice & 3 Elven Rings, 96 Base 2E Event Cards, The Hunt & Mordor Track, Stronghold Sieges, Solo AI & LAN 2P |
 | **Lost Ruins of Arnak** (`src/games/lost-ruins-of-arnak`) | 1–4 / Solo Rival / AI | Bird Temple board, all 40 Items & 35 Artifacts, 16 Site tiles, 15 Guardians, 12 Assistants, official Solo Rival stack, AI bots, LAN 2–4P & Rulebook PDF |
@@ -18,9 +18,9 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | **Rebirth** (`src/games/rebirth`) | 2–4 / vs AI / LAN | Reiner Knizia hex-tile territory placement across Scotland & Ireland, Cathedrals, Castles, Energy Farms & Mission scoring |
 | **Puerto Rico** (`src/games/puerto-rico`) | 2–5 / vs AI / LAN | Classic role selection (Settler, Mayor, Builder, Craftsman, Trader, Captain, Prospector), Plantations, Buildings & Cargo Ships |
 | **Wonderland's War** (`src/games/wonderlands-war`) | 2–5 / vs AI / LAN | Tea Party drafting & bag-building battles across Wonderland regions with asymmetric Faction Leaders, Quests & Wonderlandians |
-| **Castles of Burgundy** (`src/games/castles-of-burgundy`) | 1–4 / vs AI | 4 37-hex estates, all 8 Buildings & 26 Knowledge tiles, deluxe custom SVG hex pieces, interactive Icon Guide & Tile Inspector, LAN 2–4P / Local / AI |
+| **Castles of Burgundy** (`src/games/castles-of-burgundy`) | 1–4 / vs AI | 5 37-hex estates, all 8 Buildings & 26 Knowledge tiles, optional Bonus Tiles, White Castles, Inns and Shields expansions, deluxe custom SVG hex pieces, interactive Icon Guide & Tile Inspector, LAN 2–4P / Local / AI |
 | **Tag Team** (`src/games/tag-team`) | 2P / vs AI | Official 12-Fighter / 120-card Base Set with official card art, hidden opponent Build! deck, click-to-enlarge cards & fighter boards |
-| **Toy Battle** (`src/games/toy-battle`) | 2P / vs AI | 3 SVG terrains, 8 authentic toy troops (1–7 & ★), Medal Region capture, AI bot & LAN 2P |
+| **Toy Battle** (`src/games/toy-battle`) | 2P / vs AI | 3 SVG terrains plus the La Croisette expansion board, 8 authentic toy troops (1–7 & ★), Medal Region capture, AI bot & LAN 2P |
 | **Star Wars: Battle of Hoth** (`src/games/battle-of-hoth`) | 2P / vs AI | Two original scenarios with command cards, leaders, and hex movement. Play by LAN, pass-and-play, or against the AI. |
 | **Star Wars: The Deckbuilding Game** (`src/games/star-wars-deckbuilding`) | 2P / vs AI | Official 90-card Galaxy Deck, 20 Bases, Balance of the Force track, Capital Ships, Bounty/Sabotage rewards, AI bot, Pass-and-Play & LAN 2P |
 | **Drillers** (`src/games/drillers`) | 1–4 / Solo Bot | 6-floor subterranean mine, Future Sight card stands, multi-use Fuel/Action cards, Barriers, Drones, Solo MAYDAY Bot (1★–4★) & LAN 2–4P |
@@ -41,7 +41,7 @@ The server checks the room again when you confirm. If anyone is online, the save
 
 LAN moves are saved on the host. Spirit Island saves solo and local hot-seat games in the browser. To continue one, choose **Solo / Local Hot-Seat (One Screen)** and then **Resume Local Save** in the same browser.
 
-In Spirit Island, select an adversary or enable the Branch & Claw token powers during setup. A Wilds token prevents the next Explore that would add an Explorer to its land. A Disease token prevents the next Build there. Open **Workshop collection** from setup or the table to browse the local card art, panels, models and six rulebooks. The collection includes reference material for expansions beyond the playable options.
+In Spirit Island, select an adversary or enable Branch & Claw during setup. Branch & Claw adds its Minor and Major Powers, Fear cards, Blight cards and the Beasts, Disease, Strife and Wilds tokens. A Wilds token prevents the next Explore that would add an Explorer to its land. A Disease token prevents the next Build there. Open **Workshop collection** from setup or the table to browse the local card art, panels, models and six rulebooks. The collection includes reference material for expansions beyond the playable options.
 
 ## Project Structure
 

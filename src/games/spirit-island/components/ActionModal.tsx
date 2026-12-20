@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Flame, Sparkles, Wand2, X } from 'lucide-react';
-import { getPlayer, invaderMaxHp } from '../engine/coreOps';
+import { countMovable, getPlayer, invaderHealth } from '../engine/coreOps';
 import { ALL_POWERS } from '../engine/powers';
 import { SPIRITS } from '../engine/spirits';
 import {
@@ -25,6 +25,7 @@ interface MapActionBannerProps {
   onFinishPush: () => void;
   onGatherOne: (sourceLandId: string, tokenType: MovableTokenType) => void;
   onFinishGather: () => void;
+  onChooseEffectLand?: (landId: string) => void;
   onInspectFearCard?: (fearId: string) => void;
 }
 
@@ -39,6 +40,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
   onFinishPush,
   onGatherOne,
   onFinishGather,
+  onChooseEffectLand,
   onInspectFearCard,
 }) => {
   const p = state.pending;
@@ -199,16 +201,36 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
     );
   }
 
+  if (p.type === 'choose_effect_land') {
+    return (
+      <div className="map-action-banner" role="status">
+        <div>
+          <div className="map-action-banner-title">{p.title}</div>
+          <div className="map-action-banner-sub">{p.description}</div>
+          <div style={{ display: 'flex', gap: 5, marginTop: 6, flexWrap: 'wrap' }}>
+            {p.validLandIds.map((id) => (
+              <button key={id} type="button" className="btn btn-ghost btn-sm" onClick={() => onChooseEffectLand?.(id)}>
+                {id}
+              </button>
+            ))}
+          </div>
+        </div>
+        {p.skipLabel && (
+          <button type="button" className="btn btn-success btn-sm" onClick={() => onChooseEffectLand?.('')}>
+            {p.skipLabel}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   if (p.type === 'push_tokens') {
     const src = state.lands[p.sourceLandId];
     if (!src) return null;
     const availCounts: { type: MovableTokenType; count: number }[] = p.allowedTypes
       .map((t) => ({
         type: t,
-        count:
-          t === 'dahan'
-            ? src.dahan
-            : src.invaders.filter((u) => u.type === t).length,
+        count: countMovable(src, t),
       }))
       .filter((x) => x.count > 0);
 
@@ -241,7 +263,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             <span style={{ color: 'var(--text-muted)', fontSize: 11, margin: '0 4px' }}>
               →
             </span>
-            {src.adjacentLandIds.map((adjId) => (
+            {(p.destLandIds ?? src.adjacentLandIds).map((adjId) => (
               <button
                 key={adjId}
                 type="button"
@@ -254,13 +276,13 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             ))}
           </div>
         </div>
-        <button
+        {!p.required && <button
           type="button"
           className="btn btn-success btn-sm"
           onClick={onFinishPush}
         >
           Done Pushing
-        </button>
+        </button>}
       </div>
     );
   }
@@ -274,10 +296,7 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
       const adj = state.lands[adjId];
       if (!adj) continue;
       for (const t of p.allowedTypes) {
-        const c =
-          t === 'dahan'
-            ? adj.dahan
-            : adj.invaders.filter((u) => u.type === t).length;
+        const c = countMovable(adj, t);
         if (c > 0) choices.push({ adjId, type: t, count: c });
       }
     }
@@ -305,13 +324,13 @@ export const MapActionBanner: React.FC<MapActionBannerProps> = ({
             ))}
           </div>
         </div>
-        <button
+        {!p.required && <button
           type="button"
           className="btn btn-success btn-sm"
           onClick={onFinishGather}
         >
           Done Gathering
-        </button>
+        </button>}
       </div>
     );
   }
@@ -389,7 +408,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
           Choose 1 {p.deck === 'major' ? 'Major' : 'Minor'} Power
         </h2>
         <p className="modal-subtitle">
-          {player.name}: Pick 1 card to add to your hand. The other 3 will be discarded.
+          {player.name}: Pick 1 card to add to your hand. The {p.options.length === 2 ? 'other' : 'others'} will be discarded.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
           {p.options.map((cid) => (
@@ -512,7 +531,8 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
               key={opt.id}
               type="button"
               className="growth-btn"
-              style={{ padding: '12px 14px' }}
+              style={{ padding: '12px 14px', opacity: opt.disabled ? 0.55 : undefined }}
+              disabled={opt.disabled}
               onClick={() => onChooseOption(opt.id)}
             >
               <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--gold-bright)' }}>
@@ -591,7 +611,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           {land.invaders.map((u) => {
-            const maxHp = invaderMaxHp(u.type);
+            const maxHp = invaderHealth(state, u);
             const left = maxHp - u.damage;
             return (
               <div
@@ -606,7 +626,7 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
                 <div>
                   <strong style={{ textTransform: 'capitalize' }}>{u.type}</strong>
                   <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 8 }}>
-                    HP: {left}/{maxHp}
+                    HP: {left}/{maxHp}{u.strife ? ` · ${u.strife} Strife` : ''}
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>

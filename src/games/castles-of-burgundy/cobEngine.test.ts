@@ -26,13 +26,14 @@ function makeRng(seed = 77): () => number {
 }
 
 describe('The Castles of Burgundy Engine', () => {
-  it('defines 4 valid 37-hex estates with exact official 12B/6S/6A/6K/4C/3M counts, 8 buildings, and 26 knowledge tiles', () => {
-    expect(ESTATE_LIST).toHaveLength(4);
+  it('defines 5 valid 37-hex estates with exact official 12B/6S/6A/6K/4C/3M counts, 8 buildings, and 29 knowledge tiles', () => {
+    expect(ESTATE_LIST).toHaveLength(5);
     for (const est of ESTATE_LIST) {
       expect(est.hexes).toHaveLength(37);
       const uniqueCoords = new Set(est.hexes.map((h) => h.id));
       expect(uniqueCoords.size).toBe(37);
-      expect(est.hexes.filter((h) => h.isStartCastle)).toHaveLength(1);
+      // Border Posts (#11) lets its owner pick the starting Castle space
+      expect(est.hexes.filter((h) => h.isStartCastle)).toHaveLength(est.borderPosts ? 0 : 1);
       expect(est.hexes.filter((h) => h.category === 'building')).toHaveLength(12);
       expect(est.hexes.filter((h) => h.category === 'ship')).toHaveLength(6);
       expect(est.hexes.filter((h) => h.category === 'animal')).toHaveLength(6);
@@ -41,7 +42,7 @@ describe('The Castles of Burgundy Engine', () => {
       expect(est.hexes.filter((h) => h.category === 'mine')).toHaveLength(3);
     }
     expect(ALL_BUILDINGS).toHaveLength(8);
-    expect(Object.keys(KNOWLEDGE_TILES)).toHaveLength(26);
+    expect(Object.keys(KNOWLEDGE_TILES)).toHaveLength(29);
     expect(KNOWLEDGE_TILES[16].buildingTarget).toBe('warehouse');
     expect(KNOWLEDGE_TILES[17].buildingTarget).toBe('watchtower');
     expect(KNOWLEDGE_TILES[23].buildingTarget).toBe('city_hall');

@@ -54,7 +54,10 @@ export type LandFilterType =
   | 'jungle_or_wetlands'
   | 'mountain_or_wetlands'
   | 'wetlands_or_sands'
-  | 'mountain_or_jungle';
+  | 'mountain_or_jungle'
+  | 'mountain'
+  | 'coastal_or_wetlands'
+  | 'has_city';
 
 export type GamePhase =
   | 'setup'
@@ -94,6 +97,7 @@ export interface InvaderUnit {
   id: string;
   type: 'explorer' | 'town' | 'city';
   damage: number;
+  strife?: number;
 }
 
 export interface LandState {
@@ -109,6 +113,16 @@ export interface LandState {
   blight: number;
   wilds?: number;
   disease?: number;
+  beasts?: number;
+  // Branch & Claw effects that last until Time Passes
+  skipRavage?: boolean;
+  skipBuild?: boolean;
+  skipExplore?: boolean;
+  ravageBecomesBuild?: boolean;
+  ravageTurnedBy?: string; // caster who turns this land's Ravage on adjacent Invaders
+  mistsBy?: string; // caster who may Push each Invader added here
+  portents?: number; // Fear the next time an Invader is destroyed here
+  dahanHealthBonus?: number;
   presence: Record<string, number>; // playerId -> count
   defend: number;
   skipInvaderActions: boolean;
@@ -219,6 +233,7 @@ export interface BlightCardDef {
   imageUrl?: string;
   blightPerPlayer: number;
   immediateText: string;
+  immediateEffect?: boolean;
   ongoingText: string;
 }
 
@@ -247,9 +262,16 @@ export interface PlayerState {
   giftOfConstancyActive: boolean;
   encompassingWardDefend: number; // +2 defend in all lands with presence
   bonusRange: number; // from Reaching Grasp (+2 Range)
+  coastalRange?: number; // from Sky Stretches to Shore
+  flexSpeedAllowed?: number; // Slow as Fast, or Fast as Slow
+  flexSpeedUsed?: number;
+  thresholdCards?: string[]; // cards whose elemental thresholds are met this turn
+  forgetAtEnd?: string[];
+  extraPlays?: number; // from Back Against the Wall
+  aidCard?: string; // from Aid from Lesser Spirits: in play every turn
 }
 
-export type MovableTokenType = 'explorer' | 'town' | 'city' | 'dahan';
+export type MovableTokenType = 'explorer' | 'town' | 'city' | 'dahan' | 'beasts' | 'blight';
 
 export type PendingInteraction =
   | {
@@ -261,6 +283,8 @@ export type PendingInteraction =
       playerId: string;
       deck: 'minor' | 'major';
       options: string[];
+      keepAll?: boolean; // gain a Major without forgetting a card
+      effectKey?: string;
     }
   | {
       type: 'forget_power';
@@ -301,8 +325,9 @@ export type PendingInteraction =
       title: string;
       description: string;
       landId?: string;
-      options: { id: string; label: string; detail: string }[];
+      options: { id: string; label: string; detail: string; disabled?: boolean }[];
       callbackTag: string;
+      effectKey?: string; // the waiting effect step reads the answer under this key
       relatedPlayerId?: string;
     }
   | {
@@ -323,6 +348,8 @@ export type PendingInteraction =
       title: string;
       onCompleteTag?: string;
       pushedIntoInvaderLand?: boolean;
+      required?: boolean;
+      destLandIds?: string[];
     }
   | {
       type: 'gather_tokens';
@@ -333,6 +360,7 @@ export type PendingInteraction =
       movedCount: number;
       title: string;
       onCompleteTag?: string;
+      required?: boolean;
     }
   | {
       type: 'assign_damage';
@@ -371,6 +399,25 @@ export type PendingInteraction =
       validLandIds: string[];
       effectKey: string;
       remainingFearIds: string[];
+    }
+  | {
+      type: 'choose_effect_land';
+      playerId: string;
+      title: string;
+      description: string;
+      validLandIds: string[];
+      effectKey: string;
+      skipLabel?: string; // present when the player may decline
+    }
+  | {
+      // Never shown to a player: the rest of an effect, waiting for earlier choices.
+      type: 'effect_step';
+      playerId: string;
+      script: string;
+      step: number;
+      landId?: string;
+      targetPlayerId?: string;
+      data: Record<string, string | number | boolean>;
     }
   | {
       type: 'repeat_power';
@@ -424,6 +471,10 @@ export interface GameState {
   earnedFearCards: string[];
   discardedFearCards: string[];
   terrorLevel: 1 | 2 | 3;
+  // Branch & Claw Fear effects that last until Time Passes
+  strifeSapsHealth?: boolean;
+  exploreSkipsCoastal?: boolean;
+  diseaseHidesSource?: boolean;
   // Blight
   blightPool: number;
   isBlightedIsland: boolean;

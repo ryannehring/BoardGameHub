@@ -41,7 +41,7 @@ export function MatchOptions({ value, onChange }: Props) {
       <label className="si-token-option">
         <input type="checkbox" checked={value.useBranchAndClawPowers} disabled={!onChange}
           onChange={event => onChange?.({ useBranchAndClawPowers: event.target.checked })}/>
-        <span>Branch &amp; Claw token powers<small>Shuffle Wilds and Disease powers into the Minor deck.</small></span>
+        <span>Branch &amp; Claw<small>Adds 31 Minor and 21 Major Powers, 13 Fear cards, 7 Blight cards, and the Beasts, Disease, Strife and Wilds tokens.</small></span>
       </label>
     </div>
   );

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, CircleDot, Layers, Leaf, Sparkles } from 'lucide-react';
 import { CardHandSlot } from '../../../hub/CardHandFan';
-import { getMaxCardPlays, getPlayerElements, meetsElementThreshold } from '../engine/coreOps';
+import { cardPlaysUsed, getMaxCardPlays, getPlayerElements, meetsElementThreshold } from '../engine/coreOps';
 import { ALL_POWERS } from '../engine/powers';
 import type { GameState, PlayerState } from '../engine/types';
 import { handCardCommand, type HandCardAction } from '../powerPresentation';
@@ -164,7 +164,7 @@ export function PowerHand({ state, player, readOnly, innateReady, onOpenBoard, o
     <div className="si-power-hand">
       <span className="si-tableau-sr" role="status" aria-atomic="true">
         {state.phase === 'spirit_phase' && player.growthDone && !readOnly
-          ? `${player.played.length} of ${maxPlays} card plays used. ${player.energy} Energy remaining.`
+          ? `${cardPlaysUsed(player)} of ${maxPlays} card plays used. ${player.energy} Energy remaining.`
           : ''}
       </span>
       <div className="si-hand-heading">

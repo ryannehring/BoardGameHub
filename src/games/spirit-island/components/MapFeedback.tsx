@@ -49,6 +49,8 @@ const anchors: Record<MapTone, [number, number]> = {
   invader: [0, 1],
   wilds: [0, 23],
   disease: [0, 23],
+  beasts: [0, 23],
+  strife: [0, 23],
 };
 
 function PieceEffect({ tone }: { tone: MapTone }) {

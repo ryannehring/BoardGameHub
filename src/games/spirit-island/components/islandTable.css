@@ -95,6 +95,8 @@
 .si-mark-defend { --mark: #1e6672; }
 .si-mark-wilds { --mark: #44673b; }
 .si-mark-disease { --mark: #6a4165; }
+.si-mark-beasts { --mark: #7a4a22; }
+.si-mark-strife { --mark: #8f2f4b; }
 .si-land-mark > .si-mark-face { fill: var(--mark); stroke: #dfd2a8; stroke-width: .75; }
 .si-land-mark .si-mark-glyph { fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; }
 .si-land-mark .si-mark-spores { fill: currentColor; }
@@ -172,6 +174,8 @@
 .si-key-skip { background: #655077; }
 .si-key-wilds { background: #44673b; }
 .si-key-disease { background: #6a4165; }
+.si-key-beasts { background: #7a4a22; }
+.si-key-strife { background: #8f2f4b; }
 .si-map-mark-key b svg { width: 11px; height: 11px; }
 .si-map-key-sheet .si-terrain-switch {
   width: 100%; min-height: 32px; display: flex; align-items: center; gap: 5px;

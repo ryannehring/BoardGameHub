@@ -1,6 +1,6 @@
 import React from 'react';
 import { Eye, Flame, Shield, Swords, X } from 'lucide-react';
-import { getEffectiveDefend, invaderAttack, landMatchesInvaderCard } from '../engine/coreOps';
+import { getEffectiveDefend, canRavage, ravageAttack, landMatchesInvaderCard } from '../engine/coreOps';
 import type { GameState, LandState } from '../engine/types';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
 
@@ -95,10 +95,10 @@ export function detectSpiritIslandDamageClash(
     }
 
     const prevDefend = getEffectiveDefend(before, oldLand);
-    const prevAttack = oldLand.invaders.reduce((s, u) => s + invaderAttack(u.type), 0);
+    const prevAttack = ravageAttack(oldLand);
     const ravageDefended = Boolean(
       isRavageStep &&
-        !oldLand.skipInvaderActions &&
+        canRavage(oldLand) &&
         landMatchesInvaderCard(oldLand, before.ravageCard) &&
         prevAttack > 0 &&
         prevDefend >= prevAttack &&

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
-import { COIN_IMAGE_URL, WORKER_IMAGE_URL } from './assets';
+import { COIN_IMAGE_URL, SHIELD_IMAGE_URLS, WORKER_IMAGE_URL } from './assets';
 import { getEstateMap } from './cobEngine';
 import {
   DiePipsGroup,
@@ -9,7 +9,7 @@ import {
   HexTileSvg,
   PhoneWrap,
 } from './CobIcons';
-import { CATEGORY_META } from './data';
+import { CATEGORY_META, SHIELD_META } from './data';
 import { CobPlayerState, HexTile, TileCategory } from './types';
 
 interface EstateBoardProps {
@@ -552,6 +552,22 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           </>
         )}
 
+        {/* BORDER POSTS (Estate #11) */}
+        {estate.borderPosts?.map((post, i) => {
+          const { x, y } = axialToPixel(post.q, post.r);
+          const linked = post.hexIds.some((id) => player.estateTiles[id]);
+          // Phone: the TURN seal sits bottom centre, so that post moves beside it
+          const px = isPhone && post.r === 4 ? x - 50 : x;
+          return (
+            <g key={i} transform={`translate(${px.toFixed(1)}, ${y.toFixed(1)})`}>
+              <title>{`Border Post ${i + 1}: ${linked ? 'connected' : 'not connected'}`}</title>
+              <circle r="15" fill={linked ? '#15803d' : '#4b2a16'} stroke="#f3d68a" strokeWidth="2" />
+              <path d="M-6,9 V-3 H-8 V-9 H-4.5 V-6.5 H-1.8 V-9 H1.8 V-6.5 H4.5 V-9 H8 V-3 H6 V9 Z" fill="#f3ebd8" stroke="#2d1808" strokeWidth="1.2" />
+              <path d="M-2.2,9 V4 Q0,1.5 2.2,4 V9 Z" fill="#2d1808" />
+            </g>
+          );
+        })}
+
         {/* THE 37 ESTATE HEXES */}
         {hexDrawOrder.map((hex) => {
           const { x, y } = axialToPixel(hex.q, hex.r);
@@ -559,10 +575,11 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           const isLegal = Object.prototype.hasOwnProperty.call(validHexCosts, hex.id);
           const workersNeeded = isLegal ? validHexCosts[hex.id] : 0;
           const pal = DIGI_TERRAIN[hex.category];
+          const shield = player.shields?.[hex.id];
 
           const catName = CATEGORY_META[hex.category].name;
           const hexLabel = placed
-            ? `${catName} hex [${hex.dieValue}] — built (${CATEGORY_META[placed.category].name}), click to inspect`
+            ? `${catName} hex [${hex.dieValue}] — built (${CATEGORY_META[placed.category].name}${shield ? `, ${SHIELD_META[shield.kind].name} Shield` : ''}), click to inspect`
             : isLegal
             ? `Place tile on ${catName} hex [${hex.dieValue}]${
                 workersNeeded > 0 ? ` (-${workersNeeded} ${workersNeeded === 1 ? 'Worker' : 'Workers'})` : ''
@@ -599,6 +616,9 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
               {placed ? (
                 <g transform="translate(-31.5, -31.5)">
                   <HexTileSvg tile={placed} size={63} />
+                  {shield && (
+                    <image href={SHIELD_IMAGE_URLS[shield.kind]} x="16" y="13" width="31" height="35" />
+                  )}
                 </g>
               ) : (
                 <>

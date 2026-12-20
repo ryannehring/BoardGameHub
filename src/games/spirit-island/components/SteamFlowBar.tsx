@@ -29,13 +29,17 @@ import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { SeedBadge } from '../../../hub/SeedControls';
 import {
   getEffectiveDefend,
-  invaderAttack,
-  invaderMaxHp,
+  canBuild,
+  canRavage,
+  dahanLossFrom,
+  invaderHealth,
+  ravageAttack,
   isSacredSite,
   landMatchesInvaderCard,
 } from '../engine/coreOps';
 import { getPowerAvailability } from '../engine/gameEngine';
 import { BLIGHT_CARDS } from '../engine/powers';
+import { landEffects } from './LandInspector';
 import { SPIRITS } from '../engine/spirits';
 import type {
   GameState,
@@ -681,17 +685,14 @@ export const FloatingLandDrawer: React.FC<{
   }
 
   const defend = getEffectiveDefend(state, land);
-  const attack = land.invaders.reduce((sum, u) => sum + invaderAttack(u.type), 0);
+  const attack = ravageAttack(land);
   const dmg = Math.max(0, attack - defend);
-  const totalDahanDmg = dmg + (land.dahanDamage ?? 0);
-  const survivors = land.dahanInvulnerable
-    ? land.dahan
-    : Math.max(0, land.dahan - Math.floor(totalDahanDmg / 2));
+  const survivors = land.dahan - dahanLossFrom(land, dmg).lost;
   const counter = 2 * (land.dahanStrikeSimultaneous ? land.dahan : survivors);
   const ravaging =
-    land.invaders.length > 0 && !land.skipInvaderActions && landMatchesInvaderCard(land, state.ravageCard);
+    canRavage(land) && landMatchesInvaderCard(land, state.ravageCard);
   const building =
-    land.invaders.length > 0 && !land.skipInvaderActions && landMatchesInvaderCard(land, state.buildCard);
+    canBuild(land) && landMatchesInvaderCard(land, state.buildCard);
   const presences = state.players.filter((p) => (land.presence[p.id] ?? 0) > 0);
 
   return (
@@ -734,6 +735,8 @@ export const FloatingLandDrawer: React.FC<{
           )}
           {(land.wilds ?? 0) > 0 && <span>Wilds ×{land.wilds}</span>}
           {(land.disease ?? 0) > 0 && <span>Disease ×{land.disease}</span>}
+          {(land.beasts ?? 0) > 0 && <span>Beasts ×{land.beasts}</span>}
+          {landEffects(land).map((effect) => <span key={effect}>{effect}</span>)}
         </div>
 
         {ravaging && (
@@ -761,7 +764,7 @@ export const FloatingLandDrawer: React.FC<{
               {land.invaders.map((u) => (
                 <span key={u.id} className="si-land-fact-tok">
                   <img src={SPIRIT_ISLAND_DELUXE_ASSETS.tokens[u.type]} alt={u.type} className="si-flow-tok" />
-                  {u.type} ({invaderMaxHp(u.type) - u.damage}/{invaderMaxHp(u.type)} HP)
+                  {u.type} ({invaderHealth(state, u) - u.damage}/{invaderHealth(state, u)} HP{u.strife ? `, ${u.strife} Strife` : ''})
                 </span>
               ))}
             </span>

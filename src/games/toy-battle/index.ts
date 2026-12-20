@@ -13,12 +13,12 @@ export const toyBattleModule: GameModule = {
   category: 'AREA CONTROL DUEL',
   genreGroup: 'tactical',
   coverImage: '/assets/hub/cover-toy-battle.webp',
-  architectureSummary: 'Graph Supply-Line Engine + 8 Terrain Boards (32 WebP) + Tactical AI',
+  architectureSummary: 'Graph Supply-Line Engine + 9 Terrain Boards (33 WebP) + Tactical AI',
   playersLabel: '2 Players / vs AI',
   description:
     'Command a 24-tile army of living toys across connected supply lines! Deploy Skully, Cap’n, Jumbo, Hook, XB-42, Star, Roxy, and Kwak the Viking Ducky to surround Medal Regions or storm the enemy HQ.',
   features: [
-    '8 Official Terrains',
+    '9 Official Terrains',
     'Official Art & Special Bases',
     'LAN 2P / Local / AI',
   ],

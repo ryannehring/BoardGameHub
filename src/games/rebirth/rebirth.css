@@ -10,6 +10,7 @@
   --cream: #f5f2e6;
   --muted: #b7c9ba;
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--cream);
   background:
     radial-gradient(ellipse at 50% -10%, rgba(118, 200, 122, 0.14), transparent 52%),
@@ -1113,6 +1114,7 @@
 .rb-modal-card {
   width: min(980px, 100%);
   max-height: 92vh;
+  max-height: 92dvh;
   background: #0f2419;
   border: 1.5px solid rgba(163, 212, 156, 0.45);
   border-radius: 18px;
@@ -1173,6 +1175,7 @@
 .rb-modal-img {
   max-width: 100%;
   max-height: 75vh;
+  max-height: 75dvh;
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
@@ -1413,6 +1416,7 @@
   z-index: 140;
   width: min(350px, calc(100vw - 36px));
   max-height: min(460px, calc(100vh - 110px));
+  max-height: min(460px, calc(100dvh - 110px));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1519,6 +1523,7 @@
 .rb-cutscene-card {
   width: min(560px, 94vw);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1720,6 +1725,7 @@
 .rb-hotkeys-card {
   width: min(560px, 94vw);
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   padding: 18px 20px;
   border-radius: 16px;
@@ -1793,6 +1799,7 @@
    ============================================================================ */
 .rb.is-live-table {
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
 }
@@ -1843,6 +1850,7 @@
 .rb-board-canvas {
   position: relative;
   height: min(calc(100vh - 64px), calc(92vw * 1.493));
+  height: min(calc(100dvh - 64px), calc(92vw * 1.493));
   aspect-ratio: 1500 / 2240;
   max-width: 96vw;
   border-radius: 16px;
@@ -2071,6 +2079,7 @@
   pointer-events: auto;
   width: min(360px, calc(100vw - 180px));
   max-height: min(520px, calc(100vh - 210px));
+  max-height: min(520px, calc(100dvh - 210px));
   overflow-y: auto;
   padding: 11px 13px;
   border-radius: 13px;
@@ -2310,6 +2319,7 @@
 /* Drop the rectangle completely! Organic landmass floats seamlessly on the Celtic Sea */
 .rb-board-canvas.is-organic-island {
   height: min(calc(100vh - 6px), calc(98vw * 1.493));
+  height: min(calc(100dvh - 6px), calc(98vw * 1.493));
   border-radius: 0;
   box-shadow: none;
   background: transparent;
@@ -2544,6 +2554,7 @@
 .rb-guide-card {
   width: min(680px, 94vw);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

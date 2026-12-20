@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { PATCHWORK_ASSETS } from './assets';
 import { GRID_SIZE } from './data';
 import { canPlaceCells } from './engine';
@@ -16,7 +16,17 @@ export interface QuiltBoardProps {
   onHoverCell?: (cell: { row: number; col: number } | null) => void;
   onClickCell?: (row: number, col: number) => void;
   onRightClickRotate?: () => void;
+  /**
+   * Touch flow: there is no hover and no right-click, so a tap or a drag only moves the ghost
+   * (the parent confirms the stitch with a button) and leaving the board never clears it.
+   */
+  touchPlacement?: boolean;
+  /** Touch flow: the ghost was dragged so that its top-left square now sits at (row, col). */
+  onDragGhost?: (row: number, col: number) => void;
 }
+
+const clampIndex = (value: number, max: number): number =>
+  Math.min(Math.max(0, max), Math.max(0, value));
 
 const COL_LABELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
 
@@ -31,7 +41,23 @@ export const QuiltBoard: React.FC<QuiltBoardProps> = ({
   onHoverCell,
   onClickCell,
   onRightClickRotate,
+  touchPlacement = false,
+  onDragGhost,
 }) => {
+  // Finger drag in progress (touch flow only): where it started and which square the ghost was on.
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    row: number;
+    col: number;
+    lastRow: number;
+    lastCol: number;
+    cellPx: number;
+  } | null>(null);
+  // True once the finger has moved the ghost, so the click that may follow the lift is ignored.
+  const draggedRef = useRef(false);
+
   const previewValid = useMemo(() => {
     if (!interactive || !hoverCell) return false;
     if (placingLeather) {
@@ -112,13 +138,70 @@ export const QuiltBoard: React.FC<QuiltBoardProps> = ({
     };
   }, [interactive, hoverCell, placingLeather, selectedPatch, transformedCells]);
 
+  const isPlacing = interactive && (Boolean(selectedPatch) || placingLeather);
+  const ghostRows = ghostLayer?.rows ?? 1;
+  const ghostCols = ghostLayer?.cols ?? 1;
+
+  // ─── Touch flow: drag anywhere on the quilt to nudge the ghost ─────
+  // The ghost moves by the distance the finger travels (it does not jump under the fingertip),
+  // so the patch is never hidden by the finger that is moving it.
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    draggedRef.current = false;
+    dragRef.current = null;
+    if (!touchPlacement || !isPlacing || !onDragGhost) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cellPx = rect.width / GRID_SIZE;
+    if (cellPx <= 0) return;
+    // No ghost yet (a leather patch before the first tap): start from the square under the finger.
+    const start = hoverCell ?? {
+      row: clampIndex(Math.floor((e.clientY - rect.top) / cellPx), GRID_SIZE - 1),
+      col: clampIndex(Math.floor((e.clientX - rect.left) / cellPx), GRID_SIZE - 1),
+    };
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      row: start.row,
+      col: start.col,
+      lastRow: start.row,
+      lastCol: start.col,
+      cellPx,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !onDragGhost) return;
+    const dRow = Math.round((e.clientY - drag.startY) / drag.cellPx);
+    const dCol = Math.round((e.clientX - drag.startX) / drag.cellPx);
+    if (!draggedRef.current && dRow === 0 && dCol === 0) return;
+    draggedRef.current = true;
+    const row = clampIndex(drag.row + dRow, GRID_SIZE - ghostRows);
+    const col = clampIndex(drag.col + dCol, GRID_SIZE - ghostCols);
+    if (row === drag.lastRow && col === drag.lastCol) return;
+    drag.lastRow = row;
+    drag.lastCol = col;
+    onDragGhost(row, col);
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) dragRef.current = null;
+  };
+
   return (
     <div
       className={`pw-quilt-board ${compact ? 'is-compact' : ''} ${
-        interactive && (selectedPatch || placingLeather) ? 'is-placing' : ''
+        isPlacing ? 'is-placing' : ''
       }`}
-      onMouseLeave={() => onHoverCell?.(null)}
+      onMouseLeave={() => {
+        if (!touchPlacement) onHoverCell?.(null);
+      }}
       onContextMenu={(e) => {
+        if (touchPlacement) {
+          // A long press must not open the browser menu or rotate the patch mid-drag.
+          if (isPlacing) e.preventDefault();
+          return;
+        }
         if (interactive && selectedPatch && onRightClickRotate) {
           e.preventDefault();
           onRightClickRotate();
@@ -148,6 +231,10 @@ export const QuiltBoard: React.FC<QuiltBoardProps> = ({
             className="pw-quilt-cells"
             role="grid"
             aria-label={`${player.name}'s 9 by 9 quilt`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
           >
             {Array.from({ length: GRID_SIZE }, (_, r) =>
               Array.from({ length: GRID_SIZE }, (_, c) => {
@@ -175,12 +262,14 @@ export const QuiltBoard: React.FC<QuiltBoardProps> = ({
                     }`}
                     aria-label={`Quilt square ${cellCoord}${filled ? ', stitched' : ', empty'}`}
                     onMouseEnter={() => {
-                      if (interactive) onHoverCell?.({ row: r, col: c });
+                      if (interactive && !touchPlacement) onHoverCell?.({ row: r, col: c });
                     }}
                     onFocus={() => {
-                      if (interactive) onHoverCell?.({ row: r, col: c });
+                      if (interactive && !touchPlacement) onHoverCell?.({ row: r, col: c });
                     }}
                     onClick={() => {
+                      // The lift at the end of a finger drag is not a tap on this square.
+                      if (draggedRef.current) return;
                       if (canClick) onClickCell?.(r, c);
                     }}
                   />

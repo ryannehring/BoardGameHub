@@ -14,6 +14,7 @@
   --foam: #f7f2e8;
   --muted: #cbbda6;
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--foam);
   background:
     radial-gradient(ellipse at 50% -12%, rgba(222, 184, 102, 0.14), transparent 52%),
@@ -2097,6 +2098,7 @@
 .ww-modal-card {
   width: min(1080px, 100%);
   max-height: 92vh;
+  max-height: 92dvh;
   background: #10201a;
   border: 1.5px solid rgba(222, 184, 102, 0.5);
   border-radius: 20px;
@@ -2199,6 +2201,7 @@
 .ww-modal-img {
   max-width: 100%;
   max-height: 70vh;
+  max-height: 70dvh;
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
@@ -3245,6 +3248,7 @@
 .ww-help-modal {
   width: min(940px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
 }
 
 .ww-help-head-copy h3 {
@@ -3993,5 +3997,1011 @@
   .ww *::after {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   PHONE — shared by portrait and landscape
+   Fixed shell: 46px bar, tabs, scrolling tabletop, prompt + action dock.
+   ========================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  /* --- Setup & lobby --- */
+  .ww-top {
+    gap: 8px;
+    padding: 6px 10px;
+  }
+  .ww-top .ww-kicker {
+    display: none;
+  }
+  .ww-top h1 {
+    font-size: 1.05rem;
+    white-space: nowrap;
+  }
+  .ww-top-right {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  /* Lobby: the room code is what friends need, so it gets a row to itself. */
+  .ww-top:has(.ww-conn) {
+    flex-wrap: wrap;
+  }
+  .ww-top:has(.ww-conn) .ww-top-title {
+    flex: 1 0 50%;
+  }
+  .ww-top-right:has(.ww-conn) svg {
+    display: none;
+  }
+  .ww-conn {
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  .ww .ww-text {
+    min-height: 40px;
+  }
+  .ww-back,
+  .ww-btn,
+  .ww-go {
+    min-height: 40px;
+  }
+  .ww .ww-top .ww-btn {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  .ww-setup-shell {
+    width: calc(100% - 20px);
+    margin: 8px auto 20px;
+    gap: 10px;
+  }
+  .ww-setup-hero {
+    gap: 8px;
+  }
+  .ww-setup-hero h1 {
+    font-size: 1.8rem;
+    margin: 0 0 4px;
+  }
+  .ww-setup-hero .ww-kicker {
+    display: none;
+  }
+  .ww-setup-hero .ww-lede {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.35;
+  }
+  .ww-setup-hero-art img {
+    aspect-ratio: 3 / 1;
+  }
+  .ww-card {
+    padding: 12px;
+  }
+  .ww-mode-tab {
+    min-height: 44px;
+  }
+  .ww-count button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .ww-leader-picker-grid,
+  .ww-faction-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ww-leader-card-body,
+  .ww-fcard-info {
+    padding: 6px 7px 8px;
+  }
+  .ww-leader-card-body strong,
+  .ww-fcard-info strong {
+    font-size: 0.82rem;
+  }
+  .ww-leader-power-tag,
+  .ww-fcard-tag {
+    font-size: 0.7rem;
+    line-height: 1.2;
+  }
+  .ww-leader-card-fig {
+    height: 38px;
+  }
+  .ww-fcard-badge {
+    font-size: 0.69rem;
+  }
+  .ww-roster-pill .ww-check {
+    min-height: 40px;
+    padding: 0 4px;
+  }
+  .ww-setup-footer > * {
+    width: 100%;
+  }
+  .ww-start-cta {
+    min-height: 48px;
+    position: sticky;
+    bottom: 10px;
+    z-index: 5;
+  }
+
+  /* Corner info buttons keep their look; the finger gets a larger invisible pad. */
+  .ww-zoom-fab {
+    min-width: 32px;
+    height: 32px;
+  }
+  .ww-zoom-fab.is-labeled {
+    height: 36px;
+  }
+  .ww-setup-card input:not([type='checkbox']),
+  .ww-setup-footer button,
+  .ww-lobby-controls button {
+    min-height: 40px;
+  }
+  .ww-check input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+  }
+  .ww-zoom-fab::after,
+  .ww-region-info-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+
+  /* --- Match shell --- */
+  .ww.ww-active {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    background-attachment: scroll;
+  }
+  .ww-active .ww-flowbar {
+    position: relative;
+    flex: none;
+    flex-wrap: nowrap;
+    min-height: 46px;
+    height: 46px;
+    gap: 6px;
+    padding: 0 6px;
+  }
+  .ww-active .ww-phase-pill,
+  .ww-active .ww-active-leader-pill,
+  .ww-round-badge .ww-pips {
+    display: none;
+  }
+  .ww-round-badge {
+    padding: 4px 7px;
+    font-size: 0.78rem;
+  }
+  .ww-flow-scores {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ww .ww-score-pill {
+    flex: none;
+    min-height: 40px;
+    gap: 3px;
+    padding: 2px 5px 2px 3px;
+    font-size: 0.8rem;
+    letter-spacing: 0;
+  }
+  .ww-flow-scores:has(> :nth-child(3)) .ww-sp-mad {
+    display: none;
+  }
+  .ww-sp-mad {
+    font-size: 0.7rem;
+  }
+  .ww .ww-flow-scores:has(> :nth-child(5)) .ww-score-pill {
+    gap: 1px;
+    min-width: 34px;
+    padding: 2px 4px 2px 2px;
+    font-size: 0.75rem;
+  }
+  .ww-flow-scores:has(> :nth-child(5)) {
+    gap: 2px;
+  }
+  .ww-flow-scores:has(> :nth-child(5)) .ww-score-pill img {
+    height: 16px;
+  }
+  .ww .ww-ribbon-actions > .ww-draw-bag-btn {
+    flex: 1.6 1 130px;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .ww-draw-bag-btn svg {
+    display: none;
+  }
+  .ww-bag-odds {
+    font-size: 0.72rem;
+    padding: 0 7px;
+  }
+  .ww-flow-right {
+    flex: none;
+    gap: 5px;
+  }
+  .ww-log-toggle {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .ww-active .ww-log-count,
+  .ww-log-toggle-label {
+    display: none;
+  }
+  .ww-claim-banner {
+    flex: none;
+    max-height: 30dvh;
+    overflow-y: auto;
+  }
+
+  .ww-tabs {
+    flex: none;
+    display: flex;
+    gap: 4px;
+    padding: 4px 6px;
+    background: rgba(9, 19, 15, 0.9);
+  }
+  .ww .ww-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 4px;
+    border-radius: 9px;
+    border: 1px solid rgba(222, 184, 102, 0.28);
+    background: rgba(18, 34, 27, 0.85);
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .ww .ww-tab.is-on {
+    background: var(--porcelain);
+    border-color: var(--porcelain);
+    color: var(--ink);
+  }
+
+  .ww-active .ww-play {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    margin: 0;
+    padding: 6px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+  .ww-layout[data-tab='table'] .ww-hand-shelf,
+  .ww-layout[data-tab='table'] .ww-rail,
+  .ww-layout[data-tab='hand'] .ww-main > :not(.ww-hand-shelf),
+  .ww-layout[data-tab='hand'] .ww-rail,
+  .ww-layout[data-tab='players'] .ww-main {
+    display: none;
+  }
+  .ww-main {
+    gap: 6px;
+  }
+
+  /* --- Prompt + action dock --- */
+  .ww-prompt-ribbon {
+    flex: none;
+    width: 100%;
+    max-height: 56vh;
+    max-height: 56dvh;
+    margin: 0;
+    padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
+    border-width: 2px 0 0;
+    border-top-color: var(--fc, var(--brass));
+    border-radius: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .ww-ribbon-main {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .ww-ribbon-copy {
+    flex: none;
+    gap: 7px;
+    min-height: 36px;
+  }
+  .ww-ribbon-fig {
+    height: 34px;
+  }
+  .ww-ribbon-text {
+    font-size: 0.84rem;
+    line-height: 1.25;
+  }
+  .ww-ribbon-detail {
+    font-size: 0.78rem;
+    line-height: 1.25;
+  }
+  .ww-ribbon-detail:not(:empty) {
+    margin-top: 2px;
+  }
+  .ww-ribbon-warn {
+    font-style: normal;
+    font-weight: 700;
+    color: #ffb3bb;
+  }
+  .ww-ribbon-actions {
+    flex-wrap: wrap;
+    justify-content: stretch;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .ww .ww-ribbon-actions > button {
+    flex: 1 1 130px;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 5px 10px;
+    font-size: 0.86rem;
+    line-height: 1.2;
+    justify-content: center;
+  }
+  .ww .ww-ribbon-actions > .ww-btn-rich {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .ww .ww-ribbon-actions > .ww-btn-sm {
+    flex: 0 0 auto;
+  }
+  .ww .ww-ribbon-actions > .ww-check {
+    flex: 1 1 100%;
+    min-height: 40px;
+  }
+  .ww-btn-rich small,
+  .ww-btn-chip small {
+    font-size: 0.72rem;
+  }
+  .ww-ribbon-actions:empty,
+  .ww-prompt-ribbon:has(.ww-dock-market) .ww-ribbon-actions {
+    display: none;
+  }
+  .ww .ww-ribbon-actions > .ww-btn-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ww-hint-pill,
+  .ww-wait-pill {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+  }
+  .ww .ww-stepper .ww-btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 1.2rem;
+    justify-content: center;
+  }
+  .ww-stepper b {
+    min-width: 1.2em;
+    text-align: center;
+    font-size: 1.1rem;
+  }
+  .ww-ribbon-sub {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  .ww .ww-forge-tracks .ww-btn {
+    flex: 1 1 100px;
+    padding: 4px 8px;
+    font-size: 0.8rem;
+    justify-content: center;
+  }
+  .ww-forge-chips {
+    gap: 8px 10px;
+  }
+  .ww-forge-chips .ww-kicker,
+  .ww-forge-tracks .ww-kicker {
+    flex-basis: 100%;
+    font-size: 0.69rem;
+  }
+  .ww-prompt-ribbon .ww-fan-quest-pick {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 0;
+    overflow: visible;
+  }
+  .ww-quest-pick-card {
+    width: 100%;
+  }
+  .ww-quest-pick-btn {
+    padding: 8px 46px 8px 10px;
+  }
+  .ww-dock-market {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+  }
+  .ww-dock-market .ww-wcard {
+    flex: 0 0 148px;
+    scroll-snap-align: start;
+  }
+  .ww-dock-market .ww-wcard.is-compact .ww-wcard-art {
+    height: 74px;
+  }
+
+  /* --- Tea table: the 16 cups walk the rim of a 5x5 square --- */
+  .ww-table {
+    border-radius: 12px;
+  }
+  .ww-tea-stage {
+    padding: 0;
+    min-height: 0;
+  }
+  .ww-active .ww-plates {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-rows: repeat(5, minmax(57px, auto));
+    gap: 0;
+    padding: 6px 0 2px;
+  }
+  .ww-plates > .ww-plate-slot,
+  .ww-plates > .ww-plate.is-empty {
+    position: relative;
+    width: auto;
+    min-width: 0;
+    margin: 2px;
+    transform: none;
+  }
+  .ww-plates > .ww-plate.is-empty {
+    min-height: 0;
+    font-size: 0.69rem;
+  }
+  .ww-plate-slot > .ww-plate {
+    width: 100%;
+    height: 100%;
+    min-height: 52px;
+    padding: 1px;
+    border-width: 1.5px;
+    justify-content: center;
+    border-radius: 9px;
+  }
+  .ww-plate-slot > .ww-plate-zoom,
+  .ww-plate-title,
+  .ww-plate-round {
+    display: none;
+  }
+  .ww-plate-top {
+    padding: 0;
+  }
+  .ww-plate-warn {
+    position: absolute;
+    left: 50%;
+    top: -5px;
+    z-index: 2;
+    transform: translateX(-50%);
+    font-size: 0.69rem;
+    line-height: 1.1;
+    padding: 0 4px;
+  }
+  .ww-plate-pills {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ww-plate-pill {
+    justify-content: center;
+    gap: 2px;
+    padding: 1px;
+    font-size: 0.69rem;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+  }
+  .ww-plate-pill .ww-mini-tok {
+    width: 12px;
+    height: 12px;
+  }
+  .ww-plate-pill svg {
+    flex: none;
+    width: 10px;
+  }
+  .ww-plate-poison-chip {
+    right: -4px;
+    bottom: -4px;
+    width: 24px;
+    height: 24px;
+  }
+  .ww-active .ww-head-badge {
+    left: 40%;
+    top: 22.5%;
+    padding: 2px 8px;
+    font-size: 0.69rem;
+    letter-spacing: 0.04em;
+  }
+  /* The gold bar between the last and first cup marks the Head of the Table. */
+  .ww-active .ww-head-badge::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: 100%;
+    width: 4px;
+    height: 62px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: linear-gradient(#f1cf7a, #c79a42);
+  }
+  .ww-active .ww-dir-badge {
+    position: absolute;
+    left: 50%;
+    top: 67%;
+    margin: 0;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+  }
+  .ww-active .ww-standee {
+    display: block;
+  }
+  .ww-active .ww-standee img {
+    height: 40px;
+  }
+  .ww-active .ww-standee.is-active img {
+    height: 50px;
+  }
+
+  /* --- Region strip --- */
+  .ww-active .ww-regions {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .ww-regions.ww-map-cloth-frame {
+    padding: 8px 6px;
+    border-radius: 10px;
+  }
+  .ww-region {
+    border-radius: 8px;
+  }
+  .ww .ww-region:disabled:not(.is-quiet) {
+    opacity: 1;
+  }
+  .ww-region-art {
+    height: 46px;
+  }
+  .ww-region-body {
+    padding: 4px;
+    gap: 3px;
+  }
+  .ww-region-body strong {
+    font-size: 0.7rem;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+  .ww-region-quiet {
+    font-size: 0.69rem;
+  }
+  .ww-region-cta-pill {
+    display: none;
+  }
+  .ww-region-vp {
+    left: 3px;
+    right: auto;
+    bottom: 3px;
+    padding: 1px 4px;
+    font-size: 0.7rem;
+  }
+  .ww-start-sword {
+    left: 3px;
+    top: 1px;
+    height: 26px;
+  }
+  .ww-region-info-btn {
+    top: 2px;
+    right: 2px;
+    width: 22px;
+    height: 22px;
+  }
+  .ww-region-info-btn::after {
+    inset: -4px -4px -8px -8px;
+  }
+  .ww-region-presence {
+    gap: 2px;
+  }
+  .ww-presence-pill {
+    gap: 2px;
+    padding: 1px 4px;
+    font-size: 0.7rem;
+  }
+  .ww-p-fig {
+    height: 16px;
+  }
+
+  /* --- Battle --- */
+  .ww-war-stage {
+    min-height: 0;
+  }
+  .ww-war {
+    padding: 8px;
+  }
+  .ww-war-head {
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .ww-war-head .ww-kicker {
+    display: none;
+  }
+  .ww-war-title-row {
+    gap: 6px;
+  }
+  .ww-region-name {
+    font-size: 1.05rem;
+    line-height: 1.1;
+  }
+  .ww .ww-war-title-row .ww-btn {
+    padding: 4px 8px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .ww-war-head-right {
+    gap: 6px;
+  }
+  /* Floats over the header so the track and fighters never shift under a thumb. */
+  .ww-draw-callout {
+    position: absolute;
+    top: 10px;
+    right: 8px;
+    z-index: 5;
+    max-width: 62%;
+    pointer-events: none;
+    padding: 5px 9px;
+    font-size: 0.75rem;
+  }
+  .ww-tile-badge {
+    flex: none;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+  }
+  .ww-tile-badge span {
+    min-width: 26px;
+    padding: 1px 4px;
+  }
+  .ww-tile-badge small {
+    font-size: 0.69rem;
+  }
+  .ww-tile-badge b {
+    font-size: 0.86rem;
+    line-height: 1.1;
+  }
+  .ww-active .ww-track {
+    grid-template-columns: repeat(13, minmax(0, 1fr));
+    gap: 2px;
+    margin: 0 0 6px;
+  }
+  .ww-cell {
+    min-height: 38px;
+    padding: 1px 0;
+    border-radius: 5px;
+    font-size: 0.69rem;
+    line-height: 1.15;
+  }
+  .ww-forge-dot {
+    display: none;
+  }
+  .ww-dots {
+    gap: 0;
+    margin-top: 0;
+  }
+  .ww-track-fig {
+    width: 21px;
+    height: 21px;
+    border-width: 1.5px;
+  }
+  .ww-track-fig + .ww-track-fig {
+    margin-top: -8px;
+  }
+  .ww-fighters {
+    gap: 5px;
+  }
+  .ww-active .ww-fighter {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 5px 8px;
+    padding: 5px 7px;
+    border-radius: 10px;
+  }
+  .ww-fighter-fig {
+    height: 34px;
+  }
+  .ww-fighter-id strong {
+    font-size: 0.84rem;
+    line-height: 1.1;
+  }
+  .ww-status-pill {
+    font-size: 0.69rem;
+  }
+  .ww-fighter-str {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    padding: 4px 8px;
+  }
+  .ww-fighter-str small {
+    font-size: 0.69rem;
+  }
+  .ww-fighter-chips {
+    grid-column: 1 / -1;
+    gap: 5px 7px;
+  }
+  .ww-fighter-chips .ww-sub {
+    font-size: 0.74rem;
+  }
+  .ww-fighter-chips .ww-tok-md {
+    width: 36px;
+    height: 36px;
+  }
+  .ww-tok-badge {
+    font-size: 0.69rem;
+  }
+
+  /* --- Hand, market, players --- */
+  .ww-hand-shelf {
+    gap: 8px;
+  }
+  .ww-hand-panel {
+    padding: 8px;
+  }
+  .ww-market {
+    padding: 8px;
+  }
+  .ww-hand-shelf .ww-fan-hand,
+  .ww-hand-shelf .ww-fan-market {
+    padding: 4px 2px 8px;
+    scroll-snap-type: x proximity;
+  }
+  .ww-story-card {
+    width: 168px;
+    height: 100%;
+  }
+  .ww-story-card-body p {
+    display: block;
+    font-size: 0.75rem;
+  }
+  .ww-story-sub {
+    font-size: 0.72rem;
+  }
+  .ww-story-badge,
+  .ww-wcard-kind {
+    font-size: 0.69rem;
+  }
+  .ww-who-avatar {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .ww-who-title small,
+  .ww-who-vp span,
+  .ww-who-stats span,
+  .ww-unlock-pill,
+  .ww-tag,
+  .ww-who-bagbar {
+    font-size: 0.74rem;
+  }
+  .ww .ww-link-btn,
+  .ww .ww-quest-pill {
+    min-height: 40px;
+    font-size: 0.8rem;
+  }
+  .ww-bag {
+    gap: 8px;
+  }
+  .ww-bag .ww-tok-sm {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* --- Curtain & final scores --- */
+  .ww-curtain {
+    padding: 14px;
+    margin: 0 auto;
+  }
+  .ww-curtain-art {
+    max-height: 34vh;
+    max-height: 34dvh;
+    width: auto;
+  }
+  .ww-score {
+    width: 100%;
+    margin: 0;
+  }
+  .ww-score h2 {
+    font-size: 1.25rem;
+  }
+  .ww-score article {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+  }
+  .ww-score-who {
+    grid-column: 1 / -1;
+  }
+  .ww-score > .ww-go {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  /* --- Overlays --- */
+  .ww-modal-backdrop {
+    padding: 8px;
+  }
+  .ww-modal-card,
+  .ww-help-modal {
+    max-height: 94vh;
+    max-height: 94dvh;
+    border-radius: 14px;
+  }
+  .ww-modal-head {
+    flex: none;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .ww-modal-head h3 {
+    font-size: 1.05rem;
+    line-height: 1.15;
+  }
+  .ww-modal-head .ww-kicker {
+    display: none;
+  }
+  .ww-chronicle-num {
+    font-size: 0.7rem;
+  }
+  .ww-modal-head-actions {
+    flex: none;
+  }
+  .ww-modal-close {
+    flex: none;
+    width: 42px;
+    height: 42px;
+  }
+  .ww-help-tabs,
+  .ww-ref-tabs {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 10px;
+    scrollbar-width: none;
+  }
+  .ww .ww-help-tab,
+  .ww .ww-ref-tab {
+    flex: none;
+    min-height: 40px;
+    white-space: nowrap;
+  }
+  .ww .ww-help-pill-btn {
+    min-height: 40px;
+  }
+  .ww-help-body,
+  .ww-modal-body {
+    padding: 10px;
+    overscroll-behavior: contain;
+  }
+  .ww-help-body *,
+  .ww-modal-rules * {
+    overflow-wrap: break-word;
+  }
+  .ww-help-badge,
+  .ww-help-tag,
+  .ww-help-mono,
+  .ww-help-unlocked-tag,
+  .ww-help-track-box span,
+  .ww-help-mini-chip,
+  .ww-help-wonder-pill small,
+  .ww-help-vp-strip small,
+  .ww-help-force-row small,
+  .ww-help-tier-pair span {
+    font-size: 0.72rem;
+  }
+  .ww-help-portrait-frame,
+  .ww-help-card-art {
+    max-width: 220px;
+    margin-inline: auto;
+  }
+  .ww-modal-body.has-rules {
+    gap: 10px;
+  }
+  .ww-modal-body.has-rules .ww-modal-img {
+    max-height: 34vh;
+    max-height: 34dvh;
+  }
+  .ww-modal-rules {
+    padding: 10px 12px;
+  }
+  .ww-drawer {
+    width: 100%;
+    max-width: 420px;
+  }
+}
+
+/* ===== PHONE — PORTRAIT ===== */
+@media (max-width: 720px) {
+  .ww-prompt-ribbon {
+    order: 5;
+    min-height: 120px;
+  }
+  .ww-tabs {
+    order: 1;
+  }
+  .ww-active .ww-play {
+    order: 2;
+  }
+  .ww-claim-banner {
+    order: 1;
+  }
+}
+
+/* ===== PHONE — LANDSCAPE: tabletop on the left, prompt and actions on the right ===== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .ww.ww-active {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 272px;
+    grid-template-rows: 46px auto auto minmax(0, 1fr);
+  }
+  .ww-active .ww-flowbar {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .ww-claim-banner {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .ww-tabs {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .ww-active .ww-play {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .ww-active .ww-play:not(:has(.ww-layout)) {
+    grid-column: 1 / -1;
+  }
+  .ww-prompt-ribbon {
+    grid-column: 2;
+    grid-row: 3 / 5;
+    max-height: none;
+    border-width: 0 0 0 3px;
+    border-left-color: var(--fc, var(--brass));
+  }
+  .ww-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ww-active .ww-plates {
+    grid-template-rows: repeat(5, minmax(50px, auto));
+  }
+  .ww .ww-ribbon-actions > button {
+    flex-basis: 100%;
+  }
+  .ww-setup-hero-art {
+    display: none;
+  }
+  .ww-leader-picker-grid,
+  .ww-faction-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .ww-modal-body.has-rules {
+    grid-template-columns: 1fr 1.4fr;
+  }
+  .ww-modal-body.has-rules .ww-modal-img {
+    max-height: 60vh;
+    max-height: 60dvh;
+  }
+}
+
+/* ===== TOUCH: no sticky hover lifts ===== */
+@media (hover: none) and (pointer: coarse) {
+  .ww-plate:hover:not(.is-empty):not(.is-locked):not(.is-on),
+  .ww-region.is-target:hover,
+  .ww-leader-card:hover,
+  .ww-fcard:hover,
+  .ww-wcard.is-pickable:hover,
+  .ww-tok.is-clickable:hover,
+  .ww-active-leader-pill:hover,
+  .ww-help-leader-tile:hover,
+  .ww-help-wonder-pill:hover {
+    transform: none;
   }
 }

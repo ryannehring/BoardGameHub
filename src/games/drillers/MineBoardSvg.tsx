@@ -13,6 +13,7 @@ import type { SetupChoreographyResult } from '../../hub/useSetupChoreography';
 import { MINERAL_INFO, MINERAL_ORDER } from './data';
 import { MechIllustrationSvg, MineralGemSvg, MineralPricePlaque } from './DrillerArt';
 import { getCargoCap, getMineralSellPrice, hasPermanent } from './engine';
+import { useIsPhone } from '../../hub/useViewport';
 import type { DrillerPlayer, DrillersState } from './types';
 
 const FLOOR_DEPTH_LABEL = ['0 m', '-120 m', '-260 m', '-440 m', '-650 m', '-900 m', '-1200 m'];
@@ -42,6 +43,7 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
   onMineMineral,
   setupAnim,
 }) => {
+  const isPhone = useIsPhone();
   const activePlayer = state.players[state.activePlayerIndex];
   const sellBonus = hasPermanent(viewerPlayer, 'sell-bonus-1') ? 1 : 0;
   const cargoCap = getCargoCap(viewerPlayer);
@@ -250,6 +252,13 @@ export const MineBoardView: React.FC<MineBoardViewProps> = ({
                     <Hammer size={14} /> Break Barrier
                     <span className="dr-btn-cost-badge">{floor.barrier.drillCost} Drill</span>
                   </button>
+                  {isPhone && !canBreakThisBarrier && (
+                    <span className="dr-phone-lock">
+                      {viewerPlayer.floor !== floor.level - 1
+                        ? `Stand on Floor ${floor.level - 1} to break`
+                        : `Needs ${floor.barrier.drillCost} Drills`}
+                    </span>
+                  )}
                 </div>
               </div>
             ) : (

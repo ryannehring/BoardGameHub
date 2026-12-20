@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   CombatCutsceneModal,
   HotkeysGuideModal,
@@ -163,6 +164,41 @@ function spot(index: number, count: number): React.CSSProperties {
   };
 }
 
+/** Grid cell (0-4, 0-4) of a cup on the phone layout: the 16 cups walk the rim of a 5x5 square, clockwise from top centre. */
+function ringCell(index: number): { col: number; row: number } {
+  const i = (index + 2) % 16;
+  if (i < 5) return { col: i, row: 0 };
+  if (i < 9) return { col: 4, row: i - 4 };
+  if (i < 13) return { col: 12 - i, row: 4 };
+  return { col: 0, row: 16 - i };
+}
+
+function ringPlateStyle(index: number): React.CSSProperties {
+  const { col, row } = ringCell(index);
+  return { gridColumn: col + 1, gridRow: row + 1 };
+}
+
+/** Leaders stand just inside the rim, beside their cup, so they never hide its rewards. */
+function ringStandeeStyle(index: number): React.CSSProperties {
+  const { col, row } = ringCell(index);
+  const x = col === 0 ? 1.28 : col === 4 ? 3.72 : col + 0.5;
+  const y = row === 0 ? 1.72 : row === 4 ? 3.94 : row + 0.85;
+  return { left: `${x * 20}%`, top: `${y * 20}%` };
+}
+
+/** Prompts are written for a mouse; on touch the boards sit above the prompt dock and nothing hovers. */
+function touchWords(text: string, touch: boolean): string {
+  if (!touch) return text;
+  return text
+    .replace(/Hover and pick/g, 'Pick')
+    .replace(/\bClick\b/g, 'Tap')
+    .replace(/\bclick\b/g, 'tap')
+    .replace(/ in the Market below/g, '')
+    .replace(/ below\b/g, '');
+}
+
+type PhoneTab = 'table' | 'hand' | 'players';
+
 function phasePillInfo(phase: WonderState['phase']): { group: 'tea' | 'war' | 'end'; label: string } {
   if (phase === 'tea') return { group: 'tea', label: 'Tea Party · Draft' };
   if (phase === 'venture') return { group: 'tea', label: 'Tea Party · Venture' };
@@ -293,6 +329,15 @@ export const WonderlandApp: React.FC<{
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('wonderlands-war');
   const [showHotkeys, setShowHotkeys] = useState(false);
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('table');
+  const playRef = useRef<HTMLDivElement>(null);
+  // Phone: a new tab, table (tea / war / scores) or battle starts at its top instead of the old scroll offset.
+  const phoneScene = isPhone && game ? `${phoneTab}-${phasePillInfo(game.phase).group}-${game.battle?.region ?? ''}` : '';
+  useEffect(() => {
+    if (phoneScene && playRef.current) playRef.current.scrollTop = 0;
+  }, [phoneScene]);
   const [clashEvent, setClashEvent] = useState<WonderClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
   const clashSeqRef = useRef(0);
@@ -343,6 +388,19 @@ export const WonderlandApp: React.FC<{
 
   const actor = game ? actorSeat(game) : null;
   const actorPlayer = actor != null ? game?.players[actor] : undefined;
+  // Phone: when the prompt asks for a region or a cup, bring that part of the table into view.
+  const pendingKind = game?.pending?.kind;
+  const phoneFocus =
+    !isPhone || !game || phoneTab !== 'table' || actorPlayer?.ai
+      ? ''
+      : pendingKind === 'supporters' || pendingKind === 'figure' || pendingKind === 'castle' || (game.phase === 'venture' && !pendingKind)
+        ? '.ww-regions'
+        : (game.phase === 'tea' && !pendingKind) || pendingKind === 'poison'
+          ? '.ww-tea-stage'
+          : '';
+  useEffect(() => {
+    if (phoneFocus) playRef.current?.querySelector(phoneFocus)?.scrollIntoView({ block: phoneFocus === '.ww-regions' ? 'nearest' : 'start' });
+  }, [phoneFocus, phoneScene]);
 
   const canActLocally = useMemo(() => {
     if (!game || game.phase === 'game-over' || actor == null || setupAnim.isAnimating) return false;
@@ -745,6 +803,7 @@ export const WonderlandApp: React.FC<{
   function startLocal() {
     setSeen(null);
     setPicked(null);
+    setPhoneTab('table');
     setLogOpen(false);
     setNote('');
     setSetupRunSeq((n) => n + 1);
@@ -859,7 +918,7 @@ export const WonderlandApp: React.FC<{
           <section className="ww-card">
             <div className="ww-section-head">
               <h2>Choose Your Faction Leader</h2>
-              <p className="ww-sub">Click a portrait to claim your leader, or click Info to inspect upgrades.</p>
+              <p className="ww-sub">{touchWords('Click a portrait to claim your leader, or click Info to inspect upgrades.', isTouch)}</p>
             </div>
             <div className="ww-faction-grid">
               {FACTIONS.map((fid) => {
@@ -1123,8 +1182,8 @@ export const WonderlandApp: React.FC<{
                     </h2>
                     <p className="ww-sub">
                       {setupMode === 'ai'
-                        ? 'Click a portrait to lead that faction against AI rivals.'
-                        : 'Select a seat below, then click any portrait card to assign their Leader.'}
+                        ? touchWords('Click a portrait to lead that faction against AI rivals.', isTouch)
+                        : `Select a seat below, then ${isTouch ? 'tap' : 'click'} any portrait card to assign their Leader.`}
                     </p>
                   </div>
                   <div className="ww-count">
@@ -1290,7 +1349,7 @@ export const WonderlandApp: React.FC<{
       <header className="ww-flowbar">
         <div className="ww-flow-left">
           <div className="ww-round-badge" title={`Round ${game.round} of 3`}>
-            <span>Round {ROMAN_ROUND[game.round] ?? game.round}</span>
+            <span>{isPhone ? `R ${ROMAN_ROUND[game.round] ?? game.round}` : `Round ${ROMAN_ROUND[game.round] ?? game.round}`}</span>
             <span className="ww-pips" aria-label={`Round ${game.round} of 3`}>
               {[1, 2, 3].map((r) => (
                 <i key={r} className={r <= game.round ? 'ww-pip is-on' : 'ww-pip'} />
@@ -1394,13 +1453,17 @@ export const WonderlandApp: React.FC<{
                 keepOpen: true,
                 onClick: toggleCutscenes,
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
               {
                 id: 'guide',
                 label: 'Faction, Chip & Rules Guide',
@@ -1473,17 +1536,44 @@ export const WonderlandApp: React.FC<{
           canAct={canActLocally}
           setupLabel={
             setupAnim.isAnimating
-              ? `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`
+              ? `${setupAnim.currentLabel} (${isTouch ? 'Tap Skip' : 'Press Space or Skip'} to start immediately)`
               : null
           }
           act={act}
           note={note}
           onHelp={setHelpTarget}
+          onZoom={setZoomItem}
+          isPhone={isPhone}
+          isTouch={isTouch}
         />
       ) : null}
 
+      {/* PHONE: the tabletop is split into tabs. The prompt and action dock stays visible under all of them. */}
+      {isPhone && game.phase !== 'game-over' && !curtain ? (
+        <div className="ww-tabs" role="tablist" aria-label="Tabletop areas">
+          {(
+            [
+              ['table', phaseInfo.group === 'tea' ? 'Tea Table & Map' : 'Battle & Map'],
+              ['hand', 'Hand & Market'],
+              ['players', 'Players & Bag'],
+            ] as Array<[PhoneTab, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={phoneTab === id}
+              className={phoneTab === id ? 'ww-tab is-on' : 'ww-tab'}
+              onClick={() => setPhoneTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {/* 3. BOARD-FIRST STORYBOOK TABLETOP */}
-      <div className={`ww-play ${setupAnim.waveClass('board', 'slide')}`}>
+      <div ref={playRef} className={`ww-play ${setupAnim.waveClass('board', 'slide')}`}>
         {game.phase === 'game-over' ? (
           <ScoreSheet
             game={game}
@@ -1509,13 +1599,14 @@ export const WonderlandApp: React.FC<{
             </button>
           </div>
         ) : (
-          <div className="ww-layout">
+          <div className="ww-layout" data-tab={phoneTab}>
             <div className="ww-main">
               {game.phase === 'tea' || game.phase === 'venture' ? (
                 <TeaTable
                   game={game}
                   picked={picked}
                   locked={!canActLocally}
+                  isPhone={isPhone}
                   setupAnim={setupAnim}
                   onPick={(index) => {
                     if (!canActLocally) return;
@@ -1550,7 +1641,7 @@ export const WonderlandApp: React.FC<{
                     <span className="ww-kicker">
                       {viewerPlayer ? `${viewerPlayer.name}'s Hand & Quests` : 'Active Leader Hand'}
                     </span>
-                    <small>Hover to fan · Click any card to inspect</small>
+                    <small>{isTouch ? 'Tap any card to inspect' : 'Hover to fan · Click any card to inspect'}</small>
                   </div>
                   <CardHandFan
                     items={viewerHandItems}
@@ -1786,7 +1877,7 @@ export const WonderlandApp: React.FC<{
                 );
               })}
               <p className="ww-rail-foot">
-                Click any portrait, chip, quest, or region info icon for its storybook guide.
+                {touchWords('Click any portrait, chip, quest, or region info icon for its storybook guide.', isTouch)}
               </p>
             </aside>
           </div>
@@ -2019,6 +2110,9 @@ function PromptRibbon({
   act,
   note,
   onHelp,
+  onZoom,
+  isPhone,
+  isTouch,
 }: {
   game: WonderState;
   picked: number | null;
@@ -2034,6 +2128,9 @@ function PromptRibbon({
   act: (action: Action) => void;
   note: string;
   onHelp: (target: HelpTarget) => void;
+  onZoom: (item: ZoomItem) => void;
+  isPhone: boolean;
+  isTouch: boolean;
 }) {
   const pending = game.pending;
   const card = picked != null ? game.plates[picked]?.card : null;
@@ -2061,10 +2158,16 @@ function PromptRibbon({
             />
           ) : null}
           <div>
-            <p className="ww-ribbon-text">{setupLabel ?? contextualPrompt(game, picked)}</p>
+            <p className="ww-ribbon-text">{setupLabel ?? touchWords(contextualPrompt(game, picked), isTouch)}</p>
             {picked != null && card ? (
               <p className="ww-ribbon-detail">
                 <strong>{card.label}:</strong> {describe(card)}
+                {isPhone && active && picked != null && crossesHead(active.pos, picked, moveDir(active.faction), game.plates.length) ? (
+                  <em className="ww-ribbon-warn"> Passes the Head: cups refill and you roll the Shard Die.</em>
+                ) : null}
+                {isPhone && picked != null && game.plates[picked]?.poison ? (
+                  <em className="ww-ribbon-warn"> Poisoned: adds a Poison chip to your bag.</em>
+                ) : null}
               </p>
             ) : pending?.kind === 'figure' ? (
               <p className="ww-ribbon-detail">
@@ -2086,7 +2189,31 @@ function PromptRibbon({
             <span className="ww-wait-pill">Waiting for {actorPlayer?.name ?? 'other player'}…</span>
           ) : (
             <>
-              {pending?.kind === 'supporters' && pending.split ? (
+              {pending?.kind === 'supporters' && pending.split && isTouch ? (
+                <div className="ww-step ww-stepper" role="group" aria-label="Supporters to drop">
+                  <span>Drop</span>
+                  <button
+                    type="button"
+                    className="ww-btn"
+                    aria-label="One fewer"
+                    disabled={Math.min(splitCount, pending.left) <= 1}
+                    onClick={() => setSplitCount(Math.max(1, Math.min(splitCount, pending.left) - 1))}
+                  >
+                    −
+                  </button>
+                  <b>{Math.min(splitCount, pending.left)}</b>
+                  <button
+                    type="button"
+                    className="ww-btn"
+                    aria-label="One more"
+                    disabled={splitCount >= pending.left}
+                    onClick={() => setSplitCount(Math.min(pending.left, splitCount + 1))}
+                  >
+                    +
+                  </button>
+                  <span>of {pending.left}</span>
+                </div>
+              ) : pending?.kind === 'supporters' && pending.split ? (
                 <label className="ww-step">
                   Drop
                   <input
@@ -2270,6 +2397,7 @@ function PromptRibbon({
                     hatter={active.faction === 'hatter' && !active.hatterRefilled}
                     refill={armRefill}
                     setRefill={setArmRefill}
+                    isPhone={isPhone}
                     onTake={(action) => act({ ...action, plate: picked })}
                   />
                   <button type="button" className="ww-btn ww-btn-sm" onClick={onClearPicked}>
@@ -2280,20 +2408,20 @@ function PromptRibbon({
 
               {pending?.kind === 'poison' ? (
                 <span className="ww-hint-pill">
-                  <img src={POISON_CUP_ART} alt="" className="ww-mini-tok" /> Click a glowing cup on the table
+                  <img src={POISON_CUP_ART} alt="" className="ww-mini-tok" /> {touchWords('Click a glowing cup on the table', isTouch)}
                 </span>
               ) : null}
 
               {game.phase === 'venture' && !pending ? (
-                <span className="ww-hint-pill">Click a glowing Region below</span>
+                <span className="ww-hint-pill">{touchWords('Click a glowing Region below', isTouch)}</span>
               ) : null}
 
               {(pending?.kind === 'supporters' || pending?.kind === 'figure' || pending?.kind === 'castle') ? (
-                <span className="ww-hint-pill">Click a glowing Region below</span>
+                <span className="ww-hint-pill">{touchWords('Click a glowing Region below', isTouch)}</span>
               ) : null}
 
               {pending?.kind === 'wonder' ? (
-                <span className="ww-hint-pill">Click a glowing Wonder in the Market below</span>
+                <span className="ww-hint-pill">{touchWords('Click a glowing Wonder in the Market below', isTouch)}</span>
               ) : null}
             </>
           )}
@@ -2351,6 +2479,22 @@ function PromptRibbon({
         </div>
       ) : null}
 
+      {isPhone && canAct && !aiTurn && pending?.kind === 'wonder' ? (
+        <div className="ww-ribbon-sub ww-dock-market" aria-label="Wonderlandian Market">
+          {game.market.map((wonder) => (
+            <WonderCardView
+              key={wonder.id}
+              wonder={wonder}
+              compact
+              selectable
+              onSelect={() => act({ type: 'wonder', id: wonder.id })}
+              onInspect={() => onHelp({ kind: 'wonder', wonderId: wonder.id })}
+              onZoom={onZoom}
+            />
+          ))}
+        </div>
+      ) : null}
+
       {canAct && !aiTurn && pending?.kind === 'quest' ? (
         <div className="ww-ribbon-sub">
           <CardHandFan
@@ -2402,6 +2546,7 @@ function TeaTable({
   game,
   picked,
   locked,
+  isPhone,
   setupAnim,
   onPick,
   onZoom,
@@ -2409,6 +2554,7 @@ function TeaTable({
   game: WonderState;
   picked: number | null;
   locked: boolean;
+  isPhone: boolean;
   setupAnim?: Pick<SetupChoreographyResult, 'waveClass' | 'itemStyle'>;
   onPick: (index: number) => void;
   onZoom: (item: ZoomItem) => void;
@@ -2426,7 +2572,7 @@ function TeaTable({
       </div>
 
       <div className="ww-head-badge" title="Crossing the Head refills empty cups and rolls the Shard Die">
-        <span>Head of Table</span>
+        <span>{isPhone ? 'Head' : 'Head of Table'}</span>
       </div>
 
       {active ? (
@@ -2437,7 +2583,8 @@ function TeaTable({
         >
           {ccw ? <RotateCcw size={13} /> : <RotateCw size={13} />}
           <span>
-            {FACTION_NAME[active.faction]} · {ccw ? 'Counter-Clockwise' : 'Clockwise'}
+            {isPhone ? '' : `${FACTION_NAME[active.faction]} · `}
+            {ccw ? 'Counter-Clockwise' : 'Clockwise'}
           </span>
         </div>
       ) : null}
@@ -2460,7 +2607,8 @@ function TeaTable({
               locked={!isLegal}
               legal={isLegal}
               poisonMode={isPoisonPending}
-              style={spot(index, game.plates.length)}
+              style={isPhone ? ringPlateStyle(index) : spot(index, game.plates.length)}
+              tapInspect={isPhone}
               onPick={() => plate.card && onPick(index)}
               onZoom={onZoom}
             />
@@ -2470,7 +2618,11 @@ function TeaTable({
 
       {game.players.map((player, index) => {
         const atHead = player.pos < 0;
-        const posStyle = atHead
+        const posStyle = isPhone
+          ? atHead
+            ? { left: `${29 + index * 10.5}%`, top: '58%' }
+            : ringStandeeStyle(player.pos)
+          : atHead
           ? { left: `${40 + index * 6.5}%`, top: '49%' }
           : spot(player.pos, game.plates.length);
         const offsetX = atHead ? 0 : (index - 1.5) * 9;
@@ -2831,12 +2983,14 @@ function TeaConfirm({
   hatter,
   refill,
   setRefill,
+  isPhone,
   onTake,
 }: {
   card: TeaCard;
   hatter: boolean;
   refill: boolean;
   setRefill: (value: boolean) => void;
+  isPhone: boolean;
   onTake: (action: Extract<Action, { type: 'take' | 'hatter' }>) => void;
 }) {
   const halves: Array<0 | 1 | undefined> = card.choice ? [0, 1] : [undefined];
@@ -2852,7 +3006,9 @@ function TeaConfirm({
       {halves.flatMap((half) =>
         corrupts.map((corrupt) => {
           const label = [
-            half == null ? 'Draft This Cup' : half === 0 ? 'Take First Choice' : 'Take Second Choice',
+            half != null && isPhone && card.choice
+              ? card.choice[half].map(rewardLabel).join(' + ')
+              : half == null ? 'Draft This Cup' : half === 0 ? 'Take First Choice' : 'Take Second Choice',
             corrupt == null ? '' : corrupt ? '+ Roll Shards' : '(No Shards)',
           ]
             .filter(Boolean)

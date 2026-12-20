@@ -2,6 +2,7 @@
 
 .hub-home-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: #09131d;
   background-image:
     radial-gradient(ellipse 80% 45% at 50% 0%, rgba(212, 166, 74, 0.16) 0%, transparent 65%),
@@ -221,6 +222,91 @@
   border: 1px solid rgba(148, 179, 209, 0.16);
 }
 
+/* Hero actions and card pieces (kept as classes so the phone layout below can restyle them) */
+.hub-hero-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.hub-join-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.hub-join-input {
+  width: 108px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(10, 14, 24, 0.85);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.hub-card-pills {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.hub-card-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 99px;
+  background: rgba(9, 17, 26, 0.85);
+}
+
+.hub-card-pill-category {
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+}
+
+.hub-card-pill-players {
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  color: #e2e8f0;
+}
+
+.hub-card-title {
+  margin: 0;
+  font-size: 24px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+}
+
+.hub-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.hub-card-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.btn.hub-card-cta {
+  margin-top: auto;
+  padding: 11px 18px;
+  font-size: 14px;
+}
+
+.hub-card-cta-short {
+  display: none;
+}
+
 /* Preserved LAN Rooms & Safe Dialog Styles */
 .lan-room-actions {
   display: flex;
@@ -251,4 +337,188 @@
 
 .room-delete-dialog .lan-room-actions {
   justify-content: flex-end;
+}
+
+/* === PHONE SHELF: two compact columns so 24 boxes stay scannable === */
+@media (max-width: 720px) {
+  .hub-home-shell {
+    padding: 10px 10px 32px;
+  }
+
+  .hub-hero-banner {
+    padding: 14px 14px 12px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+  }
+
+  .hub-hero-eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.07em;
+    padding: 4px 10px;
+    margin-bottom: 8px;
+  }
+
+  .hub-hero-title {
+    font-size: 27px;
+  }
+
+  .hub-hero-sub {
+    font-size: 13px;
+  }
+
+  .hub-hero-top {
+    gap: 12px;
+  }
+
+  .hub-hero-actions {
+    width: 100%;
+  }
+
+  .hub-join-form {
+    flex: 1 1 100%;
+  }
+
+  .hub-join-input {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .hub-hero-stats {
+    margin-top: 12px;
+    padding-top: 10px;
+    gap: 10px;
+  }
+
+  /* One swipeable row of genre pills instead of four wrapped rows. */
+  .hub-filter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .hub-filter-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hub-filter-pill {
+    flex: 0 0 auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+
+  .hub-search-wrap {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .hub-search-input {
+    min-height: 40px;
+  }
+
+  .hub-games-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .hub-game-card {
+    border-radius: 12px;
+  }
+
+  .hub-card-media {
+    aspect-ratio: 16 / 10;
+  }
+
+  .hub-card-media-scrim {
+    padding: 6px 7px;
+  }
+
+  .hub-card-pill-category {
+    display: none;
+  }
+
+  .hub-card-pill-players {
+    margin-left: auto;
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  .hub-card-body {
+    padding: 8px 9px 10px;
+    gap: 8px;
+  }
+
+  .hub-card-title {
+    font-size: 14px;
+    line-height: 1.15;
+  }
+
+  .hub-card-desc {
+    font-size: 11.5px;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  .hub-card-features,
+  .hub-card-arch {
+    display: none;
+  }
+
+  .btn.hub-card-cta {
+    padding: 8px 10px;
+    font-size: 13px;
+    min-height: 40px;
+  }
+
+  .hub-card-cta-label {
+    display: none;
+  }
+
+  .hub-card-cta-short {
+    display: inline;
+  }
+}
+
+/* Touch fields render at 16px (see mobile.css), so give the placeholders room. */
+@media (hover: none) and (pointer: coarse) {
+  .hub-join-input {
+    width: 136px;
+  }
+
+  .hub-join-form .btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .hub-search-wrap {
+    flex-basis: 300px;
+  }
+}
+
+/* Landscape phones have the width for three columns. */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 960px) {
+  .hub-games-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .hub-hero-banner {
+    padding: 14px 16px 12px;
+    margin-bottom: 14px;
+  }
+
+  .hub-hero-title {
+    font-size: 27px;
+  }
+
+  .hub-card-features,
+  .hub-card-arch {
+    display: none;
+  }
 }

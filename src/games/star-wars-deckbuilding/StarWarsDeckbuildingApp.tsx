@@ -37,6 +37,7 @@ import {
   type SetupWave,
 } from '../../hub/useSetupChoreography';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsTouch } from '../../hub/useViewport';
 import { SwdbCombatCutsceneModal, SwdbHotkeysModal } from './SwdbCombatCutsceneModal';
 import { takeAiStep } from './ai';
 import {
@@ -248,6 +249,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   const [clashQueue, setClashQueue] = useState<GameActionEvent[]>([]);
   const [clashPeekBoard, setClashPeekBoard] = useState(false);
   const [showHotkeysModal, setShowHotkeysModal] = useState(false);
+  // Fingers, not a mouse: prompts say "tap" and drop the keyboard hints.
+  const isTouch = useIsTouch();
   const [menuToast, setMenuToast] = useState<string | null>(null);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('star-wars-deckbuilding');
@@ -1294,7 +1297,9 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       return {
         badge: `SETUP ${setupAnim.stepNumber}/${setupAnim.totalSteps}`,
         tone: 'gold',
-        text: `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`,
+        text: isTouch
+          ? `${setupAnim.currentLabel} (tap Skip to start immediately)`
+          : `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`,
       };
     }
     if (gameState.winner) {
@@ -1334,7 +1339,11 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       return {
         badge: 'PLAY CARDS',
         tone: 'action',
-        text: canPlayAnySimple
+        text: isTouch
+          ? canPlayAnySimple
+            ? `Tap a card in your hand to play it (${handCount} in hand), or tap Play All.`
+            : `Tap a card in your hand to play it (${handCount} in hand).`
+          : canPlayAnySimple
           ? `Click cards in your hand to deploy them (${handCount} in hand), or press A to Play All.`
           : `Click cards in your hand to deploy them (${handCount} in hand).`,
       };
@@ -1361,7 +1370,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
     return {
       badge: 'END TURN',
       tone: 'ready',
-      text: 'All actions spent — click End Turn to discard and draw 5 fresh cards.',
+      text: `All actions spent — ${isTouch ? 'tap' : 'click'} End Turn to discard and draw 5 fresh cards.`,
     };
   })();
 
@@ -1501,13 +1510,18 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 keepOpen: true,
                 onClick: handleToggleCutscenes,
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeysModal(true),
-              },
+              // A key cheat sheet is no use on a touch-only device (the ? key still opens it).
+              ...(!isTouch
+                ? [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeysModal(true),
+                    },
+                  ]
+                : []),
               {
                 id: 'guide',
                 label: 'Card, Base & Rules Guide',
@@ -1634,7 +1648,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                     {oppPlayer.capitalShips.length === 1 ? 'Ship' : 'Ships'}
                     {oppPlayer.inPlay.length > 0 ? ` · ${oppPlayer.inPlay.length} Played` : ''})
                     {oppPlayer.capitalShips.length > 0 && canAttackAnyShip && (
-                      <em className="sw-strip-target-hint"> · Click a ship to attack (no spillover)</em>
+                      <em className="sw-strip-target-hint"> · {isTouch ? 'Tap' : 'Click'} a ship to attack (no spillover)</em>
                     )}
                   </span>
                 </div>
@@ -2016,6 +2030,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                   abilityLabel={myBaseAbility.hasAbility ? myBaseAbility.label : undefined}
                   abilityEnabled={myBaseAbility.canUse}
                   abilityReason={myBaseAbility.reason}
+                  showAbilityReason={isTouch}
                   onActivateBase={() => commitMove((s) => activateBaseAbility(s))}
                   onExpandBase={(def) => openInspector({ kind: 'base', def })}
                 />
@@ -2034,6 +2049,8 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                       <span className="sw-helper-hint">
                         {selectedAttackers.length > 0
                           ? `${selectedAttackers.length} selected (${selectedAttackForBase} Atk)`
+                          : isTouch
+                          ? 'Tap cards to pick attackers, or tap a glowing target'
                           : 'Click cards to cherry-pick attackers, or click any glowing target'}
                       </span>
                       <button
@@ -2072,6 +2089,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                           abilityLabel={avail.hasAbility ? avail.label : undefined}
                           abilityEnabled={avail.canUse}
                           abilityReason={avail.reason}
+                          showAbilityReason={isTouch}
                           onClick={
                             isMyTurn && !ship.attacked && effAtk > 0
                               ? () => toggleSelectAttacker(ship.uid)
@@ -2102,6 +2120,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                           abilityLabel={avail.hasAbility ? avail.label : undefined}
                           abilityEnabled={avail.canUse}
                           abilityReason={avail.reason}
+                          showAbilityReason={isTouch}
                           onClick={
                             isMyTurn && !unit.attacked && effAtk > 0
                               ? () => toggleSelectAttacker(unit.uid)
@@ -2200,7 +2219,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
                 empty={
                   <div className="sw-hand-empty-pill">
                     {isMyTurn
-                      ? 'Hand empty — finish purchases or attacks, then click End Turn.'
+                      ? `Hand empty — finish purchases or attacks, then ${isTouch ? 'tap' : 'click'} End Turn.`
                       : 'Waiting for opponent…'}
                   </div>
                 }
@@ -2381,7 +2400,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               Pass Device to {getPlayer(gameState, privacyHandoffFor).name}
             </h2>
             <p className="modal-subtitle">
-              Turn {gameState.turn} is ready. Click below when only{' '}
+              Turn {gameState.turn} is ready. {isTouch ? 'Tap' : 'Click'} below when only{' '}
               <strong>{getPlayer(gameState, privacyHandoffFor).name}</strong> is viewing the screen.
             </p>
             <button
@@ -2519,6 +2538,8 @@ const PromptModal: React.FC<PromptModalProps> = ({
 }) => {
   const [tatooineRowUid, setTatooineRowUid] = useState<string | null>(null);
   const [peekBoard, setPeekBoard] = useState(false);
+  const isTouch = useIsTouch();
+  const tapWord = isTouch ? 'Tap' : 'Click';
   const prompt = state.prompt;
   useEffect(() => {
     setTatooineRowUid(null);
@@ -2929,7 +2950,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
             <div className="sw-empty-slot" style={{ margin: '12px 0' }}>
               No eligible cards are currently in the Galaxy Row.
               {prompt.canDefer
-                ? ' You can click "Use Later This Turn" to keep this ability ready after clearing/refreshing the Galaxy Row.'
+                ? ` You can ${isTouch ? 'tap' : 'click'} "Use Later This Turn" to keep this ability ready after clearing/refreshing the Galaxy Row.`
                 : ''}
             </div>
           ) : (
@@ -2980,7 +3001,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
             {peekTrigger}
           </div>
           <p className="modal-subtitle">
-            Click the card you want to <strong>keep on top</strong> of the Galaxy Deck. The other card
+            {tapWord} the card you want to <strong>keep on top</strong> of the Galaxy Deck. The other card
             will be discarded.
           </p>
           <div className="sw-modal-card-grid">
@@ -3049,7 +3070,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
           </div>
           <p className="modal-subtitle">
             {prompt.canSwap
-              ? 'The Force is with you! Click any Galaxy Row card below to swap it with this top card, or keep it on top.'
+              ? `The Force is with you! ${tapWord} any Galaxy Row card below to swap it with this top card, or keep it on top.`
               : 'You do not hold the Force — you may inspect the top card, then return it to the top of the Galaxy Deck.'}
           </p>
           <h4 className="sw-modal-subhead">Top Card of Galaxy Deck</h4>
@@ -3100,7 +3121,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
           </div>
           <p className="modal-subtitle">
             {prompt.canPlaceOnTop
-              ? `The Force is with you! Click 1 card from ${opp.name}'s hand to place it on top of their deck.`
+              ? `The Force is with you! ${tapWord} 1 card from ${opp.name}'s hand to place it on top of their deck.`
               : `Scouting ${opp.name}'s hand (${opp.hand.length} cards). Gain the Force to place a card on top of their deck.`}
           </p>
           {opp.hand.length === 0 ? (
@@ -3465,7 +3486,7 @@ const PromptModal: React.FC<PromptModalProps> = ({
                 ))}
               </div>
               <h4 className="sw-modal-subhead">
-                2. Click a Rebel Card from Galaxy Discard to Swap In
+                2. {tapWord} a Rebel Card from Galaxy Discard to Swap In
               </h4>
               <div className="sw-modal-card-grid">
                 {rebelDiscards.map((c) => (

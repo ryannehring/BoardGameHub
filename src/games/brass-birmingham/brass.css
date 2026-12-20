@@ -4,6 +4,7 @@
 
 .bb-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   width: 100%;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   display: flex;
@@ -308,7 +309,9 @@
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   max-height: 100vh;
+  max-height: 100dvh;
   overflow: hidden;
   background-color: #0e0c09;
 }
@@ -1442,6 +1445,7 @@
   width: 100%;
   max-width: 960px;
   max-height: 88vh;
+  max-height: 88dvh;
   background-size: cover;
   background-position: center;
   border: 3px solid #6b9a92;
@@ -1640,6 +1644,7 @@
   width: 100%;
   max-width: 780px;
   max-height: 86vh;
+  max-height: 86dvh;
   background: rgba(21, 17, 13, 0.98);
   border: 1.5px solid rgba(218, 174, 94, 0.55);
   border-radius: 13px;

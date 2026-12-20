@@ -123,20 +123,18 @@ export const WonderCardView: React.FC<{
   return (
     <div
       className={`ww-wcard ${compact ? 'is-compact' : ''} ${selectable ? 'is-pickable' : ''}`}
-      onClick={selectable && onSelect ? onSelect : undefined}
-      role={selectable ? 'button' : undefined}
-      tabIndex={selectable ? 0 : undefined}
-      onKeyDown={
-        selectable && onSelect
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect();
-              }
-            }
-          : undefined
-      }
+      style={selectable ? { position: 'relative' } : undefined}
     >
+      {selectable && onSelect ? (
+        // Sibling of the inspect button, so the card never nests one control in another.
+        <button
+          type="button"
+          className="ww-wcard-pick"
+          aria-label={`Recruit ${wonder.name}`}
+          onClick={onSelect}
+          style={{ position: 'absolute', inset: 0, zIndex: 2, padding: 0, border: 0, background: 'transparent' }}
+        />
+      ) : null}
       <div className="ww-wcard-art">
         <img src={art} alt={wonder.name} loading="lazy" />
         <span className="ww-wcard-str" title={`Strength ${wonder.strength}`}>
@@ -150,6 +148,7 @@ export const WonderCardView: React.FC<{
           className="ww-zoom-fab"
           aria-label={`Inspect ${wonder.name}`}
           title={`Expand ${wonder.name}`}
+          style={selectable ? { zIndex: 3 } : undefined}
           onClick={handleZoom}
         >
           <ZoomIn size={13} />
@@ -218,10 +217,12 @@ export const TeaPlateCard: React.FC<{
   locked: boolean;
   legal?: boolean;
   poisonMode?: boolean;
+  /** Phone: a cup that cannot be taken right now, or is already selected, opens its card when tapped. */
+  tapInspect?: boolean;
   style: React.CSSProperties;
   onPick: () => void;
   onZoom: (item: ZoomItem) => void;
-}> = ({ card, round, poison, picked, crosses, locked, legal, poisonMode, style, onPick, onZoom }) => {
+}> = ({ card, round, poison, picked, crosses, locked, legal, poisonMode, tapInspect, style, onPick, onZoom }) => {
   const safeRound: 1 | 2 | 3 = round === 1 ? 1 : round === 2 ? 2 : 3;
 
   if (!card) {
@@ -284,8 +285,11 @@ export const TeaPlateCard: React.FC<{
           legal && !locked ? 'is-legal-target' : '',
           poisonMode && legal && !locked ? 'is-poison-target' : '',
         ].filter(Boolean).join(' ')}
-        disabled={locked}
-        onClick={() => !locked && onPick()}
+        disabled={locked && !tapInspect}
+        onClick={(e) => {
+          if (tapInspect && (locked || picked)) handleZoom(e);
+          else if (!locked) onPick();
+        }}
         title={`${card.label} — ${card.fixed.map(rewardLabel).join(', ')}`}
       >
         <div className="ww-plate-top">

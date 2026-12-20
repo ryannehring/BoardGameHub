@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Info, RefreshCw, X, ZoomIn } from 'lucide-react';
 import {
   DISC_ART,
@@ -21,6 +21,7 @@ import {
   specialistById,
   zoneById,
 } from './data';
+import { useIsTouch } from '../../hub/useViewport';
 import { ENDEAVOR_DELUXE_ASSETS } from './endeavorCutoutAssets';
 import type {
   EndeavorState,
@@ -47,11 +48,14 @@ export const ZoomReaderModal: React.FC<{
 }> = ({ item, onClose }) => {
   const [flipped, setFlipped] = useState(false);
   const [showRules, setShowRules] = useState(true);
+  const [magnified, setMagnified] = useState(false);
+  const isTouch = useIsTouch();
   const [activeTab, setActiveTab] = useState<string | null>(null);
 
   useEffect(() => {
     if (!item) return;
     setFlipped(false);
+    setMagnified(false);
     setShowRules(Boolean(item.rules && item.rules.length > 0));
     setActiveTab(item.gallery?.[0]?.id ?? null);
   }, [item]);
@@ -91,6 +95,11 @@ export const ZoomReaderModal: React.FC<{
                 <BookOpen size={13} /> {showRules ? 'Art Only' : 'Show Details'}
               </button>
             ) : null}
+            {isTouch ? (
+              <button type="button" className="eds-btn eds-btn-sm" onClick={() => setMagnified((v) => !v)}>
+                <ZoomIn size={13} /> {magnified ? 'Fit' : 'Zoom'}
+              </button>
+            ) : null}
             <button type="button" className="eds-modal-close" onClick={onClose} aria-label="Close">
               <X size={18} />
             </button>
@@ -113,8 +122,13 @@ export const ZoomReaderModal: React.FC<{
         ) : null}
 
         <div className={`eds-modal-body ${item.rules && showRules && !item.gallery ? 'has-rules' : ''}`}>
-          <div className="eds-modal-img-wrap">
-            <img src={img} alt={title} className="eds-modal-img" />
+          <div className={`eds-modal-img-wrap ${magnified ? 'is-magnified' : ''}`}>
+            <img
+              src={img}
+              alt={title}
+              className="eds-modal-img"
+              onClick={isTouch ? () => setMagnified((v) => !v) : undefined}
+            />
           </div>
           {item.rules && showRules && !item.gallery ? (
             <div className="eds-modal-rules">
@@ -260,6 +274,12 @@ export const SpecialistCardTile: React.FC<{
   const def = specialistById(defId);
   const src = specialistArt(defId, senior, faction);
   const name = senior ? def.seniorName : def.juniorName;
+  // On touch the art enlarges the card; the labelled footer button takes the action.
+  const isTouch = useIsTouch();
+  const inspect = () => {
+    if (onInspect) onInspect();
+    else onZoom(specialistZoom(def, senior, faction));
+  };
 
   return (
     <div
@@ -270,10 +290,11 @@ export const SpecialistCardTile: React.FC<{
         <button
           type="button"
           className="eds-spec-hit"
-          disabled={!selectable || !onClick}
-          aria-label={highlightLabel ? `${highlightLabel} ${name}` : name}
+          disabled={!isTouch && (!selectable || !onClick)}
+          aria-label={isTouch ? `Enlarge ${name}` : highlightLabel ? `${highlightLabel} ${name}` : name}
           onClick={() => {
-            if (selectable && onClick) onClick();
+            if (isTouch) inspect();
+            else if (selectable && onClick) onClick();
           }}
         >
           <img src={src} alt={name} className="eds-spec-img" loading="lazy" />
@@ -286,10 +307,7 @@ export const SpecialistCardTile: React.FC<{
           className="eds-zoom-fab"
           aria-label={`Inspect ${name}`}
           title={`Inspect ${name}`}
-          onClick={() => {
-            if (onInspect) onInspect();
-            else onZoom(specialistZoom(def, senior, faction));
-          }}
+          onClick={inspect}
         >
           {onInspect ? <Info size={12} /> : <ZoomIn size={12} />}
         </button>
@@ -325,15 +343,21 @@ export const JournalCardTile: React.FC<{
   onInspect?: () => void;
 }> = ({ journalId, usedSlots, faction, selectable, statusTag, onClick, onSlotClick, onZoom, onInspect }) => {
   const def = journalById(journalId);
+  const isTouch = useIsTouch();
+  const inspect = () => {
+    if (onInspect) onInspect();
+    else onZoom(journalZoom(def));
+  };
+  const select = selectable ? onClick : undefined;
   return (
     <div className={`eds-jcard ${selectable ? 'is-pickable' : ''}`}>
       <div className="eds-jcard-img-wrap">
-        {selectable && onClick ? (
+        {select || isTouch ? (
           <button
             type="button"
             className="eds-jcard-hit"
-            aria-label={`Select ${def.title}`}
-            onClick={onClick}
+            aria-label={`${select ? 'Select' : 'Enlarge'} ${def.title}`}
+            onClick={select ?? inspect}
           >
             <img src={journalArt(journalId)} alt={def.title} loading="lazy" />
           </button>
@@ -345,10 +369,7 @@ export const JournalCardTile: React.FC<{
           className="eds-zoom-fab"
           aria-label={`Inspect ${def.title}`}
           title={`Inspect ${def.title}`}
-          onClick={() => {
-            if (onInspect) onInspect();
-            else onZoom(journalZoom(def));
-          }}
+          onClick={inspect}
         >
           {onInspect ? <Info size={12} /> : <ZoomIn size={12} />}
         </button>
@@ -472,17 +493,16 @@ export const OceanZoneTile: React.FC<{
         .join(' ')}
       style={style}
       onClick={onSelect}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
     >
       <img src={zoneArt(placed.zoneId)} alt={def.name} className="eds-zone-img" loading="lazy" />
       <div className="eds-zone-scrim" />
+      {/* Focusable select control; its click bubbles to the tile's onClick above */}
+      <button
+        type="button"
+        className="eds-zone-hit"
+        aria-label={`${highlightTravel ? 'Travel to ' : highlightLaunch ? 'Launch at ' : ''}${def.name}`}
+        aria-pressed={selected}
+      />
 
       <div className="eds-zone-top">
         <span className="eds-zone-name">{def.name}</span>
@@ -634,6 +654,15 @@ export const ImpactBoardView: React.FC<{
   const scenario = scenarioById(state.scenarioId);
   const legalSet = new Set(legalHexIds);
 
+  // Phones pan a wider board; bring a legal space into view when a pick is due.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!canPick || !box) return;
+    const hex = box.querySelector<HTMLElement>('.eds-hex.is-legal');
+    if (hex) box.scrollLeft = hex.offsetLeft - box.clientWidth / 2;
+  }, [canPick]);
+
   return (
     <div className="eds-impact-wrap">
       <div className="eds-impact-head">
@@ -656,6 +685,7 @@ export const ImpactBoardView: React.FC<{
         </div>
       </div>
 
+      <div ref={scrollRef} className="eds-impact-scroll">
       <div className="eds-impact-canvas">
         <svg className="eds-impact-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           {scenario.impactHexes.flatMap((h) =>
@@ -721,6 +751,7 @@ export const ImpactBoardView: React.FC<{
             </button>
           );
         })}
+      </div>
       </div>
     </div>
   );

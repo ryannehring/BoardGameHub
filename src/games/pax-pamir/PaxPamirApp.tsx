@@ -28,6 +28,7 @@ import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
   SetupStageToast,
@@ -424,6 +425,59 @@ function MarketBody({
   );
 }
 
+/** Phone-only readable summary of every region, sitting under the (necessarily small) cloth map. */
+function RegionChips({
+  game,
+  highlightRegions,
+  selectedRegion,
+  onSelectRegion,
+}: {
+  game: PamirState;
+  highlightRegions: Set<RegionId>;
+  selectedRegion: RegionId | null;
+  onSelectRegion: (region: RegionId) => void;
+}) {
+  return (
+    <div className="pp-region-chips">
+      {REGIONS.map((region) => {
+        const ruler = rulerOf(game, region);
+        const person = ruler != null ? game.players[ruler] : undefined;
+        const empty =
+          COALITIONS.every((c) => game.armies[region][c] === 0) &&
+          game.players.every((_, seat) => !game.tribes[region][seat]);
+        return (
+          <button
+            key={region}
+            type="button"
+            className={`pp-region-chip-btn${highlightRegions.has(region) ? ' is-target' : ''}${selectedRegion === region ? ' is-selected' : ''}`}
+            onClick={() => onSelectRegion(region)}
+          >
+            <strong>{REGION_NAME[region]}</strong>
+            <span className="pp-region-chip-rule">{person ? `Ruler: ${person.name}` : 'No ruler'}</span>
+            <span className="pp-region-chip-pieces">
+              {COALITIONS.filter((c) => game.armies[region][c] > 0).map((c) => (
+                <span key={c}>
+                  <img src={PAX_PAMIR_CUTOUT_ASSETS.blocks[c]} alt={`${COALITION_NAME[c]} armies`} />
+                  {game.armies[region][c]}
+                </span>
+              ))}
+              {game.players.map((p, seat) =>
+                game.tribes[region][seat] ? (
+                  <span key={p.id}>
+                    <img src={seatCylinderSrc(seat)} alt={`${p.name} tribes`} />
+                    {game.tribes[region][seat]}
+                  </span>
+                ) : null
+              )}
+              {empty ? <em>Empty</em> : null}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Interactive 19th-Century Embroidered Silk-Linen Cloth Map of Afghanistan & Borderlands */
 function AfghanistanClothMap({
   game,
@@ -434,6 +488,7 @@ function AfghanistanClothMap({
   selectedBorder,
   onSelectBorder,
   className,
+  children,
 }: {
   game: PamirState;
   highlightRegions: Set<RegionId>;
@@ -443,6 +498,7 @@ function AfghanistanClothMap({
   selectedBorder: string;
   onSelectBorder?: (border: string) => void;
   className?: string;
+  children?: React.ReactNode;
 }) {
   const [hoveredRegion, setHoveredRegion] = useState<RegionId | null>(null);
 
@@ -801,6 +857,7 @@ function AfghanistanClothMap({
           );
         })}
       </div>
+      {children}
     </div>
   );
 }
@@ -881,7 +938,13 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [note, setNote] = useState('');
   const [help, setHelp] = useState(false);
   const [showRefs, setShowRefs] = useState(false);
-  const [showLog, setShowLog] = useState(true);
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  /** On phones and touch screens a tap selects or enlarges first; a button then commits. */
+  const tapFirst = isPhone || isTouch;
+  const [zone, setZone] = useState<'market' | 'map' | 'courts'>('market');
+  // The Chronicle is a side column on desktop but a full-screen drawer on phones, so it starts closed there.
+  const [showLog, setShowLog] = useState(() => !isPhone);
   const [inspectedCard, setInspectedCard] = useState<Card | null>(null);
   const [inspectedRegion, setInspectedRegion] = useState<RegionId | null>(null);
 
@@ -1282,6 +1345,30 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     </div>
   ) : null;
 
+  // Phones: the enlarged market card carries the Buy button (or says why it cannot be bought).
+  const marketOffer = (() => {
+    if (!tapFirst || !game || game.over || !inspectedCard) return null;
+    for (const row of [0, 1] as const) {
+      const col = (game.market[row] ?? []).findIndex((slot) => slot?.card?.id === inspectedCard.id);
+      if (col < 0) continue;
+      const cost = purchaseCost(game, row, col);
+      const purse = actorPlayer?.rupees ?? 0;
+      const reason = !canAct
+        ? 'You can buy this on your turn.'
+        : game.pending
+          ? 'Finish discarding first.'
+          : game.actionsTaken >= 2
+            ? 'Both of your actions are spent this turn.'
+            : game.tainted.includes(inspectedCard.id)
+              ? 'You paid rupees onto this card this turn, so you cannot buy it yet.'
+              : purse < cost
+                ? `Costs ${cost} ₹ and you have ${purse} ₹.`
+                : null;
+      return { row, col, cost, purse, reason };
+    }
+    return null;
+  })();
+
   const inspectModal = inspectedCard ? (
     <div className="pp-modal-backdrop" onClick={() => setInspectedCard(null)}>
       <div
@@ -1361,6 +1448,25 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
             </div>
           )}
         </div>
+        {marketOffer ? (
+          <div className="pp-buy-bar">
+            {marketOffer.reason ? (
+              <p className="pp-note" data-testid="pp-buy-reason">{marketOffer.reason}</p>
+            ) : (
+              <button
+                type="button"
+                className="pp-btn is-gold is-large"
+                data-testid="pp-buy-confirm"
+                onClick={() => {
+                  act({ type: 'purchase', row: marketOffer.row, col: marketOffer.col });
+                  setInspectedCard(null);
+                }}
+              >
+                Buy · {marketOffer.cost === 0 ? 'Free' : `${marketOffer.cost} ₹`} (you have {marketOffer.purse} ₹)
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   ) : null;
@@ -1794,13 +1900,17 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       keepOpen: true,
       onClick: toggleCutscenes,
     },
-    {
-      id: 'hotkeys',
-      label: 'Keyboard Hotkeys',
-      icon: <Keyboard size={15} />,
-      badge: '?',
-      onClick: () => setShowHotkeys(true),
-    },
+    ...(isTouch
+      ? []
+      : [
+          {
+            id: 'hotkeys',
+            label: 'Keyboard Hotkeys',
+            icon: <Keyboard size={15} />,
+            badge: '?',
+            onClick: () => setShowHotkeys(true),
+          },
+        ]),
     {
       id: 'refs',
       label: 'Official Reference Sheets',
@@ -1823,10 +1933,45 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
   const remainingCore = Math.max(0, 2 - game.actionsTaken);
 
+  const pendingPile = canAct && actorPlayer ? game.pending?.pile ?? null : null;
+  const discardPick =
+    tapFirst && actorPlayer && pendingPile
+      ? pendingPile === 'hand'
+        ? actorPlayer.hand.find((card) => card.id === selectedHand) ?? null
+        : actorPlayer.court.find((card) => card.id === selectedCourt) ?? null
+      : null;
+  /** Touch has no tooltip or greyed state to explain a court card that cannot act: say it in the dock. */
+  const courtBlocked =
+    tapFirst && canAct && courtCard && actorPlayer && !pendingPile
+      ? actorPlayer.used.includes(courtCard.id)
+        ? 'has already acted this turn.'
+        : !favoredFree(courtCard)
+          ? `is not ${SUIT_NAME[game.favored]}, and both actions are spent.`
+          : courtCard.actions.length === 0
+            ? 'has no card actions.'
+            : null
+      : null;
+
+  function clearSelection() {
+    setSelectedHand(null);
+    setSelectedCourt(null);
+    setPicks([]);
+    setBattleRegion(null);
+    setBattleOwner(null);
+    setBattleIndex(null);
+    setMoveFrom(null);
+    setMoveTo(null);
+    setBuildRegion(null);
+    setBuildBorder('');
+  }
+
+  const selectedMapRegion = buildRegion ?? battleRegion ?? moveFrom ?? handCard?.region ?? null;
+
   return (
     <div
-      className="pp is-playing"
+      className={`pp is-playing${courtCard ? ' has-court-card' : ''}${canAct && handCard ? ' has-hand-card' : ''}`}
       data-testid="pp-root"
+      data-zone={zone}
       style={{ ['--pp-tabletop-bg' as string]: `url(${PAX_PAMIR_CUTOUT_ASSETS.tabletopBg})` }}
     >
       <SetupStageToast setup={setupAnim} />
@@ -1952,12 +2097,36 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
         </section>
       ) : null}
 
-      {help ? (
+      {help && !isPhone ? (
         <ol className="pp-help" data-testid="pp-help">
           {HELP.map((line) => (
             <li key={line}>{line}</li>
           ))}
         </ol>
+      ) : null}
+
+      {help && isPhone ? (
+        <div className="pp-modal-backdrop" onClick={() => setHelp(false)}>
+          <div
+            className="pp-modal is-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick Rules Summary"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="pp-modal-head">
+              <h2>Quick Rules</h2>
+              <button type="button" className="pp-icon-btn" onClick={() => setHelp(false)} aria-label="Close quick rules">
+                <X size={18} />
+              </button>
+            </div>
+            <ol className="pp-help" data-testid="pp-help">
+              {HELP.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+          </div>
+        </div>
       ) : null}
 
       {game.over ? (
@@ -1977,25 +2146,69 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
 
       <div className={showLog ? 'pp-board' : 'pp-board is-no-log'} data-testid="pp-table">
         <main>
+          {isPhone ? (
+            <div className="pp-zone-tabs" role="group" aria-label="Table areas">
+              {(
+                [
+                  ['market', 'Market'],
+                  ['map', 'Map'],
+                  ['courts', 'Courts'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={zone === id ? 'pp-zone-tab is-active' : 'pp-zone-tab'}
+                  aria-pressed={zone === id}
+                  onClick={() => setZone(id)}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="pp-zone-tab is-log"
+                aria-label="Open Court Chronicle"
+                onClick={() => setShowLog(true)}
+              >
+                <ScrollText size={16} /> Log
+              </button>
+            </div>
+          ) : null}
+
           {/* 1. Interactive 19th-Century Woven Cloth Map */}
           <AfghanistanClothMap
             game={game}
             highlightRegions={highlightRegions}
-            selectedRegion={buildRegion ?? battleRegion ?? moveFrom ?? handCard?.region ?? null}
+            selectedRegion={selectedMapRegion}
             onSelectRegion={handleMapRegionClick}
             highlightBorders={highlightBorders}
-            selectedBorder={roadChoice || buildBorder}
+            selectedBorder={
+              // Road choice is pre-filled for every hand card; on phones only mark it when the card builds one.
+              tapFirst && handCard && !handCard.impacts.includes('road') ? '' : roadChoice || buildBorder
+            }
             onSelectBorder={handleMapBorderClick}
             className={setupAnim.waveClass('board', 'slide')}
-          />
+          >
+            {isPhone ? (
+              <RegionChips
+                game={game}
+                highlightRegions={highlightRegions}
+                selectedRegion={selectedMapRegion}
+                onSelectRegion={handleMapRegionClick}
+              />
+            ) : null}
+          </AfghanistanClothMap>
 
           {/* 2. Official Painted Bazaar Market Board */}
-          <div className={`pp-section-head ${setupAnim.waveClass('market', 'slide')}`}>
+          <div className={`pp-section-head is-market ${setupAnim.waveClass('market', 'slide')}`}>
             <span className="pp-section-label">Bazaar Market</span>
             <span className="pp-fine">
               {game.favored === 'military'
                 ? 'Military favored — purchase costs doubled!'
-                : 'Click a card to purchase · Rupees paid subsidize cards to the left'}
+                : tapFirst
+                  ? 'Tap a card to read or buy it · Swipe for more'
+                  : 'Click a card to purchase · Rupees paid subsidize cards to the left'}
             </span>
           </div>
           <div
@@ -2016,20 +2229,24 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                       const card = slot?.card ?? null;
                       const tainted = Boolean(card && game.tainted.includes(card.id));
                       const affordable = (actorPlayer?.rupees ?? 0) >= purchaseCost(game, row, col);
-                      const disabled = !canAct || !coreLeft || !card || tainted || !affordable;
+                      const buyable = canAct && coreLeft && Boolean(card) && !tainted && affordable;
+                      const disabled = tapFirst ? !card : !buyable;
                       const marketSlotIdx = row * 6 + col;
                       const slotStagger = setupAnim.itemStyle('market', marketSlotIdx, 48);
                       return (
                         <div key={row} className={`pp-slot-wrap ${setupAnim.waveClass('market', 'deal')}`} style={slotStagger}>
                           <button
                             type="button"
-                            className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''}`}
+                            className={`pp-slot${tainted ? ' is-tainted' : ''}${card?.kind === 'dominance' ? ' is-dom-slot' : ''}${card?.kind === 'event' ? ' is-event-slot' : ''}${tapFirst && buyable ? ' is-buyable' : ''}`}
                             style={
                               isCourt(card) ? { ['--ribbon' as string]: COALITION_HEX[card.loyalty] } : undefined
                             }
                             data-testid={`pp-buy-${row}-${col}`}
                             disabled={disabled}
-                            onClick={() => act({ type: 'purchase', row, col })}
+                            onClick={() => {
+                              if (tapFirst) setInspectedCard(card);
+                              else act({ type: 'purchase', row, col });
+                            }}
                           >
                             <MarketBody
                               card={card}
@@ -2038,7 +2255,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             />
                             {tainted ? <span className="pp-tainted-ribbon">Paid this turn</span> : null}
                           </button>
-                          {card ? (
+                          {card && !tapFirst ? (
                             <InspectCardButton
                               label={
                                 card.kind === 'dominance'
@@ -2076,6 +2293,50 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 </button>
               ) : null}
             </div>
+
+            {tapFirst && pendingPile ? (
+              <div className="pp-dock-controls">
+                {discardPick && actorPlayer ? (
+                  <>
+                    <button
+                      type="button"
+                      className="pp-btn is-end"
+                      data-testid="pp-discard-confirm"
+                      onClick={() => {
+                        const pile = pendingPile === 'hand' ? actorPlayer.hand : actorPlayer.court;
+                        act({
+                          type: 'discard',
+                          pile: pendingPile,
+                          index: pile.findIndex((card) => card.id === discardPick.id),
+                        });
+                      }}
+                    >
+                      Discard {discardPick.name ?? REGION_NAME[discardPick.region]}
+                    </button>
+                    <button type="button" className="pp-btn is-quiet" onClick={clearSelection}>
+                      Cancel
+                    </button>
+                  </>
+                ) : isPhone && pendingPile === 'court' && zone !== 'courts' ? (
+                  <button type="button" className="pp-btn is-gold" onClick={() => setZone('courts')}>
+                    Open Courts to discard
+                  </button>
+                ) : (
+                  <span className="pp-fine">Tap a card in your {pendingPile} to choose it.</span>
+                )}
+              </div>
+            ) : null}
+
+            {courtBlocked && courtCard ? (
+              <div className="pp-dock-controls">
+                <span className="pp-fine" data-testid="pp-court-blocked">
+                  <strong>{courtCard.name ?? REGION_NAME[courtCard.region]}</strong> {courtBlocked}
+                </span>
+                <button type="button" className="pp-btn is-quiet" onClick={clearSelection}>
+                  Cancel
+                </button>
+              </div>
+            ) : null}
 
             {canAct && handCard && coreLeft ? (
               <div className="pp-dock-controls">
@@ -2128,10 +2389,15 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                 >
                   Play Right →
                 </button>
+                {tapFirst ? (
+                  <button type="button" className="pp-btn is-quiet" onClick={clearSelection}>
+                    Cancel
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
-            {canAct && courtCard && favoredFree(courtCard) && !actorPlayer?.used.includes(courtCard.id) ? (
+            {canAct && !courtBlocked && !(tapFirst && pendingPile) && courtCard && favoredFree(courtCard) && !actorPlayer?.used.includes(courtCard.id) ? (
               <div className="pp-dock-controls">
                 <span className="pp-dock-label">
                   <strong>{courtCard.name ?? REGION_NAME[courtCard.region]}</strong>
@@ -2470,6 +2736,11 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     </>
                   );
                 })() : null}
+                {tapFirst ? (
+                  <button type="button" className="pp-btn is-quiet" onClick={clearSelection}>
+                    Cancel
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </footer>
@@ -2527,10 +2798,12 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                     </div>
                     <span className="pp-hand-hint">
                       {discardingHand
-                        ? 'Click a firman below to discard down to your hand limit'
+                        ? `${tapFirst ? 'Tap' : 'Click'} a firman below to discard down to your hand limit`
                         : selectedHand && isViewerActor && coreLeft
-                          ? 'Use Play Left / Play Right in the Action Dock above · Click card again to deselect'
-                          : 'Hover to read · Click a playable firman to place it left or right into your court'}
+                          ? `Use Play Left / Play Right in the Action Dock above · ${tapFirst ? 'Tap' : 'Click'} card again to deselect`
+                          : tapFirst
+                            ? 'Tap a playable firman to place it left or right into your court'
+                            : 'Hover to read · Click a playable firman to place it left or right into your court'}
                     </span>
                   </div>
 
@@ -2551,7 +2824,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                         <div>
                           <strong>Empty Hand</strong>
                           <p className="pp-fine">
-                            Purchase a court card from the Bazaar Market above to gather firmans into your hand.
+                            Purchase a court card from the Bazaar Market{isPhone ? '' : ' above'} to gather firmans into your hand.
                           </p>
                         </div>
                       </div>
@@ -2570,7 +2843,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             className={`pp-firman pp-hand-btn${isSelected ? ' is-selected' : ''}`}
                             style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
                             onClick={() => {
-                              if (discardingHand) {
+                              if (discardingHand && !tapFirst) {
                                 act({ type: 'discard', pile: 'hand', index });
                                 return;
                               }
@@ -2590,7 +2863,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               playerNames={playerNames}
                             />
                             {discardingHand ? (
-                              <span className="pp-discard-ribbon">Click to Discard</span>
+                              <span className="pp-discard-ribbon">{tapFirst ? 'Tap to choose' : 'Click to Discard'}</span>
                             ) : cardBribe > 0 ? (
                               <span
                                 className={`pp-hand-bribe-ribbon${canAfford ? '' : ' is-unaffordable'}`}
@@ -2614,7 +2887,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           ) : null}
 
           {/* 5. All Player Courts */}
-          <div className={`pp-section-head ${setupAnim.waveClass('courts', 'slide')}`}>
+          <div className={`pp-section-head is-courts ${setupAnim.waveClass('courts', 'slide')}`}>
             <span className="pp-section-label">Courts of the Realm</span>
             <span className="pp-fine">Select any of your court cards to trigger Tax, Gift, Build, Move, Battle, or Betray</span>
           </div>
@@ -2625,7 +2898,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
               return (
                 <section
                   key={person.id}
-                  className={`pp-court-panel${isActiveSeat ? ' is-active-seat' : ''} ${setupAnim.waveClass('courts', 'drop')}`}
+                  className={`pp-court-panel${isActiveSeat ? ' is-active-seat' : ''}${seat === viewer ? ' is-viewer' : ''} ${setupAnim.waveClass('courts', 'drop')}`}
                   style={{
                     ['--seat-hex' as string]: COALITION_HEX[person.loyalty],
                     ...setupAnim.itemStyle('courts', seat, 80),
@@ -2676,7 +2949,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                             className={selectedCourt === card.id ? 'pp-firman is-selected' : 'pp-firman'}
                             style={{ ['--ribbon' as string]: COALITION_HEX[card.loyalty] }}
                             onClick={() => {
-                              if (discarding) {
+                              if (discarding && !tapFirst) {
                                 act({ type: 'discard', pile: 'court', index });
                                 return;
                               }
@@ -2698,7 +2971,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
                               used={isUsed}
                               playerNames={playerNames}
                             />
-                            {discarding ? <span className="pp-discard-ribbon">Click to Discard</span> : null}
+                            {discarding ? <span className="pp-discard-ribbon">{tapFirst ? 'Tap to choose' : 'Click to Discard'}</span> : null}
                           </button>
                           <InspectCardButton
                             label={`Inspect ${card.name ?? REGION_NAME[card.region]}`}
@@ -2721,7 +2994,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
           >
             <div className="pp-chronicle-head">
               <span className="pp-section-label" style={{ margin: 0 }}>Court Chronicle</span>
-              <button type="button" className="pp-icon-btn" onClick={() => setShowLog(false)} title="Hide chronicle">
+              <button type="button" className="pp-icon-btn" onClick={() => setShowLog(false)} title="Hide chronicle" aria-label="Hide chronicle">
                 <X size={14} />
               </button>
             </div>
@@ -2797,7 +3070,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       })()}
 
       {/* NON-BLOCKING AI ACTION SPOTLIGHT TOAST */}
-      {aiToast && !clashEvent ? (
+      {aiToast && !clashEvent && !(isPhone && showLog) ? (
         <div className="pp-ai-toast" role="status" aria-live="polite" data-testid="pp-ai-toast">
           <Bot size={15} />
           <span>{aiToast.text}</span>

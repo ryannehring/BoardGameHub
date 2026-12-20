@@ -44,6 +44,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   runAiDayChatter,
   runAiDayTurn,
@@ -138,6 +139,12 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
     useCutscenesPreference(GAME_ID);
   const [dismissedCutsceneId, setDismissedCutsceneId] = useState<number | null>(null);
   const [peekBoard, setPeekBoard] = useState(false);
+
+  // Phone & touch wording: no mouse to "click", no keyboard for the hotkey hints, and the
+  // side dock sits below the board instead of to its right.
+  const isTouch = useIsTouch();
+  const isPhone = useIsPhone();
+  const pressVerb = isTouch ? 'Tap' : 'Click';
 
   const lan = useLanRoom<BotcGameState>({
     gameType: GAME_ID,
@@ -457,7 +464,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
               actions={[
                 {
                   id: 'rules',
-                  label: 'Script & Rules (G)',
+                  label: isTouch ? 'Script & Rules' : 'Script & Rules (G)',
                   icon: <BookOpen size={15} />,
                   onClick: () => setShowHelp(true),
                 },
@@ -817,6 +824,11 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   <BookOpen size={15} /> Grimoire Sandbox
                 </button>
               </div>
+              {isTouch && (
+                <div className="botc-touch-hint">
+                  Grimoire Sandbox opens every role face-up, with you as the Storyteller.
+                </div>
+              )}
             </section>
           </div>
         </main>
@@ -989,7 +1001,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 ? [
                     {
                       id: 'qr',
-                      label: 'Phone Join QR Code (Q)',
+                      label: isTouch ? 'Phone Join QR Code' : 'Phone Join QR Code (Q)',
                       icon: <QrCodeIcon size={15} />,
                       onClick: () => setShowQrModal(true),
                     },
@@ -997,16 +1009,21 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 : []),
               {
                 id: 'script',
-                label: 'Script & Rules (G)',
+                label: isTouch ? 'Script & Rules' : 'Script & Rules (G)',
                 icon: <BookOpen size={15} />,
                 onClick: () => setShowHelp(true),
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys (?)',
-                icon: <Keyboard size={15} />,
-                onClick: () => setShowHotkeys(true),
-              },
+              // A touch handset has no keyboard, so the hotkey sheet is left out of its menu.
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys (?)',
+                      icon: <Keyboard size={15} />,
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
             ]}
             onNewGame={handleResetToSetup}
             newGameLabel={lan.roomId ? 'Leave Room' : 'New Match'}
@@ -1014,6 +1031,23 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
           />
         </div>
       </header>
+
+      {/* A handset that opened the TV board gets a thumb-reach way back to its private controller.
+          Rendered before <main> so the stylesheet can make room for it; CSS pins it to the bottom. */}
+      {isTouch && isTvScreen && lan.controlledPlayerId !== '__screen__' && (
+        <div className="botc-phone-return-bar">
+          <button
+            type="button"
+            className="botc-secondary-cta"
+            onClick={() => {
+              setViewMode('phone');
+              setViewModeParam('phone');
+            }}
+          >
+            <Smartphone size={16} /> Back to My Phone Controller
+          </button>
+        </div>
+      )}
 
       {/* Main Single-Viewport Tabletop Grid */}
       <main className={`botc-tabletop-grid${isTvScreen ? ' is-tv-layout' : ''}`}>
@@ -1115,7 +1149,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   <>
                     <span>
                       {localHuman && !localHuman.nightReady && myNightReq !== 'none'
-                        ? `Click ${myNightReq === 'pair' ? '2 villagers' : '1 villager'} on the board for ${myPerceivedDef?.name}.`
+                        ? `${pressVerb} ${myNightReq === 'pair' ? '2 villagers' : '1 villager'} on the board for ${myPerceivedDef?.name}.`
                         : 'Resolve midnight actions.'}
                     </span>
                     {isSandbox && (
@@ -1131,7 +1165,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 )}
                 {state.phase === 'night_info' && (
                   <>
-                    <span>Review your private Night {state.day} vision on the right.</span>
+                    <span>
+                      Review your private Night {state.day} vision {isPhone ? 'below' : 'on the right'}.
+                    </span>
                     <button
                       type="button"
                       className="botc-primary-cta"
@@ -1161,12 +1197,12 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   <>
                     <span>
                       {actionMode === 'nominate'
-                        ? 'Click a villager around the Town Square to nominate them!'
+                        ? `${pressVerb} a villager around the Town Square to nominate them!`
                         : actionMode === 'slayer'
-                        ? 'Click a living villager to fire your public Slayer shot!'
+                        ? `${pressVerb} a living villager to fire your public Slayer shot!`
                         : state.onTheBlock
                         ? `${getPlayerById(state, state.onTheBlock.playerId)?.name} is ON THE BLOCK (${state.onTheBlock.votes} votes).`
-                        : 'Click any villager to inspect, or nominate / let the town act.'}
+                        : `${pressVerb} any villager to inspect, or nominate / let the town act.`}
                     </span>
                     <div className="botc-ribbon-btns">
                       {!isSandbox && (
@@ -1238,7 +1274,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="botc-hidden-bar">Role hidden — click Peek to reveal.</div>
+                <div className="botc-hidden-bar">
+                  Role hidden — {isTouch ? 'tap' : 'click'} Peek to reveal.
+                </div>
               )}
 
               {/* Solo Night Action CTA */}
@@ -1253,7 +1291,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                             {selectedTargets
                               .map((id) => getPlayerById(state, id)?.name)
                               .filter(Boolean)
-                              .join(' & ') || 'Click target on board'}
+                              .join(' & ') || `${pressVerb} target on board`}
                           </strong>
                         </div>
                         <button

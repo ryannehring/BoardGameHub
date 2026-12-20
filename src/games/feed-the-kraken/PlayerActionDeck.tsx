@@ -126,6 +126,7 @@ export const SecretSeaBagCard: React.FC<{
 
       {!revealed ? (
         <div
+          className="ftk-seabag-sealed"
           style={{
             marginTop: 10,
             padding: '12px 14px',
@@ -140,7 +141,9 @@ export const SecretSeaBagCard: React.FC<{
             gap: 10,
           }}
         >
-          <span>Role sealed for privacy. Tap “Peek Role” when no one is looking!</span>
+          <span>
+            Role sealed for privacy. <span className="ftk-seabag-hint">Tap “Peek Role” when no one is looking!</span>
+          </span>
           <span className="ftk-pill">
             <img src={FTK_ASSETS.pieces.gun} alt="Guns" className="ftk-piece-ico is-sm" /> {viewer.guns}
           </span>
@@ -435,7 +438,7 @@ export const PlayerActionDeck: React.FC<PlayerActionDeckProps> = ({
             </div>
           </div>
 
-          <div className="ftk-target-grid">
+          <div className="ftk-target-grid ftk-appoint-grid">
             {state.players
               .filter((p) => p.id !== viewer.id && !p.overboard)
               .map((p) => {
@@ -445,6 +448,7 @@ export const PlayerActionDeck: React.FC<PlayerActionDeckProps> = ({
                 return (
                   <div
                     key={p.id}
+                    className="ftk-pick-cell"
                     style={{
                       padding: 9,
                       borderRadius: 10,
@@ -1021,12 +1025,13 @@ export const PlayerActionDeck: React.FC<PlayerActionDeckProps> = ({
             <strong style={{ color: '#fde047', fontSize: 15 }}>
               The Cult’s Guns Stash — Distribute 3 Hidden Guns ({remaining} left)
             </strong>
-            <div className="ftk-target-grid">
+            <div className="ftk-target-grid ftk-stash-grid">
               {alive.map((p) => {
                 const count = stashAlloc[p.id] ?? 0;
                 return (
                   <div
                     key={p.id}
+                    className="ftk-pick-cell"
                     style={{
                       padding: 9,
                       borderRadius: 10,
@@ -1117,7 +1122,7 @@ export const PlayerActionDeck: React.FC<PlayerActionDeckProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div className="ftk-action-deck" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <SecretSeaBagCard state={state} viewer={viewer} defaultHidden={defaultRoleHidden} />
       {renderPhaseBody()}
     </div>

@@ -1099,6 +1099,7 @@
   width: 640px;
   max-width: 96vw;
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   border-radius: 14px;
   background: linear-gradient(180deg, #211913, #14100d);
@@ -2207,6 +2208,7 @@
   width: 980px;
   max-width: 96vw;
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   border-radius: 14px;
   background: linear-gradient(180deg, #211913, #14100d);

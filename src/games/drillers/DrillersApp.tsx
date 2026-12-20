@@ -46,6 +46,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -114,6 +115,8 @@ import './drillers.css';
 
 type SetupMode = 'solo' | 'local' | 'lan';
 type RailTab = 'shop' | 'crew' | 'log';
+/** Phones show one zone at a time above the docked hand. */
+type PhoneTab = 'mine' | 'rig' | RailTab;
 
 interface LocalSeatDraft {
   name: string;
@@ -172,6 +175,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   // Table UI state
   const [railTab, setRailTab] = useState<RailTab>('shop');
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('mine');
+  const mineViewportRef = useRef<HTMLElement | null>(null);
   const [showRepairModal, setShowRepairModal] = useState<false | 'free' | 'paid'>(false);
   const [pendingBatteryBuy, setPendingBatteryBuy] = useState<{
     tier: 'basic' | 'advanced';
@@ -417,6 +424,16 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     if (allHumans) return gameState.activePlayerIndex;
     return humanIdx !== -1 ? humanIdx : gameState.activePlayerIndex;
   }, [gameState, isLan, lan.controlledPlayerId]);
+
+  // Phones: keep the viewer's own floor (and the one below it) in view in the mine scroller
+  const viewerFloor = gameState?.players[viewerPlayerIndex]?.floor ?? null;
+  useEffect(() => {
+    if (!isPhone || phoneTab !== 'mine' || viewerFloor === null) return;
+    const viewport = mineViewportRef.current;
+    const row = viewport?.querySelector('.dr-strata-row.is-active-floor');
+    if (!viewport || !row) return;
+    viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 6;
+  }, [isPhone, phoneTab, viewerFloor]);
 
   const canActNow = useMemo(() => {
     if (!gameState || gameState.finished || setupAnim.isAnimating) return false;
@@ -874,9 +891,47 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     ? `Surfacing Phase: Fuel refilled & Drones recharged! Sell Storage Ore into escalating Market columns, discard hand cards for +${CGE_RULES.surfaceDiscardCardCredits} Cr, upgrade, Repair (${CGE_RULES.surfacePaidRepairCost} Cr), or buy Shop cards (Advanced requires 🔋).`
     : `Upkeep Phase: Click cards in your Hand to HOLD for next turn (${freeHolds} free, +1 Fuel per extra), then Confirm Upkeep to draw 3 cards.`;
 
+  const drillsLeft = gameState.pool.drills;
+  const movesLeft = gameState.pool.moves;
+  const storageFull = viewerPlayer.cargo.length >= cargoCap;
+  const phoneGuidanceText = setupAnim.isAnimating
+    ? setupAnim.currentLabel
+    : !isMyTurn
+    ? `Waiting for ${activePlayer.name}…`
+    : isOps
+    ? viewerPlayer.floor === 0
+      ? movesLeft > 0
+        ? 'Surface: tap Down to descend into the mine.'
+        : 'Surface: play a card or spend fuel for Moves, then go Down.'
+      : drillsLeft > 0
+      ? storageFull
+        ? `Floor ${viewerPlayer.floor}: Storage full. Drill tunnels or barriers, or head Up to sell.`
+        : `Floor ${viewerPlayer.floor}: tap glowing ore, tunnels or a barrier to drill.`
+      : movesLeft > 0
+      ? `Floor ${viewerPlayer.floor}: go Up or Down, or get Drills to dig.`
+      : `Floor ${viewerPlayer.floor}: play cards or spend fuel for Moves and Drills.`
+    : isSurfacing
+    ? `Surfaced! Sell in Rig, buy in Shop, or discard cards for +${CGE_RULES.surfaceDiscardCardCredits} Cr.`
+    : `Tap cards to hold (${freeHolds} free, then 1F each), then draw 3.`;
+
+  const shownRailTab: RailTab =
+    isPhone && phoneTab !== 'mine' && phoneTab !== 'rig' ? phoneTab : railTab;
+  const phoneTabs: Array<{ id: PhoneTab; label: string; icon: React.ReactNode; count?: string }> = [
+    { id: 'mine', label: 'Mine', icon: <Pickaxe size={14} /> },
+    {
+      id: 'rig',
+      label: 'Rig',
+      icon: <Package size={14} />,
+      count: `${viewerPlayer.cargo.length}/${cargoCap}`,
+    },
+    { id: 'shop', label: 'Shop', icon: <ShoppingBag size={14} /> },
+    { id: 'crew', label: 'Crew', icon: <Trophy size={14} /> },
+    { id: 'log', label: 'Log', icon: <ScrollText size={14} /> },
+  ];
+
   return (
     <div
-      className="app-shell dr-table-shell"
+      className={`app-shell dr-table-shell${isPhone ? ` dr-ptab-${phoneTab}` : ''}`}
       style={{ '--dr-tabletop-bg': `url(${DRILLERS_ASSETS.tabletopBg})` } as React.CSSProperties}
     >
       <SetupStageToast setup={setupAnim} />
@@ -916,12 +971,13 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         <div className="dr-topbar-right">
           {gameState.endgameTriggeredBy && (
             <span className="dr-collapse-alert">
-              <AlertTriangle size={13} /> COLLAPSE · {gameState.finalTurnsRemaining ?? 0} turns left
+              <AlertTriangle size={13} /> {isPhone ? '' : 'COLLAPSE · '}
+              {gameState.finalTurnsRemaining ?? 0} turns left
             </span>
           )}
           <span className="dr-supply-chip" title="Remaining Hull Damage cards in supply">
             <ShieldAlert size={13} color="#fb7185" />
-            Dmg Supply: <strong>{gameState.damageSupply}</strong>
+            {isPhone ? '' : 'Dmg Supply: '}<strong>{gameState.damageSupply}</strong>
           </span>
           <GameMenu
             theme="industrial"
@@ -944,13 +1000,17 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 keepOpen: true,
                 onClick: toggleCutscenes,
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
               {
                 id: 'guide',
                 label: 'Operations Guide & Rules',
@@ -969,7 +1029,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       <div className={`dr-guidance-ribbon phase-${gameState.phase}`}>
         <div className="dr-guidance-text">
           <Sparkles size={15} className="dr-guidance-icon" />
-          <span>{guidanceText}</span>
+          <span>{isPhone ? phoneGuidanceText : isTouch ? guidanceText.replace(/Click/g, 'Tap').replace(/click/g, 'tap') : guidanceText}</span>
         </div>
         {isMyTurn && (
           <div className="dr-guidance-cta">
@@ -979,7 +1039,11 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 className="dr-btn-amber"
                 onClick={() => commitMove((s) => finishOperations(s))}
               >
-                {viewerPlayer.floor === 0 ? 'Enter Surfacing →' : 'End Ops → Upkeep'}
+                {viewerPlayer.floor === 0
+                  ? 'Enter Surfacing →'
+                  : isPhone
+                  ? 'End Ops →'
+                  : 'End Ops → Upkeep'}
               </button>
             )}
             {isSurfacing && (
@@ -988,7 +1052,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 className="dr-btn-amber"
                 onClick={() => commitMove((s) => finishSurfacing(s))}
               >
-                Finish Surfacing → Upkeep
+                {isPhone ? 'Finish →' : 'Finish Surfacing → Upkeep'}
               </button>
             )}
             {isUpkeep && (
@@ -997,16 +1061,42 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 className="dr-btn-amber"
                 onClick={() => commitMove((s) => completeUpkeep(s))}
               >
-                Confirm Upkeep (Hold {gameState.holdUids.length}{holdCost > 0 ? `, -${holdCost}F` : ''}) &amp; Draw 3 →
+                {isPhone ? (
+                  <>
+                    Hold {gameState.holdUids.length}{holdCost > 0 ? ` (-${holdCost}F)` : ''} &amp; Draw 3 →
+                  </>
+                ) : (
+                  <>
+                    Confirm Upkeep (Hold {gameState.holdUids.length}{holdCost > 0 ? `, -${holdCost}F` : ''}) &amp; Draw 3 →
+                  </>
+                )}
               </button>
             )}
           </div>
         )}
       </div>
 
+      {isPhone && (
+        <div className="dr-phone-tabs" role="tablist" aria-label="Table zones">
+          {phoneTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={phoneTab === t.id}
+              className={`dr-rail-tab ${phoneTab === t.id ? 'active' : ''}`}
+              onClick={() => setPhoneTab(t.id)}
+            >
+              {t.icon} {t.label}
+              {t.count && <span className="dr-tab-count">{t.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* === 3. HERO MINE BOARD + TABBED RIGHT COMMAND RAIL === */}
       <div className="dr-main-stage">
-        <main className="dr-mine-viewport">
+        <main className="dr-mine-viewport" ref={mineViewportRef}>
           <MineBoardView
             state={gameState}
             viewerPlayer={viewerPlayer}
@@ -1062,7 +1152,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </div>
 
           <div className="dr-rail-body">
-            {railTab === 'shop' && (
+            {shownRailTab === 'shop' && (
               <div className="dr-shop-drawer">
                 {isSurfacing ? (
                   <div className="dr-shop-status is-open">
@@ -1194,7 +1284,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               </div>
             )}
 
-            {railTab === 'crew' && (
+            {shownRailTab === 'crew' && (
               <div className="dr-crew-drawer">
                 <div className="dr-shop-group-head">
                   <span>ACTIVE RIGS &amp; PROGRESS</span>
@@ -1265,7 +1355,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               </div>
             )}
 
-            {railTab === 'log' && (
+            {shownRailTab === 'log' && (
               <div className="dr-log-drawer">
                 {gameState.log.map((entry) => (
                   <div key={entry.id} className={`log-item dr-log-${entry.category}`}>
@@ -1424,8 +1514,12 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         }
                         onClick={() => commitMove((s) => sellMineral(s, idx, false, !isSurfacing))}
                       >
-                        <MineralGemSvg mineral={m} size={15} />
-                        <span>{MINERAL_INFO[m].short}</span>
+                        <MineralGemSvg mineral={m} size={isPhone ? 20 : 15} />
+                        <span>
+                          {isPhone
+                            ? `${canSell ? 'Sell ' : ''}${MINERAL_INFO[m].name} +${sellPrice} Cr${colFull ? ' → Overflow' : ''}`
+                            : MINERAL_INFO[m].short}
+                        </span>
                       </button>
                     );
                   })
@@ -1459,6 +1553,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     title={`${info.name} Market (${filled}/${info.marketSlots.length} filled) · Next: ${getMineralSellPrice(viewerPlayer, m)} Cr · Overflow: ${info.overflowCredits + bonus} Cr`}
                   >
                     <MineralGemSvg mineral={m} size={13} />
+                    {isPhone && <span className="dr-mcol-name">{info.name}</span>}
                     <div className="dr-market-col-pips">
                       {info.marketSlots.map((val, sIdx) => (
                         <span
@@ -1477,10 +1572,63 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           </div>
 
+          {isPhone && phoneTab === 'rig' && (
+            <div className="dr-phone-rig-notes">
+              {viewerPlayer.permanents.map((p) => {
+                const d = getDrillerCardDef(p.defId);
+                return (
+                  <button
+                    key={p.uid}
+                    type="button"
+                    className="dr-rig-pill"
+                    onClick={() => setZoomedCard(d)}
+                  >
+                    <Sparkles size={12} /> {d.name}
+                  </button>
+                );
+              })}
+              <p>
+                <strong>{mechDef.torsoTitle}:</strong> {mechDef.torsoDescription}
+              </p>
+              <p>
+                <strong>Overdrive (1/turn):</strong> draw 1 Damage (-2 VP, {gameState.damageSupply} left) for +
+                {CGE_RULES.overdriveFuelGain} Fuel.
+              </p>
+              <p>
+                <strong>Drones ({viewerPlayer.dronesReady} ready):</strong> sell ore or buy one shop card from
+                underground. Recharged on the Surface.
+              </p>
+              <p>
+                <strong>Market:</strong> each sale fills a slot. Once a column is full, extra ore goes to
+                Overflow on your Progress Track.
+              </p>
+            </div>
+          )}
+
           {/* Console Action Buttons */}
           <div className="dr-console-btns">
             {isOps && (
               <>
+                {isPhone && movesLeft > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="dr-elev-btn"
+                      disabled={!canMoveUp}
+                      onClick={() => commitMove((s) => moveMech(s, 'up'))}
+                    >
+                      <ArrowUp size={14} /> Up
+                    </button>
+                    <button
+                      type="button"
+                      className="dr-elev-btn"
+                      disabled={!canMoveDown}
+                      onClick={() => commitMove((s) => moveMech(s, 'down'))}
+                    >
+                      <ArrowDown size={14} /> Down
+                    </button>
+                  </>
+                )}
                 <button
                   type="button"
                   className="dr-btn-steel"
@@ -1497,7 +1645,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   title={`Default Mech Function: Spend ${CGE_RULES.defaultMoveFuelCost} Fuel for +1 Move`}
                   onClick={() => commitMove((s) => convertFuelToMove(s))}
                 >
-                  <Fuel size={11} /> -{CGE_RULES.defaultMoveFuelCost}F → +1M
+                  <Fuel size={11} />{' '}
+                  {isPhone
+                    ? `+1 Move (-${CGE_RULES.defaultMoveFuelCost}F)`
+                    : `-${CGE_RULES.defaultMoveFuelCost}F → +1M`}
                 </button>
                 <button
                   type="button"
@@ -1506,7 +1657,10 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   title={`Default Mech Function: Spend ${CGE_RULES.defaultDrillFuelCost} Fuel for +1 Drill`}
                   onClick={() => commitMove((s) => convertFuelToDrill(s))}
                 >
-                  <Pickaxe size={11} /> -{CGE_RULES.defaultDrillFuelCost}F → +1D
+                  <Pickaxe size={11} />{' '}
+                  {isPhone
+                    ? `+1 Drill (-${CGE_RULES.defaultDrillFuelCost}F)`
+                    : `-${CGE_RULES.defaultDrillFuelCost}F → +1D`}
                 </button>
                 {hasPermanent(viewerPlayer, 'free-move-up') && (
                   <button
@@ -1595,7 +1749,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               </>
             )}
 
-            {viewerPlayer.permanents.length > 0 && (
+            {!isPhone && viewerPlayer.permanents.length > 0 && (
               <div className="dr-installed-rigs">
                 {viewerPlayer.permanents.map((p) => {
                   const d = getDrillerCardDef(p.defId);
@@ -1623,7 +1777,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <span className="dr-shelf-title">
                 HAND ({viewerPlayer.hand.length})
                 {isUpkeep ? (
-                  <em> · Click cards to HOLD ({freeHolds} free, +1 Fuel per extra)</em>
+                  <em> · {isTouch ? 'Tap' : 'Click'} cards to HOLD ({freeHolds} free, +1 Fuel per extra)</em>
                 ) : isSurfacing && viewerPlayer.hand.length > 0 ? (
                   <span className="dr-shelf-hint">
                     {' '}· Discard cards for +{CGE_RULES.surfaceDiscardCardCredits} Cr each
@@ -1632,9 +1786,37 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   <span className="dr-shelf-hint"> · Burn for Fuel or Play Action</span>
                 ) : null}
               </span>
+              {isPhone ? (
+                <span className="dr-shelf-piles">
+                  <button
+                    type="button"
+                    className="dr-phone-pile-btn is-next"
+                    disabled={!topCard}
+                    aria-label={topCard ? `Inspect top of deck: ${getDrillerCardDef(topCard.defId).name}` : 'Deck empty'}
+                    onClick={() => topCard && setZoomedCard(getDrillerCardDef(topCard.defId))}
+                  >
+                    <Eye size={13} />
+                    <span>
+                      {topCard
+                        ? `Next: ${getDrillerCardDef(topCard.defId).name} (${viewerPlayer.deck.length})`
+                        : 'Deck empty'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="dr-phone-pile-btn"
+                    aria-label="View played and discarded cards"
+                    onClick={() => setShowPilesModal(true)}
+                  >
+                    <Layers size={13} />
+                    <span>Used {viewerPlayer.played.length + viewerPlayer.discard.length}</span>
+                  </button>
+                </span>
+              ) : (
               <span className="dr-shelf-piles">
                 <Layers size={12} /> Deck {viewerPlayer.deck.length} · Play {viewerPlayer.played.length} · Disc {viewerPlayer.discard.length}
               </span>
+              )}
             </div>
 
             {(() => {
@@ -1713,7 +1895,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     empty={
                       <div className="dr-empty-shelf">
                         {isUpkeep
-                          ? 'No cards left in Hand — click Confirm Upkeep above to draw 3 cards.'
+                          ? `No cards left in Hand — ${isTouch ? 'tap' : 'click'} Confirm Upkeep above to draw 3 cards.`
                           : 'All cards played — finish actions above or advance to the next phase.'}
                       </div>
                     }
@@ -2254,6 +2436,7 @@ const RepairPickerModal: React.FC<{
   onPick: (zone: RepairZone, uid: string) => void;
   onClose: () => void;
 }> = ({ player, modeLabel, onPick, onClose }) => {
+  const isTouch = useIsTouch();
   const top = getTopDeckCard(player);
   const sections: Array<{ zone: RepairZone; label: string; cards: DrillerCardInstance[] }> = [
     { zone: 'hand', label: 'Hand (Draws 1 Replacement Card!)', cards: player.hand },
@@ -2275,7 +2458,7 @@ const RepairPickerModal: React.FC<{
           <div>
             <h2 className="modal-title">Repair &amp; Remove Card</h2>
             <p className="modal-subtitle">
-              {modeLabel}: Click any card from Hand, Played, Discard, or Top of Deck to permanently remove it (Damage returns to the 14-card Damage Supply; repairing from Hand draws 1 replacement!)
+              {modeLabel}: {isTouch ? 'Tap' : 'Click'} any card from Hand, Played, Discard, or Top of Deck to permanently remove it (Damage returns to the 14-card Damage Supply; repairing from Hand draws 1 replacement!)
             </p>
           </div>
           <button

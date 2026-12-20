@@ -37,6 +37,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsTouch } from '../../hub/useViewport';
 import { runSingleAiStep } from './ai';
 import { FTK_ASSETS } from './assets';
 import {
@@ -201,6 +202,8 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   const [zoom, setZoom] = useState<number>(1);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [aiToast, setAiToast] = useState<string | null>(null);
+  // Finger-only devices have no keyboard: the hotkey sheet and key badges are left out of the menu there.
+  const isTouch = useIsTouch();
 
   const aiToastTimerRef = useRef<number | null>(null);
 
@@ -576,7 +579,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
       });
 
       return (
-        <div className="ftk-root">
+        <div className="ftk-root ftk-mode-lobby-tv">
           <header className="ftk-topbar">
             <div className="ftk-brand">
               <Ship size={19} color="#f4d38c" />
@@ -807,7 +810,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     // PHONE LOBBY WAITING ROOM
     const myAv = (typeof meInLobby?.meta?.avatarId === 'string' ? meInLobby.meta.avatarId : phoneAvatar) || CREW_AVATARS[0].id;
     return (
-      <div className="ftk-root">
+      <div className="ftk-root ftk-mode-phone">
         <div className="ftk-phone-shell">
           <div className="ftk-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
@@ -836,7 +839,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
             />
 
             <strong style={{ color: '#f4d38c', fontSize: 14 }}>Choose Your Avatar</strong>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+            <div className="ftk-avatar-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
               {CREW_AVATARS.slice(0, 8).map((av) => (
                 <button
                   key={av.id}
@@ -881,7 +884,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   // ============================================================================
   if (!state) {
     return (
-      <div className="ftk-root">
+      <div className="ftk-root ftk-mode-setup">
         <header className="ftk-topbar">
           <div className="ftk-brand">
             <Ship size={19} color="#f4d38c" />
@@ -1003,11 +1006,14 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                   onChange={(e) => setSoloName(e.target.value)}
                   aria-label="Your Name"
                 />
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}>
+                <div
+                  className="ftk-crew-size-row"
+                  style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' }}
+                >
                   <span style={{ fontSize: 12, color: '#cbd5e1', fontWeight: 700 }}>
                     Crew Size: {soloPlayerCount}P
                   </span>
-                  <div style={{ display: 'flex', gap: 4 }}>
+                  <div className="ftk-crew-size-btns" style={{ display: 'flex', gap: 4 }}>
                     {[5, 6, 7, 8, 9, 10, 11].map((n) => (
                       <button
                         key={n}
@@ -1075,7 +1081,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   // ============================================================================
   if (viewMode === 'phone') {
     return (
-      <div className="ftk-root">
+      <div className="ftk-root ftk-mode-phone">
         <PhoneControllerView
           state={state}
           roomId={lan.roomId}
@@ -1089,6 +1095,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
           }}
           onLeave={handleLeaveOrReset}
           onInspectNode={openInspector}
+          onOpenRules={() => setShowHelp(true)}
           handlers={handlers}
         />
 
@@ -1121,7 +1128,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   const humanActive = Boolean(controlledPlayerId && activeActorIds.has(controlledPlayerId));
 
   return (
-    <div className="ftk-root">
+    <div className={`ftk-root ${isTvMode ? 'ftk-mode-tv' : 'ftk-mode-tabletop'}`} data-phase={state.phase}>
       {/* Slim Single-Row Sticky Topbar */}
       <header className="ftk-topbar">
         <div className="ftk-brand">
@@ -1162,7 +1169,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
           )}
           <button
             type="button"
-            className="ftk-btn is-sm"
+            className="ftk-btn is-sm ftk-zoom-btn"
             onClick={() => setZoom((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
             aria-label="Zoom out chart"
             title="Zoom out (-)"
@@ -1171,7 +1178,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
           </button>
           <button
             type="button"
-            className="ftk-btn is-sm"
+            className="ftk-btn is-sm ftk-zoom-btn"
             onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.15).toFixed(2))))}
             aria-label="Zoom in chart"
             title="Zoom in (+)"
@@ -1184,7 +1191,10 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
             onClick={() => setShowChronicle((v) => !v)}
             title="Voyage Chronicle Log (L)"
           >
-            <ScrollText size={14} /> Log ({state.log.length})
+            <ScrollText size={14} />
+            <span>
+              <span className="ftk-log-word">Log </span>({state.log.length})
+            </span>
           </button>
 
           <GameMenu
@@ -1234,16 +1244,20 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                 id: 'help',
                 label: 'Rules & Chart Guide',
                 icon: <BookOpen size={15} />,
-                badge: 'G',
+                badge: isTouch ? undefined : 'G',
                 onClick: () => setShowHelp(true),
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
             ]}
             onNewGame={handleLeaveOrReset}
             newGameLabel={inLan ? 'Leave Room' : 'New Voyage'}
@@ -1259,7 +1273,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
           <span>
             <strong>{headline.text}</strong>
           </span>
-          <span style={{ fontSize: 12, color: '#94a3b8' }}>
+          <span className="ftk-ribbon-where" style={{ fontSize: 12, color: '#94a3b8' }}>
             • Ship at <strong>{currentNode.name}</strong>
           </span>
         </div>

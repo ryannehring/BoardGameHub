@@ -14,6 +14,7 @@
   --muted: #b7c0d4;
   --line: rgba(215, 181, 106, 0.34);
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 14px 18px 34px;
   color: var(--paper);
   background-color: var(--cloth);
@@ -2037,6 +2038,7 @@
   position: sticky;
   top: 14px;
   max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2142,6 +2144,7 @@
 .pp-modal {
   width: min(920px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   border-radius: 20px;
   border: 1.5px solid var(--brass);
@@ -2449,5 +2452,1153 @@
   .pp-fan-card {
     transition: none;
     transform: none;
+  }
+}
+
+/* ======================================================================
+   PHONE (portrait + landscape): fixed shell, zone tabs, docked hand
+   Everything below is phone/touch only; desktop never matches it.
+   ====================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .pp {
+    padding: 8px 10px calc(16px + env(safe-area-inset-bottom, 0px));
+    background-attachment: scroll;
+  }
+
+  /* ---- Setup ---- */
+  .pp-top:not(.is-playing) {
+    flex-wrap: nowrap;
+    padding: 6px 8px 6px 12px;
+  }
+
+  .pp-top:not(.is-playing) .pp-kicker {
+    display: none;
+  }
+
+  .pp-top:not(.is-playing) h1 {
+    font-size: 18px;
+    white-space: nowrap;
+  }
+
+  .pp-top:not(.is-playing) .pp-top-actions {
+    gap: 5px;
+  }
+
+  .pp-top:not(.is-playing) .pp-btn {
+    padding: 6px 9px;
+  }
+
+  .pp-setup {
+    gap: 12px;
+  }
+
+  .pp-hero-col {
+    display: contents;
+  }
+
+  .pp-hero-col > * {
+    order: 2;
+    margin: 0 !important;
+  }
+
+  .pp-hero-col > .pp-hero-banner {
+    order: 0;
+    aspect-ratio: 16 / 6.4;
+    border-radius: 14px;
+  }
+
+  .pp-hero-overlay {
+    padding: 8px;
+  }
+
+  .pp-hero-fan {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .pp-fan-card {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 96px;
+  }
+
+  .pp-fan-card span {
+    font-size: 11px;
+    letter-spacing: -0.02em;
+    padding: 3px 2px;
+  }
+
+  .pp-setup-panel {
+    order: 1;
+  }
+
+  .pp-lead {
+    font-size: 14.5px;
+  }
+
+  .pp-coalition-pill {
+    padding: 8px 6px;
+    gap: 5px;
+  }
+
+  .pp-seat-form {
+    grid-template-columns: minmax(0, 1fr) 112px auto;
+    gap: 8px;
+  }
+
+  .pp-field input,
+  .pp-field select {
+    width: 100%;
+    min-width: 0;
+    min-height: 42px;
+  }
+
+  .pp-check {
+    min-height: 42px;
+  }
+
+  .pp-check input {
+    width: 24px;
+    height: 24px;
+  }
+
+  .pp-lobby-member {
+    flex-wrap: wrap;
+  }
+
+  /* ---- Match shell ---- */
+  .pp.is-playing {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    overflow: hidden;
+  }
+
+  .pp-top.is-playing {
+    position: relative;
+    z-index: 30;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    margin: 0;
+    padding: 3px 6px 4px;
+    border-radius: 0;
+    border-width: 0 0 1px;
+    box-shadow: none;
+  }
+
+  .pp-top.is-playing .pp-brand {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .pp-top.is-playing .pp-kicker,
+  .pp-top.is-playing .pp-favored-marker-img,
+  .pp-top.is-playing .pp-mil-double {
+    display: none;
+  }
+
+  .pp-status-strip {
+    gap: 4px;
+  }
+
+  .pp-favored-pill {
+    padding: 4px 6px;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .pp-checks {
+    gap: 3px;
+  }
+
+  .pp-checks i {
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+    letter-spacing: -0.04em;
+  }
+
+  .pp-deck-pill {
+    padding: 3px 4px;
+    letter-spacing: -0.05em;
+    white-space: nowrap;
+  }
+
+  .pp-top.is-playing .pp-scores {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+
+  .pp-score {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: 4px;
+    padding: 2px 6px;
+  }
+
+  .pp-score .pp-score-text {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .pp-score .pp-score-name {
+    font-size: 12px;
+  }
+
+  /* Loyalty shows as its block here and in words on the Courts tab. */
+  .pp-score .pp-score-sub {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .pp-score .pp-rupee-pill {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .pp-score .pp-rupee-img {
+    width: 14px;
+    height: 14px;
+  }
+
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-score-name,
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-score-text {
+    display: none;
+  }
+
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-score {
+    gap: 2px;
+    padding: 2px 1px;
+  }
+
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-score > .pp-cylinder-sprite,
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-rupee-img {
+    width: 12px;
+    height: 14px;
+  }
+
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-rupee-pill {
+    gap: 1px;
+    letter-spacing: -0.06em;
+  }
+
+  .pp-scores:has(.pp-score:nth-child(4)) .pp-vp-badge {
+    font-size: 11px;
+    letter-spacing: -0.06em;
+    word-spacing: -0.4em;
+  }
+
+  .pp-claim-bar,
+  .pp-result {
+    flex: none;
+    max-height: 34dvh;
+    overflow-y: auto;
+    margin: 0 6px;
+    padding: 8px 10px;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .pp-result > div {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .pp-result h2 {
+    font-size: 15px;
+  }
+
+  .pp-result p {
+    margin: 2px 0 0;
+  }
+
+  .pp-board,
+  .pp-board.is-no-log {
+    display: flex;
+    flex: 1 1 0;
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .pp-board > main {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* ---- Zone tabs ---- */
+  .pp-zone-tabs {
+    display: flex;
+    flex: none;
+    gap: 5px;
+    padding: 0 6px 5px;
+  }
+
+  .pp-zone-tab {
+    display: inline-flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 40px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: rgba(14, 18, 32, 0.82);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .pp-zone-tab.is-log {
+    flex: 0 0 66px;
+    background: transparent;
+    font-size: 12px;
+  }
+
+  .pp-zone-tab.is-active {
+    border-color: var(--brass-2);
+    background: linear-gradient(180deg, rgba(227, 193, 120, 0.36), rgba(198, 161, 90, 0.2));
+    color: var(--wheat);
+  }
+
+  .pp.is-playing:not([data-zone='map']) .pp-cloth-shell,
+  .pp.is-playing:not([data-zone='market']) .pp-market-board,
+  .pp.is-playing:not([data-zone='market']) .pp-section-head.is-market,
+  .pp.is-playing:not([data-zone='courts']) .pp-courts,
+  .pp.is-playing .pp-section-head.is-courts {
+    display: none;
+  }
+
+  /* ---- Map zone ---- */
+  .pp-cloth-shell {
+    flex: 1 1 0;
+    min-height: 0;
+    gap: 6px;
+    overflow: hidden auto;
+    padding-bottom: 6px;
+  }
+
+  .pp-cloth-header {
+    flex: none;
+    justify-content: center;
+    margin: 0 6px;
+    padding: 3px 6px;
+    backdrop-filter: none;
+  }
+
+  .pp-cloth-title {
+    display: none;
+  }
+
+  .pp-silk-cloth {
+    flex: none;
+    border-radius: 0;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.42);
+  }
+
+  .pp-silk-region-name {
+    font-size: 30px;
+    stroke-width: 6px;
+  }
+
+  .pp-vp-stop {
+    width: 18px;
+    height: 18px;
+    border-width: 1px;
+  }
+
+  .pp-vp-num {
+    font-size: 11px;
+    letter-spacing: -0.08em;
+  }
+
+  .pp-vp-cyl-img {
+    width: 15px;
+    height: 15px;
+  }
+
+  .pp-border-suit-ring {
+    width: 20px;
+    height: 20px;
+    border-width: 1.5px;
+  }
+
+  .pp-favored-tower-piece {
+    width: 24px;
+    height: 24px;
+  }
+
+  .pp-silk-pieces-cluster {
+    gap: 1px 4px;
+  }
+
+  /* Names move to the region chips under the cloth, where they are readable. */
+  .pp-porcelain-banner,
+  .pp-silk-tribe-label {
+    display: none;
+  }
+
+  .pp-porcelain-disc {
+    width: 18px;
+    height: 18px;
+  }
+
+  .pp-silk-army-block {
+    width: 18px;
+    height: 15px;
+  }
+
+  .pp-silk-tribe-cyl {
+    width: 16px;
+    height: 16px;
+  }
+
+  .pp-piece-count-pip {
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    margin-top: -8px;
+    font-size: 11px;
+  }
+
+  .pp-silk-road-block-img {
+    width: 22px;
+    height: 15px;
+  }
+
+  .pp-silk-road-badge {
+    font-size: 11px;
+    line-height: 1.1;
+    padding: 0 2px;
+  }
+
+  .pp-road-node {
+    min-width: 34px;
+    min-height: 34px;
+    justify-content: center;
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+
+  /* A road that is not a legal choice must not swallow taps meant for the region below it. */
+  .pp-road-node:not(.is-target) {
+    pointer-events: none;
+  }
+
+  .pp-region-chips {
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    padding: 0 6px;
+  }
+
+  .pp-region-chip-btn {
+    display: grid;
+    gap: 1px;
+    align-content: start;
+    min-height: 60px;
+    padding: 5px 7px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: rgba(14, 17, 32, 0.84);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 11px;
+    text-align: left;
+  }
+
+  .pp-region-chip-btn strong {
+    color: var(--wheat);
+    font-size: 13px;
+  }
+
+  .pp-region-chip-btn.is-target {
+    border: 1px dashed var(--brass-2);
+    background: rgba(212, 156, 38, 0.2);
+  }
+
+  .pp-region-chip-btn.is-selected {
+    border: 1px solid #f3d78e;
+    background: rgba(212, 156, 38, 0.34);
+  }
+
+  .pp-region-chip-rule {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pp-region-chip-pieces {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+
+  .pp-region-chip-pieces > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--wheat);
+    font-weight: 800;
+  }
+
+  .pp-region-chip-pieces img {
+    width: 15px;
+    height: 14px;
+    object-fit: contain;
+  }
+
+  .pp-region-chip-pieces em {
+    opacity: 0.7;
+  }
+
+  /* ---- Market zone ---- */
+  .pp-section-head.is-market {
+    flex: none;
+    justify-content: center;
+    margin: 0 8px 4px;
+  }
+
+  .pp-section-head.is-market .pp-section-label {
+    display: none;
+  }
+
+  .pp-section-head.is-market .pp-fine {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .pp-market-board {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 5px 0;
+    border-radius: 0;
+    border-width: 1px 0;
+    box-shadow: none;
+    overflow: hidden auto;
+  }
+
+  .pp-market {
+    grid-template-columns: repeat(6, 116px);
+    gap: 6px;
+    min-height: 100%;
+    padding: 0 8px;
+    overflow: auto hidden;
+    scroll-snap-type: x proximity;
+    scroll-padding-left: 8px;
+    scrollbar-width: none;
+  }
+
+  .pp-column {
+    gap: 5px;
+    scroll-snap-align: start;
+  }
+
+  .pp-slot-wrap {
+    flex: 1 1 0;
+    min-height: 138px;
+  }
+
+  .pp-slot {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .pp-slot.is-buyable {
+    border-color: var(--brass-2);
+    box-shadow: 0 0 0 1.5px rgba(227, 193, 120, 0.65);
+  }
+
+  .pp-slot .pp-market-rupees {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 4;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* ---- Card faces (full text is one tap away in the enlarged view) ---- */
+  .pp-card-art-wrap {
+    flex: 1 1 56px;
+    height: auto;
+    min-height: 44px;
+    max-height: 84px;
+  }
+
+  .pp-card-meta {
+    flex: 0 0 auto;
+    gap: 2px;
+    padding: 4px 5px 5px 9px;
+  }
+
+  .pp-card-sub {
+    display: none;
+  }
+
+  .pp-tag {
+    padding: 0 4px;
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .pp-suit-medallion {
+    top: 4px;
+    left: 8px;
+    font-size: 11px;
+  }
+
+  .pp-rank-stars,
+  .pp-spy-disc {
+    font-size: 11px;
+  }
+
+  .pp-region-chip,
+  .pp-event-chip {
+    right: 3px;
+    bottom: 3px;
+    padding: 1px 4px;
+    font-size: 11px;
+    letter-spacing: -0.02em;
+    text-transform: none;
+  }
+
+  .pp-event-line {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 1.15;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .pp-tainted-ribbon,
+  .pp-discard-ribbon,
+  .pp-hand-bribe-ribbon {
+    font-size: 11px;
+    letter-spacing: 0;
+    padding: 1px 4px;
+    text-transform: none;
+  }
+
+  .pp-zoom-btn {
+    top: 0;
+    right: 0;
+  }
+
+  /* ---- Action dock ---- */
+  .pp-dock {
+    flex: none;
+    order: 2;
+    gap: 6px;
+    max-height: 38dvh;
+    margin: 4px 0 0;
+    padding: 6px 8px;
+    overflow-y: auto;
+    border-radius: 0;
+    border-width: 1px 0;
+    box-shadow: none;
+  }
+
+  .pp-dock-top {
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-height: 40px;
+  }
+
+  .pp-dock-prompt {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+
+  .pp-dock-top > div:has(.pp-ai-status) .pp-dock-prompt {
+    display: none;
+  }
+
+  .pp-dock-top .pp-note {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .pp-ai-status {
+    margin: 0;
+  }
+
+  .pp-dock-controls {
+    gap: 6px;
+    padding-top: 6px;
+  }
+
+  /* Label + Cancel share the first line, so Cancel never scrolls out of a long action list. */
+  .pp-dock-label,
+  .pp-dock-controls > .pp-fine:first-child:has(+ .pp-btn.is-quiet) {
+    flex: 1 1 60%;
+    order: -2;
+  }
+
+  .pp-dock-controls > .pp-fine {
+    flex: 1 1 60%;
+  }
+
+  .pp-dock-controls > .pp-row {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .pp-dock-controls > .pp-row > .pp-fine {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .pp-dock-controls > .pp-row > .pp-fine ~ .pp-btn {
+    flex: none;
+  }
+
+  .pp.is-playing .pp-btn {
+    min-height: 40px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .pp-dock-controls .pp-btn {
+    flex: 1 1 auto;
+    max-width: 100%;
+    padding: 6px 10px;
+    white-space: normal;
+  }
+
+  .pp-dock-controls .pp-btn.is-quiet {
+    order: -1;
+    flex-grow: 0;
+  }
+
+  .pp-dock .pp-select {
+    min-height: 40px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .pp-inline-field {
+    flex: 1 1 100%;
+  }
+
+  .pp-inline-field .pp-select {
+    flex: 1 1 0;
+  }
+
+  /* ---- Hand ---- */
+  .pp-hand-section {
+    flex: none;
+    order: 3;
+    z-index: 1;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* While a court card is acting, its buttons need the room more than the hand does; likewise the map while placing a road. */
+  .pp.has-court-card .pp-hand-section,
+  .pp.has-hand-card[data-zone='map'] .pp-hand-section {
+    display: none;
+  }
+
+  .pp-hand-head {
+    flex-wrap: nowrap;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .pp-hand-title-group {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .pp-hand-title-group .pp-section-label {
+    overflow: hidden;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pp-hand-limit-pill,
+  .pp-hand-action-pill {
+    flex: none;
+  }
+
+  .pp-hand-hint {
+    display: none;
+  }
+
+  .pp-hand-section .pp-hand.hub-hand-fan {
+    --hf-lift-y: 0px;
+    --hf-hover-scale: 1;
+    --hf-selected-y: 0px;
+    --hf-selected-scale: 1;
+    --hf-selected-hover-y: 0px;
+    --hf-selected-hover-scale: 1;
+    gap: 7px;
+    min-height: 0;
+    padding: 5px 8px 8px;
+  }
+
+  .pp-hand-section .pp-hand .hub-hand-slot {
+    flex: 0 0 auto;
+    width: 130px;
+  }
+
+  .pp-hand .pp-hand-btn {
+    height: 122px;
+    min-height: 0;
+    box-shadow: none;
+  }
+
+  .pp-hand .pp-card-art-wrap {
+    min-height: 34px;
+  }
+
+  .pp-hand-empty {
+    gap: 10px;
+    padding: 6px 12px;
+  }
+
+  .pp-hand-empty-art {
+    width: 26px;
+  }
+
+  /* ---- Courts zone ---- */
+  .pp-courts {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    padding: 0 6px 6px;
+    overflow-y: auto;
+  }
+
+  .pp-court-panel {
+    flex: none;
+    order: 1;
+    padding: 6px 8px;
+    border-radius: 12px;
+  }
+
+  .pp-court-panel.is-viewer {
+    order: 0;
+  }
+
+  .pp-court-header {
+    gap: 4px 8px;
+    margin-bottom: 4px;
+  }
+
+  .pp-court-stats {
+    gap: 2px 7px;
+    letter-spacing: -0.01em;
+  }
+
+  .pp-firman-wrap.is-court-wrap {
+    width: 130px;
+  }
+
+  .pp-court-row {
+    gap: 7px;
+    padding-bottom: 4px;
+  }
+
+  .pp-court-row .pp-firman {
+    height: 136px;
+    min-height: 0;
+  }
+
+  /* ---- Chronicle drawer ---- */
+  .pp-chronicle {
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    max-height: none;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    border: 0;
+    border-radius: 0;
+    background: #14172b;
+  }
+
+  .pp-log {
+    align-content: start;
+    flex: 1 1 0;
+    min-height: 0;
+    font-size: 14px;
+    overscroll-behavior: contain;
+  }
+
+  /* ---- Overlays ---- */
+  .pp-icon-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+
+  .pp-curtain {
+    padding: 12px;
+    overflow-y: auto;
+  }
+
+  .pp-modal-backdrop {
+    padding: 10px;
+    backdrop-filter: none;
+  }
+
+  .pp-modal {
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding: 0 14px 14px;
+    border-radius: 16px;
+    overscroll-behavior: contain;
+  }
+
+  .pp-modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    align-items: center;
+    margin: 0 -14px 10px;
+    padding: 8px 10px 8px 14px;
+    background: #14172b;
+  }
+
+  .pp-modal-head h2 {
+    font-size: 20px;
+  }
+
+  .pp-modal .pp-help {
+    margin: 0;
+  }
+
+  .pp-inspect-img {
+    max-height: 38dvh;
+  }
+
+  .pp-inspect-details .pp-tag,
+  .pp-region-inspect-ruler-name .pp-tag {
+    font-size: 13px;
+  }
+
+  .pp-buy-bar {
+    position: sticky;
+    bottom: -14px;
+    margin: 12px -14px -14px;
+    padding: 10px 14px 14px;
+    border-top: 1px solid var(--line);
+    background: #14172b;
+  }
+
+  .pp-buy-bar .pp-btn {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .pp-buy-bar .pp-note {
+    margin: 0;
+    text-align: center;
+  }
+
+  .pp-region-inspect-grid {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  }
+
+  /* Reference sheets are dense scans: show them at reading size and let them pan sideways. */
+  .pp-ref-figure {
+    overflow-x: auto;
+  }
+
+  .pp-ref-figure figcaption {
+    position: sticky;
+    left: 0;
+  }
+
+  .pp-ref-figure figcaption::after {
+    content: ' · drag sideways to read';
+    letter-spacing: 0;
+    opacity: 0.8;
+    text-transform: none;
+  }
+
+  .pp-ref-figure img {
+    width: 760px;
+    max-width: none;
+  }
+
+  .pp-ai-toast {
+    top: 124px;
+    right: 8px;
+    bottom: auto;
+    left: 8px;
+    max-width: none;
+    padding: 7px 12px;
+    backdrop-filter: none;
+  }
+
+  .pp:has(.hm-menu[open]) .pp-ai-toast {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Three names do not fit beside their scores; the Courts tab spells them out. */
+  .pp-scores:has(.pp-score:nth-child(3)) .pp-score-name {
+    display: none;
+  }
+}
+
+/* ===================== PHONE — LANDSCAPE: zone left, dock + hand right ===================== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .pp-setup {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .pp-hero-col {
+    display: grid;
+    gap: 10px;
+  }
+
+  .pp-top.is-playing {
+    flex-wrap: nowrap;
+  }
+
+  .pp-top.is-playing .pp-brand {
+    flex: 0 0 auto;
+  }
+
+  .pp-top.is-playing .pp-scores {
+    order: 0;
+    width: auto;
+    flex: 1 1 0;
+  }
+
+  .pp-board > main {
+    padding-right: 316px;
+  }
+
+  .pp-cloth-shell {
+    container-type: size;
+  }
+
+  @supports (width: 1cqw) {
+    .pp-silk-cloth {
+      width: min(100cqw, 177.78cqh);
+    }
+  }
+
+  .pp-cloth-header {
+    order: 2;
+  }
+
+  .pp-silk-region-name {
+    font-size: 26px;
+  }
+
+  .pp-slot-wrap {
+    min-height: 128px;
+  }
+
+  .pp-dock {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 310px;
+    max-height: calc(100% - 162px);
+    margin: 0;
+    border-width: 1px 0 1px 1px;
+  }
+
+  .pp.has-court-card .pp-dock,
+  .pp.has-hand-card[data-zone='map'] .pp-dock {
+    max-height: 100%;
+  }
+
+  .pp-hand-section {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 310px;
+  }
+
+  .pp-curtain-art {
+    display: none;
+  }
+
+  .pp-ai-toast {
+    top: 94px;
+    right: 320px;
+  }
+}
+
+/* ===================== ANY TOUCH POINTER ===================== */
+@media (hover: none) and (pointer: coarse) {
+  .pp-btn,
+  .pp-tab {
+    min-height: 40px;
+  }
+
+  .pp-icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .pp-buy-bar {
+    margin-top: 12px;
+  }
+
+  /* Same small lens, finger-sized box around it. */
+  .pp-zoom-btn {
+    width: 36px;
+    height: 36px;
+    border: 6px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .pp-cloth-subhint {
+    font-size: 0;
+  }
+
+  .pp-cloth-subhint::after {
+    content: 'Tap any region to inspect pieces & roads';
+    font-size: 11px;
+  }
+
+  /* No sticky hover after a tap. */
+  .pp-road-node:hover {
+    transform: translate(-50%, -50%);
+  }
+
+  .pp-silk-region-path.is-hovered:not(.is-target):not(.is-selected) {
+    fill: rgba(242, 236, 222, 0.001);
+  }
+
+  .pp-firman:not(.is-selected):hover {
+    border-color: rgba(112, 84, 42, 0.7);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.34);
+    filter: none;
   }
 }

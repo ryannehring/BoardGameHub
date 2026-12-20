@@ -1952,6 +1952,7 @@
 .tt-fight-popup {
   width: min(1040px, 96vw) !important;
   max-height: 92vh !important;
+  max-height: 92dvh !important;
 }
 
 .tt-popup-auto-pill {
@@ -2150,5 +2151,1904 @@
   .tt-popup-vitality-strip,
   .tt-popup-fighters-mini {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   10. PHONE & TOUCH LAYER
+   Every rule below sits inside one of the three shared Hub queries, so a
+   desktop table (mouse, >= 1024px wide) renders exactly as before:
+     Phone portrait   @media (max-width: 720px)
+     Phone landscape  @media (max-height: 500px) and (orientation: landscape)
+     Touch pointer    @media (hover: none) and (pointer: coarse)
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   10a. PHONE, EITHER ORIENTATION — fixed 100dvh shell: slim bar, one inner
+   scroll area (fighters · ring · decks) and the prompt + action buttons
+   docked at the bottom in thumb reach.
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .app-shell.tt-arena-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-shell.tt-arena-shell::before {
+    inset: 46px 0 0 0;
+  }
+
+  /* While peeking behind the fight pop-up, keep the dock clear of the Hub's bottom-anchored Peek bar. */
+  .app-shell.tt-arena-shell.is-peeking {
+    padding-bottom: 78px;
+  }
+
+  /* Shared setup toast: the Hub's slide-in animation drops its centring transform, so pin both edges
+     instead — the label wraps and Skip stays on screen. */
+  .tt-arena-shell > .hub-setup-toast {
+    top: 52px;
+    left: 8px;
+    right: 8px;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 14px;
+  }
+
+  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-label {
+    flex-wrap: wrap;
+    gap: 1px 8px;
+    white-space: normal;
+  }
+
+  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-step {
+    font-size: 11px;
+  }
+
+  .tt-arena-shell > .hub-setup-toast .hub-setup-toast-bar {
+    width: 100%;
+  }
+
+  .tt-arena-shell > .hub-setup-toast .hub-setup-skip-btn {
+    flex-shrink: 0;
+    min-height: 40px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+  }
+
+  /* --- Top bar: round · phase · log · menu in one 46px row --- */
+  .tt-flowbar {
+    flex: 0 0 46px;
+    height: 46px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .tt-flowbar-left,
+  .tt-flowbar-right {
+    gap: 6px;
+  }
+
+  .tt-flowbar-center {
+    grid-column: auto;
+    order: 0;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .tt-brand-title,
+  .tt-score-pips {
+    display: none;
+  }
+
+  .tt-phase-pill {
+    padding: 4px 8px;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+
+  /* At the knockout only the KO pill matters. */
+  .tt-phase-track:has(.is-over) .tt-phase-pill:not(.is-over) {
+    display: none;
+  }
+
+  .tt-icon-pill-btn {
+    justify-content: center;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 9px;
+    gap: 5px;
+  }
+
+  .tt-icon-pill-btn > span:not(.tt-count-badge) {
+    display: none;
+  }
+
+  .tt-count-badge {
+    font-size: 11px;
+  }
+
+  /* Shared menu: its ON / OFF and count badges are 10.5px. */
+  .tt-flowbar .hm-action-badge {
+    font-size: 11px;
+  }
+
+  /* Shared Hotkeys guide (portaled to <body>): a long title squeezes its close button to 30px. */
+  body:has(.tt-arena-shell) .bgh-hk-modal .bgh-cs-close {
+    flex-shrink: 0;
+  }
+
+  /* --- Stage: the only scroller; the prompt ribbon becomes the bottom dock --- */
+  .tt-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 6px;
+    padding: 6px 8px 0;
+    overscroll-behavior: contain;
+  }
+
+  .tt-teams-grid {
+    order: 1;
+  }
+
+  .tt-ring-stage {
+    order: 2;
+    flex: 0 0 auto;
+    padding: 8px;
+    border-width: 1.5px;
+    border-radius: 13px;
+  }
+
+  /* The Build step is the thing being acted on, so it leads and the fighters follow. */
+  .tt-ring-stage.is-build {
+    order: 0;
+  }
+
+  .tt-decks-dock {
+    order: 3;
+  }
+
+  .tt-prompt-ribbon {
+    order: 9;
+    position: sticky;
+    bottom: 0;
+    z-index: 70;
+    flex: 0 0 auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 6px;
+    margin: auto -8px 0;
+    padding: 7px 10px max(8px, env(safe-area-inset-bottom));
+    border-width: 1.5px 0 0;
+    border-radius: 14px 14px 0 0;
+    background: linear-gradient(90deg, #1c111e 0%, #2a1620 55%, #181120 100%);
+    box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(254, 215, 170, 0.12);
+    backdrop-filter: none;
+  }
+
+  .tt-prompt-ribbon.is-build {
+    background: linear-gradient(90deg, #0c1c2c 0%, #0e344a 55%, #0c1a2a 100%);
+  }
+
+  .tt-prompt-main {
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+
+  /* Decorative; the dock keeps its height for the words and the buttons. */
+  .tt-prompt-icon {
+    display: none;
+  }
+
+  .tt-prompt-title {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+
+  .tt-prompt-sub {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+
+  .tt-prompt-actions {
+    gap: 6px;
+  }
+
+  .tt-prompt-actions:empty {
+    display: none;
+  }
+
+  .tt-prompt-actions > .btn,
+  .tt-prompt-actions > .tt-autofight-group {
+    flex: 1 1 auto;
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .tt-prompt-actions > .btn-primary,
+  .tt-prompt-actions > .btn-success {
+    flex-grow: 2;
+  }
+
+  .tt-autofight-group {
+    justify-content: center;
+  }
+
+  .tt-autofight-tally {
+    font-size: 11px;
+  }
+
+  /* --- Fighter HUD: both teams side by side, each fighter a compact card --- */
+  .tt-teams-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .tt-teams-grid .tt-team-panel {
+    min-width: 0;
+    padding: 4px 6px 6px;
+    border-radius: 11px;
+    backdrop-filter: none;
+  }
+
+  .tt-team-head {
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    margin-bottom: 3px;
+  }
+
+  .tt-team-ident {
+    flex-wrap: wrap;
+    gap: 3px 5px;
+  }
+
+  .tt-team-name {
+    font-size: 12.5px;
+  }
+
+  .tt-tag-you,
+  .tt-tag-reanim,
+  .tt-team-head .tt-build-status {
+    font-size: 11px;
+  }
+
+  .tt-team-head .tt-build-status {
+    padding: 1px 7px;
+  }
+
+  .tt-fighters-pair {
+    gap: 5px;
+  }
+
+  /*  [portrait]  NAME ............. power
+      [portrait]  hp bar ........... 18/18
+      token badges ................. ACTIVE     (wrapping: a long badge pushes ACTIVE to its own line) */
+  .tt-fighter-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: flex-start;
+    gap: 3px 6px;
+    min-width: 0;
+    padding: 4px 7px;
+    border-radius: 10px;
+  }
+
+  .tt-fighter-top,
+  .tt-token-strip {
+    display: contents;
+  }
+
+  .tt-fighter-inspect-btn {
+    order: 0;
+    flex: 1 1 0;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    min-height: 32px;
+  }
+
+  /* Room under the name for the HP bar, which is pulled up beside the portrait (below). */
+  .tt-fighter-titles {
+    padding-bottom: 17px;
+  }
+
+  .tt-fighter-portrait {
+    width: 32px;
+    height: 32px;
+  }
+
+  .tt-fighter-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 12px;
+    line-height: 1.14;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  /* The nickname is one tap away in the inspector. */
+  .tt-fighter-sub {
+    display: none;
+  }
+
+  /* Its own flex line, lifted so its bottom edge meets the bottom of the portrait; taps on it
+     fall through to the inspect button underneath. */
+  .tt-hp-row,
+  .tt-fey-sprites {
+    order: 2;
+    flex: 0 0 calc(100% - 38px);
+    align-self: flex-end;
+    margin: -20px 0 3px 38px;
+    pointer-events: none;
+  }
+
+  .tt-hp-row {
+    gap: 6px;
+  }
+
+  .tt-hp-num {
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .tt-fey-sprite {
+    font-size: 11px;
+  }
+
+  /* One cube and the number say the same as a row of cubes. */
+  .tt-power-row {
+    order: 1;
+    flex: 0 0 auto;
+    align-self: flex-start;
+    margin-bottom: 0;
+    font-size: 13px;
+  }
+
+  .tt-power-label,
+  .tt-power-cubes > :not(:first-child):not(.tt-power-val) {
+    display: none;
+  }
+
+  .tt-power-val {
+    margin-left: 1px;
+  }
+
+  /* A 26px pill with 3px of invisible border above and below: the tap box is 32px. */
+  .tt-token-strip .tt-token-badge {
+    order: 3;
+    box-sizing: border-box;
+    min-height: 32px;
+    margin: -3px;
+    padding: 0 6px;
+    border: 3px solid transparent;
+    border-radius: 9px;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 46%, transparent);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .tt-role-pill {
+    order: 4;
+    margin-left: auto;
+    padding: 1px 6px;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+
+  /* ACTIVE and KO! are marked; the other fighter is the partner by elimination. */
+  .tt-role-pill:not(.is-active):not(.is-ko) {
+    display: none;
+  }
+
+  /* --- Ring: waiting banner and the clash (two cards, then the step narration) --- */
+  .tt-clash-empty {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'emblem title'
+      'emblem text';
+    align-items: center;
+    justify-content: start;
+    gap: 1px 10px;
+    padding: 4px 2px;
+    text-align: left;
+  }
+
+  .tt-clash-empty > .tt-clash-empty-emblem {
+    grid-area: emblem;
+    width: 38px;
+    height: 38px;
+  }
+
+  .tt-clash-empty > .font-display {
+    grid-area: title;
+    font-size: 15px !important;
+  }
+
+  .tt-clash-empty > div:last-child {
+    grid-area: text;
+    font-size: 12px !important;
+    line-height: 1.3;
+  }
+
+  .tt-ring-popped-out {
+    min-height: 0;
+    padding: 8px 4px;
+    gap: 4px;
+  }
+
+  .tt-ring-popped-out .tt-clash-empty-emblem {
+    width: 38px;
+    height: 38px;
+  }
+
+  .tt-clash-arena {
+    display: grid;
+    align-items: center;
+    justify-items: center;
+    gap: 6px;
+    padding: 0;
+  }
+
+  .tt-clash-corner {
+    width: 100%;
+    min-width: 0;
+    gap: 5px;
+  }
+
+  .tt-clash-corner:first-child {
+    grid-area: c1;
+  }
+
+  .tt-clash-corner:last-child {
+    grid-area: c2;
+  }
+
+  /* Left is always seat 1 and right seat 2, as in the HUD, so the fighter's name is enough. */
+  .tt-clash-corner-label {
+    max-width: 100%;
+  }
+
+  .tt-clash-corner-label > span {
+    display: none;
+  }
+
+  .tt-clash-corner-label > strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tt-clash-corner .hub-fx-card {
+    max-width: 100%;
+  }
+
+  .tt-clash-corner .tt-card-wrap {
+    width: 112px !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  /* In the pop-up the two cards take whatever height is left above the step banner. */
+  .tt-popup-stage-host {
+    container-type: size;
+  }
+
+  /* The red "Auto-Fight: ON" button in the pop-up's footer says the same. */
+  .tt-popup-auto-pill {
+    display: none;
+  }
+
+  .tt-popup-stage-host .tt-clash-corner .tt-card-wrap {
+    width: 118px !important;
+    width: clamp(96px, calc((100cqh - 158px) * 0.7), 164px) !important;
+  }
+
+  .tt-clash-corner .hub-fx-card-badge {
+    font-size: 11px;
+  }
+
+  /* The lane, the step banner and the checklist become cells of the arena grid. */
+  .tt-clash-center {
+    display: contents;
+  }
+
+  .tt-clash-center > :first-child {
+    grid-area: lane;
+    z-index: 8;
+  }
+
+  .tt-clash-center > :not(:first-child) {
+    grid-area: banner;
+    justify-self: stretch;
+    min-width: 0;
+  }
+
+  .tt-clash-center > .tt-step-checklist {
+    grid-area: list;
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* Hub banner + lane use inline 10–10.5px labels and 2px-padded playback buttons. */
+  .tt-clash-arena [style*='font-size: 10'] {
+    font-size: 11px !important;
+  }
+
+  .tt-clash-arena .btn {
+    min-width: 40px;
+    min-height: 36px;
+    padding: 2px 9px !important;
+    font-size: 12px !important;
+  }
+
+  /* --- Build: three cards across, the picked card's text, then the insert track --- */
+  .tt-build-locked-box,
+  .tt-privacy-cover {
+    padding: 12px 8px;
+    gap: 8px;
+  }
+
+  /* The dock below carries the waiting / keep-it-secret sentence. */
+  .tt-build-locked-box {
+    flex-direction: row;
+    padding: 10px 8px;
+    gap: 10px;
+    text-align: left;
+  }
+
+  .tt-build-locked-box > svg {
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+  }
+
+  .tt-build-locked-box > .font-display,
+  .tt-privacy-cover > .font-display {
+    font-size: 17px !important;
+    line-height: 1.2;
+  }
+
+  .tt-build-locked-box > p,
+  .tt-privacy-cover > p {
+    display: none;
+  }
+
+  .tt-privacy-cover > .btn {
+    min-height: 44px;
+  }
+
+  .tt-build-fan-wrap {
+    align-items: stretch;
+    margin-bottom: 8px;
+  }
+
+  .tt-section-kicker {
+    flex-wrap: wrap;
+    gap: 1px 8px;
+    margin-bottom: 5px;
+    letter-spacing: 0.03em;
+    line-height: 1.3;
+  }
+
+  .tt-ring-stage .tt-build-fan-wrap .tt-build-fan {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    padding: 8px 0 2px;
+    overflow: visible;
+  }
+
+  .tt-build-fan .hub-hand-slot,
+  .tt-deck-fan .hub-hand-slot {
+    margin-inline: 0;
+  }
+
+  .tt-build-fan .hub-hand-slot::after,
+  .tt-deck-fan .hub-hand-slot::after {
+    display: none;
+  }
+
+  .tt-build-fan .hub-hand-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 150px;
+  }
+
+  .tt-build-fan .hub-hand-slot > .hub-hand-card,
+  .tt-deck-fan .hub-hand-slot > .hub-hand-card {
+    transform: none;
+  }
+
+  .tt-build-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card {
+    transform: translateY(-5px) scale(1.03);
+  }
+
+  .tt-build-fan .tt-card-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .tt-build-detail {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 62px;
+    margin-top: 6px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: rgba(8, 12, 22, 0.84);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    color: var(--tt-text);
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  .tt-build-detail-bonus {
+    color: var(--tt-gold-soft);
+  }
+
+  .tt-build-detail-hint {
+    color: var(--tt-text-soft);
+    text-align: center;
+  }
+
+  .tt-swipe-hint {
+    color: #7dd3fc;
+  }
+
+  .tt-insert-track {
+    gap: 6px;
+    padding: 6px 2px 8px;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+  }
+
+  .tt-insert-slot {
+    box-sizing: border-box;
+    width: 56px;
+    min-width: 56px;
+    padding: 6px 3px;
+    gap: 3px;
+    font-size: 11px;
+    text-align: center;
+    scroll-snap-align: start;
+  }
+
+  .tt-insert-slot > span[style] {
+    font-size: 11px !important;
+    line-height: 1.15;
+  }
+
+  /* "Insert Here" is what the + and the Step 2 heading already say; the picked slot keeps its tick line. */
+  .tt-insert-slot:not(.is-picked) > span[style] {
+    display: none;
+  }
+
+  .tt-insert-ghost {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-width: 100%;
+    padding: 1px 3px;
+    font-size: 11px;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .tt-insert-track .tt-card-wrap {
+    width: 80px !important;
+    min-width: 80px !important;
+    scroll-snap-align: start;
+  }
+
+  /* --- Fight decks: your deck first, cards in a snapping sideways strip --- */
+  .tt-decks-dock {
+    gap: 6px;
+  }
+
+  .tt-deck-panel {
+    padding: 6px 8px;
+    border-radius: 11px;
+  }
+
+  .tt-deck-panel.is-mine {
+    order: -1;
+  }
+
+  .tt-deck-head {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    margin-bottom: 0;
+    font-size: 11.5px;
+  }
+
+  .tt-deck-meta .btn {
+    min-height: 40px;
+    padding: 4px 12px !important;
+    font-size: 12px !important;
+  }
+
+  .tt-deck-scroll {
+    padding-top: 6px;
+    padding-bottom: 2px;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+  }
+
+  .tt-deck-scroll .tt-deck-fan {
+    gap: 6px;
+    padding: 6px 3px 4px;
+    overflow: visible;
+  }
+
+  .tt-deck-fan .hub-hand-slot {
+    scroll-snap-align: start;
+  }
+
+  .tt-deck-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card {
+    transform: translateY(-4px);
+  }
+
+  .tt-deck-fan .tt-card-wrap {
+    width: 92px !important;
+    min-width: 92px !important;
+  }
+
+  .tt-card-back {
+    width: 92px;
+    min-width: 92px;
+    height: 129px;
+    padding: 4px;
+  }
+
+  .tt-card-back-pill,
+  .tt-card-back-footer {
+    padding: 1px 6px;
+    font-size: 11px;
+    backdrop-filter: none;
+  }
+
+  .tt-card-back-footer > svg {
+    display: none;
+  }
+
+  .tt-card-badge {
+    padding: 1px 5px;
+    font-size: 11px;
+  }
+
+  .tt-card-badges {
+    top: 4px;
+    left: 4px;
+  }
+
+  /* The zoom button keeps its 28px look inside a 40px tap box (transparent border). */
+  .tt-card-wrap .tt-card-zoom-btn,
+  .tt-card-wrap .tt-card-zoom-btn:hover {
+    top: 0;
+    right: 0;
+    width: 40px;
+    height: 40px;
+    border: 6px solid transparent;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.68);
+  }
+
+  /* --- Log drawer sits under the 46px bar --- */
+  .tt-drawer-backdrop {
+    inset: 46px 0 0 0;
+  }
+
+  .tt-log-drawer {
+    top: 46px;
+    width: min(360px, calc(100vw - 36px));
+  }
+
+  .tt-log-drawer-head {
+    padding: 6px 8px 6px 14px;
+  }
+
+  .tt-log-entry {
+    font-size: 12.5px;
+  }
+
+  /* --- Inspector (card · fighter board · rules): title bar pinned, close button always in view --- */
+  .tt-modal-backdrop {
+    padding: 8px;
+  }
+
+  .tt-inspector-modal {
+    width: 100%;
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding: 12px;
+    border-radius: 14px;
+    overscroll-behavior: contain;
+  }
+
+  .tt-inspector-layout {
+    gap: 10px;
+  }
+
+  .tt-inspector-body {
+    display: contents;
+  }
+
+  /* Sticky offsets count from inside the modal's 12px padding, so -12px pins the bar to its very top. */
+  .tt-inspector-head {
+    position: sticky;
+    top: -12px;
+    z-index: 4;
+    align-items: center;
+    margin: -12px -12px 0;
+    padding: 8px 8px 8px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px 12px 0 0;
+    background: #17111f;
+  }
+
+  .tt-inspector-modal.is-guide > .tt-inspector-head {
+    margin-bottom: 10px !important;
+  }
+
+  .tt-inspector-head h2 {
+    font-size: 19px !important;
+    line-height: 1.15;
+  }
+
+  .tt-inspector-head > .btn {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .tt-inspector-tabs {
+    display: flex;
+    align-self: stretch;
+  }
+
+  .tt-inspector-tab {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+
+  .tt-legend-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  /* Only the leading <strong> is a heading; emphasised words stay in their sentence. */
+  .tt-legend-item strong:not(:first-child) {
+    display: inline;
+    margin: 0;
+    font-size: inherit;
+  }
+
+  .tt-deck-breakdown {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .tt-mini-card-btn {
+    min-width: 0;
+    min-height: 54px;
+  }
+
+  .tt-mini-card-btn div[style*='font-size: 10px'] {
+    font-size: 11px !important;
+  }
+
+  .tt-health-key {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--tt-text-soft);
+  }
+
+  .tt-health-key strong {
+    color: #fde68a;
+  }
+
+  /* Card: big art first (that is what the tap was for), words underneath. */
+  .tt-inspector-modal.is-card .tt-inspector-layout {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .tt-inspector-modal.is-card .tt-inspector-head {
+    order: -2;
+  }
+
+  .tt-inspector-modal.is-card .tt-inspector-art-col {
+    order: -1;
+    align-self: center;
+    width: min(100%, 236px);
+  }
+
+  /* Fighter: board thumbnail beside the key facts, everything else full width below. */
+  .tt-inspector-modal.is-fighter .tt-inspector-layout {
+    display: grid;
+    grid-template-columns: 124px minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+  }
+
+  .tt-inspector-modal.is-fighter .tt-inspector-head {
+    grid-row: 1;
+  }
+
+  .tt-inspector-modal.is-fighter .tt-inspector-layout > *,
+  .tt-inspector-modal.is-fighter .tt-inspector-body > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .tt-inspector-modal.is-fighter .tt-inspector-art-col {
+    grid-column: 1;
+    grid-row: 2 / span 3;
+    width: auto;
+  }
+
+  .tt-inspector-modal.is-fighter .tt-inspector-body > .tt-inspector-tabs,
+  .tt-inspector-modal.is-fighter .tt-inspector-body > .tt-stat-chips,
+  .tt-inspector-modal.is-fighter .tt-inspector-body > p {
+    grid-column: 2;
+  }
+
+  .tt-inspector-modal.is-fighter .tt-inspector-art-col .btn {
+    min-height: 40px;
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+
+  /* Tap the board (or "Enlarge Board") to read it at full width; tap again to tuck it back. */
+  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-layout {
+    grid-template-rows: none;
+  }
+
+  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-art-col {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-body > .tt-inspector-tabs,
+  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-body > .tt-stat-chips,
+  .tt-inspector-modal.is-fighter.is-board-zoomed .tt-inspector-body > p {
+    grid-column: 1 / -1;
+  }
+
+  /* The legend tab is all text. */
+  .tt-inspector-modal.is-fighter .tt-inspector-layout:has(.tt-legend-grid) .tt-inspector-art-col {
+    display: none;
+  }
+
+  .tt-inspector-modal.is-fighter .tt-inspector-layout:has(.tt-legend-grid) .tt-inspector-tabs {
+    grid-column: 1 / -1;
+  }
+
+  /* --- Setup screen & LAN lobby --- */
+  .tt-setup-shell {
+    padding: 10px 10px calc(78px + env(safe-area-inset-bottom));
+    background-attachment: scroll;
+    background-repeat: no-repeat;
+    background-size: 100% 100%, 100% auto;
+    background-position: center top;
+  }
+
+  .tt-setup-inner {
+    gap: 10px;
+  }
+
+  .tt-setup-hero {
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+  }
+
+  .tt-setup-hero h1 {
+    font-size: 24px;
+    line-height: 1.15;
+  }
+
+  .tt-setup-hero p {
+    font-size: 12.5px;
+  }
+
+  .tt-mode-tabs {
+    display: flex;
+    width: 100%;
+    gap: 4px;
+  }
+
+  .tt-mode-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    gap: 5px;
+    min-height: 44px;
+    padding: 8px 4px;
+    white-space: nowrap;
+  }
+
+  /* Start is pinned in thumb reach: the defaults are playable without scrolling the roster. */
+  .tt-start-cta {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    z-index: 60;
+    min-height: 50px;
+    padding: 8px 14px !important;
+    line-height: 1.2;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.68), 0 0 0 3px rgba(11, 8, 17, 0.72);
+  }
+
+  .tt-start-cta:disabled {
+    opacity: 1;
+    filter: saturate(0.4) brightness(0.72);
+    font-size: 13px !important;
+  }
+
+  .tt-setup-footer {
+    padding: 10px 12px;
+  }
+
+  /* Shared seed row (inline-styled): finger-sized field and Roll Seed / Auto buttons. */
+  .tt-setup-shell input[placeholder*='seed'] {
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .tt-setup-shell input[placeholder*='seed'] ~ button {
+    min-height: 40px;
+    padding: 6px 12px !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   10b. PHONE PORTRAIT — stacked fighters, two clash cards abreast, the fight
+   pop-up as a full-height sheet, one-column roster.
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  .tt-turn-subchip {
+    display: none;
+  }
+
+  .tt-fighters-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tt-decks-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tt-clash-arena {
+    grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+    grid-template-areas:
+      'c1 lane c2'
+      'banner banner banner'
+      'list list list';
+  }
+
+  /* On a short screen the two inline clash cards shrink a little, so the step narration under
+     them stays above the dock. (The pop-up sizes its own cards from the room it has.) */
+  .tt-clash-corner .tt-card-wrap {
+    width: 104px !important;
+    width: clamp(88px, calc(100vh - 552px), 112px) !important;
+    width: clamp(88px, calc(100dvh - 552px), 112px) !important;
+  }
+
+  /* --- Fight pop-up: header, live HP strip and the Reveal buttons stay put; only the clash scrolls --- */
+  .bgh-cs-backdrop.tt-fight-popup-backdrop {
+    align-items: stretch;
+    padding: 6px;
+  }
+
+  .tt-fight-popup {
+    width: 100% !important;
+    height: 100%;
+    max-height: 100% !important;
+    padding: 10px 10px 8px;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .tt-fight-popup > .bgh-cs-head,
+  .tt-fight-popup > .tt-popup-vitality-strip,
+  .tt-fight-popup > .tt-popup-foot {
+    flex: 0 0 auto;
+  }
+
+  /* Round · turn on its own line, then the matchup beside Peek Board and the close button. */
+  .tt-fight-popup > .bgh-cs-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'kicker kicker'
+      'title actions';
+    align-items: center;
+    gap: 3px 8px;
+    padding-bottom: 8px;
+  }
+
+  .tt-fight-popup > .bgh-cs-head > div:first-child {
+    display: contents;
+  }
+
+  .tt-fight-popup .bgh-cs-kicker {
+    grid-area: kicker;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    margin-bottom: 0;
+    letter-spacing: 0.04em;
+  }
+
+  .tt-fight-popup .bgh-cs-title {
+    grid-area: title;
+    font-size: 15px;
+  }
+
+  .tt-fight-popup .bgh-cs-head-actions {
+    grid-area: actions;
+    gap: 6px;
+  }
+
+  .tt-popup-vitality-strip {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .tt-popup-team-vitals {
+    min-width: 0;
+    padding: 5px 6px 6px;
+    gap: 4px;
+  }
+
+  .tt-popup-team-label {
+    overflow: hidden;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tt-popup-fighters-mini {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .tt-popup-fighter-pill {
+    min-width: 0;
+    padding: 4px 6px;
+    gap: 6px;
+  }
+
+  .tt-popup-fighter-thumb {
+    width: 26px;
+    height: 26px;
+  }
+
+  .tt-popup-fighter-info {
+    gap: 3px;
+  }
+
+  /* Name over HP · power: no fighter name is cut short. */
+  .tt-popup-fighter-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    font-size: 11.5px;
+    line-height: 1.2;
+  }
+
+  .tt-popup-fighter-top strong {
+    max-width: 100%;
+  }
+
+  .tt-popup-fighter-top span {
+    font-size: 11px;
+  }
+
+  .tt-popup-stage-host {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 2px 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tt-fight-popup > .tt-popup-foot {
+    align-items: stretch;
+    gap: 0;
+    padding-top: 8px;
+  }
+
+  .tt-popup-foot > .bgh-cs-link {
+    min-height: 32px;
+    padding: 4px 0;
+  }
+
+  .tt-popup-controls {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .tt-popup-controls > .btn,
+  .tt-popup-controls > .tt-autofight-group {
+    flex: 1 1 auto;
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .tt-popup-controls > .btn-primary,
+  .tt-popup-controls > .btn-success {
+    flex-grow: 2;
+  }
+
+  /* --- Setup & lobby --- */
+  .tt-setup-topbar > .btn {
+    min-height: 40px;
+  }
+
+  .tt-setup-hero > div:last-child:not(.tt-mode-tabs) {
+    width: 100%;
+  }
+
+  .tt-setup-hero > div:last-child:not(.tt-mode-tabs) > .btn {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+
+  .tt-matchup-bar {
+    gap: 4px;
+    padding: 8px;
+  }
+
+  .tt-matchup-side {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .tt-matchup-side-head .setup-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .tt-matchup-side-head > .btn {
+    min-height: 40px;
+  }
+
+  .tt-matchup-slots {
+    gap: 6px;
+  }
+
+  .tt-slot-order-badge {
+    font-size: 11px;
+  }
+
+  .tt-swap-order-btn {
+    min-height: 36px;
+    padding: 4px 12px;
+    font-size: 12px;
+  }
+
+  .tt-presets-group {
+    width: 100%;
+  }
+
+  .tt-presets-group > .btn {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding-inline: 8px;
+  }
+
+  /* Roster: one fighter per row, portrait beside name · stats · tags, the full ability text and both draft buttons. */
+  .tt-roster-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .tt-roster-card {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-areas:
+      'pic info'
+      'pic tags'
+      'sum sum'
+      'act act';
+    gap: 5px 10px;
+    padding: 9px 10px 10px;
+  }
+
+  .tt-roster-head {
+    display: contents;
+  }
+
+  .tt-roster-portrait-btn {
+    grid-area: pic;
+    align-self: start;
+  }
+
+  .tt-roster-portrait {
+    width: 56px;
+    height: 56px;
+  }
+
+  .tt-roster-info {
+    grid-area: info;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1px 8px;
+    padding-right: 34px;
+  }
+
+  .tt-roster-nick {
+    flex: 1 0 100%;
+    order: 3;
+    margin-top: 0;
+  }
+
+  .tt-roster-stats {
+    margin-top: 0;
+    font-size: 11.5px;
+  }
+
+  .tt-roster-tags {
+    grid-area: tags;
+    align-self: start;
+  }
+
+  .tt-archetype-pill,
+  .tt-complexity-pill {
+    font-size: 11px;
+  }
+
+  .tt-roster-summary {
+    grid-area: sum;
+    font-size: 12px;
+  }
+
+  .tt-roster-actions {
+    grid-area: act;
+    margin-top: 0;
+  }
+
+  .tt-roster-actions > .btn {
+    min-height: 40px;
+    font-size: 12.5px;
+  }
+
+  /* 26px "i" inside a 40px tap box. */
+  .tt-roster-inspect-icon {
+    top: 2px;
+    right: 2px;
+    width: 40px;
+    height: 40px;
+    border: 7px solid transparent;
+    border-radius: 15px;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   10c. PHONE LANDSCAPE — the same shell and bottom dock on a short, wide
+   screen: four fighters in a row, the clash in one row, Build side by side.
+   (A small phone on its side matches 10b as well, so this restates every
+   layout 10b changes.)
+   -------------------------------------------------------------------------- */
+@media (max-height: 500px) and (orientation: landscape) {
+  .app-shell.tt-arena-shell::before {
+    inset: 44px 0 0 0;
+  }
+
+  .app-shell.tt-arena-shell.is-peeking {
+    padding-bottom: 66px;
+  }
+
+  .tt-flowbar {
+    flex-basis: 44px;
+    height: 44px;
+  }
+
+  .tt-drawer-backdrop {
+    inset: 44px 0 0 0;
+  }
+
+  .tt-log-drawer {
+    top: 44px;
+  }
+
+  /* Dock: prompt on the left, buttons on the right, one line. */
+  .tt-prompt-ribbon {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 5px max(10px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .tt-prompt-main {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .tt-prompt-sub {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+  }
+
+  .tt-prompt-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  .tt-prompt-actions > .btn,
+  .tt-prompt-actions > .tt-autofight-group {
+    flex: 0 0 auto;
+    min-height: 40px;
+  }
+
+  .tt-fighters-pair {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .tt-decks-dock {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .tt-deck-panel.is-mine {
+    order: 0;
+  }
+
+  /* Clash: card · narration · card. */
+  .tt-clash-arena {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'c1 lane c2'
+      'c1 banner c2'
+      'c1 list c2';
+    align-items: start;
+    column-gap: 10px;
+  }
+
+  .tt-clash-corner {
+    width: auto;
+  }
+
+  .tt-clash-corner .tt-card-wrap {
+    width: 112px !important;
+  }
+
+  /* Beside the banner (not above it), a pop-up card can use the full height of the stage. */
+  .tt-popup-stage-host .tt-clash-corner .tt-card-wrap {
+    width: 100px !important;
+    width: clamp(84px, calc((100cqh - 36px) * 0.7), 150px) !important;
+  }
+
+  .tt-clash-center > :first-child {
+    justify-self: stretch;
+  }
+
+  /* Fight, on a screen wide enough for two columns: both teams on the left exactly as in portrait
+     (fighters stacked), the ring and then the Fight Decks on the right, so a whole clash (both
+     cards, the narration and everyone's HP) sits on one screen above the dock. Build, the end of
+     the match and a narrow landscape screen keep the single scrolling column. */
+  @media (min-width: 721px) {
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) {
+      display: grid;
+      grid-template-columns: minmax(0, clamp(276px, 36.5vw, 310px)) minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr;
+      gap: 6px 8px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-teams-grid {
+      grid-area: 1 / 1 / span 2 / auto;
+      align-self: start;
+      gap: 5px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-ring-stage {
+      grid-area: 1 / 2;
+      align-self: start;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-decks-dock {
+      grid-area: 2 / 2;
+      align-self: start;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-deck-panel.is-mine {
+      order: -1;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) > .tt-prompt-ribbon {
+      grid-area: 3 / 1 / auto / -1;
+      align-self: end;
+    }
+
+    /* A narrower, tighter fighter card:  portrait + name
+                                          hp bar ... 18/18  power
+                                          token badges, ACTIVE */
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-team-panel {
+      padding: 3px 5px 5px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-team-head {
+      margin-bottom: 2px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighters-pair {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighter-card {
+      gap: 2px 5px;
+      padding: 2px 6px 3px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighter-inspect-btn {
+      flex: 0 0 100%;
+      align-items: center;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fighter-titles {
+      padding-bottom: 0;
+    }
+
+    /* Too narrow for a bar beside the portrait: the HP bar gets the full line under the name. Its
+       basis leaves room for the power cube on the same line, and for nothing else. */
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-hp-row,
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fey-sprites {
+      order: 1;
+      flex: 1 1 calc(100% - 48px);
+      align-self: center;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fey-sprites {
+      gap: 3px;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-fey-sprite {
+      padding: 2px 0;
+    }
+
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-power-row {
+      order: 2;
+      align-self: center;
+    }
+
+    /* The clash cards give the narration between them a little more room on a narrower screen. */
+    .tt-stage:has(> .tt-ring-stage:not(.is-build)) .tt-clash-corner .tt-card-wrap {
+      width: 104px !important;
+      width: clamp(96px, 13vw, 112px) !important;
+    }
+  }
+
+  /* Build: the three cards on the left, the insert track on the right. */
+  .tt-build-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+    grid-template-areas:
+      'fan kicker'
+      'fan track';
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0 12px;
+    align-items: start;
+  }
+
+  .tt-build-layout > .tt-build-fan-wrap {
+    grid-area: fan;
+    margin-bottom: 0;
+  }
+
+  .tt-build-layout > .tt-section-kicker {
+    grid-area: kicker;
+  }
+
+  .tt-build-layout > .tt-insert-track {
+    grid-area: track;
+  }
+
+  .tt-build-detail {
+    min-height: 0;
+  }
+
+  /* Fight pop-up: one row of four live HP pills, then the clash. */
+  .bgh-cs-backdrop.tt-fight-popup-backdrop {
+    align-items: stretch;
+    padding: 4px;
+  }
+
+  .tt-fight-popup {
+    width: 100% !important;
+    height: 100%;
+    max-height: 100% !important;
+    padding: 6px 10px;
+    gap: 5px;
+    overflow: hidden;
+  }
+
+  .tt-fight-popup > .bgh-cs-head,
+  .tt-fight-popup > .tt-popup-vitality-strip,
+  .tt-fight-popup > .tt-popup-foot {
+    flex: 0 0 auto;
+  }
+
+  .tt-fight-popup > .bgh-cs-head {
+    align-items: center;
+    padding-bottom: 4px;
+  }
+
+  .tt-fight-popup .bgh-cs-kicker {
+    margin-bottom: 0;
+  }
+
+  .tt-fight-popup .bgh-cs-title {
+    font-size: 14px;
+  }
+
+  .tt-popup-vitality-strip {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .tt-popup-team-vitals {
+    min-width: 0;
+    padding: 3px 5px;
+  }
+
+  .tt-popup-team-label {
+    display: none;
+  }
+
+  .tt-popup-fighters-mini {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .tt-popup-fighter-pill {
+    min-width: 0;
+    padding: 2px 5px;
+  }
+
+  .tt-popup-fighter-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tt-popup-fighter-info {
+    gap: 2px;
+  }
+
+  .tt-popup-fighter-top span {
+    font-size: 11px;
+  }
+
+  .tt-popup-stage-host {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 2px 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tt-fight-popup > .tt-popup-foot {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 10px;
+    padding-top: 5px;
+  }
+
+  .tt-popup-foot > .bgh-cs-link {
+    min-width: 0;
+    text-align: left;
+  }
+
+  .tt-popup-controls {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .tt-popup-controls > .btn,
+  .tt-popup-controls > .tt-autofight-group {
+    flex: 0 0 auto;
+    min-height: 40px;
+    font-size: 13px;
+  }
+
+  /* Inspector: art in a narrow left column, the words scrolling beside it. */
+  .tt-inspector-modal {
+    max-height: 96vh;
+    max-height: 96dvh;
+  }
+
+  .tt-inspector-modal.is-card .tt-inspector-layout {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .tt-inspector-modal.is-card .tt-inspector-layout > *,
+  .tt-inspector-modal.is-card .tt-inspector-body > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .tt-inspector-modal.is-card .tt-inspector-head {
+    grid-column: 1 / -1;
+    order: 0;
+  }
+
+  .tt-inspector-modal.is-card .tt-inspector-art-col {
+    grid-column: 1;
+    grid-row: 2 / span 6;
+    order: 0;
+    align-self: start;
+    width: auto;
+  }
+
+  /* Setup & lobby: both teams abreast again, roster in columns. */
+  .tt-setup-shell {
+    padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right));
+  }
+
+  .tt-matchup-bar {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .tt-roster-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tt-start-cta {
+    left: auto;
+    right: max(10px, env(safe-area-inset-right));
+    min-height: 44px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   10d. TOUCH POINTERS (phones and tablets) — no keyboard hints, no hover
+   lifts that stick after a tap, finger-sized targets.
+   -------------------------------------------------------------------------- */
+@media (hover: none) and (pointer: coarse) {
+  .tt-kbd-hint {
+    display: none;
+  }
+
+  .tt-fighter-inspect-btn:hover .tt-fighter-portrait,
+  .tt-token-badge:hover,
+  .tt-card-zoom-btn:hover,
+  .tt-swap-order-btn:hover,
+  .tt-roster-card:hover,
+  .tt-mini-card-btn:hover {
+    transform: none;
+  }
+
+  .tt-insert-slot:hover:not(.is-picked) {
+    transform: none;
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+    box-shadow: none;
+  }
+
+  .tt-fighter-inspect-btn:hover .tt-fighter-name {
+    text-decoration: none;
+  }
+
+  .tt-roster-card:hover:not(.is-picked-p1):not(.is-picked-p2) {
+    border-color: color-mix(in srgb, var(--tt-fighter-color, #fb923c) 32%, rgba(255, 255, 255, 0.08));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  }
+
+  .tt-icon-pill-btn {
+    min-height: 40px;
+  }
+
+  .tt-mode-tab {
+    min-height: 44px;
+  }
+
+  .tt-inspector-tab {
+    min-height: 40px;
+  }
+
+  .tt-swap-order-btn {
+    min-height: 36px;
+    padding-inline: 12px;
+  }
+
+  .tt-autofight-seat-btn {
+    min-height: 38px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+  }
+
+  .tt-mini-card-btn {
+    min-height: 48px;
+  }
+
+  .tt-log-drawer-head > .btn,
+  .tt-inspector-head > .btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  /* Tablets get the same finger-sized token badges and card zoom / roster "i" buttons as phones. */
+  .tt-token-strip .tt-token-badge {
+    box-sizing: border-box;
+    min-height: 32px;
+    margin: -3px;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 46%, transparent);
+  }
+
+  .tt-card-wrap .tt-card-zoom-btn,
+  .tt-card-wrap .tt-card-zoom-btn:hover {
+    top: 0;
+    right: 0;
+    width: 40px;
+    height: 40px;
+    border: 6px solid transparent;
+    background: rgba(9, 13, 24, 0.9);
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.68);
+  }
+
+  .tt-roster-inspect-icon {
+    top: 2px;
+    right: 2px;
+    width: 40px;
+    height: 40px;
+    border: 7px solid transparent;
+    border-radius: 15px;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+
+  .tt-roster-inspect-icon:hover {
+    border-color: transparent;
+    color: var(--tt-text-soft);
   }
 }

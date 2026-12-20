@@ -318,6 +318,8 @@ export interface DeckCardViewProps {
   abilityLabel?: string;
   abilityEnabled?: boolean;
   abilityReason?: string;
+  /** Touch screens have no hover tooltip: print why a locked ability is locked under its button. */
+  showAbilityReason?: boolean;
   dimmed?: boolean;
   onClick?: () => void;
   onBuy?: () => void;
@@ -344,6 +346,7 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
   abilityLabel,
   abilityEnabled = false,
   abilityReason,
+  showAbilityReason = false,
   dimmed = false,
   onClick,
   onBuy,
@@ -610,6 +613,12 @@ export const DeckCardView: React.FC<DeckCardViewProps> = ({
               <Zap size={11} /> {abilityLabel}
             </button>
           )}
+          {showAbilityReason &&
+            abilityLabel &&
+            onActivateAbility &&
+            !abilityEnabled &&
+            abilityReason &&
+            abilityLabel !== 'Used' && <span className="sw-lock-reason">{abilityReason}</span>}
         </div>
       )}
     </div>
@@ -632,6 +641,8 @@ export interface BaseCardViewProps {
   abilityLabel?: string;
   abilityEnabled?: boolean;
   abilityReason?: string;
+  /** Touch screens have no hover tooltip: print why a locked ability is locked under its button. */
+  showAbilityReason?: boolean;
   onAttackBase?: () => void;
   onActivateBase?: () => void;
   onInspectBase?: (base: BaseDef) => void;
@@ -654,6 +665,7 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
   abilityLabel,
   abilityEnabled = false,
   abilityReason,
+  showAbilityReason = false,
   onAttackBase,
   onActivateBase,
   onInspectBase,
@@ -817,6 +829,13 @@ export const BaseCardView: React.FC<BaseCardViewProps> = ({
               <Zap size={12} /> {abilityLabel}
             </button>
           )}
+          {showAbilityReason &&
+            !isOpponent &&
+            abilityLabel &&
+            onActivateBase &&
+            !abilityEnabled &&
+            abilityReason &&
+            abilityLabel !== 'Used' && <span className="sw-lock-reason">{abilityReason}</span>}
         </div>
       </div>
     </div>

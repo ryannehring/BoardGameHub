@@ -2970,3 +2970,889 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   PHONE — SHARED (portrait + landscape): fixed shell, tab strip, docked hand
+   ========================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .app-shell.dr-table-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Top bar: round, pilot, current phase, damage supply, menu */
+  .dr-industrial-topbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 2px 8px;
+    height: 44px;
+  }
+  .dr-brand-block,
+  .dr-phase-step:not(.active) {
+    display: none;
+  }
+  .dr-topbar-left {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .dr-topbar-right {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .dr-round-pill,
+  .dr-collapse-alert,
+  .dr-supply-chip,
+  .dr-phase-step {
+    font-size: 11px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .dr-active-pilot-pill {
+    min-width: 0;
+    font-size: 11.5px;
+    overflow: hidden;
+  }
+  .dr-active-pilot-pill > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dr-phase-track {
+    flex-shrink: 0;
+    padding: 2px;
+  }
+
+  /* Prompt + phase button */
+  .dr-guidance-ribbon {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 4px 8px 4px 12px;
+    min-height: 48px;
+  }
+  .dr-guidance-icon {
+    display: none;
+  }
+  .dr-guidance-text {
+    font-size: 12.5px;
+    line-height: 1.25;
+    min-width: 0;
+  }
+  .dr-guidance-cta .dr-btn-amber {
+    min-height: 40px;
+    max-width: 148px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+    line-height: 1.15;
+    justify-content: center;
+  }
+
+  /* Zone tabs */
+  .dr-phone-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr 1fr 1fr 1fr;
+    flex-shrink: 0;
+    background: #14110e;
+    border-bottom: 1.5px solid #6b5638;
+  }
+  .dr-phone-tabs .dr-rail-tab {
+    min-height: 40px;
+    padding: 4px 2px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .dr-tab-count {
+    font-size: 11px;
+  }
+  .dr-rail-tabs {
+    display: none;
+  }
+  .dr-main-stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .dr-mine-viewport {
+    min-height: 0;
+    padding: 4px;
+    overscroll-behavior: contain;
+  }
+  .dr-right-rail {
+    max-height: none;
+    border: none;
+  }
+  .dr-rail-body {
+    padding: 8px;
+    overscroll-behavior: contain;
+  }
+  .dr-ptab-mine .dr-right-rail,
+  .dr-ptab-shop .dr-mine-viewport,
+  .dr-ptab-crew .dr-mine-viewport,
+  .dr-ptab-log .dr-mine-viewport,
+  .dr-ptab-rig .dr-main-stage {
+    display: none;
+  }
+
+  /* Mine board */
+  .dr-mine-board {
+    padding: 6px;
+    gap: 5px;
+  }
+  .dr-strata-row {
+    grid-template-columns: 70px minmax(0, 1fr);
+  }
+  .dr-shaft-cell {
+    min-height: 64px;
+    padding: 4px 2px;
+    justify-content: flex-start;
+    gap: 2px;
+  }
+  .dr-depth-plate {
+    padding: 2px 5px;
+    font-size: 11px;
+  }
+  .dr-depth-plate span {
+    display: none;
+  }
+  .dr-shaft-mechs {
+    margin: 2px 0;
+    gap: 2px;
+  }
+  .dr-shaft-mech-fig {
+    padding: 1px;
+  }
+  .dr-shaft-mech-fig .dr-asset-img,
+  .dr-shaft-mech-fig svg {
+    width: 28px;
+    height: 28px;
+  }
+  .dr-shaft-mech-tag {
+    display: none;
+  }
+  .dr-shaft-step-badge {
+    margin: auto 0;
+    padding: 3px 5px;
+    font-size: 11px;
+    gap: 1px;
+  }
+  .dr-surface-deck {
+    min-height: 64px;
+  }
+  .dr-surface-foreground {
+    padding: 5px 6px;
+    gap: 5px;
+  }
+  .dr-surface-title {
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+  }
+  .dr-surface-sub,
+  .dr-elevator-pad,
+  .dr-plaque-name,
+  .dr-plaque-slots {
+    display: none;
+  }
+  .dr-price-plaques {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .dr-price-plaque {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 2px;
+    align-items: center;
+  }
+  .dr-plaque-top {
+    flex-direction: column;
+    gap: 1px;
+  }
+  .dr-plaque-price {
+    margin: 0;
+    white-space: nowrap;
+  }
+  .dr-cavern-chamber {
+    padding: 5px;
+    gap: 5px;
+  }
+  .dr-cavern-header {
+    gap: 4px;
+  }
+  .dr-cavern-title-group {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .dr-here-badge {
+    font-size: 0;
+    padding: 2px 6px;
+  }
+  .dr-here-badge::after {
+    content: 'YOU';
+    font-size: 11px;
+  }
+  .dr-vein-label {
+    display: none;
+  }
+  .dr-vein-empty {
+    font-size: 11px;
+  }
+  .dr-ore-token {
+    min-height: 32px;
+    padding: 3px 7px 3px 4px;
+  }
+  .dr-ore-token.is-mineable {
+    min-height: 40px;
+  }
+  /* Planning ahead needs readable tiles even when they cannot be drilled yet */
+  .dr-ore-token:disabled,
+  .dr-corridor-plaque:disabled:not(.is-excavated) {
+    opacity: 0.85;
+  }
+  .dr-corridor-plaque.is-excavated {
+    opacity: 0.65;
+  }
+  .dr-corridor-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .dr-corridor-plaque {
+    padding: 4px;
+    gap: 4px;
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .dr-corridor-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .dr-corridor-name {
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .dr-corridor-head-badges,
+  .dr-corridor-foot {
+    gap: 3px;
+  }
+  .dr-corridor-foot {
+    justify-content: flex-start;
+  }
+  .dr-corridor-cost,
+  .dr-corridor-cleared,
+  .dr-corridor-bonuses,
+  .dr-vp-medallion,
+  .dr-battery-pill,
+  .dr-shop-unlock-pill,
+  .dr-btn-cost-badge {
+    font-size: 11px;
+  }
+  .dr-vp-medallion {
+    padding: 1px 5px;
+    white-space: nowrap;
+  }
+  .dr-barrier-content {
+    padding: 5px 7px;
+    gap: 5px 8px;
+  }
+  .dr-barrier-emblem {
+    display: none;
+  }
+  .dr-barrier-text {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .dr-barrier-heading {
+    gap: 3px 6px;
+  }
+  .dr-barrier-text p {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .dr-break-btn {
+    min-height: 40px;
+    padding: 4px 10px;
+  }
+  .dr-phone-lock {
+    flex: 1;
+    font-size: 11px;
+    line-height: 1.2;
+    color: #fcd9a0;
+  }
+
+  /* Dock: counters, action buttons, hand */
+  .dr-tableau-dock {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 5px 8px;
+    padding-bottom: max(5px, env(safe-area-inset-bottom));
+    min-height: 0;
+  }
+  .dr-tableau-console {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 5px;
+    padding: 0;
+    border: none;
+  }
+  .dr-track-block,
+  .dr-storage-market-panel,
+  .dr-phone-rig-notes {
+    grid-column: 1 / -1;
+  }
+  .dr-track-block {
+    order: 1;
+  }
+  .dr-storage-market-panel {
+    order: 2;
+  }
+  .dr-phone-rig-notes {
+    order: 3;
+  }
+  .dr-console-identity {
+    order: 4;
+  }
+  .dr-pool-counters {
+    order: 5;
+  }
+  .dr-console-btns {
+    order: 6;
+    grid-column: 1 / -1;
+  }
+  .dr-table-shell:not(.dr-ptab-rig) .dr-track-block,
+  .dr-table-shell:not(.dr-ptab-rig) .dr-storage-market-panel,
+  .dr-portrait-frame,
+  .dr-identity-title,
+  .dr-fuel-bar-track {
+    display: none;
+  }
+  .dr-fuel-meter {
+    gap: 3px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 6px;
+    border: 1px solid rgba(251, 146, 60, 0.6);
+    background: rgba(14, 11, 8, 0.78);
+    font-size: 13px;
+  }
+  .dr-pool-counters {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .dr-counter {
+    height: 28px;
+    padding: 0 6px;
+    gap: 3px;
+    white-space: nowrap;
+  }
+  .dr-drone-bay {
+    height: 28px;
+    padding: 0 3px;
+    gap: 1px;
+  }
+  .dr-drone-bay .dr-asset-img {
+    width: 18px;
+    height: 18px;
+  }
+  .dr-console-btns {
+    align-items: stretch;
+  }
+  .dr-console-btns:empty {
+    display: none;
+  }
+  .dr-console-btns > button {
+    flex: 1 1 58px;
+    min-width: 0;
+    min-height: 42px;
+    padding: 3px 2px;
+    font-size: 11.5px;
+    line-height: 1.15;
+    text-align: center;
+    justify-content: center;
+    white-space: normal;
+  }
+  .dr-console-btns > button > svg {
+    display: none;
+  }
+  .dr-console-btns > .dr-elev-btn {
+    flex: 1 1 40px;
+    flex-direction: column;
+    gap: 0;
+  }
+  .dr-console-btns > .dr-elev-btn > svg {
+    display: block;
+  }
+
+  /* Rig zone */
+  .dr-ptab-rig .dr-tableau-dock {
+    flex: 1 1 0;
+  }
+  .dr-ptab-rig .dr-tableau-console {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  }
+  .dr-track-head,
+  .dr-bat-count-pill,
+  .dr-ov-label {
+    font-size: 11px;
+  }
+  .dr-track-cell {
+    height: 28px;
+    font-size: 11px;
+  }
+  .dr-storage-market-panel {
+    max-height: 36vh;
+    max-height: 36dvh;
+    overflow-y: auto;
+  }
+  .dr-cargo-chip {
+    min-height: 40px;
+    padding: 4px 10px 4px 6px;
+    font-size: 12px;
+  }
+  .dr-cargo-chip.is-overflow {
+    min-height: 24px;
+    padding: 2px 5px;
+  }
+  .dr-mcol-name {
+    font-size: 11px;
+    font-weight: 700;
+    color: #e7dcc8;
+  }
+  .dr-mcol-slot {
+    font-size: 11px;
+  }
+  .dr-phone-rig-notes {
+    overflow-y: auto;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: rgba(14, 11, 8, 0.6);
+    border: 1px solid #5c4b37;
+    font-size: 12px;
+    line-height: 1.35;
+    color: #d6cbb9;
+  }
+  .dr-phone-rig-notes p {
+    margin: 0 0 5px;
+  }
+  .dr-phone-rig-notes strong {
+    color: #fde68a;
+  }
+  .dr-phone-rig-notes .dr-rig-pill {
+    min-height: 36px;
+    margin: 0 5px 6px 0;
+    padding: 3px 10px;
+    font-size: 11.5px;
+  }
+
+  /* Hand */
+  .dr-tableau-cards {
+    display: block;
+    flex-shrink: 0;
+  }
+  .dr-hand-shelf {
+    gap: 3px;
+  }
+  .dr-future-stand,
+  .dr-pile-stack,
+  .dr-shelf-hint,
+  .dr-shelf-title em {
+    display: none;
+  }
+  .dr-shelf-header {
+    flex-wrap: nowrap;
+    letter-spacing: 0;
+  }
+  .dr-shelf-title {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .dr-shelf-piles {
+    min-width: 0;
+    gap: 5px;
+  }
+  .dr-phone-pile-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    flex-shrink: 0;
+    min-height: 34px;
+    padding: 2px 9px;
+    border-radius: 7px;
+    border: 1px solid #7d623c;
+    background: #14110e;
+    color: #e7dcc8;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .dr-phone-pile-btn.is-next {
+    flex-shrink: 1;
+    border-color: #38bdf8;
+    color: #bae6fd;
+  }
+  .dr-phone-pile-btn svg {
+    flex-shrink: 0;
+  }
+  .dr-phone-pile-btn > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dr-hand-dock {
+    display: block;
+    min-height: 0;
+    padding: 0;
+  }
+  .dr-hand-dock .dr-hand-fan {
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    padding: 3px 2px 4px;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+  }
+  .dr-hand-dock .dr-hand-fan .hub-hand-slot {
+    flex: 1 0 112px;
+    width: auto;
+    min-width: 112px;
+    max-width: 150px;
+  }
+  /* The scroller clips anything lifted, so held/tapped cards glow in place */
+  .dr-hand-dock .dr-hand-fan .hub-hand-slot[data-selected] > .hub-hand-card,
+  .dr-hand-dock .dr-hand-fan .hub-hand-slot > .hub-hand-card.dr-fan-card {
+    transform: none !important;
+  }
+  .dr-empty-shelf {
+    min-height: 60px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .dr-tcard-hand .dr-tcard-header {
+    padding: 3px 5px;
+  }
+  .dr-tcard-hand .dr-tcard-art-frame {
+    height: 50px;
+  }
+  .dr-tcard-hand .dr-tcard-kind-tag,
+  .dr-tcard-hand .dr-tcard-paper {
+    display: none;
+  }
+  .dr-tcard-hand .dr-tcard-icons {
+    position: relative;
+    z-index: 3;
+    margin-top: -21px;
+    padding: 2px 4px;
+    gap: 2px;
+    flex-wrap: nowrap;
+    height: 21px;
+    background: rgba(12, 10, 8, 0.72);
+    pointer-events: none;
+  }
+  .dr-tcard-hand .chip-burn svg,
+  .dr-tcard-hand .chip-cost svg {
+    display: none;
+  }
+  /* The card's own buttons already print these two */
+  .dr-tcard-hand:has(.btn-play) .chip-burn,
+  .dr-tcard-hand:has(.btn-play) .chip-cost {
+    display: none;
+  }
+  .dr-icon-chip,
+  .dr-badge-cost,
+  .dr-badge-vp,
+  .dr-tcard-held-ribbon {
+    font-size: 11px;
+  }
+  .dr-icon-chip {
+    padding: 1px 4px;
+    white-space: nowrap;
+  }
+  .dr-tcard-held-ribbon {
+    letter-spacing: 0;
+    white-space: nowrap;
+    padding: 3px 2px;
+  }
+  .dr-tcard-actions {
+    padding: 3px;
+  }
+  .dr-card-btn {
+    min-height: 40px;
+    padding: 2px 3px;
+    font-size: 11.5px;
+    line-height: 1.15;
+  }
+  .dr-tcard-hand .dr-card-btn > svg {
+    display: none;
+  }
+
+  /* Shop, crew, log */
+  .dr-shop-status,
+  .dr-refresh-tile-info,
+  .dr-shop-group-head,
+  .dr-shop-group-head small,
+  .dr-crew-panel-meta span,
+  .dr-ms-plaque p {
+    font-size: 11.5px;
+  }
+  .dr-btn-mini {
+    min-height: 38px;
+    padding: 4px 12px;
+    font-size: 11.5px;
+  }
+  .dr-tcard-shop .dr-tcard-title,
+  .dr-tcard-paper p {
+    font-size: 11.5px;
+  }
+  .dr-tcard-kind-tag {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .dr-tcard-shop .dr-tcard-paper {
+    flex: 1 0 auto;
+  }
+  .dr-tcard-shop .dr-tcard-art-frame {
+    height: 58px;
+  }
+  .dr-log-drawer {
+    font-size: 12.5px;
+  }
+
+  /* Overlays: keep the close button in view while the body scrolls */
+  .dr-modal-head {
+    position: sticky;
+    top: -16px;
+    z-index: 5;
+    margin: -16px -14px 8px;
+    padding: 10px 14px 8px;
+    background: #17273a;
+    border-bottom: 1px solid #594b39;
+  }
+  .dr-modal-head .btn {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .dr-repair-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .dr-repair-grid .dr-tcard {
+    width: 100%;
+    min-width: 0;
+  }
+  .dr-rules-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dr-rule-card p {
+    font-size: 13px;
+  }
+  .dr-picker-option {
+    min-height: 52px;
+  }
+  /* A card enlarged from inside the piles viewer must open above it */
+  .modal-backdrop:has(> .dr-zoom-modal) {
+    z-index: 110;
+  }
+  .dr-setup-footer button {
+    min-height: 44px;
+  }
+
+  /* Setup */
+  .dr-brass-panel {
+    padding: 14px 12px;
+  }
+  .dr-mode-tab,
+  .dr-count-pills .btn,
+  .dr-brass-panel > div > div > button {
+    min-height: 40px;
+  }
+  .dr-seat-box {
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 8px;
+  }
+  .dr-seat-fields {
+    min-width: 0;
+  }
+  .dr-seat-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .dr-seat-row input,
+  .dr-seat-row select {
+    width: 100%;
+    min-width: 0;
+    min-height: 40px;
+  }
+  .dr-seat-row select {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .dr-kicker,
+  .dr-mech-sub,
+  .dr-mech-card-stats,
+  .dr-badge-host,
+  .dr-badge-you {
+    font-size: 11px;
+  }
+}
+
+/* ==========================================================================
+   PHONE — PORTRAIT: score sheet turned on its side (one column per driller)
+   ========================================================================== */
+@media (max-width: 720px) {
+  .dr-score-table,
+  .dr-score-table tbody {
+    display: flex;
+  }
+  .dr-score-table tbody {
+    flex: 1;
+  }
+  .dr-score-table thead {
+    flex: 0 0 82px;
+  }
+  .dr-score-table tr {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .dr-score-table th,
+  .dr-score-table td {
+    height: 34px;
+    padding: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dr-score-table th {
+    justify-content: flex-start;
+  }
+  .dr-score-table th:first-child,
+  .dr-score-table td:first-child {
+    height: 84px;
+    text-align: center;
+  }
+  .dr-score-table td:first-child > div {
+    flex-direction: column;
+    gap: 2px !important;
+    min-width: 0;
+    font-size: 11.5px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ==========================================================================
+   PHONE — LANDSCAPE: zone on the left, controls and hand docked on the right
+   ========================================================================== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .app-shell.dr-table-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 376px;
+    grid-template-rows: 44px auto 40px minmax(0, 1fr);
+  }
+  .dr-industrial-topbar,
+  .dr-guidance-ribbon {
+    grid-column: 1 / -1;
+  }
+  .dr-guidance-ribbon {
+    min-height: 44px;
+    padding-block: 2px;
+  }
+  .dr-guidance-cta .dr-btn-amber {
+    max-width: none;
+  }
+  .dr-phone-tabs {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .dr-main-stage {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .dr-tableau-dock {
+    grid-column: 2;
+    grid-row: 3 / 5;
+    overflow-y: auto;
+    border-left: 2px solid #7d623c;
+  }
+  .dr-ptab-rig .dr-phone-tabs {
+    grid-column: 1 / -1;
+  }
+  .dr-ptab-rig .dr-tableau-dock {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    flex-direction: row;
+    overflow: hidden;
+  }
+  .dr-ptab-rig .dr-tableau-console {
+    overflow-y: auto;
+    grid-template-rows: none;
+    align-content: start;
+  }
+  .dr-ptab-rig .dr-storage-market-panel {
+    max-height: none;
+    overflow: visible;
+  }
+  .dr-ptab-rig .dr-phone-rig-notes {
+    overflow: visible;
+    order: 7;
+  }
+  .dr-ptab-rig .dr-tableau-cards {
+    width: 360px;
+    overflow-y: auto;
+  }
+  .dr-shop-cards-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dr-zoom-art .dr-card-art-svg {
+    height: 120px;
+  }
+  .dr-modal-head {
+    top: -12px;
+    margin-top: -12px;
+  }
+}
+
+/* ==========================================================================
+   TOUCH: visible zoom affordances, no sticky hover lifts
+   ========================================================================== */
+@media (hover: none) and (pointer: coarse) {
+  .dr-tcard-zoom-icon {
+    opacity: 1;
+  }
+  .dr-tcard-zoom-btn {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    right: 0;
+    width: 40px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    background: rgba(10, 9, 8, 0.6);
+    border-bottom-left-radius: 8px;
+  }
+  .dr-ore-token.is-mineable:hover,
+  .dr-corridor-plaque.is-drillable:hover,
+  .dr-cargo-chip.is-sellable:hover,
+  .dr-picker-option:hover,
+  .dr-mech-card:hover:not(:disabled),
+  .dr-pile-stack:hover,
+  .dr-tcard.is-clickable:hover,
+  .dr-tcard-art-frame:hover .dr-card-art-img {
+    transform: none;
+  }
+}

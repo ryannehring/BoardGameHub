@@ -21,6 +21,7 @@
 .bgh-cs-modal {
   width: min(820px, 95vw);
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   border-radius: 16px;
   background:
@@ -484,4 +485,150 @@
   font-size: 13px;
   color: #e2e8f0;
   text-align: right;
+}
+
+/* === PHONE & TOUCH === */
+
+/* Keycap hints are noise without a keyboard; the Hotkeys guide keeps its own. */
+@media (hover: none) and (pointer: coarse) {
+  .bgh-cs-btn .bgh-cs-kbd {
+    display: none;
+  }
+
+  .bgh-cs-btn {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+
+  .bgh-cs-close {
+    width: 40px;
+    height: 40px;
+  }
+
+  .bgh-cs-link {
+    min-height: 40px;
+    padding: 8px 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .bgh-cs-backdrop {
+    padding: 8px;
+  }
+
+  .bgh-cs-modal {
+    width: 100%;
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding: 14px 12px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .bgh-cs-head {
+    gap: 8px;
+    padding-bottom: 9px;
+  }
+
+  .bgh-cs-title {
+    font-size: 17px;
+  }
+
+  .bgh-cs-sub {
+    font-size: 12.5px;
+  }
+
+  /* Attacker and defender stay side by side; the result badge sits beneath them. */
+  .bgh-cs-arena {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .bgh-cs-arena > .bgh-cs-side {
+    padding: 9px 10px;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .bgh-cs-arena > .bgh-cs-vs {
+    grid-column: 1 / -1;
+    order: 3;
+    flex-direction: row;
+    min-width: 0;
+    gap: 10px;
+  }
+
+  .bgh-cs-vs-orb {
+    width: 34px;
+    height: 34px;
+  }
+
+  .bgh-cs-side-name {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .bgh-cs-art {
+    height: 112px;
+  }
+
+  .bgh-cs-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .bgh-cs-foot .bgh-cs-btn {
+    justify-content: center;
+  }
+
+  .bgh-cs-link {
+    text-align: center;
+  }
+
+  .bgh-cs-peek-bar {
+    gap: 6px;
+    padding: 6px 8px;
+    max-width: calc(100vw - 16px);
+  }
+
+  /* The title would squeeze both buttons off a 360px screen. */
+  .bgh-cs-peek-label {
+    display: none;
+  }
+
+  .bgh-hk-row {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+
+  .bgh-hk-label {
+    font-size: 12.5px;
+  }
+}
+
+/* Short landscape phones: keep the pop-up within the visible height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .bgh-cs-backdrop {
+    padding: 6px;
+  }
+
+  .bgh-cs-modal {
+    max-height: 96vh;
+    max-height: 96dvh;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .bgh-cs-art {
+    height: 92px;
+  }
+}
+
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .bgh-cs-role,
+  .bgh-cs-pill,
+  .bgh-cs-stat small {
+    font-size: 11px;
+  }
 }

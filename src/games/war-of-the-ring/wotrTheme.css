@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
   background:
@@ -14,6 +15,7 @@
 
 .wotr-setup-bg {
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     linear-gradient(180deg, rgba(10, 14, 22, 0.84) 0%, rgba(12, 10, 8, 0.94) 100%),
     url('/assets/wotr/cover.webp') center/cover no-repeat fixed;
@@ -107,6 +109,7 @@
   position: relative;
   aspect-ratio: 1600 / 1120;
   width: min(100vw, calc((100vh - 46px) * 1.4286));
+  width: min(100vw, calc((100dvh - 46px) * 1.4286));
   max-height: 100%;
   background: transparent;
   border: none;
@@ -1289,6 +1292,7 @@
   pointer-events: auto;
   width: min(320px, calc(100vw - 170px));
   max-height: min(440px, calc(100vh - 285px));
+  max-height: min(440px, calc(100dvh - 285px));
   overflow-y: auto;
   padding: 10px 12px;
   border-radius: 11px;
@@ -1723,6 +1727,7 @@
   pointer-events: auto;
   width: min(410px, calc(100vw - 175px));
   max-height: min(620px, calc(100vh - 205px));
+  max-height: min(620px, calc(100dvh - 205px));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -2079,6 +2084,7 @@
   max-width: min(940px, 95vw) !important;
   width: 100%;
   max-height: 92vh;
+  max-height: 92dvh;
   overflow-y: auto;
   border-color: rgba(245, 214, 138, 0.72) !important;
   background:

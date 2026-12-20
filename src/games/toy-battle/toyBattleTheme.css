@@ -2531,3 +2531,341 @@
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   PHONE — PORTRAIT: the whole match on one fixed screen
+   (slim bar · prompt · portrait board scaled to fit · rack dock in thumb reach)
+   ========================================================================== */
+@media (max-width: 720px) {
+  .tb-stage-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .tb-flowbar {
+    flex-wrap: nowrap;
+    height: 46px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .tb-flow-left {
+    gap: 5px;
+  }
+
+  /* The scoreboard stars and the active-pill glow already say whose side is whose. */
+  .tb-brand,
+  .tb-terrain-pill > span:not(.tb-beginner-dot),
+  .tb-turn-pill > strong,
+  .tb-score-name,
+  .tb-vs-divider {
+    display: none;
+  }
+
+  .tb-terrain-pill {
+    min-width: 36px;
+    min-height: 36px;
+    justify-content: center;
+    padding: 4px 8px;
+  }
+
+  .tb-turn-pill {
+    padding: 4px 8px;
+  }
+
+  .tb-flow-scores {
+    gap: 5px;
+  }
+
+  .tb-score-pill {
+    gap: 5px;
+    padding: 4px 8px;
+  }
+
+  .tb-tabletop {
+    overflow: hidden;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .tb-prompt-ribbon {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    padding: 6px 10px;
+    border-radius: 12px;
+    justify-content: space-between;
+  }
+
+  .tb-ribbon-btn {
+    min-height: 36px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+  }
+
+  /* Contain-fit the 600×1000 board inside whatever space the bar, prompt and dock leave. */
+  .tb-board-stage {
+    container-type: size;
+  }
+
+  .tb-board-frame {
+    height: 100%;
+    max-width: 100%;
+    border-radius: 18px;
+  }
+
+  @supports (width: 1cqw) {
+    .tb-board-frame {
+      height: auto;
+      max-height: none;
+      width: min(100cqw, 60cqh);
+    }
+  }
+
+  .tb-bottom-dock {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 3px 8px 6px;
+    border-radius: 14px;
+  }
+
+  .tb-rack-label-row {
+    margin-bottom: 0;
+  }
+
+  /* Rack on top across the full width; Draw and Discard share the row beneath it. */
+  .tb-dock-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'rack rack'
+      'draw discard';
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .tb-rack-center {
+    grid-area: rack;
+    order: 0;
+    width: auto;
+  }
+
+  .tb-wing-left {
+    grid-area: draw;
+  }
+
+  .tb-wing-right {
+    grid-area: discard;
+  }
+
+  .tb-wing-left > button,
+  .tb-wing-right > button {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 3px 10px;
+    justify-content: center;
+  }
+
+  .tb-bag-card-img {
+    width: 24px;
+    height: 32px;
+  }
+
+  /* Up to 8 troops share the row, so every tile stays visible without sideways scrolling. */
+  .tb-rack-center .tb-hand-fan {
+    flex-wrap: nowrap;
+    justify-content: center;
+    overflow: visible;
+    width: 100%;
+    gap: 4px;
+    padding: 7px 2px 2px;
+  }
+
+  .tb-hand-fan .hub-hand-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 54px;
+  }
+
+  .tb-fan-tile-img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 72 / 96;
+  }
+
+  .tb-tile-info-btn {
+    top: -5px;
+    left: -4px;
+    width: 23px;
+    height: 23px;
+    opacity: 1;
+  }
+
+  .tb-log-drawer {
+    top: 6px;
+    right: 6px;
+    bottom: 6px;
+    width: min(330px, calc(100vw - 12px));
+  }
+
+  .tb-revive-tray {
+    box-sizing: border-box;
+    bottom: 176px;
+    max-width: calc(100vw - 12px);
+  }
+}
+
+/* Touch pointers: no keyboard hints, and finger-sized controls. */
+@media (hover: none) and (pointer: coarse) {
+  .tb-draw-bag-btn.is-ready .tb-bag-sub {
+    display: none;
+  }
+
+  /* The ⓘ stays visually small on the tile; its invisible halo makes it a ~41px target. */
+  .tb-tile-info-btn::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+    border-radius: 50%;
+  }
+
+  .tb-icon-close {
+    width: 40px;
+    height: 40px;
+  }
+
+  .tb-mini-seg {
+    min-height: 34px;
+    padding-inline: 14px;
+  }
+
+  .tb-btn-ghost,
+  .tb-btn-primary {
+    min-height: 40px;
+  }
+
+  .tb-terrain-pill {
+    min-height: 36px;
+  }
+}
+
+/* ==========================================================================
+   PHONE — LANDSCAPE: tall board scrolls on the left, prompt + rack stay put on the right
+   ========================================================================== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .tb-stage-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr);
+  }
+
+  .tb-flowbar {
+    flex-wrap: nowrap;
+    height: 44px;
+    padding: 0 10px;
+  }
+
+  .tb-brand {
+    display: none;
+  }
+
+  .tb-tabletop {
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 40%);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'board prompt'
+      'board dock';
+    align-items: start;
+    overflow: hidden;
+    padding: 6px 8px;
+    gap: 6px 8px;
+  }
+
+  .tb-prompt-ribbon {
+    grid-area: prompt;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 12px;
+  }
+
+  .tb-board-stage {
+    grid-area: board;
+    align-items: flex-start;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tb-board-frame {
+    height: auto;
+    max-height: none;
+    width: min(100%, 380px);
+    max-width: 100%;
+  }
+
+  .tb-bottom-dock {
+    grid-area: dock;
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 5px 8px 7px;
+  }
+
+  .tb-dock-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'rack rack'
+      'draw discard';
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .tb-rack-center {
+    grid-area: rack;
+    order: 0;
+    width: auto;
+  }
+
+  .tb-wing-left {
+    grid-area: draw;
+  }
+
+  .tb-wing-right {
+    grid-area: discard;
+  }
+
+  .tb-wing-left > button,
+  .tb-wing-right > button {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .tb-hand-fan {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 2px 2px;
+  }
+
+  .tb-fan-tile-img {
+    width: 52px;
+    height: auto;
+    aspect-ratio: 72 / 96;
+  }
+
+  .tb-revive-tray {
+    bottom: 12px;
+  }
+}

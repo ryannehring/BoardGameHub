@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Anchor, Crosshair, Maximize2, X } from 'lucide-react';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { FTK_ASSETS } from './assets';
 import { getMapNode, getMapNodes, MAP_ACTION_INFO } from './data';
 import type { FeedTheKrakenState, MapNode, NavColor } from './types';
@@ -15,6 +17,12 @@ const COLOR_STROKE: Record<NavColor, string> = {
   yellow: '#facc15',
   blue: '#38bdf8',
 };
+
+/**
+ * Invisible touch target radius for open-sea / action spaces, in chart units (1000 x 562.5).
+ * The two closest spaces on either chart are 56 units apart, so 26-unit targets never overlap.
+ */
+const TOUCH_HIT_RADIUS = 26;
 
 function actionIconFor(action: MapNode['action']): string | null {
   switch (action) {
@@ -39,6 +47,49 @@ export const VoyageBoard: React.FC<VoyageBoardProps> = ({
 }) => {
   const nodes = getMapNodes(state.journey);
   const currentNode = getMapNode(state.journey, state.shipNodeId);
+
+  // Phones show the whole chart as one tap target; tapping it opens a full-screen chart that pans by drag
+  // and is large enough to read the labels and tap a single space.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [enlarged, setEnlarged] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const focusRef = useRef<{ x: number; y: number } | null>(null);
+  const showEnlarged = isPhone && enlarged;
+  const nodesInteractive = !isPhone || enlarged;
+  const shipX = currentNode.x;
+  const shipY = currentNode.y;
+
+  const centerChartOn = (xPct: number, yPct: number) => {
+    const scroller = scrollerRef.current;
+    const canvas = scroller?.firstElementChild;
+    if (!scroller || !(canvas instanceof HTMLElement)) return;
+    scroller.scrollLeft = (canvas.offsetWidth * xPct) / 100 - scroller.clientWidth / 2;
+    scroller.scrollTop = (canvas.offsetHeight * yPct) / 100 - scroller.clientHeight / 2;
+  };
+
+  useLayoutEffect(() => {
+    if (!showEnlarged) return;
+    const focus = focusRef.current ?? { x: shipX, y: shipY };
+    focusRef.current = null;
+    centerChartOn(focus.x, focus.y);
+    // Only when the enlarged chart opens: later ship moves must not yank a chart the player is panning.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showEnlarged]);
+
+  useEffect(() => {
+    if (!showEnlarged) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // An inspector or cutscene opened on top of the chart closes first.
+      if (document.querySelector('.ftk-modal-backdrop, .ftk-drawer-backdrop, .bgh-cs-backdrop, .bgh-cs-peek-bar')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setEnlarged(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [showEnlarged]);
 
   const nextTargets = new Set<string>(
     [currentNode.edges.red, currentNode.edges.yellow, currentNode.edges.blue].filter(
@@ -85,9 +136,57 @@ export const VoyageBoard: React.FC<VoyageBoardProps> = ({
     })
     .join(' ');
 
+  const legend = (
+    <div className="ftk-board-legend">
+      <span className="ftk-legend-chip">
+        <i className="ftk-legend-dot" style={{ background: '#f87171' }} /> Red → West (Pirates)
+      </span>
+      <span className="ftk-legend-chip">
+        <i className="ftk-legend-dot" style={{ background: '#facc15' }} /> Yellow → North (Cult)
+      </span>
+      <span className="ftk-legend-chip">
+        <i className="ftk-legend-dot" style={{ background: '#38bdf8' }} /> Blue → East (Sailors)
+      </span>
+    </div>
+  );
+
   return (
-    <div className={`ftk-board-frame${isTvMode ? ' is-tv' : ''}`}>
-      <div className="ftk-board-viewport">
+    <div
+      className={`ftk-board-frame${isTvMode ? ' is-tv' : ''}${isPhone ? ' is-phone' : ''}${
+        showEnlarged ? ' is-enlarged' : ''
+      }`}
+      {...(showEnlarged
+        ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Enlarged voyage chart' }
+        : {})}
+    >
+      {showEnlarged && (
+        <div className="ftk-chart-viewer-head">
+          <div className="ftk-chart-viewer-title">
+            <span>VOYAGE CHART</span>
+            <strong>
+              <em>The Instabil</em> at {currentNode.name}
+            </strong>
+          </div>
+          <button
+            type="button"
+            className="ftk-btn is-sm"
+            onClick={() => centerChartOn(shipX, shipY)}
+            aria-label="Centre the chart on the ship"
+          >
+            <Crosshair size={15} /> Ship
+          </button>
+          <button
+            type="button"
+            className="ftk-btn is-sm"
+            onClick={() => setEnlarged(false)}
+            aria-label="Close enlarged chart"
+          >
+            <X size={15} /> Close
+          </button>
+        </div>
+      )}
+
+      <div className="ftk-board-viewport" ref={scrollerRef}>
         <div className="ftk-board-canvas" style={{ transform: `scale(${zoom})` }}>
           <img
             src={FTK_ASSETS.boardHd}
@@ -174,21 +273,29 @@ export const VoyageBoard: React.FC<VoyageBoardProps> = ({
                 <g
                   key={node.id}
                   className="ftk-node-btn"
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${node.name}: ${
-                    node.harborWinner
-                      ? `${node.harborWinner} victory destination`
-                      : MAP_ACTION_INFO[node.action].title
-                  }`}
-                  onClick={() => onInspectNode?.(node)}
-                  onKeyDown={(ev) => {
-                    if (ev.key === 'Enter' || ev.key === ' ') {
-                      ev.preventDefault();
-                      onInspectNode?.(node);
-                    }
-                  }}
+                  {...(nodesInteractive
+                    ? {
+                        role: 'button',
+                        tabIndex: 0,
+                        'aria-label': `${node.name}: ${
+                          node.harborWinner
+                            ? `${node.harborWinner} victory destination`
+                            : MAP_ACTION_INFO[node.action].title
+                        }`,
+                        onClick: () => onInspectNode?.(node),
+                        onKeyDown: (ev: React.KeyboardEvent<SVGGElement>) => {
+                          if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault();
+                            onInspectNode?.(node);
+                          }
+                        },
+                      }
+                    : {})}
                 >
+                  {/* Finger-sized invisible target around small spaces (touch only) */}
+                  {(isTouch || isPhone) && !isHarbor && (
+                    <circle cx={cx} cy={cy} r={TOUCH_HIT_RADIUS} fill="transparent" />
+                  )}
                   {isNext && (
                     <circle
                       cx={cx}
@@ -324,20 +431,42 @@ export const VoyageBoard: React.FC<VoyageBoardProps> = ({
             <img src={FTK_ASSETS.pieces.ship} alt="The Instabil ship miniature" draggable={false} />
           </div>
 
-          {/* Subtle Corner Course Legend */}
-          <div className="ftk-board-legend">
-            <span className="ftk-legend-chip">
-              <i className="ftk-legend-dot" style={{ background: '#f87171' }} /> Red → West (Pirates)
-            </span>
-            <span className="ftk-legend-chip">
-              <i className="ftk-legend-dot" style={{ background: '#facc15' }} /> Yellow → North (Cult)
-            </span>
-            <span className="ftk-legend-chip">
-              <i className="ftk-legend-dot" style={{ background: '#38bdf8' }} /> Blue → East (Sailors)
-            </span>
-          </div>
+          {/* Subtle Corner Course Legend (phones show it under the chart so it never covers a space) */}
+          {!isPhone && legend}
         </div>
+
+        {/* Phone overview: the whole chart is one target that opens the enlarged, pannable chart */}
+        {isPhone && !enlarged && (
+          <button
+            type="button"
+            className="ftk-board-enlarge"
+            aria-label="Enlarge the voyage chart"
+            onClick={(ev) => {
+              const rect = ev.currentTarget.getBoundingClientRect();
+              focusRef.current =
+                ev.detail > 0 && rect.width > 0 && rect.height > 0
+                  ? {
+                      x: ((ev.clientX - rect.left) / rect.width) * 100,
+                      y: ((ev.clientY - rect.top) / rect.height) * 100,
+                    }
+                  : null;
+              setEnlarged(true);
+            }}
+          >
+            <span className="ftk-board-enlarge-chip">
+              <Maximize2 size={12} /> Tap to enlarge
+            </span>
+            <span className="ftk-board-where-chip">
+              <Anchor size={12} /> {currentNode.name}
+            </span>
+          </button>
+        )}
       </div>
+
+      {isPhone && legend}
+      {showEnlarged && (
+        <div className="ftk-chart-viewer-hint">Drag to pan the chart • tap a space to inspect it</div>
+      )}
     </div>
   );
 };

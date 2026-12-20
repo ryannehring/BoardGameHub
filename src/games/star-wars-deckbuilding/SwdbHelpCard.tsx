@@ -13,6 +13,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
+import { useIsTouch } from '../../hub/useViewport';
 import { FactionEmblem, PlanetOrb } from './CardView';
 import { BASES, CARDS } from './data';
 import type { BaseDef, CardDef, CardInstance } from './types';
@@ -104,6 +105,8 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
   const [fullArt, setFullArt] = useState(false);
   const [baseFilter, setBaseFilter] = useState<'all' | 'empire' | 'rebel'>('all');
   const [cardFilter, setCardFilter] = useState<'all' | 'empire' | 'rebel' | 'neutral'>('all');
+  // Touch-only devices: no key caps in the rules text, no keyboard cheat sheet.
+  const isTouch = useIsTouch();
 
   useEffect(() => {
     if (target) {
@@ -444,8 +447,15 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                   <h4>Turn Sequence</h4>
                 </div>
                 <p>
-                  On your turn, take actions in any order: <strong>Play cards</strong> from your hand
-                  (or press <kbd>A</kbd> for Play All), activate Unit/Base abilities,{' '}
+                  On your turn, take actions in any order: <strong>Play cards</strong> from your hand{' '}
+                  {isTouch ? (
+                    '(or tap Play All)'
+                  ) : (
+                    <>
+                      (or press <kbd>A</kbd> for Play All)
+                    </>
+                  )}
+                  , activate Unit/Base abilities,{' '}
                   <strong>Buy</strong> faction/Neutral cards from the Galaxy Row, and{' '}
                   <strong>Declare Attacks</strong>. At End Turn, discard played Units and remaining
                   hand, then draw 5 fresh cards. Capital Ships remain in play!
@@ -542,15 +552,17 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
                     +2 Resources when played and can be exiled from play for +1 Force.
                   </p>
                 </div>
-                <div className="sw-help-rule-card">
-                  <h4>Keyboard Shortcuts</h4>
-                  <p>
-                    Press <kbd>A</kbd> to <strong>Play All</strong> simple cards in your hand,{' '}
-                    <kbd>G</kbd> for Rules &amp; Reference, <kbd>P</kbd> to Peek Board during cutscenes or
-                    choice modals, and <kbd>Esc</kbd> to close any modal, Battle Log drawer, or clear
-                    selected attackers.
-                  </p>
-                </div>
+                {!isTouch && (
+                  <div className="sw-help-rule-card">
+                    <h4>Keyboard Shortcuts</h4>
+                    <p>
+                      Press <kbd>A</kbd> to <strong>Play All</strong> simple cards in your hand,{' '}
+                      <kbd>G</kbd> for Rules &amp; Reference, <kbd>P</kbd> to Peek Board during cutscenes or
+                      choice modals, and <kbd>Esc</kbd> to close any modal, Battle Log drawer, or clear
+                      selected attackers.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           )}

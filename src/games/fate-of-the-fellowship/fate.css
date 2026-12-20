@@ -1,5 +1,6 @@
 .fotf-root {
   min-height: 100vh;
+  min-height: 100dvh;
   color: #f3ead6;
   background-color: #110d09;
   background-size: cover;
@@ -12,6 +13,7 @@
 
 .fotf-active-tabletop {
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   position: relative;
 }
@@ -1314,6 +1316,7 @@
 .fotf-choice-modal {
   width: min(780px, 95vw);
   max-height: 86vh;
+  max-height: 86dvh;
   background: #17120d;
   border: 1px solid rgba(217, 165, 68, 0.48);
   border-radius: 16px;

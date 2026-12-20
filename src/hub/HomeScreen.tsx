@@ -183,10 +183,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="hub-hero-actions">
               <form
                 onSubmit={handleQuickJoinPhone}
-                style={{ display: 'flex', gap: 6, alignItems: 'center' }}
+                className="hub-join-form"
                 aria-label="Join a TV room on your phone"
               >
                 <input
@@ -196,17 +196,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                   onChange={(e) => setPhoneRoomCode(e.target.value.toUpperCase())}
                   placeholder="Room Code"
                   aria-label="Room code to join on phone"
-                  style={{
-                    width: 108,
-                    padding: '6px 10px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(255,255,255,0.2)',
-                    background: 'rgba(10, 14, 24, 0.85)',
-                    color: '#fff',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    letterSpacing: '0.08em',
-                  }}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="hub-join-input"
                 />
                 <button
                   type="submit"
@@ -219,7 +213,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
               </form>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-sm hub-arch-button"
                 onClick={() => setShowArchitecture(true)}
                 title="View how each game is built and how shared Hub resources optimize the app"
               >
@@ -488,49 +482,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                       />
                     )}
                     <div className="hub-card-media-scrim">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <div className="hub-card-pills">
                         <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            fontSize: 10.5,
-                            fontWeight: 800,
-                            padding: '3px 9px',
-                            borderRadius: 99,
-                            background: 'rgba(9, 17, 26, 0.85)',
-                            border: `1px solid ${game.cardBorder}`,
-                            color: game.badgeColor,
-                          }}
+                          className="hub-card-pill hub-card-pill-category"
+                          style={{ border: `1px solid ${game.cardBorder}`, color: game.badgeColor }}
                         >
                           <Icon size={11} /> {game.category}
                         </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: 99,
-                            background: 'rgba(9, 17, 26, 0.85)',
-                            color: '#e2e8f0',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                        >
+                        <span className="hub-card-pill hub-card-pill-players">
                           <Users size={11} /> {game.playersLabel}
                         </span>
                       </div>
 
-                      <h2
-                        className="font-display"
-                        style={{
-                          margin: 0,
-                          fontSize: 24,
-                          color: game.titleColor,
-                          textShadow: '0 2px 10px rgba(0, 0, 0, 0.92)',
-                        }}
-                      >
+                      <h2 className="font-display hub-card-title" style={{ color: game.titleColor }}>
                         {game.name}
                       </h2>
                     </div>
@@ -538,11 +502,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
 
                   {/* Card Body */}
                   <div className="hub-card-body">
-                    <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                      {game.description}
-                    </p>
+                    <p className="hub-card-desc">{game.description}</p>
 
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11 }}>
+                    <div className="hub-card-features">
                       {game.features.map((feat) => (
                         <span key={feat} className="metric-chip">
                           {feat}
@@ -559,12 +521,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
 
                     <button
                       type="button"
-                      className={`btn ${game.ctaClass}`}
-                      style={{ marginTop: 'auto', padding: '11px 18px', fontSize: 14 }}
+                      className={`btn ${game.ctaClass} hub-card-cta`}
+                      aria-label={game.ctaLabel}
                       onClick={() => onSelectGame(game.id, null)}
                     >
                       {game.id === 'spirit-island' ? <Play size={15} /> : <Icon size={15} />}{' '}
-                      {game.ctaLabel}
+                      <span className="hub-card-cta-label">{game.ctaLabel}</span>
+                      <span className="hub-card-cta-short">Play</span>
                     </button>
                   </div>
                 </article>
@@ -579,7 +542,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
         <div className="modal-backdrop" onClick={() => setShowArchitecture(false)}>
           <div
             className="modal-card"
-            style={{ maxWidth: 740, maxHeight: '86vh', overflowY: 'auto' }}
+            style={{ maxWidth: 740, maxHeight: '86dvh', overflowY: 'auto' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>

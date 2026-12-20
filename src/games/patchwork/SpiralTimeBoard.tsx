@@ -155,6 +155,11 @@ export interface SpiralTimeBoardProps {
   previewMove: MovePreview | null;
   previewActorId: PlayerId | null;
   onInspectSpace?: (space: number) => void;
+  /**
+   * Phones draw the whole board about 320px wide, where the regular space numbers would be
+   * under 5px tall: roughly double them so the track can be read without zooming.
+   */
+  largeLabels?: boolean;
 }
 
 export const SpiralTimeBoard: React.FC<SpiralTimeBoardProps> = ({
@@ -162,6 +167,7 @@ export const SpiralTimeBoard: React.FC<SpiralTimeBoardProps> = ({
   previewMove,
   previewActorId,
   onInspectSpace,
+  largeLabels = false,
 }) => {
   const { cells, wallSegments, incomeCrossings } = useMemo(
     () => buildSpiralGeometry(),
@@ -281,10 +287,22 @@ export const SpiralTimeBoard: React.FC<SpiralTimeBoardProps> = ({
 
               {/* Subtle space number */}
               <text
-                x={cell.isFinish ? cell.cx : cell.x + 8}
-                y={cell.isFinish ? cell.y + 22 : cell.y + 17}
+                x={cell.isFinish ? cell.cx : cell.x + (largeLabels ? 7 : 8)}
+                y={
+                  cell.isFinish
+                    ? cell.y + (largeLabels ? 31 : 22)
+                    : cell.y + (largeLabels ? 26 : 17)
+                }
                 textAnchor={cell.isFinish ? 'middle' : 'start'}
-                fontSize={cell.isFinish ? 13 : 11.5}
+                fontSize={
+                  largeLabels
+                    ? cell.index === 0
+                      ? 19
+                      : 24
+                    : cell.isFinish
+                    ? 13
+                    : 11.5
+                }
                 fontWeight="800"
                 fill={cell.isFinish ? '#5a3610' : 'rgba(72, 52, 34, 0.72)'}
               >
@@ -312,9 +330,9 @@ export const SpiralTimeBoard: React.FC<SpiralTimeBoardProps> = ({
                   />
                   <text
                     x={cell.cx}
-                    y={cell.cy + 16}
+                    y={cell.cy + (largeLabels ? 24 : 16)}
                     textAnchor="middle"
-                    fontSize="12"
+                    fontSize={largeLabels ? 19 : 12}
                     fontWeight="700"
                     fill="#6b4214"
                     opacity="0.88"

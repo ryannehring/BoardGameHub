@@ -42,6 +42,7 @@ import {
   specialistById,
   zoneById,
 } from './data';
+import { useIsTouch } from '../../hub/useViewport';
 import { goalMetricForPlayer } from './engine';
 import type {
   ActionChoice,
@@ -193,6 +194,8 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
   const [specSeniorPreview, setSpecSeniorPreview] = useState(false);
   const [tierFilter, setTierFilter] = useState<number | 'all'>('all');
 
+  const isTouch = useIsTouch();
+
   useEffect(() => {
     if (!target) return;
     if (target.kind === 'guide') {
@@ -277,7 +280,7 @@ export const EndeavorHelpCard: React.FC<EndeavorHelpCardProps> = ({
     }
     return {
       title: 'Specialist Roster (Tiers 0–5)',
-      subtitle: 'Click any Specialist to inspect Junior & Senior track bonuses and actions',
+      subtitle: `${isTouch ? 'Tap' : 'Click'} any Specialist to inspect Junior & Senior track bonuses and actions`,
     };
   })();
 

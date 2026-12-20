@@ -64,6 +64,7 @@ import {
 } from '../../hub/useSetupChoreography';
 import { AnimatedActionCard, AnimatedBattleTarget } from '../../hub/animations';
 import type { GameAppProps } from '../../hub/types';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   BUILDING_COLUMNS,
   BUILDINGS,
@@ -110,6 +111,7 @@ import {
 } from './types';
 import {
   GoodBarrelIcon,
+  PRCardAction,
   PRHelpTarget,
   PuertoRicoHelpCard,
 } from './PuertoRicoHelpCard';
@@ -124,6 +126,17 @@ const PR_HOTKEYS: HotkeySpec[] = [
   { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
   { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
   { keys: ['Esc'], label: 'Close modals or Chronicle drawer' },
+];
+
+/** Phone layout: the table is split into five zones behind a tab strip. */
+type PrPhoneTab = 'roles' | 'market' | 'port' | 'island' | 'players';
+
+const PR_PHONE_TABS: readonly { id: PrPhoneTab; label: string; icon: React.ReactNode }[] = [
+  { id: 'roles', label: 'Roles', icon: <Crown size={15} /> },
+  { id: 'market', label: 'Build', icon: <Building2 size={15} /> },
+  { id: 'port', label: 'Port', icon: <Anchor size={15} /> },
+  { id: 'island', label: 'Island', icon: <Compass size={15} /> },
+  { id: 'players', label: 'Players', icon: <Users size={15} /> },
 ];
 
 interface PrClashEvent {
@@ -200,6 +213,17 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<PrClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
+  // Phone-only view state (tabs only ever change when the player taps)
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const tapWord = isTouch ? 'Tap' : 'Click';
+  const [phoneTab, setPhoneTab] = useState<PrPhoneTab>('roles');
+  const [settlerPickIdx, setSettlerPickIdx] = useState<number | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const openPhoneTab = (tab: PrPhoneTab) => {
+    setPhoneTab(tab);
+    mainRef.current?.scrollTo({ top: 0 });
+  };
   const prevPrLogIdRef = useRef<string | null>(null);
   const clashSeqRef = useRef(0);
   const prHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -504,6 +528,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     setViewedPlayerIdx(0);
     setInspectedPlayerIdx(null);
     setShowChronicle(false);
+    setPhoneTab('roles');
   };
 
   const handleCreateLobby = async () => {
@@ -732,11 +757,13 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             <div className="pr-section-head" style={{ marginBottom: 5 }}>
               <span className="pr-section-title">
                 <Building2 size={12} />
-                City of San Juan ({usedSpaces}/12 Spaces)
+                {isPhone ? `City (${usedSpaces}/12)` : <>City of San Juan ({usedSpaces}/12 Spaces)</>}
               </span>
               {editable && (
                 <span style={{ fontSize: 11, fontWeight: 800, color: '#fde047' }}>
-                  Click buildings or colonist circles to staff / unstaff
+                  {isPhone
+                    ? 'Tap to add or remove'
+                    : `${tapWord} buildings or colonist circles to staff / unstaff`}
                 </span>
               )}
             </div>
@@ -751,7 +778,10 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                       editable ? ' is-mayor-target' : ''
                     }`}
                     onClick={() => {
-                      if (!editable) return;
+                      if (!editable) {
+                        if (isPhone) setHelpTarget({ kind: 'building', def });
+                        return;
+                      }
                       const canAdd =
                         player.sanJuanColonists > 0 && b.colonists < def.maxColonists;
                       const delta: 1 | -1 = canAdd ? 1 : b.colonists > 0 ? -1 : 1;
@@ -761,6 +791,14 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     }}
                     title={`${def.name}: ${def.effect}`}
                   >
+                    {isPhone && editable && (
+                      // A real button under the finger; its click bubbles to the tile handler.
+                      <button
+                        type="button"
+                        className="pr-tile-hit"
+                        aria-label={`Add or remove a colonist on ${def.name}`}
+                      />
+                    )}
                     <img src={def.imageUrl} alt={def.name} className="pr-built-bg" />
                     <div
                       style={{
@@ -801,6 +839,24 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                       <div className="pr-colonist-pegs">
                         {Array.from({ length: def.maxColonists }).map((_, ci) => {
                           const filled = ci < b.colonists;
+                          if (isPhone) {
+                            // The whole tile is the tap target on a phone.
+                            return (
+                              <span
+                                key={ci}
+                                className={`pr-colonist-peg ${filled ? 'is-filled' : 'is-empty'}`}
+                              >
+                                {filled ? (
+                                  <img
+                                    src={PR_CUTOUT_ASSETS.colonist}
+                                    alt="Colonist"
+                                    className="pr-colonist-sprite"
+                                    draggable={false}
+                                  />
+                                ) : null}
+                              </span>
+                            );
+                          }
                           return (
                             <button
                               key={ci}
@@ -866,11 +922,13 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           <div>
             <div className="pr-section-head" style={{ marginBottom: 5 }}>
               <span className="pr-section-title" style={{ color: '#86efac' }}>
-                Island Plantations &amp; Quarries ({player.island.length}/12 Spaces)
+                {isPhone
+                  ? `Island (${player.island.length}/12)`
+                  : <>Island Plantations &amp; Quarries ({player.island.length}/12 Spaces)</>}
               </span>
               {editable && (
                 <span style={{ fontSize: 11, fontWeight: 800, color: '#fde047' }}>
-                  Click tiles to toggle Colonist
+                  {isPhone ? 'Tap to add or remove' : `${tapWord} tiles to toggle Colonist`}
                 </span>
               )}
             </div>
@@ -891,9 +949,18 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     <button
                       type="button"
                       className="pr-card-hit-btn"
-                      disabled={!editable}
+                      disabled={!editable && !isPhone}
                       onClick={() => {
-                        if (!editable) return;
+                        if (!editable) {
+                          if (isPhone) {
+                            setHelpTarget(
+                              t.kind === 'quarry'
+                                ? { kind: 'quarry' }
+                                : { kind: 'good', good: t.kind }
+                            );
+                          }
+                          return;
+                        }
                         mutateShared((s) => toggleIslandColonist(s, playerIdx, t.uid));
                       }}
                       aria-label={
@@ -1510,11 +1577,136 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     }
   })();
 
+  // === PHONE LAYOUT HELPERS ===
+  const decisionTab: PrPhoneTab | null = !canControlCurrent
+    ? null
+    : state.phase === 'select_role'
+    ? 'roles'
+    : state.phase === 'builder'
+    ? 'market'
+    : state.phase === 'mayor'
+    ? 'island'
+    : state.phase === 'settler' ||
+      state.phase === 'trader' ||
+      (state.phase === 'captain' && !state.captainMeta?.inStorageSubphase)
+    ? 'port'
+    : null;
+
+  const phonePrompt = (() => {
+    const who = activePlayer.name;
+    if (state.phase === 'game_over' || activePlayer.isAi) return phasePrompt;
+    if (!canControlCurrent) return `Waiting for ${who} — ${phaseLabel}…`;
+    switch (state.phase) {
+      case 'select_role':
+        return `${who}: Draft a role`;
+      case 'settler':
+        return `${who}: Take a plantation${canTakeQuarry ? ' or quarry' : ''}`;
+      case 'mayor':
+        return activePlayer.sanJuanColonists > 0
+          ? `${who}: Place ${activePlayer.sanJuanColonists} ${
+              activePlayer.sanJuanColonists === 1 ? 'colonist' : 'colonists'
+            }, then confirm`
+          : `${who}: All colonists placed — confirm`;
+      case 'builder':
+        return `${who}: Buy one building, or pass`;
+      case 'craftsman':
+        return `${who}: Pick 1 bonus barrel`;
+      case 'trader':
+        return sellableGoods.length > 0
+          ? `${who}: Sell 1 good, or pass`
+          : `${who}: Nothing you can sell — pass`;
+      case 'captain':
+        if (state.captainMeta?.inStorageSubphase) {
+          const whCap = getWarehouseCapacity(activePlayer);
+          return `${who}: Keep 1 barrel${
+            whCap > 0 ? ` + ${whCap} warehouse ${whCap === 1 ? 'good' : 'goods'}` : ''
+          } — the rest spoils`;
+        }
+        return canPassOptionalWharf(state, currentActorIndex)
+          ? `${who}: Ship from your Wharf, or skip`
+          : `${who}: Load a cargo ship (required)`;
+      default:
+        return phasePrompt;
+    }
+  })();
+
+  // On phones a tap enlarges the card first; this is the confirm button (or lock reason) it shows.
+  const phoneCardAction: PRCardAction | null = (() => {
+    if (!isPhone || !helpTarget || state.phase === 'game_over') return null;
+    const run = (fn: (s: PuertoRicoState) => PuertoRicoState) => () => {
+      setHelpTarget(null);
+      setSettlerPickIdx(null);
+      mutateShared(fn);
+    };
+    if (helpTarget.kind === 'role') {
+      const rid = helpTarget.def.id;
+      if (state.phase !== 'select_role' || !canControlCurrent) return null;
+      if (!state.availableRoles.includes(rid)) return { reason: 'Already drafted this round' };
+      const coins = state.roleDoubloons[rid] ?? 0;
+      return {
+        label: `Draft ${helpTarget.def.name}${coins > 0 ? ` (+${coins}💰)` : ''}`,
+        onConfirm: run((s) => selectRole(s, currentActorIndex, rid)),
+      };
+    }
+    if (helpTarget.kind === 'building') {
+      const { def } = helpTarget;
+      if (state.phase !== 'builder' || !canControlCurrent) return null;
+      const cost = getBuildingCost(state, currentActorIndex, def.id);
+      if (canBuildBuilding(state, currentActorIndex, def.id)) {
+        return {
+          label: `Build ${def.name} for ${cost}💰`,
+          onConfirm: run((s) => buildCityBuilding(s, currentActorIndex, def.id)),
+        };
+      }
+      return {
+        reason: hasBuilding(activePlayer, def.id)
+          ? 'You already own this building'
+          : (state.buildingSupply[def.id] ?? 0) <= 0
+          ? 'Sold out'
+          : getUsedCitySpaces(activePlayer) + def.citySpaces > 12
+          ? 'Not enough city spaces left'
+          : `Costs ${cost}💰 — you have ${activePlayer.doubloons}`,
+      };
+    }
+    if (helpTarget.kind === 'quarry') {
+      if (state.phase !== 'settler' || !canControlCurrent) return null;
+      if (canTakeQuarry) {
+        return {
+          label: 'Take this Quarry',
+          onConfirm: run((s) => takeSettlerTile(s, currentActorIndex, { kind: 'quarry' })),
+        };
+      }
+      return {
+        reason:
+          activePlayer.island.length >= 12
+            ? 'Your island is full'
+            : state.quarriesRemaining <= 0
+            ? 'No quarries left'
+            : 'Only the role chooser or a staffed Construction Hut may take a Quarry',
+      };
+    }
+    if (helpTarget.kind === 'good' && settlerPickIdx !== null) {
+      if (state.phase !== 'settler' || !canControlCurrent) return null;
+      if (state.faceUpPlantations[settlerPickIdx] !== helpTarget.good) return null;
+      if (activePlayer.island.length >= 12) return { reason: 'Your island is full' };
+      return {
+        label: `Take this ${GOOD_INFO[helpTarget.good].name} Plantation`,
+        onConfirm: run((s) =>
+          takeSettlerTile(s, currentActorIndex, {
+            kind: 'plantation',
+            displayIndex: settlerPickIdx,
+          })
+        ),
+      };
+    }
+    return null;
+  })();
+
   const inspectedPlayer =
     inspectedPlayerIdx !== null ? state.players[inspectedPlayerIdx] ?? null : null;
 
   return (
-    <div className="pr-shell">
+    <div className="pr-shell pr-match" data-tab={phoneTab} data-phase={state.phase}>
       <SetupStageToast setup={setupAnim} />
 
       {/* === 1. SLIM TOP FLOW BAR === */}
@@ -1579,7 +1771,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
               className="pr-mini-token"
             />
             <strong style={{ color: '#fdba74' }}>{state.colonistShip}</strong>
-            <span>Ship • {state.colonistSupply} Sup</span>
+            <span>{isPhone ? `ship · ${state.colonistSupply}` : <>Ship • {state.colonistSupply} Sup</>}</span>
           </div>
 
           <button
@@ -1589,7 +1781,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             title="Stone Quarries remaining — click to inspect Quarry rules"
           >
             <strong>{state.quarriesRemaining}</strong>
-            <span>Quarries</span>
+            <span>{isPhone ? 'Quarry' : 'Quarries'}</span>
           </button>
         </div>
 
@@ -1616,13 +1808,17 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                 keepOpen: true,
                 onClick: toggleCutscenes,
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
               {
                 id: 'guide',
                 label: 'Building & Role Guide',
@@ -1658,16 +1854,19 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
               {activePlayer.isAi ? <Bot size={17} /> : <Crown size={17} />}
             </div>
             <div>
-              <div className="pr-ribbon-title">{phasePrompt}</div>
+              <div className="pr-ribbon-title">{isPhone ? phonePrompt : phasePrompt}</div>
               <div className="pr-ribbon-sub">
                 {activeRoleDef && (
-                  <span>
+                  <span className="pr-ribbon-priv">
                     Privilege (
                     {state.roleChooserIndex !== null
                       ? state.players[state.roleChooserIndex].name
                       : ''}
                     ): {activeRoleDef.privilegeSummary}
                   </span>
+                )}
+                {isPhone && !activeRoleDef && !state.lastActionEvent && (
+                  <span>Tap any card to enlarge it</span>
                 )}
                 {state.lastActionEvent && (
                   <span className="pr-ribbon-event">
@@ -1678,7 +1877,44 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
             </div>
           </div>
 
+          {isPhone && (
+            <div className="pr-phone-status" aria-label={`${viewedPlayer.name}'s resources`}>
+              <span className="pr-ps-item">
+                <img src={PR_ASSETS.coin1} alt="Doubloons" className="pr-mini-token" />
+                {viewedPlayer.doubloons}
+              </span>
+              <span className="pr-ps-item">
+                <img src={PR_ASSETS.vp1} alt="VP chips" className="pr-mini-token" />
+                {viewedPlayer.vpChips}
+              </span>
+              <span className={`pr-ps-item${viewedPlayer.sanJuanColonists > 0 ? ' is-alert' : ''}`}>
+                <img
+                  src={PR_CUTOUT_ASSETS.colonist}
+                  alt="Colonists waiting in San Juan"
+                  className="pr-mini-token"
+                />
+                {viewedPlayer.sanJuanColonists}
+              </span>
+              <span className="pr-ps-sep" />
+              {GOODS_ORDER.map((g) => (
+                <span key={g} className={`pr-ps-item${viewedPlayer.goods[g] > 0 ? '' : ' is-zero'}`}>
+                  <GoodBarrelIcon good={g} size={14} />
+                  {viewedPlayer.goods[g]}
+                </span>
+              ))}
+            </div>
+          )}
+
           <div className="pr-ribbon-actions">
+            {isPhone && decisionTab && decisionTab !== phoneTab && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm pr-go-tab"
+                onClick={() => openPhoneTab(decisionTab)}
+              >
+                Go to {PR_PHONE_TABS.find((t) => t.id === decisionTab)?.label}
+              </button>
+            )}
             {state.phase === 'settler' && canControlCurrent && (
               <>
                 {canUseHacienda && (
@@ -1731,7 +1967,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     )
                   }
                 >
-                  <Wand2 size={13} /> Auto-Staff &amp; Confirm Mayor
+                  <Wand2 size={13} /> {isPhone ? 'Auto & Confirm' : <>Auto-Staff &amp; Confirm Mayor</>}
                 </button>
                 <button
                   type="button"
@@ -1740,7 +1976,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     mutateShared((s) => autoStaffPlayerInMayor(s, currentActorIndex))
                   }
                 >
-                  Auto-Staff Only
+                  {isPhone ? 'Auto-Staff' : 'Auto-Staff Only'}
                 </button>
                 <button
                   type="button"
@@ -1749,7 +1985,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     mutateShared((s) => confirmMayorPlacement(s, currentActorIndex))
                   }
                 >
-                  <CheckCircle2 size={14} /> Confirm Staffing
+                  <CheckCircle2 size={14} /> {isPhone ? 'Confirm' : 'Confirm Staffing'}
                 </button>
               </>
             )}
@@ -1886,8 +2122,28 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
         </div>
       </div>
 
+      {isPhone && (
+        <nav className="pr-phone-tabs" role="tablist" aria-label="Table areas">
+          {PR_PHONE_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={phoneTab === t.id}
+              className={`pr-phone-tab${phoneTab === t.id ? ' is-active' : ''}${
+                decisionTab === t.id ? ' has-decision' : ''
+              }`}
+              onClick={() => openPhoneTab(t.id)}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+
       {/* === 3. MAIN MARITIME TABLETOP === */}
-      <main className="pr-main">
+      <main className="pr-main" ref={mainRef}>
         {/* A. ROLE CARDS STRIP */}
         <section className="pr-panel pr-role-strip-panel" aria-label="Role Cards">
           <div className="pr-section-head">
@@ -1933,8 +2189,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     <button
                       type="button"
                       className="pr-card-hit-btn"
-                      disabled={!canPick}
+                      disabled={!canPick && !isPhone}
                       onClick={() => {
+                        if (isPhone) {
+                          setHelpTarget({ kind: 'role', def });
+                          return;
+                        }
                         if (!canPick) return;
                         mutateShared((s) => selectRole(s, currentActorIndex, rid));
                       }}
@@ -2008,6 +2268,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                     onClick={() => {
                       if (idx === viewedPlayerIdx) {
                         setInspectedPlayerIdx(null);
+                        if (isPhone) openPhoneTab('island');
                       } else {
                         setInspectedPlayerIdx(idx);
                       }
@@ -2122,7 +2383,11 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                 {BUILDING_COLUMNS.map((colIds, colIdx) => (
                   <div key={colIdx} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div className="pr-market-col-head">
-                      COL {colIdx + 1} • MAX -{colIdx + 1} QUARRY
+                      {isPhone ? (
+                        `COL ${colIdx + 1} • QUARRY −${colIdx + 1}`
+                      ) : (
+                        <>COL {colIdx + 1} • MAX -{colIdx + 1} QUARRY</>
+                      )}
                     </div>
 
                     {colIds.map((bid) => {
@@ -2149,8 +2414,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                           <button
                             type="button"
                             className="pr-card-hit-btn"
-                            disabled={!buyable}
+                            disabled={!buyable && !isPhone}
                             onClick={() => {
+                              if (isPhone) {
+                                setHelpTarget({ kind: 'building', def });
+                                return;
+                              }
                               if (!buyable) return;
                               mutateShared((s) =>
                                 buildCityBuilding(s, currentActorIndex, bid)
@@ -2258,7 +2527,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
           <aside className="pr-harbor-col" aria-label="San Juan Harbor & Markets">
             {/* 1. CARGO SHIPS HARBOR */}
             <div
-              className={`pr-panel ${setupAnim.waveClass('harbor', 'drop')}`}
+              className={`pr-panel pr-port-ships ${setupAnim.waveClass('harbor', 'drop')}`}
               style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 0, 95) }}
             >
               <div className="pr-section-head">
@@ -2425,7 +2694,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
 
             {/* 2. TRADING HOUSE (WITH OFFICIAL ART + DIRECT CLICK-TO-SELL) */}
             <div
-              className={`pr-panel ${setupAnim.waveClass('harbor', 'drop')}`}
+              className={`pr-panel pr-port-trade ${setupAnim.waveClass('harbor', 'drop')}`}
               style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 1, 95) }}
             >
               <div className="pr-trading-house-head">
@@ -2505,7 +2774,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
 
             {/* 3. COLONIST SHIP BERTH */}
             <div
-              className={`pr-panel ${setupAnim.waveClass('harbor', 'slide')}`}
+              className={`pr-panel pr-port-berth ${setupAnim.waveClass('harbor', 'slide')}`}
               style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 2, 95) }}
             >
               <div className="pr-colonist-berth">
@@ -2549,7 +2818,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
 
             {/* 4. FACE-UP PLANTATION & QUARRY MARKET */}
             <div
-              className={`pr-panel ${setupAnim.waveClass('harbor', 'deal')}`}
+              className={`pr-panel pr-port-land ${setupAnim.waveClass('harbor', 'deal')}`}
               style={{ padding: '10px 12px', ...setupAnim.itemStyle('harbor', 3, 95) }}
             >
               <div className="pr-section-head">
@@ -2581,8 +2850,13 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                       <button
                         type="button"
                         className="pr-card-hit-btn"
-                        disabled={!canPick}
+                        disabled={!canPick && !isPhone}
                         onClick={() => {
+                          if (isPhone) {
+                            setSettlerPickIdx(idx);
+                            setHelpTarget({ kind: 'good', good: crop });
+                            return;
+                          }
                           if (!canPick) return;
                           mutateShared((s) =>
                             takeSettlerTile(s, currentActorIndex, {
@@ -2640,8 +2914,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                   <button
                     type="button"
                     className="pr-card-hit-btn"
-                    disabled={!canTakeQuarry}
+                    disabled={!canTakeQuarry && !isPhone}
                     onClick={() => {
+                      if (isPhone) {
+                        setHelpTarget({ kind: 'quarry' });
+                        return;
+                      }
                       if (!canTakeQuarry) return;
                       mutateShared((s) =>
                         takeSettlerTile(s, currentActorIndex, { kind: 'quarry' })
@@ -2696,7 +2974,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
                 <span className="pr-section-title" style={{ fontSize: 10.5 }}>
                   <Package size={12} /> Trade Goods Supply
                 </span>
-                <span className="pr-section-meta">Click any good to inspect</span>
+                <span className="pr-section-meta">{tapWord} any good to inspect</span>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {GOODS_ORDER.map((g) => (
@@ -2998,8 +3276,12 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
         target={helpTarget}
         state={state}
         playerIndex={viewedPlayerIdx}
+        action={phoneCardAction}
         onSelectTarget={setHelpTarget}
-        onClose={() => setHelpTarget(null)}
+        onClose={() => {
+          setHelpTarget(null);
+          setSettlerPickIdx(null);
+        }}
       />
     </div>
   );

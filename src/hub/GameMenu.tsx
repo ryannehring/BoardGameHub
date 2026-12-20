@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -164,7 +164,30 @@ export const GameMenu: React.FC<GameMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDetailsElement>(null);
   const triggerRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const [seedCopied, setSeedCopied] = useState(false);
+
+  // Keep the sheet inside the viewport wherever the trigger sits. On phones a wrapped
+  // top bar can leave the trigger at the left edge, where a right-anchored sheet would clip.
+  const positionSheet = useCallback(() => {
+    const sheet = sheetRef.current;
+    const trigger = triggerRef.current;
+    if (!sheet || !trigger || !menuRef.current?.open) return;
+    const margin = 8;
+    sheet.style.setProperty('--hm-shift', '0px');
+    const rect = sheet.getBoundingClientRect();
+    let shift = 0;
+    if (rect.left < margin) shift = margin - rect.left;
+    else if (rect.right > window.innerWidth - margin) shift = window.innerWidth - margin - rect.right;
+    sheet.style.setProperty('--hm-shift', `${Math.round(shift)}px`);
+    const below = window.innerHeight - trigger.getBoundingClientRect().bottom - 7 - margin;
+    sheet.style.setProperty('--hm-max-h', `${Math.max(160, Math.round(below))}px`);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('resize', positionSheet);
+    return () => window.removeEventListener('resize', positionSheet);
+  }, [positionSheet]);
 
   useEffect(() => {
     function handleOutside(event: PointerEvent) {
@@ -223,6 +246,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
       <details
         ref={menuRef}
         className="hm-menu"
+        onToggle={positionSheet}
         onKeyDown={(event) => {
           if (
             event.key === 'Escape' &&
@@ -240,7 +264,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
           <ChevronDown className="hm-chevron" size={13} aria-hidden="true" />
         </summary>
 
-        <div className="hm-sheet">
+        <div className="hm-sheet" ref={sheetRef}>
           {activeLanRoom && activeLanRoom.roomId && (
             <MenuRoomBlock
               room={activeLanRoom.roomId}

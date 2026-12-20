@@ -19,6 +19,7 @@ import type {
   MechId,
   MineralType,
 } from './types';
+import { useIsTouch } from '../../hub/useViewport';
 
 /** Official Mech token sprite (uses .webp asset; custom SVG for MAYDAY Corp Bot) */
 export const MechIllustrationSvg: React.FC<{
@@ -297,6 +298,7 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
   onPickRepair,
   onInspect,
 }) => {
+  const isTouch = useIsTouch();
   const def = explicitDef ?? (instance ? getDrillerCardDef(instance.defId) : null);
   if (!def) return null;
 
@@ -360,7 +362,21 @@ export const DrillerCardView: React.FC<DrillerCardViewProps> = ({
             ? 'ACTION'
             : 'STARTER'}
         </span>
-        {onInspect && <ZoomIn size={13} className="dr-tcard-zoom-icon" />}
+        {onInspect && !(isTouch && isClickableRoot) && <ZoomIn size={13} className="dr-tcard-zoom-icon" />}
+        {/* Tapping the card itself holds/picks it, so touch gets its own zoom button */}
+        {isTouch && isClickableRoot && onInspect && (
+          <button
+            type="button"
+            className="dr-tcard-zoom-btn"
+            aria-label={`Enlarge ${def.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onInspect(def);
+            }}
+          >
+            <ZoomIn size={15} />
+          </button>
+        )}
       </div>
 
       {/* Stat Icon Strip */}

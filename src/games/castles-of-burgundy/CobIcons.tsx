@@ -29,6 +29,21 @@ import {
   TileCategory,
 } from './types';
 
+/** Adds a layout box around its children on phones only; on desktop they render exactly where they always did. */
+export const PhoneWrap: React.FC<{
+  on: boolean;
+  className: string;
+  innerRef?: React.Ref<HTMLDivElement>;
+  children: React.ReactNode;
+}> = ({ on, className, innerRef, children }) =>
+  on ? (
+    <div className={className} ref={innerRef}>
+      {children}
+    </div>
+  ) : (
+    <>{children}</>
+  );
+
 /** Pointy-top regular hexagon points centered at (cx, cy) with radius r */
 export function hexPoints(cx: number, cy: number, r: number): string {
   const pts: string[] = [];
@@ -560,7 +575,9 @@ export type InspectorTarget =
   | { kind: 'worker' }
   | { kind: 'silverling' }
   | { kind: 'black_market' }
-  | { kind: 'goods'; colorIndex: 1 | 2 | 3 | 4 | 5 | 6; count?: number };
+  | { kind: 'goods'; colorIndex: 1 | 2 | 3 | 4 | 5 | 6; count?: number }
+  /** Touch only: an empty Estate space, which a mouse explains through its hover title */
+  | { kind: 'hex'; category: TileCategory; dieValue: 1 | 2 | 3 | 4 | 5 | 6 };
 
 export const WorkerTokenIcon: React.FC<{
   size?: number;
@@ -651,6 +668,7 @@ export const GoodsCrateBadge: React.FC<{
         />
         {count !== undefined && (
           <span
+            className="cob-fine"
             style={{
               position: 'absolute',
               top: -5,
@@ -705,7 +723,11 @@ export const ResourceInspectorModal: React.FC<{
   target: InspectorTarget | null;
   playerCount?: number;
   onClose: () => void;
-}> = ({ target, playerCount = 2, onClose }) => {
+  /** Touch: the confirm button for the inspected piece (take / buy / sell), shown under its rules */
+  action?: { label: string; onConfirm: () => void } | null;
+  /** Touch: why the inspected piece cannot be taken, bought or sold right now */
+  note?: string | null;
+}> = ({ target, playerCount = 2, onClose, action = null, note = null }) => {
   if (!target) return null;
 
   let ribbon = 'Inspector';
@@ -828,14 +850,54 @@ export const ResourceInspectorModal: React.FC<{
         }}
       />
     );
+  } else if (target.kind === 'hex') {
+    const cat = CATEGORY_META[target.category];
+    const pal = DIGI_TERRAIN[target.category];
+    ribbon = `Empty Estate Space • Die ${target.dieValue}`;
+    title = `${cat.name} Space [${target.dieValue}]`;
+    detail = `Only a ${cat.name} tile fits here. Place it with a die showing ${target.dieValue} (each Worker you spend shifts the die by 1), next to a tile already on the Estate.`;
+    extraNote = `${cat.name}: ${cat.summary}`;
+    artwork = (
+      <svg
+        width={150}
+        height={150}
+        viewBox="-36 -36 72 72"
+        style={{ display: 'block' }}
+        role="img"
+        aria-label={`Empty ${cat.name} space for die ${target.dieValue}`}
+      >
+        <polygon points={hexPoints(0, 0, 30)} fill={pal.emptyFill} stroke={pal.stroke} strokeWidth="2" />
+        <polygon
+          points={hexPoints(0, 0, 26.7)}
+          fill="none"
+          stroke={pal.bevel}
+          strokeWidth="1.2"
+          strokeOpacity="0.65"
+        />
+        <rect
+          x="-13.5"
+          y="-13.5"
+          width="27"
+          height="27"
+          rx="5.5"
+          fill="rgba(252, 245, 228, 0.86)"
+          stroke="rgba(48, 28, 12, 0.55)"
+          strokeWidth="1.2"
+        />
+        <DiePipsGroup value={target.dieValue} scale={0.96} />
+      </svg>
+    );
   }
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 135 }} onClick={onClose}>
+    <div className="modal-backdrop cob-modal-backdrop" style={{ zIndex: 135 }} onClick={onClose}>
       <div
-        className="cob-parchment-panel"
+        className="cob-parchment-panel cob-modal cob-inspector"
         style={{ width: '92%', maxWidth: 540, padding: 20 }}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
       >
         <div
           className="cob-burgundy-ribbon"
@@ -852,17 +914,18 @@ export const ResourceInspectorModal: React.FC<{
           </span>
           <button
             type="button"
-            className="cob-btn-wood"
+            className="cob-btn-wood cob-modal-close"
             style={{ padding: '2px 7px' }}
             onClick={onClose}
+            aria-label="Close inspector"
           >
             <X size={15} />
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <div style={{ flexShrink: 0 }}>{artwork}</div>
-          <div style={{ flex: 1, minWidth: 220 }}>
+        <div className="cob-inspector-body" style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <div className="cob-inspector-art" style={{ flexShrink: 0 }}>{artwork}</div>
+          <div className="cob-inspector-copy" style={{ flex: 1, minWidth: 220 }}>
             <h3 className="font-display" style={{ margin: '0 0 8px', fontSize: 22, color: '#5c1018' }}>
               {title}
             </h3>
@@ -876,6 +939,18 @@ export const ResourceInspectorModal: React.FC<{
             )}
           </div>
         </div>
+
+        {/* Touch: confirm the take / buy / sale here, or read why it is not possible yet */}
+        {(action || note) && (
+          <div className="cob-inspector-cta">
+            {note && <p className="cob-inspector-note">{note}</p>}
+            {action && (
+              <button type="button" className="cob-btn-burgundy cob-inspector-confirm" onClick={action.onConfirm}>
+                {action.label}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -912,21 +987,24 @@ export const IconHelpModal: React.FC<{
   ];
 
   return (
-    <div className="modal-backdrop" style={{ zIndex: 120 }} onClick={onClose}>
+    <div className="modal-backdrop cob-modal-backdrop" style={{ zIndex: 120 }} onClick={onClose}>
       <div
-        className="cob-parchment-panel"
+        className="cob-parchment-panel cob-modal cob-help"
         style={{
           width: '94%',
           maxWidth: 880,
-          maxHeight: '88vh',
+          maxHeight: '88dvh',
           display: 'flex',
           flexDirection: 'column',
           padding: 18,
         }}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Piece and Icon Guide"
       >
         <div
-          className="cob-burgundy-ribbon"
+          className="cob-burgundy-ribbon cob-help-head"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -936,18 +1014,18 @@ export const IconHelpModal: React.FC<{
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <HelpCircle size={20} color="#fde047" />
-            <h2 className="font-display" style={{ margin: 0, fontSize: 20, color: '#fde9b2' }}>
+            <HelpCircle className="cob-help-icon" size={20} color="#fde047" />
+            <h2 className="font-display cob-help-title" style={{ margin: 0, fontSize: 20, color: '#fde9b2' }}>
               The Castles of Burgundy — Piece &amp; Icon Guide
             </h2>
           </div>
-          <button type="button" className="cob-btn-wood" onClick={onClose}>
+          <button type="button" className="cob-btn-wood cob-modal-close" onClick={onClose} aria-label="Close guide">
             <X size={14} /> Close
           </button>
         </div>
 
         {/* Tab Bar */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div className="cob-help-tabs" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
           {(
             [
               ['terrains', 'Terrains & Die Actions'],
@@ -976,7 +1054,7 @@ export const IconHelpModal: React.FC<{
                 style={{
                   padding: 12,
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
                   gap: 10,
                 }}
               >
@@ -1029,7 +1107,7 @@ export const IconHelpModal: React.FC<{
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 9 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 9 }}>
                 {sampleTiles.map(({ cat, tile }) => {
                   const m = CATEGORY_META[cat];
                   return (
@@ -1071,7 +1149,7 @@ export const IconHelpModal: React.FC<{
           )}
 
           {tab === 'buildings' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 9 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: 9 }}>
               {ALL_BUILDINGS.map((bt) => {
                 const m = BUILDING_META[bt];
                 return (
@@ -1094,7 +1172,7 @@ export const IconHelpModal: React.FC<{
           )}
 
           {tab === 'knowledge' && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 8 }}>
               {Object.values(KNOWLEDGE_TILES).map((km) => (
                 <div
                   key={km.id}

@@ -34,6 +34,7 @@ import type {
   FieldRule,
   RowId,
 } from './types';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 
 export type HelpGuideTab = 'rules' | 'eternals' | 'fields';
 
@@ -122,6 +123,9 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
 }) => {
   const isInspectMode = target.kind !== 'guide';
   const activeTab: 'inspect' | HelpGuideTab = isInspectMode ? 'inspect' : target.tab;
+  // Phones get a one-line header and short tab names so the tabs fit a single row.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
 
   const activeCursesCount = useMemo(
     () => (game ? game.revival.filter((r) => !r.jewel).length : 0),
@@ -183,7 +187,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
               <Layers size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
               EXACT PRINTED 8-CARD ETERNAL DECK
             </span>
-            <span style={{ fontSize: 10, color: '#94a3b8' }}>Official Workshop 3490133543 Composition</span>
+            <span className="ed-help-provenance" style={{ fontSize: 10, color: '#94a3b8' }}>Official Workshop 3490133543 Composition</span>
           </div>
           <div className="ed-help-deck-grid">
             {et.deck.map((spec, idx) => {
@@ -524,7 +528,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
   const renderFieldsAndRecipes = () => (
     <div className="ed-help-body">
       <div className="ed-section-label" style={{ marginBottom: 8 }}>
-        <span>OFFICIAL WOODBLOCK FIELD CARDS (CLICK TO INSPECT)</span>
+        <span>{`OFFICIAL WOODBLOCK FIELD CARDS (${isTouch ? 'TAP' : 'CLICK'} TO INSPECT)`}</span>
       </div>
       <div className="ed-help-fields-grid">
         {ALL_FIELD_RULES.map((rule) => (
@@ -578,7 +582,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
         <div className="ed-help-header">
           <div className="ed-help-header-title">
             <BookOpen size={17} color="#f2d48a" />
-            <strong className="font-display">Eternal Decks — Woodblock Codex</strong>
+            <strong className="font-display">{isPhone ? 'Woodblock Codex' : 'Eternal Decks — Woodblock Codex'}</strong>
             {activeCursesCount > 0 && (
               <span className="ed-help-curse-pill">
                 <AlertTriangle size={12} /> {activeCursesCount} Active Curse{activeCursesCount > 1 ? 's' : ''}
@@ -587,7 +591,7 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
           </div>
           <button
             type="button"
-            className="ed-btn"
+            className="ed-btn ed-modal-close"
             aria-label="Close reference modal"
             onClick={onClose}
           >
@@ -624,7 +628,8 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
             className={`ed-help-tab${activeTab === 'rules' ? ' is-active' : ''}`}
             onClick={() => onSelectTarget({ kind: 'guide', tab: 'rules' })}
           >
-            <BookOpen size={13} /> Quick Co-op Rules
+            <BookOpen size={13} />
+            {isPhone ? ' Rules' : ' Quick Co-op Rules'}
           </button>
           <button
             type="button"
@@ -633,7 +638,8 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
             className={`ed-help-tab${activeTab === 'eternals' ? ' is-active' : ''}`}
             onClick={() => onSelectTarget({ kind: 'guide', tab: 'eternals' })}
           >
-            <Layers size={13} /> All 9 Eternals
+            <Layers size={13} />
+            {isPhone ? ' Eternals' : ' All 9 Eternals'}
           </button>
           <button
             type="button"

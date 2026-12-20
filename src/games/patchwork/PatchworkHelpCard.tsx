@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Clock, Grid, Sparkles, X } from 'lucide-react';
 import { isTypingInInput } from '../../hub/useTabletopPreferences';
+import { useIsTouch } from '../../hub/useViewport';
 import { PATCHWORK_ASSETS } from './assets';
 import {
   BONUS_7X7_POINTS,
@@ -30,6 +31,8 @@ export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
   target,
   onClose,
 }) => {
+  // Keyboard hints (R / F) mean nothing on a touch screen: name the on-screen buttons instead.
+  const isTouch = useIsTouch();
   const [tab, setTab] = useState<'inspect' | 'rules' | 'scoring' | 'catalog'>(() => {
     if (target.kind === 'patch' || target.kind === 'space') return 'inspect';
     if (target.kind === 'scoring') return 'scoring';
@@ -164,8 +167,15 @@ export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
                 <p>
                   Covers <strong>{inspectedPatch.cells.length}</strong> squares on your 9×9 quilt
                   (preventing <strong>−{inspectedPatch.cells.length * EMPTY_SQUARE_PENALTY}</strong>{' '}
-                  in empty-space penalties). Can be freely rotated (<code>R</code>) and mirrored (
-                  <code>F</code>) before stitching.
+                  in empty-space penalties).{' '}
+                  {isTouch ? (
+                    'Can be freely turned and mirrored with the Rotate and Flip buttons before stitching.'
+                  ) : (
+                    <>
+                      Can be freely rotated (<code>R</code>) and mirrored (<code>F</code>) before
+                      stitching.
+                    </>
+                  )}
                   {inspectedPatch.isStarterAnchor
                     ? ' This 1×2 domino anchors the Neutral Spool at the start of every match.'
                     : ''}
@@ -241,9 +251,16 @@ export const PatchworkHelpCard: React.FC<PatchworkHelpCardProps> = ({
                 <h4>3. Option B — Buy & Stitch a Patch</h4>
                 <p>
                   Choose <strong>1 of the next 3 patches clockwise</strong> after the Neutral Spool.
-                  Pay its Button Cost, move the Neutral Spool to its gap, rotate (<code>R</code>) or
-                  flip (<code>F</code>) it, stitch it onto empty squares of your 9×9 quilt, then
-                  advance your Time Token by its Time Cost.
+                  Pay its Button Cost, move the Neutral Spool to its gap,{' '}
+                  {isTouch ? (
+                    'rotate or flip it,'
+                  ) : (
+                    <>
+                      rotate (<code>R</code>) or flip (<code>F</code>) it,
+                    </>
+                  )}{' '}
+                  stitch it onto empty squares of your 9×9 quilt, then advance your Time Token by its
+                  Time Cost.
                 </p>
               </div>
               <div className="pw-rule-box">

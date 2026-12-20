@@ -916,7 +916,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             style={{
               display: 'block',
               maxWidth: '100%',
-              maxHeight: '76vh',
+              maxHeight: '76dvh',
               width: 'auto',
               height: 'auto',
               margin: '0 auto',

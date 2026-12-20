@@ -59,10 +59,14 @@ export type PRHelpTarget =
   | { kind: 'quarry' }
   | { kind: 'guide'; initialTab?: PRGuideTab };
 
+/** Phone-only footer: a confirm button for the enlarged card, or why it cannot be taken now. */
+export type PRCardAction = { label: string; onConfirm: () => void } | { reason: string };
+
 export interface PuertoRicoHelpCardProps {
   target: PRHelpTarget | null;
   state?: PuertoRicoState | null;
   playerIndex?: number;
+  action?: PRCardAction | null;
   onSelectTarget: (next: PRHelpTarget | null) => void;
   onClose: () => void;
 }
@@ -111,6 +115,7 @@ export const PuertoRicoHelpCard: React.FC<PuertoRicoHelpCardProps> = ({
   target,
   state,
   playerIndex = 0,
+  action,
   onSelectTarget,
   onClose,
 }) => {
@@ -588,6 +593,18 @@ export const PuertoRicoHelpCard: React.FC<PuertoRicoHelpCardProps> = ({
                   </div>
                 </button>
               </div>
+            )}
+          </div>
+        )}
+
+        {action && (
+          <div className="pr-help-action">
+            {'reason' in action ? (
+              <span className="pr-lock-reason">{action.reason}</span>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={action.onConfirm}>
+                {action.label}
+              </button>
             )}
           </div>
         )}

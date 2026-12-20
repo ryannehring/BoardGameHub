@@ -19,6 +19,7 @@ import {
   Users,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
@@ -43,6 +44,7 @@ import {
   useSetupChoreography,
   type SetupWave,
 } from '../../hub/useSetupChoreography';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   buyBlackMarketTile,
   canEndPlayerTurn,
@@ -76,6 +78,7 @@ import {
   IconHelpModal,
   InspectorTarget,
   MiniEstateSvg,
+  PhoneWrap,
   ResourceInspectorModal,
   SilverlingTokenIcon,
   WorkerTokenIcon,
@@ -146,6 +149,30 @@ const COB_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'dice', label: 'Setting Turn Order, Dice & Round Controls…', delayMs: 1500 },
 ];
 
+/** Phone layout: the depots and the estate cannot share a phone screen, so the match is split into views. */
+type PhoneTab = 'market' | 'estate' | 'table';
+
+const PHONE_TABS: readonly { id: PhoneTab; label: string }[] = [
+  { id: 'market', label: 'Depots' },
+  { id: 'estate', label: 'Estate' },
+  { id: 'table', label: 'Players & Log' },
+];
+
+/**
+ * Touch screens have no hover tooltip to say what a piece is before it is taken, so a tap on a
+ * depot tile, Black Market tile or Goods stack opens the enlarged inspector with a confirm button.
+ */
+type TouchPick =
+  | { kind: 'depot'; depot: 1 | 2 | 3 | 4 | 5 | 6; tileId: string }
+  | { kind: 'black'; tileId: string }
+  | { kind: 'goods'; colorIndex: 1 | 2 | 3 | 4 | 5 | 6 };
+
+/** A piece's take / buy / sell as the UI offers it: runnable with its cost label, or the reason it is unavailable. */
+type PieceAction =
+  | { cta: string; run: () => void; blocked?: undefined }
+  | { blocked: string; cta?: undefined; run?: undefined };
+
+
 export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   initialRoomCode,
   onBackHome,
@@ -202,6 +229,16 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const setInspectedTile = useCallback((tile: HexTile | null) => {
     setInspectorTarget(tile ? { kind: 'tile', tile } : null);
   }, []);
+
+  // Phone & touch layout state (desktop never reads these)
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('market');
+  const [touchPick, setTouchPick] = useState<TouchPick | null>(null);
+  const phoneScrollRef = useRef<HTMLDivElement | null>(null);
+  const lastPendingKeyRef = useRef<string | null>(null);
+  const [phoneToasts, setPhoneToasts] = useState<{ id: string; text: string; until: number }[]>([]);
+  const prevLogStateRef = useRef<CobGameState | null>(null);
 
   // Round-transition animation state (White Die roll -> Goods flying to Depot -> Player Dice roll)
   const [roundAnim, setRoundAnim] = useState<RoundAnimState | null>(null);
@@ -280,6 +317,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       if (e.key === 'Escape') {
         setStorageFullWarn(null);
         setInspectorTarget(null);
+        setTouchPick(null);
         setShowHelp(false);
       }
     };
@@ -349,7 +387,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       const originEl = flightOriginRef.current;
       const destEl = document.querySelector(`[data-cob-depot-goods="${targetDepot}"]`) as HTMLElement | null;
       const originRect = originEl?.getBoundingClientRect();
-      const destRect = destEl?.getBoundingClientRect();
+      let destRect = destEl?.getBoundingClientRect();
+      // Phone: the depots may be on a view that is not showing — land the crate on the Depots tab instead
+      if (destRect && destRect.width === 0 && destRect.height === 0) {
+        destRect = document.querySelector('[data-cob-flight-fallback]')?.getBoundingClientRect();
+      }
 
       const startX = originRect ? originRect.left + originRect.width / 2 : window.innerWidth / 2;
       const startY = originRect ? originRect.top + originRect.height / 2 : 195;
@@ -489,6 +531,73 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     }
   }, [gameState, lan.roomId, selectedDieId, selectedStorageIdx]);
 
+  // Phone: every view opens at its top
+  useEffect(() => {
+    if (phoneScrollRef.current) phoneScrollRef.current.scrollTop = 0;
+  }, [phoneTab]);
+
+  // Phone: a bonus the player just triggered on this device (placing a Workshop, Church, Market, Ship,
+  // City Hall or Warehouse) opens the view where it is resolved. A seat played by the AI or by another
+  // LAN client never moves the view.
+  useEffect(() => {
+    const pending = gameState?.pending ?? null;
+    const key = pending ? `${pending.type}:${pending.playerId}` : null;
+    if (key === lastPendingKeyRef.current) return;
+    lastPendingKeyRef.current = key;
+    if (!isPhone || !gameState || !pending) return;
+    if (getPlayer(gameState, pending.playerId).isAi) return;
+    if (lan.roomId && lan.controlledPlayerId !== pending.playerId) return;
+    if (pending.type === 'building_take_tile' || pending.type === 'ship_choose_depot') {
+      setPhoneTab('market');
+    } else if (
+      pending.type === 'building_city_hall_place' ||
+      pending.type === 'building_warehouse_sell'
+    ) {
+      setPhoneTab('estate');
+    }
+  }, [gameState, isPhone, lan.roomId, lan.controlledPlayerId]);
+
+  // Phone: the Chronicle log sits on its own view, so what another seat (AI or remote player) just did,
+  // and each new round's White Die, also surfaces as a short-lived toast above the dock.
+  useEffect(() => {
+    const prev = prevLogStateRef.current;
+    prevLogStateRef.current = gameState;
+    if (!gameState) {
+      setPhoneToasts((cur) => (cur.length ? [] : cur));
+      return;
+    }
+    if (!isPhone || !prev) return;
+    const prevNewest = prev.log[0]?.id;
+    if (!prevNewest || gameState.log[0]?.id === prevNewest) return;
+    const idx = gameState.log.findIndex((e) => e.id === prevNewest);
+    const fresh = idx === -1 ? gameState.log.slice(0, 3) : gameState.log.slice(0, idx);
+    const prevActorId = prev.pending ? prev.pending.playerId : getActivePlayer(prev).id;
+    const prevActor = prev.players.find((p) => p.id === prevActorId);
+    const actedHere =
+      Boolean(prevActor) &&
+      !prevActor?.isAi &&
+      (!lan.roomId || lan.controlledPlayerId === prevActorId);
+    const show = fresh
+      .filter((e) => !actedHere || e.category === 'system')
+      .slice(0, 3)
+      .reverse();
+    if (show.length === 0) return;
+    const until = Date.now() + 5200;
+    setPhoneToasts((cur) =>
+      [...cur, ...show.map((e) => ({ id: e.id, text: e.message, until }))].slice(-3)
+    );
+  }, [gameState, isPhone, lan.roomId, lan.controlledPlayerId]);
+
+  useEffect(() => {
+    if (phoneToasts.length === 0) return;
+    const wait = Math.max(150, Math.min(...phoneToasts.map((t) => t.until)) - Date.now());
+    const timer = setTimeout(
+      () => setPhoneToasts((cur) => cur.filter((t) => t.until > Date.now())),
+      wait
+    );
+    return () => clearTimeout(timer);
+  }, [phoneToasts]);
+
   const handleCopyLink = () => {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
@@ -561,6 +670,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     setSelectedDieId(null);
     setSelectedStorageIdx(null);
     setBuyWithSilverMode(false);
+    setPhoneTab('market');
+    setTouchPick(null);
   };
 
   // === LAN LOBBY SCREEN (DIGIDICED PARCHMENT STYLE) ===
@@ -573,10 +684,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     const canStart = lan.lobby.members.length >= 2;
 
     return (
-      <div className="cob-shell" style={{ padding: '24px 16px' }}>
+      <div className="cob-shell cob-setup" style={{ padding: '24px 16px' }}>
         <div style={{ maxWidth: 880, width: '100%', margin: '0 auto' }}>
-          <div className="cob-burgundy-ribbon" style={{ padding: '16px 24px', textAlign: 'center', marginBottom: 16 }}>
-            <h1 className="font-display" style={{ margin: '0 0 4px', fontSize: 30, color: '#fde9b2' }}>
+          <div className="cob-burgundy-ribbon cob-setup-hero" style={{ padding: '16px 24px', textAlign: 'center', marginBottom: 16 }}>
+            <h1 className="font-display cob-setup-title" style={{ margin: '0 0 4px', fontSize: 30, color: '#fde9b2' }}>
               The Castles of Burgundy — LAN Lobby
             </h1>
             <p style={{ margin: 0, fontSize: 13.5, opacity: 0.9 }}>
@@ -604,7 +715,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 {lan.lobby.members.length}/4 Players ({lan.clientsCount} online)
               </span>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="cob-setup-wrap" style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="cob-btn-brass" onClick={handleCopyLink}>
                 {copiedLink ? <Check size={13} /> : <Link2 size={13} />}
                 {copiedLink ? 'Copied!' : 'Copy Invite Link'}
@@ -637,7 +748,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 PLAYERS IN LOBBY
               </span>
               {isHost ? (
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div className="cob-setup-wrap" style={{ display: 'flex', gap: 6 }}>
                   <button
                     type="button"
                     className={lobbyPhases === 5 ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
@@ -704,7 +815,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {me && (
             <div className="cob-parchment-panel" style={{ padding: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div className="cob-setup-wrap" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 900, color: '#5c1018' }}>
                   CHOOSE A MAP
                 </span>
@@ -770,9 +881,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   // === SETUP SCREEN (DIGIDICED SCROLL & PARCHMENT STYLE) ===
   if (!gameState) {
     return (
-      <div className="cob-shell" style={{ padding: '22px 16px' }}>
+      <div className="cob-shell cob-setup" style={{ padding: '22px 16px' }}>
         <div style={{ maxWidth: 900, width: '100%', margin: '0 auto' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+          <div className="cob-setup-wrap" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <button type="button" className="cob-btn-parchment" onClick={onBackHome}>
               <ArrowLeft size={14} /> Back to Game Hub
             </button>
@@ -783,7 +894,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* DIGIDICED Burgundy Banner Hero */}
           <div
-            className="cob-burgundy-ribbon"
+            className="cob-burgundy-ribbon cob-setup-hero"
             style={{
               padding: '24px 28px',
               textAlign: 'center',
@@ -795,7 +906,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               Stefan Feld Classic • Loire Valley Edition
             </div>
             <h1
-              className="font-display"
+              className="font-display cob-setup-title"
               style={{
                 margin: '0 0 8px',
                 fontSize: 40,
@@ -837,7 +948,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {setupMode === 'ai' && (
             <div className="cob-parchment-panel" style={{ maxWidth: 680, margin: '0 auto', padding: 20 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+              <div className="cob-setup-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
                 <div>
                   <label style={{ display: 'block', fontSize: 11.5, fontWeight: 800, color: '#5c1018', marginBottom: 4 }}>
                     YOUR NAME
@@ -867,7 +978,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="cob-setup-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: 12.5, fontWeight: 700, color: '#452b15' }}>AI Opponents:</span>
                   {[1, 2, 3].map((n) => (
                     <button
@@ -881,7 +992,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="cob-setup-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <button
                     type="button"
                     className={totalPhases === 5 ? 'cob-btn-brass' : 'cob-btn-parchment'}
@@ -930,7 +1041,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   marginBottom: 14,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div className="cob-setup-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: 13, fontWeight: 800, color: '#5c1018' }}>Players:</span>
                   {[2, 3, 4].map((n) => (
                     <button
@@ -944,7 +1055,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div className="cob-setup-wrap" style={{ display: 'flex', gap: 6 }}>
                   <button
                     type="button"
                     className={totalPhases === 5 ? 'cob-btn-brass' : 'cob-btn-parchment'}
@@ -1027,7 +1138,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     {activeRooms.map((r) => (
                       <div
                         key={r.roomId}
-                        className="cob-parchment-inset"
+                        className="cob-parchment-inset cob-setup-wrap"
                         style={{
                           display: 'flex',
                           alignItems: 'center',
@@ -1058,7 +1169,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 <h2 className="font-display" style={{ margin: '0 0 10px', fontSize: 19, color: '#5c1018' }}>
                   Create LAN Lobby
                 </h2>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div className="cob-setup-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
                   <div>
                     <label style={{ display: 'block', fontSize: 11.5, fontWeight: 800, color: '#5c1018', marginBottom: 4 }}>
                       YOUR DISPLAY NAME
@@ -1181,33 +1292,63 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     execute();
   };
 
-  const handleDepotTileClick = (depotNum: 1 | 2 | 3 | 4 | 5 | 6, tile: HexTile) => {
-    if (!canControlNow) {
-      setInspectedTile(tile);
-      return;
-    }
+  const notYourTurnReason = gameState.gameOver
+    ? 'The game is over.'
+    : `Wait for your turn — ${actingPlayer.name} is playing.`;
+
+  /** A finger cannot try the other die by hovering, so a blocked take or sale says when that die would work. */
+  const otherDieHint = (target: number, context: 'depot' | 'sell'): string => {
+    if (!activeDie) return '';
+    const other = activePlayer.dice.find(
+      (d) =>
+        !d.used &&
+        d.id !== activeDie.id &&
+        getWorkersNeededForDie(activePlayer, d.value, target, context) <= activePlayer.workers
+    );
+    return other ? ` Your other die (${other.value}) can — select it first.` : '';
+  };
+
+  /** What taking this depot tile costs right now, or the reason it cannot be taken. */
+  const getDepotTileAction = (
+    depotNum: 1 | 2 | 3 | 4 | 5 | 6,
+    tile: HexTile
+  ): PieceAction => {
+    if (!canControlNow) return { blocked: notYourTurnReason };
     if (isBuildingTake && gameState.pending?.type === 'building_take_tile') {
+      const bonusName = BUILDING_META[gameState.pending.buildingType].name;
       if (gameState.pending.allowedCategories.includes(tile.category)) {
-        attemptGrabTile(actingPlayer, tile, 'Building Free Take', () =>
-          mutateShared((s) => resolveBuildingTakeTile(s, actingPlayer.id, depotNum, tile.id))
-        );
-        return;
+        return {
+          cta: `Take free (${bonusName} bonus)`,
+          run: () =>
+            attemptGrabTile(actingPlayer, tile, 'Building Free Take', () =>
+              mutateShared((s) => resolveBuildingTakeTile(s, actingPlayer.id, depotNum, tile.id))
+            ),
+        };
       }
-      setInspectedTile(tile);
-      return;
+      return {
+        blocked: `The ${bonusName} bonus only takes ${gameState.pending.allowedCategories
+          .map((c) => CATEGORY_META[c].shortName)
+          .join(' / ')} tiles.`,
+      };
     }
     if (canBuyBlackMarket && hasOpenMarkets && buyWithSilverMode) {
-      attemptGrabTile(activePlayer, tile, '2 Silverlings (Open Markets)', () => {
-        mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, depotNum, tile.id));
-        setBuyWithSilverMode(false);
-      });
-      return;
+      return {
+        cta: 'Buy for 2 Silverlings (Open Markets)',
+        run: () =>
+          attemptGrabTile(activePlayer, tile, '2 Silverlings (Open Markets)', () => {
+            mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, depotNum, tile.id));
+            setBuyWithSilverMode(false);
+          }),
+      };
     }
     if (isCastleFree) {
-      attemptGrabTile(actingPlayer, tile, 'Castle Free Action', () =>
-        mutateShared((s) => useDieTakeTile(s, actingPlayer.id, 'castle_free', depotNum, tile.id))
-      );
-      return;
+      return {
+        cta: 'Take free (Castle bonus)',
+        run: () =>
+          attemptGrabTile(actingPlayer, tile, 'Castle Free Action', () =>
+            mutateShared((s) => useDieTakeTile(s, actingPlayer.id, 'castle_free', depotNum, tile.id))
+          ),
+      };
     }
     if (!gameState.pending && activeDie) {
       const wNeeded = getWorkersNeededForDie(activePlayer, activeDie.value, depotNum, 'depot');
@@ -1216,13 +1357,138 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           wNeeded > 0
             ? `Die ${activeDie.value} + ${wNeeded} Worker${wNeeded === 1 ? '' : 's'}`
             : `Die ${activeDie.value}`;
-        attemptGrabTile(activePlayer, tile, costLabel, () =>
-          mutateShared((s) => useDieTakeTile(s, activePlayer.id, activeDie.id, depotNum, tile.id))
-        );
-        return;
+        return {
+          cta: `Take with ${costLabel}`,
+          run: () =>
+            attemptGrabTile(activePlayer, tile, costLabel, () =>
+              mutateShared((s) => useDieTakeTile(s, activePlayer.id, activeDie.id, depotNum, tile.id))
+            ),
+        };
       }
+      return {
+        blocked: `Die ${activeDie.value} needs ${wNeeded} Worker${
+          wNeeded === 1 ? '' : 's'
+        } to reach Depot ${depotNum} — you have ${activePlayer.workers}.${otherDieHint(depotNum, 'depot')}`,
+      };
     }
-    setInspectedTile(tile);
+    return {
+      blocked: gameState.pending
+        ? 'Finish the bonus action first.'
+        : 'Both dice are spent this turn.',
+    };
+  };
+
+  const handleDepotTileClick = (depotNum: 1 | 2 | 3 | 4 | 5 | 6, tile: HexTile) => {
+    if (isTouch) {
+      // A finger gets the enlarged tile, its rules and a confirm button before anything is spent
+      setTouchPick({ kind: 'depot', depot: depotNum, tileId: tile.id });
+      setInspectedTile(tile);
+      return;
+    }
+    const action = getDepotTileAction(depotNum, tile);
+    if (action.run) action.run();
+    else setInspectedTile(tile);
+  };
+
+  /** What buying this Black Market tile costs right now, or the reason it cannot be bought. */
+  const getBlackMarketAction = (tile: HexTile): PieceAction => {
+    if (canBuyBlackMarket) {
+      return {
+        cta: 'Buy for 2 Silverlings',
+        run: () =>
+          attemptGrabTile(activePlayer, tile, '2 Silverlings (Black Market)', () =>
+            mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, 'black', tile.id))
+          ),
+      };
+    }
+    if (!canControlNow) return { blocked: notYourTurnReason };
+    if (gameState.pending) return { blocked: 'Finish the bonus action first.' };
+    if (activePlayer.boughtBlackMarketThisTurn) {
+      return { blocked: 'You already bought from the Black Market this turn.' };
+    }
+    return {
+      blocked: `Costs 2 Silverlings — you have ${activePlayer.silverlings}.`,
+    };
+  };
+
+  const handleBlackMarketTileClick = (tile: HexTile) => {
+    if (isTouch) {
+      setTouchPick({ kind: 'black', tileId: tile.id });
+      setInspectedTile(tile);
+      return;
+    }
+    const action = getBlackMarketAction(tile);
+    if (action.run) action.run();
+    else setInspectedTile(tile);
+  };
+
+  /** What selling this Goods stack earns and costs right now, or the reason it cannot be sold. */
+  const getGoodsSellAction = (
+    colorIndex: 1 | 2 | 3 | 4 | 5 | 6
+  ): PieceAction & { wCost: number | null } => {
+    const slot = displayedPlayer.goodsStorage.find((g) => g.colorIndex === colorIndex);
+    const isOwner = displayedPlayer.id === actingPlayer.id && canControlNow;
+    const wCost =
+      isOwner && !gameState.pending && activeDie
+        ? getWorkersNeededForDie(activePlayer, activeDie.value, colorIndex, 'sell')
+        : null;
+    const canSell =
+      Boolean(slot) &&
+      isOwner &&
+      (isWarehouseSell || isCastleFree || (wCost !== null && activePlayer.workers >= wCost));
+    if (canSell && slot) {
+      const vpGain = slot.count * gameState.players.length;
+      const how = isWarehouseSell
+        ? 'Warehouse bonus'
+        : isCastleFree
+        ? 'Castle bonus'
+        : `Die ${activeDie?.value}${
+            wCost ? ` + ${wCost} Worker${wCost === 1 ? '' : 's'}` : ''
+          }`;
+      return {
+        wCost,
+        cta: `Sell for +${vpGain} VP (${how})`,
+        run: () => {
+          if (isWarehouseSell) {
+            mutateShared((s) => resolveWarehouseSell(s, actingPlayer.id, colorIndex));
+          } else if (isCastleFree) {
+            mutateShared((s) => useDieSellGoods(s, actingPlayer.id, 'castle_free', colorIndex));
+          } else if (activeDie) {
+            mutateShared((s) => useDieSellGoods(s, activePlayer.id, activeDie.id, colorIndex));
+          }
+        },
+      };
+    }
+    let blocked = 'Both dice are spent this turn.';
+    if (displayedPlayer.id !== actingPlayer.id) {
+      blocked = `These Goods belong to ${displayedPlayer.name}.`;
+    } else if (!canControlNow) {
+      blocked = notYourTurnReason;
+    } else if (gameState.pending) {
+      blocked = 'Finish the bonus action first.';
+    } else if (activeDie && wCost !== null) {
+      blocked = `Die ${activeDie.value} needs ${wCost} Worker${
+        wCost === 1 ? '' : 's'
+      } to sell these Die-${colorIndex} Goods — you have ${activePlayer.workers}.${otherDieHint(colorIndex, 'sell')}`;
+    }
+    return { wCost, blocked };
+  };
+
+  // Phone: the dock shows the viewed player's stored tiles and Goods; this is the seat played from
+  // this device, so the dock can say when it is showing somebody else's.
+  const humanSeats = gameState.players.filter((p) => !p.isAi);
+  const localSeatId: string | null = lan.roomId
+    ? lan.controlledPlayerId ?? null
+    : !actingPlayer.isAi
+    ? actingPlayer.id
+    : humanSeats.length === 1
+    ? humanSeats[0].id
+    : null;
+
+  /** Phone: opening another player's Duchy from the list also brings its Estate into view. */
+  const viewPlayer = (pid: string) => {
+    setViewedPlayerId(pid);
+    if (isPhone) setPhoneTab('estate');
   };
 
   const handleEstateHexClick = (hexId: string) => {
@@ -1248,17 +1514,107 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     .map((t) => KNOWLEDGE_TILES[t.knowledgeId!])
     .filter(Boolean);
 
+  // Touch: an inspector opened from a depot tile, Black Market tile or Goods stack carries the
+  // confirm button for that piece (or the reason it is unavailable), worked out from the live state.
+  let touchAction: PieceAction | null = null;
+  if (isTouch && touchPick && inspectorTarget) {
+    if (touchPick.kind === 'depot' && inspectorTarget.kind === 'tile') {
+      const tile = gameState.depots[touchPick.depot].tiles.find((t) => t.id === touchPick.tileId);
+      if (tile && tile.id === inspectorTarget.tile.id) {
+        touchAction = getDepotTileAction(touchPick.depot, tile);
+      }
+    } else if (touchPick.kind === 'black' && inspectorTarget.kind === 'tile') {
+      const tile = gameState.blackDepot.find((t) => t.id === touchPick.tileId);
+      if (tile && tile.id === inspectorTarget.tile.id) touchAction = getBlackMarketAction(tile);
+    } else if (
+      touchPick.kind === 'goods' &&
+      inspectorTarget.kind === 'goods' &&
+      inspectorTarget.colorIndex === touchPick.colorIndex
+    ) {
+      touchAction = getGoodsSellAction(touchPick.colorIndex);
+    }
+  }
+  const closeInspector = () => {
+    setInspectorTarget(null);
+    setTouchPick(null);
+  };
+
+  // Knowledge #6 toggle: in the top bar on desktop, beside the Black Market on phones
+  const openMarketsToggle =
+    canBuyBlackMarket && hasOpenMarkets ? (
+      <button
+        type="button"
+        className={`cob-open-markets ${buyWithSilverMode ? 'cob-btn-burgundy' : 'cob-btn-wood'}`}
+        style={{ fontSize: 11.5, padding: '4px 10px' }}
+        onClick={() => setBuyWithSilverMode((v) => !v)}
+      >
+        <SilverlingTokenIcon size={15} />{' '}
+        {buyWithSilverMode ? 'Open Markets ON (2)' : 'Knowledge #6: Buy 1–6'}
+      </button>
+    ) : null;
+
+  // Phone: the view where the current prompt is resolved gets a marker on its tab
+  const selectedStorageTile =
+    canControlNow && selectedStorageIdx !== null
+      ? actingPlayer.storage[selectedStorageIdx] ?? null
+      : null;
+
+  // Phone: a one-line prompt says what the desktop layout shows by position
+  let phonePromptText = '';
+  if (isPhone && !gameState.pending) {
+    const hotSeat = !lan.roomId && gameState.players.filter((p) => !p.isAi).length > 1;
+    const lead = hotSeat ? `${activePlayer.name} — ` : '';
+    if (gameState.gameOver) {
+      phonePromptText = 'Game over.';
+    } else if (setupAnim.isAnimating) {
+      phonePromptText = 'Setting up the table…';
+    } else if (needsSeatClaim) {
+      phonePromptText = 'Claim your seat to start playing.';
+    } else if (!canControlNow) {
+      phonePromptText = actingPlayer.isAi
+        ? `${actingPlayer.name} is taking a turn…`
+        : `Waiting for ${actingPlayer.name}…`;
+    } else if (selectedStorageTile) {
+      const tileName = describeTile(selectedStorageTile);
+      if (displayedPlayer.id !== actingPlayer.id) {
+        phonePromptText = `Open your own Estate to place ${tileName}.`;
+      } else if (!activeDie) {
+        phonePromptText = `Both dice are spent — ${tileName} waits in storage.`;
+      } else if (Object.keys(validHexCosts).length > 0) {
+        phonePromptText = `${tileName} · Die ${activeDie.value}: tap a glowing hex to place it.`;
+      } else {
+        phonePromptText = `No space for ${tileName} with Die ${activeDie.value} — try the other die or take Workers.`;
+      }
+    } else if (buyWithSilverMode) {
+      phonePromptText = `${lead}Open Markets: tap any depot tile to buy it for 2 Silverlings.`;
+    } else if (activeDie) {
+      phonePromptText = `${lead}Die ${activeDie.value}: take a depot tile, place a stored tile, sell Goods or take Workers.`;
+    } else if (canBuyBlackMarket) {
+      phonePromptText = `${lead}Dice spent — buy from the Black Market or end the turn.`;
+    } else {
+      phonePromptText = `${lead}Both dice are spent — end the turn.`;
+    }
+  }
+  const phoneAttentionTab: PhoneTab | null = !canControlNow
+    ? null
+    : isBuildingTake || isShipDepot
+    ? 'market'
+    : isCityHallPlace || isWarehouseSell || selectedStorageTile
+    ? 'estate'
+    : null;
+
   return (
-    <div className="cob-shell">
+    <div className="cob-shell cob-match" data-ptab={isPhone ? phoneTab : undefined}>
       <SetupStageToast setup={setupAnim} />
 
       {/* 1. CARVED WOOD TOP UTILITY BAR */}
       <header className="cob-wood-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span className="font-display" style={{ fontSize: 17, fontWeight: 800, color: '#fde9b2', letterSpacing: '0.04em' }}>
+        <div className="cob-topbar-left">
+          <span className="font-display cob-brand" style={{ fontSize: 17, fontWeight: 800, color: '#fde9b2', letterSpacing: '0.04em' }}>
             THE CASTLES OF BURGUNDY
           </span>
           <span
+            className="cob-phase-chip"
             style={{
               padding: '3px 9px',
               borderRadius: 99,
@@ -1269,9 +1625,18 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               color: '#fde9b2',
             }}
           >
-            Phase {phaseLetter} ({gameState.phaseIndex + 1}/{gameState.totalPhases}) • Round {gameState.roundInPhase}/5
+            {isPhone ? (
+              <>
+                Phase {phaseLetter} • Round {gameState.roundInPhase}/5
+              </>
+            ) : (
+              <>
+                Phase {phaseLetter} ({gameState.phaseIndex + 1}/{gameState.totalPhases}) • Round {gameState.roundInPhase}/5
+              </>
+            )}
           </span>
           <span
+            className="cob-white-chip"
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -1295,18 +1660,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {canBuyBlackMarket && hasOpenMarkets && (
-            <button
-              type="button"
-              className={buyWithSilverMode ? 'cob-btn-burgundy' : 'cob-btn-wood'}
-              style={{ fontSize: 11.5, padding: '4px 10px' }}
-              onClick={() => setBuyWithSilverMode((v) => !v)}
-            >
-              <SilverlingTokenIcon size={15} />{' '}
-              {buyWithSilverMode ? 'Open Markets ON (2)' : 'Knowledge #6: Buy 1–6'}
-            </button>
-          )}
+        <div className="cob-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {!isPhone && openMarketsToggle}
           <GameMenu
             theme="burgundy"
             lan={
@@ -1341,15 +1696,38 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 icon: <HelpCircle size={15} />,
                 onClick: () => setShowHelp(true),
               },
-            ]}
+            ].filter((a) => !(isTouch && a.id === 'hotkeys'))}
             onNewGame={handleExitToSetup}
             newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
             onBackHome={onBackHome}
           />
         </div>
+
+        {/* Phone: one view at a time — the player switches, never the game */}
+        {isPhone && (
+          <nav className="cob-ptabs" role="tablist" aria-label="Match views">
+            {PHONE_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={phoneTab === t.id}
+                className={`cob-ptab${phoneTab === t.id ? ' is-active' : ''}${
+                  phoneAttentionTab === t.id && phoneTab !== t.id ? ' needs-you' : ''
+                }`}
+                data-cob-flight-fallback={t.id === 'market' ? '' : undefined}
+                onClick={() => setPhoneTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
       {lan.roomId && lan.error && <p role="alert" className="room-action-error">{lan.error}</p>}
 
+      {/* Phone: everything between the top bar and the modals scrolls inside this one box */}
+      <PhoneWrap on={isPhone} className="cob-pscroll" innerRef={phoneScrollRef}>
       {/* 2. DIGIDICED TOP HORIZONTAL 6-DEPOT RIBBON BAR */}
       <section className="cob-depot-strip" aria-label="Numbered Depots 1 through 6">
         {([1, 2, 3, 4, 5, 6] as const).map((num) => {
@@ -1391,15 +1769,15 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               } ${setupAnim.waveClass('depots', 'drop')}`}
               style={setupAnim.itemStyle('depots', num - 1, 70)}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+              <div className="cob-depot-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <DieFaceSvg value={num} color="#fbf3dc" size={22} />
-                  <span style={{ fontSize: 11, fontWeight: 800, color: '#f6e7c8' }}>Depot {num}</span>
+                  <span className="cob-depot-name" style={{ fontSize: 11, fontWeight: 800, color: '#f6e7c8' }}>Depot {num}</span>
                 </div>
                 {isCastleFree ? (
-                  <span style={{ fontSize: 10, fontWeight: 900, color: '#86efac' }}>FREE</span>
+                  <span className="cob-fine" style={{ fontSize: 10, fontWeight: 900, color: '#86efac' }}>FREE</span>
                 ) : canBuyBlackMarket && hasOpenMarkets && buyWithSilverMode ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 900, color: '#fde047' }}>
+                  <span className="cob-fine" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 900, color: '#fde047' }}>
                     <SilverlingTokenIcon
                       size={14}
                       onClick={(e) => {
@@ -1411,6 +1789,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   </span>
                 ) : workersForDepot !== null ? (
                   <span
+                    className="cob-fine"
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -1444,9 +1823,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               </div>
 
               {/* Depot Hex Tiles */}
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', minHeight: 58, marginBottom: 5 }}>
+              <div className="cob-depot-tiles">
                 {depot.tiles.length === 0 ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, color: 'rgba(246,231,200,0.55)', alignSelf: 'center' }}>
+                  <span className="cob-fine" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10.5, color: 'rgba(246,231,200,0.55)', alignSelf: 'center' }}>
                     <img
                       src={COB_CUTOUT_ASSETS.tokens.hexBackStandard}
                       alt=""
@@ -1463,9 +1842,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       gameState.pending.allowedCategories.includes(tile.category);
                     const clickable = bldgMatch || canReachDepot;
                     return (
-                      <div key={tile.id} style={{ position: 'relative' }}>
+                      <div key={tile.id} className="cob-tile-slot" style={{ position: 'relative' }}>
                         <button
                           type="button"
+                          className="cob-tile-btn"
                           onClick={() => handleDepotTileClick(num, tile)}
                           title={`${describeTile(tile)} — Click to ${clickable ? 'Take' : 'Inspect'}`}
                           style={{
@@ -1480,6 +1860,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         </button>
                         <button
                           type="button"
+                          className="cob-tile-info"
                           title={`Enlarge ${describeTile(tile)}`}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1512,6 +1893,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
               {/* Depot Goods Row */}
               <div
+                className="cob-depot-goods"
                 data-cob-depot-goods={num}
                 style={{
                   display: 'flex',
@@ -1524,7 +1906,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               >
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
                   {depot.goods.length === 0 ? (
-                    <span style={{ fontSize: 10, color: 'rgba(246,231,200,0.4)' }}>No goods</span>
+                    <span className="cob-fine" style={{ fontSize: 10, color: 'rgba(246,231,200,0.4)' }}>No goods</span>
                   ) : (
                     depot.goods.map((g) => {
                       const isInFlight = Boolean(
@@ -1563,8 +1945,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 {shipCanPickThis && (
                   <button
                     type="button"
-                    className="cob-btn-brass"
-                    style={{ padding: '2px 7px', fontSize: 10 }}
+                    className="cob-btn-brass cob-load-btn"
                     onClick={() =>
                       mutateShared((s) => resolveShipChooseDepot(s, actingPlayer.id, num))
                     }
@@ -1580,45 +1961,46 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
       {/* 3. PENDING BONUS ACTION RIBBON */}
       {gameState.pending && (
-        <div
-          className="cob-burgundy-ribbon"
-          style={{
-            margin: '10px 12px 0',
-            padding: '10px 16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Sparkles size={18} color="#fde047" />
+        <div className="cob-burgundy-ribbon cob-pending">
+          <div className="cob-pending-body" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Sparkles className="cob-pending-icon" size={18} color="#fde047" />
             <div>
-              <div style={{ fontWeight: 800, color: '#fef08a', fontSize: 13.5 }}>
+              <div className="cob-pending-text" style={{ fontWeight: 800, color: '#fef08a' }}>
                 {!canControlNow
                   ? `Waiting for ${actingPlayer.name} to resolve bonus action...`
                   : gameState.pending.type === 'castle_free_action'
-                  ? `Castle Bonus (${actingPlayer.name}): Take 1 FREE action using ANY die value (1–6)!`
+                  ? isPhone
+                    ? 'Castle Bonus: take 1 FREE action as if with any die (1–6).'
+                    : `Castle Bonus (${actingPlayer.name}): Take 1 FREE action using ANY die value (1–6)!`
                   : gameState.pending.type === 'ship_choose_depot'
                   ? gameState.pending.firstDepotChosen !== undefined
                     ? `Twin Sails Bonus: Pick an adjacent Depot to Depot ${gameState.pending.firstDepotChosen} for extra Goods (or Done).`
+                    : isPhone
+                    ? "Ship Bonus: tap 'Load' on a Depot to collect its Goods."
                     : `Ship Bonus (${actingPlayer.name}): Click 'Load' on a numbered Depot above to collect its Goods!`
                   : gameState.pending.type === 'building_take_tile'
-                  ? `${BUILDING_META[gameState.pending.buildingType].name} Bonus: Click any glowing ${gameState.pending.allowedCategories
+                  ? isPhone
+                    ? `${BUILDING_META[gameState.pending.buildingType].name} Bonus: tap a glowing ${gameState.pending.allowedCategories
+                        .map((c) => CATEGORY_META[c].shortName)
+                        .join('/')} tile in the Depots.`
+                    : `${BUILDING_META[gameState.pending.buildingType].name} Bonus: Click any glowing ${gameState.pending.allowedCategories
                       .map((c) => CATEGORY_META[c].shortName)
                       .join('/')} tile in Depots 1–6 above!`
                   : gameState.pending.type === 'building_city_hall_place'
-                  ? `City Hall Bonus: Select a tile in your Tile Storage on the right, then click a glowing hex (any die pip)!`
+                  ? isPhone
+                    ? 'City Hall Bonus: tap a stored tile below, then a glowing hex (any die pip).'
+                    : `City Hall Bonus: Select a tile in your Tile Storage on the right, then click a glowing hex (any die pip)!`
                   : gameState.pending.type === 'building_warehouse_sell'
-                  ? `Warehouse Bonus: Click any Goods stack in your Goods Storage to sell it immediately!`
+                  ? isPhone
+                    ? 'Warehouse Bonus: tap a Goods stack to sell it at once.'
+                    : `Warehouse Bonus: Click any Goods stack in your Goods Storage to sell it immediately!`
                   : `Storage Full (3/3): Choose which stored tile to replace.`}
               </div>
             </div>
           </div>
 
           {canControlNow && (
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="cob-pending-actions" style={{ display: 'flex', gap: 6 }}>
               {gameState.pending.type === 'castle_free_action' && (
                 <>
                   <button
@@ -1691,17 +2073,58 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         </div>
       )}
 
+      {/* Phone: the turn prompt sits in the same slot as the bonus ribbon */}
+      {isPhone && !gameState.pending && (
+        <div className="cob-pprompt" role="status">
+          <div className="cob-pprompt-text">{phonePromptText}</div>
+          {selectedStorageTile ? (
+            <>
+              <button
+                type="button"
+                className="cob-pprompt-btn"
+                aria-label={`Show rules for ${describeTile(selectedStorageTile)}`}
+                onClick={() => setInspectedTile(selectedStorageTile)}
+              >
+                <Info size={17} />
+              </button>
+              <button
+                type="button"
+                className="cob-pprompt-btn"
+                aria-label="Cancel placement"
+                onClick={() => setSelectedStorageIdx(null)}
+              >
+                <X size={17} />
+              </button>
+            </>
+          ) : (
+            !gameState.gameOver && (
+              <span
+                className="cob-pprompt-res"
+                aria-label={`${activePlayer.name}: ${activePlayer.workers} Workers, ${activePlayer.silverlings} Silverlings`}
+              >
+                <WorkerTokenIcon size={18} title="Workers" />
+                <b>{activePlayer.workers}</b>
+                <SilverlingTokenIcon size={16} title="Silverlings" />
+                <b>{activePlayer.silverlings}</b>
+              </span>
+            )
+          )}
+        </div>
+      )}
+
       {/* 4. BALANCED BOARD-FIRST 3-COLUMN TABLETOP */}
       <div className="cob-workspace">
         {/* LEFT COLUMN: DUCHIES & TURN ORDER + BLACK MARKET */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        <div className="cob-col cob-col-left">
           {/* Player Cards with DIGIDICED Mini 37-Hex Estate Previews */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'slide')}`}
+            className={`cob-parchment-panel cob-p-duchies ${setupAnim.waveClass('dice', 'slide')}`}
             style={{ padding: 7, ...setupAnim.itemStyle('dice', 0, 90) }}
           >
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.07em', marginBottom: 5 }}>
-              DUCHIES &amp; TURN ORDER (Click to Inspect)
+            <div className="cob-fine" style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.07em', marginBottom: 5 }}>
+              {isTouch
+                ? 'DUCHIES & TURN ORDER (Tap to View Estate)'
+                : 'DUCHIES & TURN ORDER (Click to Inspect)'}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {gameState.turnOrder.map((pid, idx) => {
@@ -1711,7 +2134,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 return (
                   <div
                     key={pid}
-                    className="cob-parchment-inset"
+                    className="cob-parchment-inset cob-duchy-row"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -1726,7 +2149,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => setViewedPlayerId(pid)}
+                      onClick={() => viewPlayer(pid)}
                       aria-label={`Inspect ${p.name === 'You' ? 'your' : `${p.name}'s`} Duchy (${p.vp} VP)`}
                       style={{
                         background: 'transparent',
@@ -1743,7 +2166,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <button
                         type="button"
-                        onClick={() => setViewedPlayerId(pid)}
+                        className="cob-duchy-name"
+                        onClick={() => viewPlayer(pid)}
                         style={{
                           width: '100%',
                           background: 'transparent',
@@ -1758,7 +2182,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         }}
                       >
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 800, fontSize: 12, color: '#2c1b0e', minWidth: 0 }}>
-                          <span style={{ fontSize: 10, color: '#785a3a' }}>#{idx + 1}</span>
+                          <span className="cob-fine" style={{ fontSize: 10, color: '#785a3a' }}>#{idx + 1}</span>
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: p.color, flexShrink: 0 }} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
                         </span>
@@ -1767,6 +2191,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#452b15', fontWeight: 800, marginTop: 3 }}>
                         <button
                           type="button"
+                          className="cob-duchy-res"
                           onClick={() => setInspectorTarget({ kind: 'silverling' })}
                           style={{
                             background: 'transparent',
@@ -1787,6 +2212,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         </button>
                         <button
                           type="button"
+                          className="cob-duchy-res"
                           onClick={() => setInspectorTarget({ kind: 'worker' })}
                           style={{
                             background: 'transparent',
@@ -1829,16 +2255,17 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* TORN-PARCHMENT BLACK MARKET MAT */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('depots', 'drop')}`}
+            className={`cob-parchment-panel cob-p-bm ${setupAnim.waveClass('depots', 'drop')}`}
             style={{
               padding: 7,
               borderColor: canBuyBlackMarket ? '#8c1b27' : '#9c7444',
               ...setupAnim.itemStyle('depots', 6, 70),
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
+            <div className="cob-bm-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 }}>
               <button
                 type="button"
+                className="cob-bm-title cob-fine"
                 onClick={() => setInspectorTarget({ kind: 'black_market' })}
                 title="Click to enlarge Black Market rules & tokens"
                 style={{
@@ -1864,7 +2291,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 <span>BLACK MARKET (2)</span>
                 <Info size={12} color="#8c1b27" />
               </button>
-              <span style={{ fontSize: 10, fontWeight: 800, color: canBuyBlackMarket ? '#15803d' : '#785a3a' }}>
+              <span className="cob-fine" style={{ fontSize: 10, fontWeight: 800, color: canBuyBlackMarket ? '#15803d' : '#785a3a' }}>
                 {activePlayer.boughtBlackMarketThisTurn
                   ? 'Bought ✓'
                   : canBuyBlackMarket
@@ -1872,7 +2299,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   : 'Need 2'}
               </span>
             </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {isPhone && openMarketsToggle}
+            <div className="cob-bm-tiles" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
               {gameState.blackDepot.length === 0 ? (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#785a3a' }}>
                   <img
@@ -1885,18 +2313,11 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 </span>
               ) : (
                 gameState.blackDepot.map((tile) => (
-                  <div key={tile.id} style={{ position: 'relative' }}>
+                  <div key={tile.id} className="cob-tile-slot" style={{ position: 'relative' }}>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (canBuyBlackMarket) {
-                          attemptGrabTile(activePlayer, tile, '2 Silverlings (Black Market)', () =>
-                            mutateShared((s) => buyBlackMarketTile(s, activePlayer.id, 'black', tile.id))
-                          );
-                        } else {
-                          setInspectedTile(tile);
-                        }
-                      }}
+                      className="cob-tile-btn"
+                      onClick={() => handleBlackMarketTileClick(tile)}
                       title={`${describeTile(tile)} — ${canBuyBlackMarket ? 'Click to Buy for 2 Silverlings' : 'Click to Enlarge'}`}
                       style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
                     >
@@ -1904,6 +2325,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     </button>
                     <button
                       type="button"
+                      className="cob-tile-info"
                       title={`Enlarge ${describeTile(tile)}`}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1936,10 +2358,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* VERTICAL PHASE A-E RIBBON + UPCOMING PHASE GOODS */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'slide')}`}
+            className={`cob-parchment-panel cob-p-phase ${setupAnim.waveClass('dice', 'slide')}`}
             style={{ padding: 9, ...setupAnim.itemStyle('dice', 1, 90) }}
           >
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em', marginBottom: 6 }}>
+            <div className="cob-fine" style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em', marginBottom: 6 }}>
               PHASE TRACK &amp; UPCOMING GOODS
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '94px 1fr', gap: 7, alignItems: 'start' }}>
@@ -1961,12 +2383,12 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 ))}
               </div>
               <div className="cob-parchment-inset" style={{ padding: 7 }}>
-                <div style={{ fontSize: 9.5, fontWeight: 900, color: '#5c1018', marginBottom: 5 }}>
+                <div className="cob-fine" style={{ fontSize: 9.5, fontWeight: 900, color: '#5c1018', marginBottom: 5 }}>
                   NEXT IN PHASE {phaseLetter}
                 </div>
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                   {gameState.roundGoodsQueue.length === 0 ? (
-                    <span style={{ fontSize: 10.5, color: '#785a3a' }}>Final round of Phase {phaseLetter}</span>
+                    <span className="cob-fine" style={{ fontSize: 10.5, color: '#785a3a' }}>Final round of Phase {phaseLetter}</span>
                   ) : (
                     gameState.roundGoodsQueue.map((g) => (
                       <GoodsCrateBadge
@@ -1986,16 +2408,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         </div>
 
         {/* CENTER STAGE: GRAND FULL-HEIGHT CIRCULAR ESTATE BOARD */}
-        <div
-          className={setupAnim.waveClass('board', 'slide')}
-          style={{
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
+        <div className={`cob-col-center ${setupAnim.waveClass('board', 'slide')}`}>
           <EstateBoard
             player={displayedPlayer}
             allPlayers={gameState.players}
@@ -2005,28 +2418,51 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             onInspectTile={(t) => setInspectedTile(t)}
             onInspectResource={(kind) => setInspectorTarget({ kind })}
             onOpenHelp={() => setShowHelp(true)}
+            onSelectPlayer={setViewedPlayerId}
+            onInspectHex={(category, dieValue) =>
+              setInspectorTarget({ kind: 'hex', category, dieValue })
+            }
           />
         </div>
 
         {/* RIGHT COLUMN: TOP-RIGHT ACTIVE DICE + TILE STORAGE + GOODS + KNOWLEDGE + CHRONICLE LOG */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div className="cob-col cob-col-right">
+          {/* Phone: dice, tile storage and the turn button form one dock pinned in thumb reach */}
+          <PhoneWrap on={isPhone} className="cob-dock">
+          {isPhone && phoneTab !== 'table' && phoneToasts.length > 0 && (
+            <div className="cob-ptoasts" role="status" aria-live="polite">
+              {phoneToasts.map((t) => (
+                <div key={t.id} className="cob-ptoast">
+                  {t.text}
+                </div>
+              ))}
+            </div>
+          )}
+          {isPhone && localSeatId && displayedPlayer.id !== localSeatId && (
+            <button
+              type="button"
+              className="cob-dock-note"
+              onClick={() => setViewedPlayerId(localSeatId)}
+            >
+              <span>
+                Showing {displayedPlayer.name}&apos;s tiles &amp; Goods
+              </span>
+              <strong>Back to yours</strong>
+            </button>
+          )}
           {/* TOP RIGHT: ACTIVE PLAYER'S DICE TRAY + WORKER / END TURN CONTROLS */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('dice', 'drop')}`}
+            className={`cob-parchment-panel cob-p-dice ${setupAnim.waveClass('dice', 'drop')}`}
             style={{
-              padding: '9px 11px',
               borderColor: canControlNow ? '#8c1b27' : '#9c7444',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
               ...setupAnim.itemStyle('dice', 2, 90),
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 10.5, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em' }}>
+            <div className="cob-dice-head">
+              <span className="cob-dice-label" style={{ fontSize: 10.5, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em' }}>
                 {activePlayer.name === 'You' ? 'YOUR DICE' : `${activePlayer.name.toUpperCase()}'S DICE`}
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="cob-dice-row">
                 {activePlayer.dice.map((die, dIdx) => {
                   const isSel = activeDie?.id === die.id;
                   return (
@@ -2039,6 +2475,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         setBuyWithSilverMode(false);
                       }}
                       title={die.used ? 'Already spent this round' : `Select Die [${die.value}]`}
+                      aria-label={`Die ${die.value}${die.used ? ' (spent)' : isSel ? ' (selected)' : ''}`}
+                      aria-pressed={isSel}
+                      className="cob-die-btn"
                       style={{
                         background: 'transparent',
                         border: 'none',
@@ -2050,7 +2489,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       <DieFaceSvg
                         value={die.value}
                         color={activePlayer.color}
-                        size={46}
+                        size={isPhone ? 38 : 46}
                         used={die.used}
                         selected={isSel}
                         rollKey={currentRoundKey}
@@ -2063,20 +2502,23 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="cob-dice-actions">
               {canControlNow && !gameState.pending && activeDie && (
                 <button
                   type="button"
-                  className="cob-btn-brass"
-                  style={{ width: '100%', fontSize: 12, padding: '6px 10px' }}
+                  className="cob-btn-brass cob-workers-btn"
                   onClick={() =>
                     mutateShared((s) => useDieTakeWorkers(s, activePlayer.id, activeDie.id))
                   }
                 >
                   <WorkerTokenIcon size={22} />
-                  <span>
-                    Die [{activeDie.value}] → +{hasKnowledge(activePlayer, 14) ? 4 : 2} Workers
-                  </span>
+                  {isPhone ? (
+                    <span>+{hasKnowledge(activePlayer, 14) ? 4 : 2} Workers</span>
+                  ) : (
+                    <span>
+                      Die [{activeDie.value}] → +{hasKnowledge(activePlayer, 14) ? 4 : 2} Workers
+                    </span>
+                  )}
                   {hasKnowledge(activePlayer, 13) && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                       &amp; +1{' '}
@@ -2089,8 +2531,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               {canControlNow && canEndPlayerTurn(gameState, activePlayer.id) && (
                 <button
                   type="button"
-                  className="cob-btn-burgundy"
-                  style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
+                  className="cob-btn-burgundy cob-endturn-btn"
                   onClick={() => mutateShared((s) => endPlayerTurn(s, activePlayer.id))}
                 >
                   <CheckCircle2 size={15} /> End Turn
@@ -2099,7 +2540,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
               {!canControlNow && !gameState.gameOver && (
                 <div
-                  className="cob-parchment-inset"
+                  className="cob-parchment-inset cob-thinking"
                   style={{ padding: 7, textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#5c1018' }}
                 >
                   {actingPlayer.isAi
@@ -2112,16 +2553,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* RIGHT: 3 HEX TILE STORAGE COASTERS */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('estates', 'slide')}`}
-            style={{
-              padding: '8px 10px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              ...setupAnim.itemStyle('estates', 0, 85),
-            }}
+            className={`cob-parchment-panel cob-p-storage ${setupAnim.waveClass('estates', 'slide')}`}
+            style={setupAnim.itemStyle('estates', 0, 85)}
           >
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 }}>
+            <div className="cob-storage-head">
               <span style={{ fontSize: 10.5, fontWeight: 900, color: '#5c1018', letterSpacing: '0.05em' }}>
                 TILE STORAGE ({displayedPlayer.storage.filter(Boolean).length}/3)
               </span>
@@ -2130,45 +2565,25 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               </span>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'center' }}>
+            <div className="cob-storage-row">
               {displayedPlayer.storage.map((st, idx) => {
                 const isSel =
                   displayedPlayer.id === actingPlayer.id && selectedStorageIdx === idx;
                 return (
-                  <div
-                    key={idx}
-                    style={{
-                      position: 'relative',
-                      width: 72,
-                      height: 72,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
+                  <div key={idx} className="cob-storage-slot">
                     {!st ? (
-                      <div
-                        style={{
-                          position: 'relative',
-                          width: 66,
-                          height: 66,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
+                      <div className="cob-storage-empty">
                         <img
                           src={COB_CUTOUT_ASSETS.tokens.hexBackStandard}
                           alt="Empty storage slot"
                           style={{
-                            width: 60,
-                            height: 60,
                             objectFit: 'contain',
                             opacity: 0.36,
                             filter: 'grayscale(0.35)',
                           }}
                         />
                         <span
+                          className="cob-fine"
                           style={{
                             position: 'absolute',
                             fontSize: 10,
@@ -2184,10 +2599,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       <>
                         <button
                           type="button"
+                          className="cob-storage-btn"
+                          aria-pressed={isSel}
                           onClick={() => {
                             if (displayedPlayer.id === actingPlayer.id && canControlNow) {
                               setSelectedStorageIdx(isSel ? null : idx);
                               setBuyWithSilverMode(false);
+                              // Phone: the tile is placed on the Estate, so the player's own tap opens it
+                              if (isPhone && !isSel) setPhoneTab('estate');
                             } else {
                               setInspectedTile(st);
                             }
@@ -2199,6 +2618,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         </button>
                         <button
                           type="button"
+                          className="cob-tile-info"
                           title={`Enlarge ${describeTile(st)}`}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -2233,68 +2653,50 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
           {/* GOODS STORAGE (3 SLOTS) */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('estates', 'slide')}`}
-            style={{ padding: 9, ...setupAnim.itemStyle('estates', 1, 85) }}
+            className={`cob-parchment-panel cob-p-goods ${setupAnim.waveClass('estates', 'slide')}`}
+            data-empty={displayedPlayer.goodsStorage.length === 0 ? 'true' : undefined}
+            style={setupAnim.itemStyle('estates', 1, 85)}
           >
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
+            <div className="cob-fine" style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
               {displayedPlayer.name === 'You'
                 ? 'YOUR GOODS'
                 : `${displayedPlayer.name.toUpperCase()}'S GOODS`}{' '}
-              ({displayedPlayer.goodsStorage.length}/3) — Click to Sell
+              ({displayedPlayer.goodsStorage.length}
+              {isTouch ? '/3) — Tap to Sell' : '/3) — Click to Sell'}
             </div>
             <div
-              className="cob-parchment-inset"
-              style={{
-                padding: 8,
-                display: 'flex',
-                gap: 8,
-                flexWrap: 'wrap',
-                minHeight: 56,
-                alignItems: 'center',
-                borderColor: isWarehouseSell ? '#8c1b27' : '#ad844f',
-              }}
+              className="cob-parchment-inset cob-goods-row"
+              style={{ borderColor: isWarehouseSell ? '#8c1b27' : '#ad844f' }}
             >
               {displayedPlayer.goodsStorage.length === 0 ? (
                 <span style={{ fontSize: 11.5, color: '#785a3a' }}>No Goods stored yet</span>
               ) : (
                 displayedPlayer.goodsStorage.map((slot) => {
-                  const isOwner = displayedPlayer.id === actingPlayer.id && canControlNow;
-                  const wCost =
-                    isOwner && !gameState.pending && activeDie
-                      ? getWorkersNeededForDie(activePlayer, activeDie.value, slot.colorIndex, 'sell')
-                      : null;
-                  const canSell =
-                    isOwner &&
-                    (isWarehouseSell ||
-                      isCastleFree ||
-                      (wCost !== null && activePlayer.workers >= wCost));
+                  const sell = getGoodsSellAction(slot.colorIndex);
+                  const wCost = sell.wCost;
+                  const canSell = Boolean(sell.run);
                   const vpGain = slot.count * gameState.players.length;
 
                   return (
-                    <div key={slot.colorIndex} style={{ position: 'relative' }}>
+                    <div key={slot.colorIndex} className="cob-goods-slot" style={{ position: 'relative' }}>
                       <button
                         type="button"
-                        disabled={!canSell}
+                        disabled={!canSell && !isTouch}
                         onClick={() => {
-                          if (isWarehouseSell) {
-                            mutateShared((s) =>
-                              resolveWarehouseSell(s, actingPlayer.id, slot.colorIndex)
-                            );
-                          } else if (isCastleFree) {
-                            mutateShared((s) =>
-                              useDieSellGoods(s, actingPlayer.id, 'castle_free', slot.colorIndex)
-                            );
-                          } else if (activeDie) {
-                            mutateShared((s) =>
-                              useDieSellGoods(s, activePlayer.id, activeDie.id, slot.colorIndex)
-                            );
+                          if (isTouch) {
+                            // A finger gets the enlarged crate, the sale terms and a confirm button first
+                            setTouchPick({ kind: 'goods', colorIndex: slot.colorIndex });
+                            setInspectorTarget({
+                              kind: 'goods',
+                              colorIndex: slot.colorIndex,
+                              count: slot.count,
+                            });
+                            return;
                           }
+                          sell.run?.();
                         }}
-                        className="cob-btn-parchment"
+                        className="cob-btn-parchment cob-goods-btn"
                         style={{
-                          flexDirection: 'column',
-                          gap: 4,
-                          padding: '7px 10px',
                           borderColor: canSell ? '#8c1b27' : '#b89464',
                           opacity: canSell ? 1 : 0.72,
                         }}
@@ -2308,7 +2710,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                         }`}
                       >
                         <GoodsCrateBadge colorIndex={slot.colorIndex} count={slot.count} size={32} />
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 9.5, fontWeight: 900, color: '#5c1018' }}>
+                        <span className="cob-fine" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 9.5, fontWeight: 900, color: '#5c1018' }}>
                           <span>+{vpGain}VP</span>
                           {wCost !== null && wCost > 0 && !isWarehouseSell && !isCastleFree && (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#9a3412' }}>
@@ -2321,6 +2723,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       </button>
                       <button
                         type="button"
+                        className="cob-tile-info"
                         title={`Enlarge ${GOODS_META[slot.colorIndex].name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -2355,13 +2758,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
               )}
             </div>
           </div>
+          </PhoneWrap>
 
           {/* Unlocked Knowledge Passives */}
           <div
-            className={`cob-parchment-panel ${setupAnim.waveClass('estates', 'slide')}`}
+            className={`cob-parchment-panel cob-p-knowledge ${setupAnim.waveClass('estates', 'slide')}`}
             style={{ padding: 9, ...setupAnim.itemStyle('estates', 2, 85) }}
           >
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
+            <div className="cob-fine" style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 6 }}>
               {displayedPlayer.name === 'You'
                 ? 'YOUR KNOWLEDGE'
                 : `${displayedPlayer.name.toUpperCase()}'S KNOWLEDGE`}{' '}
@@ -2403,7 +2807,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                       <strong style={{ color: km.kind === 'endgame' ? '#6d141c' : '#3b2412' }}>
                         #{km.id} {km.name}
                       </strong>
-                      <div style={{ color: '#5c3d1e', fontSize: 10.5 }}>{km.shortIconText}</div>
+                      <div className="cob-fine" style={{ color: '#5c3d1e', fontSize: 10.5 }}>{km.shortIconText}</div>
                     </div>
                   </button>
                 ))}
@@ -2412,16 +2816,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* Parchment Chronicle Log */}
-          <div className="cob-parchment-panel" style={{ padding: 7 }}>
-            <div style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 4 }}>
+          <div className="cob-parchment-panel cob-p-log" style={{ padding: 7 }}>
+            <div className="cob-fine" style={{ fontSize: 10, fontWeight: 900, color: '#5c1018', marginBottom: 4 }}>
               CHRONICLE LOG
             </div>
             <div
-              className="cob-parchment-inset"
+              className="cob-parchment-inset cob-log-list"
               style={{
                 padding: 7,
-                maxHeight: 148,
-                overflowY: 'auto',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 4,
@@ -2454,6 +2856,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
           </div>
         </div>
       </div>
+      </PhoneWrap>
 
       {/* PRE-GRAB STORAGE FULL WARNING POPUP */}
       {storageFullWarn && !isStorageReplace && (
@@ -2878,7 +3281,20 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       <ResourceInspectorModal
         target={inspectorTarget}
         playerCount={gameState.players.length}
-        onClose={() => setInspectorTarget(null)}
+        onClose={closeInspector}
+        action={
+          touchAction?.run
+            ? {
+                label: touchAction.cta,
+                onConfirm: () => {
+                  const run = touchAction.run;
+                  closeInspector();
+                  run();
+                },
+              }
+            : null
+        }
+        note={touchAction?.blocked ?? null}
       />
     </div>
   );

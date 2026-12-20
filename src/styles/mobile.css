@@ -1,0 +1,148 @@
+/* ==========================================================================
+   Board Game Hub — shared phone & touch layer (loaded after theme.css)
+
+   Every rule in this file is scoped to a touch pointer, a narrow viewport,
+   or a short landscape viewport, so desktop tables (>= 1024px wide with a
+   mouse) render exactly as before.
+
+   Standard queries — reuse these in each game's stylesheet:
+     Phone portrait   @media (max-width: 720px)
+     Phone landscape  @media (max-height: 500px) and (orientation: landscape)
+     Touch pointer    @media (hover: none) and (pointer: coarse)
+   The matching React hooks live in src/hub/useViewport.ts.
+   ========================================================================== */
+
+html {
+  /* Stop iOS from inflating text when the phone rotates to landscape. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  html,
+  body {
+    /* A stray pull-to-refresh would reload the page and lose a local match. */
+    overscroll-behavior-y: none;
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* No 300ms tap delay and no double-tap zoom on controls. */
+  a,
+  button,
+  summary,
+  label,
+  select,
+  input,
+  [role='button'],
+  [role='tab'] {
+    touch-action: manipulation;
+  }
+
+  /* A long press should inspect or hold a piece, not select its label or open the image menu. */
+  button,
+  summary,
+  [role='button'],
+  [role='tab'] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  img {
+    -webkit-touch-callout: none;
+  }
+
+  /* iOS zooms the whole page when a focused field has text smaller than 16px. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']),
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+
+  /* Shared button classes: comfortable finger targets. */
+  .btn {
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 36px;
+  }
+
+  .hub-seed-btn {
+    min-height: 40px;
+  }
+
+  /* Sticky :hover after a tap should not leave shared cards lifted. */
+  .hub-game-card:hover {
+    transform: none;
+  }
+
+  .hub-game-card:hover .hub-card-media img {
+    transform: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Shared setup, modal and top-bar classes on phones
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  .setup-screen {
+    padding: 14px 12px 40px;
+  }
+
+  .setup-hero {
+    margin-bottom: 16px;
+  }
+
+  .setup-hero h1 {
+    font-size: 28px;
+    line-height: 1.12;
+  }
+
+  .top-bar {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+
+  .hud-metrics {
+    gap: 6px;
+  }
+
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .modal-card {
+    padding: 16px 14px;
+    max-height: 94vh;
+    max-height: 94dvh;
+    border-radius: var(--radius-md);
+  }
+
+  .modal-title {
+    font-size: 18px;
+  }
+}
+
+/* Short landscape phones: let shared modals use the full height. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .modal-backdrop {
+    padding: 6px;
+  }
+
+  .modal-card {
+    padding: 12px 14px;
+    max-height: 96vh;
+    max-height: 96dvh;
+  }
+
+  .setup-screen {
+    padding: 12px 14px 32px;
+  }
+
+  .setup-hero h1 {
+    font-size: 26px;
+  }
+}

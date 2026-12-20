@@ -1538,6 +1538,7 @@
 .si-clash-modal {
   width: min(760px, 95vw);
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   border-radius: 14px;
   background:

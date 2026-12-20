@@ -47,6 +47,7 @@ import {
   questById,
   wonderById,
 } from './data';
+import { useIsTouch } from '../../hub/useViewport';
 import { breakdown, unitsInRegion } from './engine';
 import type { AllyType, Chip, FactionId, RegionId, Tier, WonderState } from './types';
 
@@ -97,6 +98,7 @@ export const WonderlandHelpCard: React.FC<WonderlandHelpCardProps> = ({
   onOpenReference,
 }) => {
   const [tab, setTab] = useState<ModalTab>('tea');
+  const isTouch = useIsTouch();
 
   useEffect(() => {
     if (!target) return;
@@ -423,7 +425,7 @@ export const WonderlandHelpCard: React.FC<WonderlandHelpCardProps> = ({
                     <strong>Direction:</strong> Most leaders walk <b>clockwise</b>; <b>Alice</b> always walks <b>counter-clockwise</b>.
                   </li>
                   <li>
-                    Click any glowing plate ahead of you to move there and draft its Tea Card. You draft <b>4 Tea Cards</b> per round.
+                    {isTouch ? 'Tap' : 'Click'} any glowing plate ahead of you to move there and draft its Tea Card. You draft <b>4 Tea Cards</b> per round.
                   </li>
                   <li>
                     <strong>Head of Table:</strong> Crossing the Head of Table refills all empty plates from the tray and forces you to roll the <b>Shard Die</b> (1–3 Shards).
@@ -436,13 +438,13 @@ export const WonderlandHelpCard: React.FC<WonderlandHelpCardProps> = ({
                 </h4>
                 <ul>
                   <li>
-                    Cards grant <b>Supporters</b> (click glowing Regions to deploy), <b>Ally Chips</b>, <b>Forge Chips</b>, <b>Castles</b>, <b>Quests</b>, <b>Wonderlandians</b>, and <b>Table Unlocks</b>.
+                    Cards grant <b>Supporters</b> ({isTouch ? 'tap' : 'click'} glowing Regions to deploy), <b>Ally Chips</b>, <b>Forge Chips</b>, <b>Castles</b>, <b>Quests</b>, <b>Wonderlandians</b>, and <b>Table Unlocks</b>.
                   </li>
                   <li>
                     <strong>Corrupted Cards:</strong> Offer an optional bonus if you accept an extra Shard Die roll.
                   </li>
                   <li>
-                    <strong>Venture:</strong> After your 4th Tea Card, click any glowing Region to deploy your <b>Leader standee</b>. Once all leaders venture, War begins!
+                    <strong>Venture:</strong> After your 4th Tea Card, {isTouch ? 'tap' : 'click'} any glowing Region to deploy your <b>Leader standee</b>. Once all leaders venture, War begins!
                   </li>
                 </ul>
               </div>

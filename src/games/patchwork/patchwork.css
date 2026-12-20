@@ -4,6 +4,7 @@
 
 .pw-root {
   min-height: 100vh;
+  min-height: 100dvh;
   color: #f8f2e7;
   background-color: #18110b;
   background-size: cover;
@@ -483,6 +484,7 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -812,6 +814,7 @@
   position: relative;
   width: 100%;
   max-width: min(100%, 54vh);
+  max-width: min(100%, 54dvh);
   aspect-ratio: 1 / 1;
   border-radius: 10px;
   overflow: hidden;
@@ -953,6 +956,7 @@
   position: relative;
   width: 100%;
   max-width: min(100%, 40vh);
+  max-width: min(100%, 40dvh);
   margin: 0 auto;
   aspect-ratio: 1 / 1;
   border-radius: 12px;
@@ -1484,6 +1488,7 @@
 .pw-help-modal {
   width: min(860px, 100%);
   max-height: min(86vh, 760px);
+  max-height: min(86dvh, 760px);
   border-radius: 16px;
   background: #20150e;
   border: 1px solid rgba(232, 193, 126, 0.38);
@@ -1726,10 +1731,12 @@
 
   .pw-quilt-board {
     max-width: min(100%, 46vh);
+    max-width: min(100%, 46dvh);
   }
 
   .pw-timeboard-wrap {
     max-width: min(100%, 35vh);
+    max-width: min(100%, 35dvh);
   }
 }
 
@@ -1737,6 +1744,7 @@
   .pw-game-screen {
     height: auto;
     min-height: 100vh;
+    min-height: 100dvh;
     overflow: auto;
   }
 
@@ -1752,5 +1760,1130 @@
   .pw-seats-grid,
   .pw-rules-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   PHONE & TOUCH
+   Everything below sits inside the three shared queries (see src/styles/mobile.css),
+   so desktop tables with a mouse render exactly as before:
+     touch pointer    (hover: none) and (pointer: coarse)
+     phone portrait   (max-width: 720px)
+     phone landscape  (max-height: 500px) and (orientation: landscape)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ─── Touch pointers: tap sizes, no keyboard hints, no sticky hover ─── */
+@media (hover: none) and (pointer: coarse) {
+  /* Keycaps and the 1–3 slot keys are noise without a keyboard. */
+  .pw-root kbd,
+  .pw-slot-key {
+    display: none;
+  }
+
+  .pw-primary-btn,
+  .pw-secondary-btn,
+  .pw-ghost-btn,
+  .pw-tool-btn,
+  .pw-advance-btn,
+  .pw-mode-tab,
+  .pw-diff-btn,
+  .pw-help-tab,
+  .pw-swap-btn {
+    min-height: 40px;
+  }
+
+  .pw-top-btn,
+  .pw-swap-view-btn,
+  .pw-ring-chip {
+    min-height: 36px;
+  }
+
+  .pw-icon-close {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  /* Shared seed row on the setup screen (hub component): finger-sized field and Roll button. */
+  .pw-setup-panel > div:not([class]) input,
+  .pw-setup-panel > div:not([class]) button {
+    min-height: 40px;
+  }
+
+  /* The ⓘ keeps its small look; an invisible halo makes it a ~40px target. */
+  .pw-card-inspect-btn::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+
+  /* While a patch is in hand the quilt belongs to the finger: a drag nudges the ghost
+     instead of scrolling or zooming the page. */
+  .pw-quilt-board.is-placing .pw-quilt-cells,
+  .pw-quilt-board.is-placing .pw-cell {
+    touch-action: none;
+  }
+
+  /* :hover sticks after a tap, so it must not leave a control lifted, lit or looking active. */
+  .pw-primary-btn:hover {
+    filter: none;
+    transform: none;
+  }
+
+  .pw-advance-btn:hover {
+    filter: none;
+  }
+
+  .pw-market-card:not(.is-disabled):hover {
+    transform: none;
+    border-color: rgba(232, 193, 126, 0.26);
+    box-shadow: none;
+  }
+
+  .pw-market-card.is-selected:not(.is-disabled):hover {
+    border-color: #34d399;
+    box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35), 0 8px 18px rgba(0, 0, 0, 0.45);
+  }
+
+  .pw-top-btn:not(.is-active):hover {
+    background: rgba(44, 30, 20, 0.85);
+    border-color: rgba(232, 193, 126, 0.26);
+  }
+
+  .pw-cell.is-leather-target:hover {
+    background: rgba(245, 158, 11, 0.16);
+  }
+
+  .pw-track-cell:hover rect {
+    stroke: rgba(105, 81, 56, 0.32);
+    stroke-width: 1.2;
+  }
+}
+
+/* The Stitch confirm only exists in the touch flow and in the phone dock. */
+@media (hover: none) and (pointer: coarse), (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .pw-confirm-btn:disabled {
+    cursor: not-allowed;
+    filter: grayscale(0.7);
+    opacity: 0.5;
+    transform: none;
+  }
+
+  .pw-touch-hint {
+    color: #a7f3d0;
+  }
+
+  .pw-touch-hint.is-bad {
+    color: #fca5a5;
+    font-weight: 700;
+  }
+}
+
+/* ─── Narrow screens: setup screen, rules modal, chronicle drawer ──── */
+@media (max-width: 720px) {
+  .pw-setup-screen {
+    align-items: flex-start;
+    padding: 10px 8px 28px;
+  }
+
+  .pw-setup-shell {
+    border-radius: 14px;
+  }
+
+  .pw-setup-hero {
+    height: auto;
+  }
+
+  .pw-setup-hero > img.pw-setup-banner {
+    position: absolute;
+    inset: 0;
+  }
+
+  .pw-setup-hero-content {
+    position: relative;
+    gap: 12px;
+    padding: 12px 14px 14px;
+  }
+
+  .pw-setup-toprow {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .pw-kicker-pill {
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+  }
+
+  .pw-setup-toprow > .pw-ghost-btn {
+    flex-shrink: 0;
+  }
+
+  .pw-setup-hero-content h1 {
+    font-size: 26px;
+  }
+
+  .pw-setup-hero-content p {
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .pw-setup-body {
+    padding: 12px 12px 16px;
+  }
+
+  /* Four modes as a tidy 2×2 grid instead of a ragged wrap. */
+  .pw-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .pw-mode-tab {
+    justify-content: center;
+    min-height: 42px;
+    padding: 8px 6px;
+  }
+
+  .pw-seats-grid {
+    gap: 8px;
+  }
+
+  .pw-seat-card {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .pw-seat-order,
+  .pw-host-badge {
+    font-size: 11px;
+  }
+
+  .pw-swap-btn {
+    flex-direction: row;
+    gap: 7px;
+    padding: 6px 16px;
+    font-size: 12px;
+  }
+
+  .pw-diff-btn {
+    font-size: 13px;
+  }
+
+  /* Shared seed row (hub component): finger-sized field and button, full-width field. */
+  .pw-setup-panel > div:not([class]) input,
+  .pw-setup-panel > div:not([class]) button {
+    min-height: 40px;
+  }
+
+  .pw-setup-panel > div:not([class]) input {
+    max-width: none !important;
+  }
+
+  /* Start on top in thumb reach, Rules beneath; both span the card so nothing runs off the edge. */
+  .pw-setup-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
+  }
+
+  .pw-setup-footer > button {
+    min-height: 46px;
+    font-size: 14.5px;
+  }
+
+  .pw-lan-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .pw-lan-actions {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .pw-lan-actions > button {
+    min-height: 44px;
+  }
+
+  .pw-lan-lobby-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pw-lan-member-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Rules / inspect modal */
+  .pw-modal-backdrop {
+    padding: 8px;
+  }
+
+  .pw-help-modal {
+    max-height: 94vh;
+    max-height: 94dvh;
+    border-radius: 14px;
+  }
+
+  .pw-help-head {
+    align-items: center;
+    gap: 8px;
+    padding: 10px 10px 8px 14px;
+  }
+
+  /* The decorative kicker would cost a third line of header on a phone. */
+  .pw-help-kicker {
+    display: none;
+  }
+
+  .pw-help-head h2 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .pw-icon-close {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .pw-help-tabs {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .pw-help-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 40px;
+    padding: 6px 8px;
+    white-space: nowrap;
+  }
+
+  .pw-help-body {
+    padding: 12px;
+    overscroll-behavior: contain;
+  }
+
+  .pw-inspect-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .pw-inspect-art {
+    width: 100%;
+    min-height: 124px;
+  }
+
+  .pw-inspect-info h3 {
+    margin-bottom: 8px;
+    font-size: 18px;
+  }
+
+  .pw-inspect-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pw-inspect-stats small {
+    font-size: 11px;
+  }
+
+  .pw-rules-grid {
+    gap: 8px;
+  }
+
+  .pw-catalog-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pw-catalog-item {
+    padding: 8px;
+  }
+
+  /* Chronicle: a full-screen sheet with a finger-sized close button. */
+  .pw-chronicle-drawer {
+    top: 6px;
+    right: 6px;
+    bottom: 6px;
+    left: 6px;
+    width: auto;
+  }
+
+  .pw-log-turn {
+    font-size: 11px;
+  }
+
+  .pw-log-entry {
+    font-size: 12.5px;
+  }
+}
+
+/* ─── PHONE — the whole match on one fixed screen ───────────────────────
+   slim bar · scoreboard tabs · one view (a quilt or the time track) ·
+   prompt line · the 3 patches for sale · action row in thumb reach.
+   Portrait stacks them; the landscape block below moves the view to the left. */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .pw-game-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    /* The view keeps at least ~300px so quilt squares stay tappable; on very short screens
+       the shell scrolls a little instead of crushing the quilt. */
+    grid-template-rows:
+      auto
+      auto
+      minmax(min(300px, calc(100vw - 12px)), 1fr)
+      auto
+      auto
+      auto
+      auto;
+    grid-template-areas:
+      'bar'
+      'tabs'
+      'view'
+      'ring'
+      'prompt'
+      'market'
+      'actions';
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding-bottom: 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* The desktop columns dissolve so their contents can take grid areas of the shell. */
+  .pw-workspace,
+  .pw-col-center {
+    display: contents;
+  }
+
+  .pw-col-primary,
+  .pw-timeboard-stage,
+  .pw-market-box {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* The setup toast is a fixed overlay, not a row of the shell. Pinned edge to edge under the
+     bar: its slide-in animation replaces the centring transform, which pushed half of it
+     (and its Skip button) off the right edge of a phone. */
+  .pw-game-screen > .hub-setup-toast {
+    position: fixed;
+    z-index: 65;
+    top: 50px;
+    right: 8px;
+    left: 8px;
+    border-radius: 14px;
+  }
+
+  .pw-game-screen > .hub-setup-toast .hub-setup-toast-body {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .pw-game-screen > .hub-setup-toast .hub-setup-toast-label {
+    white-space: normal;
+  }
+
+  .pw-game-screen > .hub-setup-toast .hub-setup-toast-step {
+    flex-shrink: 0;
+    font-size: 11px;
+  }
+
+  .pw-game-screen > .hub-setup-toast .hub-setup-toast-bar {
+    width: 100%;
+  }
+
+  .pw-game-screen > .hub-setup-toast .hub-setup-skip-btn {
+    flex-shrink: 0;
+    min-height: 34px;
+    padding: 4px 12px;
+  }
+
+  /* ── Top bar: turn, 7×7 status, rules, log, menu ── */
+  .pw-topbar {
+    grid-area: bar;
+    flex-wrap: nowrap;
+    gap: 6px;
+    height: 44px;
+    padding: 0 6px 0 8px;
+  }
+
+  .pw-topbar-left {
+    flex: 1 1 auto;
+    gap: 6px;
+  }
+
+  .pw-topbar-right {
+    flex-shrink: 0;
+    gap: 6px;
+  }
+
+  .pw-topbar-left > img.pw-token-sm,
+  .pw-brand,
+  .pw-ring-pill {
+    display: none;
+  }
+
+  .pw-turn-pill,
+  .pw-bonus-pill {
+    padding: 4px 9px;
+    font-size: 11.5px;
+  }
+
+  .pw-turn-pill {
+    flex-shrink: 0;
+  }
+
+  .pw-bonus-pill {
+    min-width: 0;
+  }
+
+  .pw-bonus-short {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* On the narrowest phones the "(+7)" reminder gives way so the pill never truncates. */
+  @supports (width: 1cqw) {
+    .pw-topbar-left {
+      flex: 1 1 0;
+      container: pw-barleft / inline-size;
+    }
+
+    @container pw-barleft (max-width: 204px) {
+      .pw-bonus-extra {
+        display: none;
+      }
+    }
+  }
+
+  .pw-top-btn {
+    justify-content: center;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 9px;
+  }
+
+  .pw-top-btn > span {
+    display: none;
+  }
+
+  .pw-top-btn > svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .pw-log-count {
+    font-size: 11px;
+  }
+
+  .pw-root .hm-action-badge {
+    font-size: 11px;
+  }
+
+  /* ── Scoreboard tabs: tap a tailor to see that quilt, or the time track ── */
+  .pw-phone-tabs {
+    grid-area: tabs;
+    display: flex;
+    gap: 5px;
+    min-width: 0;
+    margin: 5px 6px 0;
+  }
+
+  .pw-phone-tab {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 36px;
+    padding: 0 6px;
+    border: 1px solid rgba(232, 193, 126, 0.24);
+    border-radius: 9px;
+    background: rgba(25, 17, 12, 0.86);
+    color: #d6c3a8;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .pw-phone-tab.is-track {
+    flex: 0 0 auto;
+    padding: 0 8px;
+  }
+
+  .pw-phone-tab.is-p1 {
+    box-shadow: inset 3px 0 0 #2a9d7f;
+  }
+
+  .pw-phone-tab.is-p2 {
+    box-shadow: inset 3px 0 0 #d97736;
+  }
+
+  .pw-phone-tab.is-active {
+    border-color: rgba(245, 195, 102, 0.75);
+    background: rgba(180, 96, 36, 0.36);
+    color: #fff7e6;
+  }
+
+  .pw-phone-tab > img.pw-token-sm {
+    width: 20px;
+    height: 20px;
+  }
+
+  .pw-phone-tab > svg {
+    flex-shrink: 0;
+    color: #fde68a;
+  }
+
+  .pw-phone-tab-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.18;
+  }
+
+  .pw-phone-tab-text > strong {
+    overflow: hidden;
+    color: #fff7e6;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Whose turn it is: a green dot after the name. */
+  .pw-phone-tab.is-acting .pw-phone-tab-text > strong::before {
+    content: '';
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 6px rgba(52, 211, 153, 0.9);
+    vertical-align: 1px;
+  }
+
+  .pw-phone-tab-stats {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .pw-phone-tab-stats > img.pw-token-xs {
+    width: 12px;
+    height: 12px;
+    margin-right: -2px;
+  }
+
+  .pw-phone-tab-stats > b {
+    font-weight: 700;
+  }
+
+  .pw-phone-tab-stats > i {
+    font-style: normal;
+    opacity: 0.6;
+  }
+
+  .pw-phone-tab-stats > .is-buttons {
+    color: #93c5fd;
+  }
+
+  .pw-phone-tab-stats > .is-income {
+    color: #86efac;
+  }
+
+  .pw-phone-tab-stats > .is-score {
+    margin-left: 2px;
+    color: #fde68a;
+  }
+
+  .pw-phone-tab-stats > .is-p1 {
+    color: #5eead4;
+  }
+
+  .pw-phone-tab-stats > .is-p2 {
+    color: #fdba74;
+  }
+
+  /* ── The view: one quilt, or the time track ── */
+  .pw-col-primary,
+  .pw-timeboard-stage {
+    grid-area: view;
+    margin: 5px 6px 0;
+  }
+
+  .pw-col-primary {
+    container: pw-view / size;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  /* The tabs carry name, buttons, income and points; the second quilt is one tap away. */
+  .pw-quilt-header,
+  .pw-score-strip,
+  .pw-col-secondary {
+    display: none;
+  }
+
+  .pw-game-screen[data-phone-view='track'] .pw-col-primary,
+  .pw-game-screen:not([data-phone-view='track']) .pw-timeboard-stage,
+  .pw-game-screen:not([data-phone-view='track']) .pw-ring-bar {
+    display: none;
+  }
+
+  .pw-primary-quilt-stage,
+  .pw-timeboard-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    container-type: size;
+  }
+
+  /* Contain-fit the square boards in whatever the chrome leaves. */
+  .pw-quilt-board {
+    max-width: min(100%, calc(100vh - 290px));
+    max-width: min(100%, calc(100dvh - 290px));
+  }
+
+  .pw-timeboard-wrap {
+    max-width: min(100%, calc(100vh - 340px));
+    max-width: min(100%, calc(100dvh - 340px));
+    margin: 0;
+  }
+
+  @supports (width: 1cqw) {
+    .pw-quilt-board,
+    .pw-timeboard-wrap {
+      width: min(100cqw, 100cqh);
+      max-width: none;
+    }
+  }
+
+  /* Taller phones have room under the quilt for the score breakdown. */
+  @container pw-view (max-aspect-ratio: 9 / 10) {
+    .pw-score-strip {
+      display: flex;
+      padding: 5px 8px;
+      font-size: 11.5px;
+    }
+  }
+
+  /* The A–I strip sits in flow above the grid and pushes its last row onto the wooden frame at
+     phone size; without it the grid fills the linen exactly. */
+  .pw-quilt-col-labels {
+    display: none;
+  }
+
+  .pw-seven-tag {
+    font-size: 11px;
+  }
+
+  /* ── Upcoming ring: shown under the time track ── */
+  .pw-ring-bar {
+    grid-area: ring;
+    gap: 7px;
+    min-width: 0;
+    margin: 5px 6px 0;
+    padding: 4px 4px 4px 8px;
+    border: 1px solid rgba(232, 193, 126, 0.22);
+    border-radius: 10px;
+  }
+
+  .pw-ring-label {
+    max-width: 64px;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+
+  .pw-ring-label > img {
+    display: none;
+  }
+
+  .pw-ring-scroll {
+    min-width: 0;
+    padding-bottom: 0;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .pw-ring-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pw-ring-chip {
+    min-height: 38px;
+    padding: 3px 8px;
+  }
+
+  .pw-ring-pos,
+  .pw-ring-nums {
+    font-size: 11px;
+  }
+
+  /* ── Prompt line (the AI spotlight toast lays itself over it) ── */
+  .pw-ribbon,
+  .pw-ai-toast {
+    grid-area: prompt;
+    height: 38px;
+    margin: 5px 6px 0;
+    border-radius: 10px;
+  }
+
+  .pw-ribbon {
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    border: 1px solid rgba(232, 193, 126, 0.2);
+    overflow: hidden;
+  }
+
+  .pw-ribbon-turn,
+  .pw-ribbon-placing,
+  .pw-ribbon-leather,
+  .pw-ribbon-gameover,
+  .pw-ribbon-ai {
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .pw-ribbon-title {
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.22;
+  }
+
+  .pw-ribbon-title > div {
+    min-width: 0;
+  }
+
+  .pw-ribbon-title strong {
+    margin-right: 5px;
+  }
+
+  .pw-ribbon-title span,
+  .pw-ribbon-ai {
+    font-size: 11.5px;
+    line-height: 1.22;
+  }
+
+  .pw-ribbon-ai > span:last-child {
+    min-width: 0;
+  }
+
+  .pw-ai-badge,
+  .pw-place-pill {
+    flex-shrink: 0;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  /* While placing, the selected card below already shows the price: the line names the patch
+     and says what to do (or why Stitch is unavailable). */
+  .pw-ribbon-placing .pw-ribbon-title {
+    display: block;
+  }
+
+  .pw-ribbon-placing .pw-ribbon-title > span:not(.pw-touch-hint) {
+    display: none;
+  }
+
+  .pw-ribbon-gameover .pw-ribbon-title {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .pw-ai-toast {
+    position: relative;
+    right: auto;
+    bottom: auto;
+    z-index: 5;
+    max-width: none;
+    padding: 0 10px;
+    font-size: 11.5px;
+    line-height: 1.22;
+  }
+
+  .pw-ai-toast > svg {
+    flex-shrink: 0;
+  }
+
+  .pw-ai-toast > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  /* ── Dock: the 3 patches for sale ── */
+  .pw-market-box {
+    grid-area: market;
+    container: pw-market / size;
+    flex: none;
+    gap: 0;
+    height: clamp(96px, calc(100vh - 100vw - 181px), 160px);
+    height: clamp(96px, calc(100dvh - 100vw - 181px), 160px);
+    margin: 5px 6px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .pw-market-head {
+    display: none;
+  }
+
+  .pw-market-grid {
+    gap: 5px;
+    height: 100%;
+  }
+
+  .pw-market-card {
+    min-width: 0;
+  }
+
+  .pw-market-select-btn {
+    gap: 3px;
+    min-width: 0;
+    min-height: 0;
+    padding: 5px 5px 4px;
+  }
+
+  /* Short dock: the shape matters more than the fabric's name (the prompt names it once picked). */
+  .pw-card-top {
+    display: none;
+  }
+
+  @container pw-market (min-height: 126px) {
+    .pw-card-top {
+      display: flex;
+      padding-right: 26px;
+    }
+  }
+
+  .pw-card-art {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    padding: 0;
+  }
+
+  .pw-card-costs {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+
+  .pw-cost-chip {
+    gap: 2px;
+    padding: 2px 4px;
+  }
+
+  .pw-cost-chip > img.pw-token-xs {
+    width: 13px;
+    height: 13px;
+  }
+
+  .pw-card-reason,
+  .pw-card-footer-tag {
+    overflow: hidden;
+    padding: 1px 2px;
+    font-size: 11px;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ⓘ: a 34px tap box in the card corner that still draws as the small badge. */
+  .pw-card-inspect-btn {
+    top: 0;
+    right: 0;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    border-radius: 0 11px 0 11px;
+    background: none;
+  }
+
+  .pw-card-inspect-btn:hover {
+    background: none;
+  }
+
+  .pw-card-inspect-btn::after {
+    content: none;
+  }
+
+  .pw-card-inspect-btn > svg {
+    box-sizing: content-box;
+    padding: 4px;
+    border: 1px solid rgba(232, 193, 126, 0.3);
+    border-radius: 6px;
+    background: rgba(20, 14, 10, 0.82);
+  }
+
+  /* ── Dock: the action row (Advance · Cancel / Rotate / Flip / Stitch) ── */
+  .pw-phone-actions {
+    grid-area: actions;
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    height: 44px;
+    margin: 5px 6px 0;
+  }
+
+  .pw-phone-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 6px;
+    border-radius: 10px;
+    font-size: 13.5px;
+  }
+
+  .pw-phone-actions > .pw-confirm-btn {
+    flex-grow: 1.3;
+  }
+
+  .pw-phone-actions > .pw-advance-btn > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pw-phone-wait {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 1px dashed rgba(232, 193, 126, 0.26);
+    border-radius: 10px;
+    background: rgba(20, 14, 10, 0.5);
+    color: #cbb89d;
+    font-size: 12.5px;
+  }
+}
+
+/* ─── PHONE — LANDSCAPE: the view fills the left edge top to bottom;
+   bar, tabs, prompt, patches and actions stack beside it ─────────────── */
+@media (max-height: 500px) and (orientation: landscape) {
+  .pw-game-screen {
+    grid-template-columns: min(calc(100vh - 8px), 50vw) minmax(0, 1fr);
+    grid-template-columns: min(calc(100dvh - 8px), 50vw) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto minmax(96px, 1fr) auto;
+    grid-template-areas:
+      'view bar'
+      'view tabs'
+      'view prompt'
+      'view ring'
+      'view market'
+      'view actions';
+    padding-bottom: 4px;
+  }
+
+  .pw-col-primary,
+  .pw-timeboard-stage {
+    margin: 4px 0 0 4px;
+  }
+
+  .pw-topbar {
+    height: 42px;
+  }
+
+  .pw-phone-tabs,
+  .pw-ring-bar,
+  .pw-ribbon,
+  .pw-ai-toast,
+  .pw-market-box,
+  .pw-phone-actions {
+    margin-top: 4px;
+  }
+
+  .pw-market-box {
+    height: auto;
+  }
+
+  .pw-quilt-board,
+  .pw-timeboard-wrap {
+    max-width: min(100%, calc(100vh - 8px));
+    max-width: min(100%, calc(100dvh - 8px));
+  }
+
+  @supports (width: 1cqw) {
+    .pw-quilt-board,
+    .pw-timeboard-wrap {
+      max-width: none;
+    }
+  }
+
+  /* Overlays use the full height. */
+  .pw-modal-backdrop {
+    padding: 6px;
+  }
+
+  .pw-help-modal {
+    max-height: 96vh;
+    max-height: 96dvh;
+  }
+
+  .pw-help-head {
+    align-items: center;
+    padding: 6px 10px 6px 14px;
+  }
+
+  /* 340px of height has no room for a decorative kicker above the title. */
+  .pw-help-kicker {
+    display: none;
+  }
+
+  .pw-help-head h2 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .pw-help-tabs {
+    padding: 6px 10px;
+  }
+
+  .pw-help-body {
+    padding: 10px 12px;
+    overscroll-behavior: contain;
+  }
+
+  .pw-chronicle-drawer {
+    top: 4px;
+    bottom: 4px;
+  }
+
+  /* Same readable minimums as the portrait block. */
+  .pw-seat-order,
+  .pw-host-badge,
+  .pw-inspect-stats small,
+  .pw-log-turn {
+    font-size: 11px;
   }
 }

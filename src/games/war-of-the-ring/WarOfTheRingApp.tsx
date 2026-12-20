@@ -3240,7 +3240,7 @@ const WotrReferenceModal: React.FC<{
     <div className="modal-backdrop" style={{ zIndex: 210 }} onClick={onClose}>
       <div
         className="modal-card"
-        style={{ maxWidth: 920, maxHeight: '86vh', overflowY: 'auto' }}
+        style={{ maxWidth: 920, maxHeight: '86dvh', overflowY: 'auto' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>

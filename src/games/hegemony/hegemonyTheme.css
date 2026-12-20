@@ -2,6 +2,7 @@
 
 .heg-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   background:
@@ -857,6 +858,7 @@
 .heg-modal-card {
   width: min(720px, 100%);
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   border-radius: 12px;
   background: linear-gradient(180deg, #132033 0%, #0c1524 100%);

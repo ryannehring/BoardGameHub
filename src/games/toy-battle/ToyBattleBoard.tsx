@@ -6,6 +6,7 @@ import {
   MEDAL_IMAGE_URL,
   TERRAIN_BOARD_URLS,
 } from './assets';
+import { useIsTouch } from '../../hub/useViewport';
 import { TERRAINS, TROOP_DEFS } from './data';
 import { getTopTile } from './toyBattleEngine';
 import { BaseNodeDef, SpecialBaseKind, ToyBattleState } from './types';
@@ -69,6 +70,10 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
   recentClaimedRegionIds,
   onBaseClick,
 }) => {
+  // Bases sit at least 122 board units apart on every terrain, so a 58-unit touch radius
+  // gives fingers a ~40px target on a phone-sized board without neighbours overlapping.
+  const isTouch = useIsTouch();
+  const baseHitRadius = isTouch ? 58 : 42;
   const terrain = TERRAINS[state.terrainId];
   const claimedSet = new Set(recentClaimedRegionIds);
 
@@ -288,7 +293,7 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
               </title>
 
               {/* Generous invisible hit circle */}
-              <circle cx="0" cy="0" r="42" fill="transparent" />
+              <circle cx="0" cy="0" r={baseHitRadius} fill="transparent" />
 
               {/* HQ Threat Warning Halo (when opponent supply line reaches HQ) */}
               {isHqThreatened && (

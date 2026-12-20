@@ -2163,3 +2163,1842 @@
     transition: none;
   }
 }
+
+/* ==========================================================================
+   PHONE: the whole table on one fixed screen
+   (slim bar · prompt · scrolling table · action tray + hand docked in thumb reach)
+
+   Everything from here to the end of the file sits inside a phone or touch
+   query, so desktop renders exactly as it did before. This first block holds
+   what both phone orientations share: its query is the two standard phone
+   queries together (the same pair as PHONE_QUERY in src/hub/useViewport.ts).
+   Portrait is the base layout; the landscape block after it re-arranges the shell.
+   ========================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  /* ---- Fixed 100dvh shell: bar / prompt / table (scrolls) / hand dock ---- */
+  .ed.ed-match {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    background-attachment: scroll;
+  }
+
+  .ed .ed-section-label {
+    font-size: 11px;
+    letter-spacing: 0.07em;
+  }
+
+  /* ---- Top bar: one 46px row ------------------------------------------ */
+  .ed-match .ed-topbar {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    height: 46px;
+    min-height: 0;
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  .ed-match .ed-topbar-left,
+  .ed-match .ed-topbar-right {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .ed-match .ed-topbar-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ed-match .ed-topbar-right {
+    flex: 0 0 auto;
+  }
+
+  /* The prompt line names the acting player; the bar keeps their seat disc. */
+  .ed-match .ed-brand,
+  .ed-match .ed-turn-pill > span,
+  .ed-match .ed-stage-pill > span:nth-of-type(-n + 2),
+  .ed-match .ed-log-toggle > span:not(.ed-log-count),
+  .ed-match .ed-hud-meter.is-stars > img:not(:first-of-type) {
+    display: none;
+  }
+
+  .ed-match .ed-turn-pill {
+    order: -1;
+    padding: 4px;
+    border-width: 2px;
+  }
+
+  .ed-match .ed-turn-pill > img {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .ed-match .ed-stage-pill {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 4px 8px;
+    gap: 4px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-hud-meter {
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 3px 5px;
+    gap: 2px;
+    font-size: 12px;
+  }
+
+  .ed-match .ed-hud-meter.is-stars > img:first-of-type {
+    width: 16px !important;
+    height: 16px !important;
+    opacity: 1 !important;
+    filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.7)) !important;
+  }
+
+  .ed-match .ed-hud-meter.is-hearts {
+    gap: 1px;
+  }
+
+  .ed-match .ed-hud-meter.is-hearts > img {
+    width: 13px !important;
+    height: 13px !important;
+  }
+
+  .ed-match .ed-danger-pill {
+    flex: 0 0 auto;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 4px 8px;
+    gap: 4px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-log-toggle {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 4px 7px;
+    gap: 4px;
+  }
+
+  .ed-match .ed-log-count,
+  .ed .ed-drawer .ed-log-count {
+    font-size: 11px;
+  }
+
+  /* ---- Prompt ribbon: two text lines, then one row of actions ---------- */
+  .ed-match .ed-prompt-ribbon {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 4px 6px 0;
+    padding: 5px 9px;
+    gap: 5px;
+    border-radius: 9px;
+  }
+
+  .ed-match .ed-prompt-main {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .ed-match .ed-prompt-text-wrap {
+    flex: 0 0 auto;
+    align-items: flex-start;
+    gap: 7px;
+    min-height: 37px;
+  }
+
+  .ed-match .ed-prompt-step-tag {
+    margin-top: 1px;
+    padding: 1px 6px;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+
+  .ed-match .ed-prompt-text {
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  /* The newest Chronicle line rides under a one-line prompt (the full log is a tap away). */
+  .ed-match .ed-prompt-ribbon.has-last-move {
+    gap: 2px;
+  }
+
+  .ed-match .ed-prompt-ribbon.has-last-move .ed-prompt-text-wrap {
+    min-height: 20px;
+  }
+
+  .ed-match .ed-last-move {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    height: 15px;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 15px;
+    color: #a9b6c9;
+  }
+
+  .ed-match .ed-last-move > svg {
+    flex: 0 0 auto;
+    opacity: 0.8;
+  }
+
+  .ed-match .ed-last-move > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-prompt-alert {
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+
+  /* ---- Action tray: this step's buttons sit right above the hand --------
+     (the prompt stays on top; every button it asks for is in thumb reach, and
+     picking a card grows the tray upward instead of pushing the table down). */
+  .ed-match .ed-action-tray {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 0;
+    max-height: 46vh;
+    max-height: 46dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ed-match .ed-action-tray > .ed-prompt-actions {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 5px;
+    padding: 6px 1px 0;
+  }
+
+  .ed-match .ed-action-tray > .ed-prompt-actions:empty {
+    display: none;
+  }
+
+  .ed-match .ed-action-tray .ed-btn {
+    min-height: 40px;
+    padding: 6px 11px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  /* Destinations stretch to share the row; River / Pass / ✕ keep their own width. */
+  .ed-match .ed-action-tray .ed-btn-gold,
+  .ed-match .ed-action-tray .ed-btn-ability {
+    flex: 1 1 auto;
+  }
+
+  .ed-match .ed-action-tray .ed-act-river,
+  .ed-match .ed-action-tray .ed-act-pass,
+  .ed-match .ed-action-tray .ed-act-forge {
+    flex: 0 1 auto;
+  }
+
+  .ed-match .ed-action-tray .ed-act-pass {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ed-match .ed-action-tray .ed-ribbon-clear {
+    flex: 0 0 40px;
+    margin-left: auto;
+    padding: 6px;
+  }
+
+  .ed-match .ed-action-tray > .ed-jewel-ribbon-bar {
+    flex: 0 0 auto;
+    gap: 5px;
+    padding: 5px 1px 0;
+  }
+
+  .ed-match .ed-action-tray > .ed-prompt-actions:empty + .ed-jewel-ribbon-bar {
+    padding-top: 6px;
+    border-top: none;
+  }
+
+  .ed-match .ed-jewel-ribbon-bar > span {
+    flex: 1 0 100%;
+    margin-left: 0 !important;
+    font-size: 11.5px !important;
+  }
+
+  .ed-match .ed-jewel-ribbon-bar > .ed-btn {
+    flex: 1 1 auto;
+    padding: 6px 9px !important;
+    font-size: 12px !important;
+  }
+
+  /* ---- The shared table: scrolls inside the shell ---------------------- */
+  .ed-match .ed-workspace {
+    flex: 1 1 0;
+    min-height: 0;
+    width: auto;
+    margin: 4px 6px 4px;
+    padding: 5px 6px 6px;
+    gap: 4px;
+    border-width: 1.5px;
+    border-radius: 11px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .ed-match .ed-workspace > * {
+    flex-shrink: 0;
+  }
+
+  /* Game over: the result and its buttons stay in view while the table scrolls. */
+  .ed-match .ed-workspace > .ed-panel[role='status'] {
+    position: sticky;
+    top: 0;
+    z-index: 31;
+    padding: 9px 10px !important;
+    gap: 8px !important;
+    -webkit-backdrop-filter: blur(8px) brightness(0.4);
+    backdrop-filter: blur(8px) brightness(0.4);
+  }
+
+  .ed-match .ed-workspace > .ed-panel[role='status'] strong {
+    font-size: 17px !important;
+  }
+
+  /* Revival Altar: a slim strip — counts on the left, awakened Eternals scroll beside them. */
+  .ed-match .ed-altar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px !important;
+  }
+
+  .ed-match .ed-altar-label {
+    flex: 0 0 auto;
+    margin-bottom: 0 !important;
+  }
+
+  .ed-match .ed-altar-label > span:first-child {
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-altar-count {
+    display: block;
+    font-weight: 700;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #cbd5e1;
+    line-height: 1.25;
+  }
+
+  .ed-match .ed-altar-hint {
+    display: none;
+  }
+
+  .ed-match .ed-altar-empty {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 !important;
+    font-size: 11.5px !important;
+    line-height: 1.25;
+  }
+
+  .ed-match .ed-revival-strip {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 2px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .ed-match .ed-revival-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ed-match .ed-eternal-chip {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: 32px auto;
+    align-items: stretch;
+    width: auto;
+    min-height: 44px;
+    border-radius: 7px;
+  }
+
+  .ed-match .ed-eternal-chip > img:first-child {
+    width: 32px !important;
+    height: 100%;
+    aspect-ratio: auto !important;
+  }
+
+  .ed-match .ed-chip-label {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 3px 9px 3px 7px !important;
+    font-size: 12px !important;
+    text-align: left !important;
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-chip-status {
+    font-size: 11px !important;
+  }
+
+  .ed-match .ed-jewel-stamp {
+    top: auto;
+    bottom: 1px;
+    left: 7px;
+    width: 20px;
+    height: 20px;
+    transform: none;
+  }
+
+  .ed-match .ed-eternal-chip .ed-inspect-corner {
+    display: none;
+  }
+
+  /* Field lanes: a one-line header, then five equal cards in a row
+     (the Field card + 4 slots) with the sleeping Eternals as thumbnails. */
+  .ed-match .ed-lanes {
+    gap: 4px !important;
+  }
+
+  .ed-match .ed-lane {
+    --ed-sleep-w: 68px;
+    --ed-cw: calc((100% - var(--ed-sleep-w) - 20px) / 5);
+    grid-template-columns: var(--ed-cw) minmax(0, 1fr) var(--ed-sleep-w);
+    grid-template-areas:
+      'info info info'
+      'field slots sleep';
+    gap: 2px 4px;
+    align-items: stretch;
+    padding: 3px 6px 5px;
+    border-radius: 9px;
+    backdrop-filter: none;
+  }
+
+  .ed-match .ed-lane-field {
+    display: contents;
+  }
+
+  .ed-match .ed-field-card-box {
+    grid-area: field;
+    align-self: start;
+    border-radius: 6px;
+  }
+
+  .ed-match .ed-lane-info {
+    grid-area: info;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    min-height: 17px;
+    margin: 0 !important;
+    text-align: left !important;
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-lane-name {
+    font-size: 12px !important;
+  }
+
+  .ed-match .ed-lane-lap {
+    order: 1;
+    margin: 0 !important;
+    font-size: 11px !important;
+  }
+
+  .ed-match .ed-lane-rule {
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px !important;
+  }
+
+  .ed-match .ed-lane-status-chip {
+    order: 3;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  .ed-match .ed-slots {
+    grid-area: slots;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    gap: 4px;
+    align-items: stretch;
+  }
+
+  .ed-match .ed-card-art {
+    border-radius: 6px;
+  }
+
+  .ed-match .ed-card-badge {
+    right: 2px;
+    bottom: 2px;
+    left: 2px;
+    padding: 1px 2px;
+    font-size: 11px;
+  }
+
+  .ed-match .ed-card-badge.is-short {
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+
+  .ed-match .ed-pit {
+    gap: 2px;
+    padding: 3px;
+    border-radius: 6px;
+    font-size: 11px;
+    line-height: 1.15;
+  }
+
+  .ed-match .ed-swap-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+  }
+
+  /* A blocked lane spells its reason across every free slot instead of one narrow cell. */
+  .ed-match .ed-slots > .is-locked-slot {
+    flex-direction: row;
+    gap: 5px;
+    aspect-ratio: auto;
+    padding: 3px 6px;
+    font-size: 11.5px;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:nth-child(1) {
+    grid-column: 1 / -1;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:nth-child(2) {
+    grid-column: 2 / -1;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:nth-child(3) {
+    grid-column: 3 / -1;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot:nth-child(4) {
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px;
+    font-size: 11px;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+
+  .ed-match .ed-slots > .is-locked-slot ~ .ed-pit {
+    display: none;
+  }
+
+  /* Two-colour card: one finger-sized button per facing. */
+  .ed-match .ed-slots > .is-dual-slot {
+    gap: 3px;
+    padding: 2px !important;
+  }
+
+  .ed-match .ed-dual-label {
+    display: none;
+  }
+
+  .ed-match .ed-dual-btn {
+    flex: 1 1 0;
+    min-height: 32px;
+    padding: 2px !important;
+    font-size: 11px !important;
+    line-height: 1.05;
+  }
+
+  .ed-match .ed-slots > .is-dual-slot:nth-child(-n + 3) {
+    grid-column: span 2;
+    flex-direction: row;
+    aspect-ratio: auto;
+  }
+
+  .ed-match .ed-slots > .is-dual-slot:nth-child(-n + 3) + .ed-pit {
+    display: none;
+  }
+
+  .ed-match .ed-slots > .is-dual-slot:nth-child(-n + 3) .ed-dual-btn {
+    align-self: stretch;
+    font-size: 12px !important;
+  }
+
+  .ed-match .ed-sleeping-row {
+    grid-area: sleep;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    align-content: center;
+    align-items: center;
+  }
+
+  .ed-match .ed-sleeping-card {
+    width: auto;
+    border-radius: 5px;
+  }
+
+  .ed-match .ed-sleeping-card:nth-child(3):last-child {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc(50% - 2px);
+  }
+
+  .ed-match .ed-sleeping-card > img {
+    height: 33px;
+    aspect-ratio: auto !important;
+    object-position: top;
+  }
+
+  .ed-match .ed-sleeping-name,
+  .ed-match .ed-sleeping-card .ed-inspect-corner,
+  .ed-match .ed-field-card-box .ed-inspect-corner,
+  .ed-match .ed-placed-card-wrap .ed-inspect-corner {
+    display: none;
+  }
+
+  .ed-match .ed-sleeping-note {
+    grid-column: 1 / -1;
+    font-size: 11px !important;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  /* Choosing who wakes: the options open into a full row with the curse each one brings. */
+  .ed-match .ed-lane.is-choosing-wake {
+    grid-template-areas:
+      'info info info'
+      'field slots .'
+      'sleep sleep sleep';
+  }
+
+  .ed-match .ed-lane.is-choosing-wake .ed-sleeping-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    align-items: stretch;
+    margin-top: 2px;
+  }
+
+  .ed-match .ed-lane.is-choosing-wake .ed-sleeping-card {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    grid-column: auto;
+    justify-self: stretch;
+    width: auto;
+    min-height: 52px;
+  }
+
+  .ed-match .ed-lane.is-choosing-wake .ed-sleeping-card > img {
+    height: 100%;
+  }
+
+  .ed-match .ed-lane.is-choosing-wake .ed-sleeping-name {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    padding: 3px 4px !important;
+    font-size: 11.5px !important;
+    line-height: 1.15;
+  }
+
+  .ed-match .ed-wake-curse {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* River + teammates */
+  .ed-match .ed-mid-strip {
+    /* minmax(0, …): a wide row must shrink to the screen, never stretch the strip past it. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .ed-match .ed-river-bar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 9px;
+  }
+
+  .ed-match .ed-river-head {
+    flex: 1 1 0;
+    min-width: 0 !important;
+  }
+
+  .ed-match .ed-river-head .ed-section-label {
+    letter-spacing: 0.03em;
+  }
+
+  .ed-match .ed-river-sub {
+    font-size: 11px !important;
+    line-height: 1.2;
+  }
+
+  .ed-match .ed-river-slots {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .ed-match .ed-river-card,
+  .ed-match .ed-river-slot {
+    width: 33px !important;
+  }
+
+  .ed-match .ed-river-slot {
+    padding: 1px;
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 1.1;
+  }
+
+  .ed-match .ed-river-slot.is-play-river,
+  .ed-match .ed-river-slot.is-danger-river {
+    width: 46px !important;
+    aspect-ratio: auto;
+    align-self: stretch;
+  }
+
+  /* The Rare pile is one more card-sized tile at the end of the River row, its count on a
+     badge across the bottom (same idea as the Deck / Discard tiles by the hand). */
+  .ed-match .ed-rare-pile {
+    position: relative;
+    flex: 0 0 36px;
+    align-self: stretch;
+    min-height: 46px;
+    gap: 0 !important;
+    margin-left: 0 !important;
+    padding: 0 !important;
+    border-radius: 6px !important;
+    overflow: hidden;
+  }
+
+  .ed-match .ed-rare-pile > img {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100%;
+    border-radius: 0 !important;
+    object-fit: cover;
+  }
+
+  .ed-match .ed-rare-text {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: rgba(6, 9, 16, 0.88);
+    text-align: center;
+  }
+
+  .ed-match .ed-rare-count {
+    font-size: 12px !important;
+    line-height: 16px;
+  }
+
+  .ed-match .ed-rare-label {
+    display: none;
+  }
+
+  /* Narrowest phones: with the glowing "+ River" slot showing, the heading gives up its
+     wave icon so "RIVER (n/5)" stays on one line. */
+  @media (max-width: 379px) {
+    .ed-match .ed-river-head .ed-section-label svg {
+      display: none;
+    }
+  }
+
+  .ed-match .ed-teammates-panel {
+    gap: 5px;
+    padding: 6px 8px;
+  }
+
+  .ed-match .ed-teammates-grid {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .ed-match .ed-seat-pill {
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 8px;
+    padding: 5px 8px;
+  }
+
+  .ed-match .ed-seat-head {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ed-match .ed-seat-stats,
+  .ed-match .ed-reveal-flag {
+    font-size: 11px !important;
+  }
+
+  .ed-match .ed-seat-hand {
+    flex: 1 1 100%;
+  }
+
+  .ed-match .ed-seat-discs {
+    flex: 1 1 100%;
+    gap: 6px !important;
+  }
+
+  .ed-match .ed-disc-btn {
+    min-width: 76px;
+    min-height: 36px;
+    padding: 4px 10px !important;
+    font-size: 12px !important;
+  }
+
+  .ed-match .ed-disc-hint {
+    flex: 1 1 120px;
+    font-size: 11px;
+    line-height: 1.25;
+    color: #94a3b8;
+  }
+
+  /* ---- Hand dock: its own bar under the table, in thumb reach ----------- */
+  .ed-match .ed-hand-dock-panel {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0 6px 6px;
+    padding: 0 6px 4px;
+    border-radius: 11px;
+    background:
+      radial-gradient(ellipse at 50% 108%, rgba(124, 99, 201, 0.24), transparent 62%),
+      linear-gradient(180deg, #121829 0%, #090c16 100%);
+    box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.55);
+  }
+
+  /* The hand's name sits in the strip above the cards (below the action tray). */
+  .ed-match .ed-action-tray {
+    order: 0;
+  }
+
+  .ed-match .ed-hand-dock-header {
+    order: 1;
+    flex: 0 0 auto;
+    position: relative;
+    flex-wrap: nowrap;
+    height: 14px;
+    max-width: calc(100% - 74px);
+    margin: 3px 0 -15px 5px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .ed-match .ed-hand-dock-header .ed-section-label {
+    min-width: 0;
+    font-size: 11px;
+    line-height: 14px;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+
+  .ed-match .ed-hand-dock-header .ed-section-label img {
+    width: 13px !important;
+    height: 13px !important;
+  }
+
+  .ed-match .ed-hand-dock {
+    order: 2;
+    flex: 0 0 auto;
+  }
+
+  /* While a card is lifted the label steps aside instead of hiding behind it. */
+  .ed-match .ed-hand-dock-panel:has(.hub-hand-slot[data-selected='true']) .ed-hand-dock-header {
+    visibility: hidden;
+  }
+
+  .ed-match .ed-hand-status-pill {
+    display: none;
+  }
+
+  .ed-match .ed-hand-dock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 64px;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      'fan deck'
+      'fan discard';
+    gap: 4px 6px;
+    align-items: stretch;
+    padding: 0;
+  }
+
+  /* Cards keep a readable width; a bigger hand scrolls sideways with a snap. */
+  .ed-match .ed-hand-dock .ed-hand-fan {
+    grid-area: fan;
+    order: 0;
+    flex: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 5px;
+    min-height: 0;
+    padding: 16px 3px 5px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .ed-match .ed-hand-dock .ed-hand-fan::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ed-match .ed-hand-fan .hub-hand-slot {
+    scroll-snap-align: center;
+  }
+
+  .ed-match .ed-hand-fan .hub-hand-slot:first-child {
+    margin-left: auto;
+  }
+
+  .ed-match .ed-hand-fan .hub-hand-slot:last-child {
+    margin-right: auto;
+  }
+
+  .ed-match .ed-hand-fan .ed-fan-card {
+    width: 64px;
+    border-radius: 7px;
+  }
+
+  /* A small lift: the gold frame marks the pick without covering the hand's name. */
+  .ed-match .ed-hand-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card {
+    transform: translateY(-3px) scale(1.02);
+  }
+
+  .ed-match .ed-hand-hidden {
+    margin: auto;
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+
+  .ed-match .ed-pile-stack {
+    width: auto;
+    height: auto;
+    min-height: 40px;
+    margin: 0;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .ed-match .ed-pile-stack.is-deck {
+    grid-area: deck;
+    margin-top: 6px;
+  }
+
+  .ed-match .ed-pile-stack.is-discard {
+    grid-area: discard;
+    margin-bottom: 5px;
+  }
+
+  .ed-match .ed-pile-stack.has-cards {
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+  }
+
+  /* Pile art fills its tile without setting the tile's height (the hand row does that). */
+  .ed-match .ed-pile-cardback,
+  .ed-match .ed-pile-top-card {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    border: none;
+    border-radius: 0;
+  }
+
+  .ed-match .ed-pile-top-card .ed-card-art {
+    border-radius: 0;
+  }
+
+  .ed-match .ed-pile-empty-text {
+    display: none;
+  }
+
+  .ed-match .ed-pile-label {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 1px 2px;
+    border: none;
+    border-top: 1px solid rgba(242, 212, 138, 0.45);
+    border-radius: 0;
+    background: rgba(8, 11, 18, 0.88);
+    font-size: 11px;
+    text-align: center;
+    transform: none;
+    box-shadow: none;
+  }
+
+  /* Pass-the-phone curtain */
+  .ed-match .ed-curtain {
+    width: auto;
+    margin: auto 12px;
+    padding: 22px 16px;
+  }
+
+  /* Shared setup toast: wrap inside the phone instead of running off both edges. */
+  .ed .hub-setup-toast {
+    top: 52px;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+    width: max-content;
+  }
+
+  .ed .hub-setup-toast-label {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    white-space: normal;
+  }
+
+  .ed .hub-setup-toast-bar {
+    width: 100%;
+  }
+
+  .ed .hub-setup-skip-btn {
+    min-height: 40px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+  }
+
+  /* ---- Setup screen and LAN lobby --------------------------------------- */
+  .ed .ed-setup-wrap {
+    gap: 10px;
+    padding: 10px 10px 24px;
+  }
+
+  .ed .ed-setup-top,
+  .ed .ed-setup-top-tools {
+    gap: 6px !important;
+  }
+
+  .ed .ed-setup-top-tools {
+    flex: 1 1 auto;
+  }
+
+  .ed .ed-setup-top-tools > .ed-btn {
+    flex: 1 1 auto;
+  }
+
+  .ed .ed-setup-wrap .ed-btn {
+    font-size: 12.5px;
+  }
+
+  .ed .ed-hero {
+    padding: 12px 14px;
+    border-radius: 12px;
+  }
+
+  .ed .ed-hero-kicker {
+    font-size: 11px !important;
+    letter-spacing: 0.09em !important;
+  }
+
+  .ed .ed-hero h1 {
+    font-size: 26px !important;
+  }
+
+  .ed .ed-hero-badges {
+    gap: 5px;
+    margin-top: 6px;
+  }
+
+  .ed .ed-hero-badge {
+    padding: 2px 8px;
+  }
+
+  .ed .ed-preset-panel,
+  .ed .ed-seats-panel,
+  .ed .ed-lan-panel {
+    padding: 10px !important;
+    gap: 10px !important;
+  }
+
+  .ed .ed-preset-panel > .ed-section-label {
+    flex-wrap: wrap;
+    margin-bottom: 8px !important;
+  }
+
+  .ed .ed-inspect-all {
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap;
+  }
+
+  .ed .ed-preset-grid {
+    gap: 8px;
+  }
+
+  /* Stage presets: name on top, the three Field cards on the left, their rules on the right. */
+  .ed .ed-preset-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'head head'
+      'trio chips';
+    align-items: center;
+    gap: 6px 10px;
+    padding: 9px 10px;
+  }
+
+  .ed .ed-preset-head {
+    grid-area: head;
+    align-items: center;
+  }
+
+  .ed .ed-preset-kicker,
+  .ed .ed-diff-badge,
+  .ed .ed-preset-field-tile span {
+    font-size: 11px !important;
+  }
+
+  .ed .ed-preset-title {
+    font-size: 14px;
+  }
+
+  .ed .ed-preset-trio {
+    grid-area: trio;
+    grid-template-columns: repeat(3, 58px);
+    gap: 5px;
+    padding: 5px;
+  }
+
+  .ed .ed-preset-highlights {
+    grid-area: chips;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+
+  .ed .ed-preset-chip {
+    padding: 3px 8px;
+    font-size: 11.5px;
+  }
+
+  .ed .ed-mode-grid {
+    gap: 8px !important;
+  }
+
+  .ed .ed-mode-tab {
+    padding: 9px 10px !important;
+  }
+
+  .ed .ed-mode-tab > strong {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+
+  /* Seat count: four equal buttons across; seats two to a row. */
+  .ed .ed-seat-count {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    gap: 5px !important;
+  }
+
+  .ed .ed-seat-count > .ed-btn {
+    padding: 6px 4px;
+    line-height: 1.15;
+  }
+
+  .ed .ed-seat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .ed .ed-seat-grid > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .ed .ed-seat-grid > div {
+    min-width: 0;
+    padding: 8px !important;
+  }
+
+  .ed .ed-seat-grid input[type='text'] {
+    min-width: 0;
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .ed .ed-ai-label {
+    font-size: 12px !important;
+    line-height: 1.2;
+  }
+
+  .ed .ed-sit-row > .ed-btn {
+    flex: 1 1 auto;
+    min-height: 46px;
+    font-size: 15px !important;
+  }
+
+  .ed .ed-lan-row > input {
+    flex: 1 1 140px;
+    min-width: 0;
+    min-height: 40px;
+    width: auto !important;
+  }
+
+  .ed .ed-lan-row > .ed-btn {
+    flex: 1 1 auto;
+  }
+
+  /* ---- Overlays: inspect / guide, discard pile, board, Chronicle -------- */
+  .ed .ed-modal-backdrop {
+    padding: 8px;
+  }
+
+  .ed .ed-modal-card {
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding: 10px 12px 14px;
+    border-radius: 11px;
+    overscroll-behavior: contain;
+  }
+
+  .ed .ed-modal-card.ed-help-modal {
+    padding: 0;
+  }
+
+  .ed .ed-modal-head {
+    gap: 10px;
+    margin-bottom: 8px !important;
+  }
+
+  .ed .ed-modal-head > strong {
+    font-size: 16px !important;
+    line-height: 1.2;
+  }
+
+  .ed .ed-modal-close {
+    flex: 0 0 auto;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  /* Discard pile: four cards to a row. */
+  .ed .ed-discard-card {
+    width: calc((100% - 24px) / 4) !important;
+  }
+
+  /* Reference guide: one-line header, one row of tabs, the rest scrolls. */
+  .ed .ed-help-header {
+    flex: 0 0 auto;
+    padding: 7px 8px 7px 12px;
+  }
+
+  .ed .ed-help-header-title {
+    min-width: 0;
+    gap: 4px 7px;
+  }
+
+  .ed .ed-help-header-title strong {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .ed .ed-help-curse-pill,
+  .ed .ed-help-status,
+  .ed .ed-help-art-caption,
+  .ed .ed-help-switcher-label,
+  .ed .ed-help-mini-badge,
+  .ed .ed-help-et-curse,
+  .ed .ed-help-et-ability,
+  .ed .ed-help-deck-card span,
+  .ed .ed-help-field-mini span,
+  .ed .ed-help-recipe-chip small,
+  .ed .ed-log-index {
+    font-size: 11px !important;
+  }
+
+  .ed .ed-help-tabs {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding: 6px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ed .ed-help-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ed .ed-help-tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 40px;
+    padding: 5px 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .ed .ed-help-tab > svg {
+    display: none;
+  }
+
+  .ed .ed-help-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 10px;
+    padding: 10px 10px 14px;
+    overscroll-behavior: contain;
+  }
+
+  .ed .ed-help-eternal-hero,
+  .ed .ed-help-field-hero {
+    gap: 10px;
+  }
+
+  /* Card art stays big enough to read but leaves the text on the same screen. */
+  .ed .ed-help-art-pair {
+    grid-template-columns: repeat(2, minmax(0, 150px));
+    justify-content: center;
+  }
+
+  .ed .ed-help-field-art {
+    width: min(56%, 196px);
+    margin: 0 auto;
+  }
+
+  .ed .ed-help-title-row h3 {
+    font-size: 18px;
+  }
+
+  .ed .ed-help-callout {
+    padding: 8px 10px;
+    font-size: 12.5px;
+  }
+
+  .ed .ed-help-provenance {
+    display: none;
+  }
+
+  .ed .ed-help-pill {
+    min-height: 36px;
+    padding: 5px 11px;
+    font-size: 12px;
+  }
+
+  .ed .ed-help-rule-box {
+    padding: 10px;
+  }
+
+  .ed .ed-help-gallery-grid,
+  .ed .ed-help-fields-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+
+  .ed .ed-help-recipes-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ed .ed-help-recipe-chip {
+    padding: 6px 8px;
+  }
+
+  .ed .ed-drawer-header {
+    padding: 8px 10px 8px 14px;
+  }
+
+  .ed .ed-drawer-list {
+    padding: 10px;
+    overscroll-behavior: contain;
+  }
+
+  /* Shared hub pieces, sized here for this table (the hub files stay untouched). */
+  .ed .hm-action-badge {
+    font-size: 11px;
+  }
+
+  /* The hotkeys sheet is portalled to <body>: reach it by its title so only this game's is touched. */
+  .bgh-cs-backdrop[aria-label^='Eternal Decks'] .bgh-cs-close {
+    flex: 0 0 auto;
+    min-width: 40px;
+  }
+}
+
+/* ==========================================================================
+   PHONE — PORTRAIT only: the setup screen's start button stays on screen
+   ========================================================================== */
+@media (max-width: 720px) {
+  .ed .ed-setup-wrap {
+    padding-bottom: 84px;
+  }
+
+  .ed .ed-sit-row {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid rgba(218, 185, 114, 0.42);
+    background: linear-gradient(180deg, rgba(10, 14, 22, 0.9) 0%, rgba(8, 11, 18, 0.99) 100%);
+    box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* ==========================================================================
+   PHONE — LANDSCAPE: the table scrolls on the left; the prompt, the action
+   tray and the hand stack in a column on the right, all on screen together.
+   ========================================================================== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .ed.ed-match {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 40vw, 344px);
+    grid-template-rows: 44px auto minmax(0, 1fr);
+    grid-template-areas:
+      'bar bar'
+      'table prompt'
+      'table hand';
+  }
+
+  .ed-match .ed-topbar {
+    grid-area: bar;
+    height: 44px;
+    padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+  }
+
+  /* Room to name whose turn it is. */
+  .ed-match .ed-turn-pill > span {
+    display: inline;
+    font-size: 12px;
+  }
+
+  .ed-match .ed-turn-pill {
+    padding: 3px 9px 3px 4px;
+  }
+
+  .ed-match .ed-prompt-ribbon {
+    grid-area: prompt;
+    align-self: start;
+    margin: 5px max(6px, env(safe-area-inset-right)) 0 0;
+  }
+
+  .ed-match .ed-workspace {
+    grid-area: table;
+    margin: 5px 6px 6px max(6px, env(safe-area-inset-left));
+  }
+
+  .ed-match .ed-hand-dock-panel {
+    grid-area: hand;
+    align-self: end;
+    max-height: calc(100% - 11px);
+    margin: 5px max(6px, env(safe-area-inset-right)) 6px 0;
+  }
+
+  .ed-match .ed-curtain {
+    grid-column: 1 / -1;
+    grid-row: 2 / -1;
+    align-self: center;
+    justify-self: center;
+    margin: 8px;
+    padding: 12px 18px;
+  }
+
+  .ed-match .ed-action-tray {
+    max-height: none;
+  }
+
+  /* Lanes: cards stop growing with the wider table; the sleeping Eternals take the spare width. */
+  .ed-match .ed-lane {
+    --ed-cw: min(54px, calc((100% - var(--ed-sleep-w) - 20px) / 5));
+    grid-template-columns: var(--ed-cw) calc(var(--ed-cw) * 4 + 12px) minmax(var(--ed-sleep-w), 1fr);
+  }
+
+  .ed-match .ed-sleeping-row {
+    grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+    grid-auto-rows: minmax(33px, 1fr);
+    align-content: stretch;
+    align-items: stretch;
+  }
+
+  .ed-match .ed-sleeping-card,
+  .ed-match .ed-sleeping-card:nth-child(3):last-child {
+    display: flex;
+    grid-column: auto;
+    justify-self: stretch;
+    width: auto;
+    max-width: 64px;
+  }
+
+  .ed-match .ed-sleeping-card > img {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+
+  .ed-match .ed-lane.is-choosing-wake .ed-sleeping-card {
+    display: grid;
+    max-width: none;
+  }
+
+  .ed-match .ed-teammates-grid {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .ed-match .ed-seat-pill {
+    flex: 1 1 220px;
+  }
+
+  /* Hand: slightly smaller cards leave the tray two full rows above them. */
+  .ed-match .ed-hand-fan .ed-fan-card {
+    width: 60px;
+  }
+
+  /* Jewel pickers run as one sideways-scrolling row: usable recipes first, then the seal buttons. */
+  .ed-match .ed-action-tray > .ed-jewel-ribbon-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .ed-match .ed-action-tray > .ed-jewel-ribbon-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ed-match .ed-jewel-ribbon-bar > .ed-jewel-label {
+    display: none;
+  }
+
+  .ed-match .ed-jewel-ribbon-bar > .ed-btn {
+    flex: 0 0 auto;
+  }
+
+  .ed-match .ed-jewel-ribbon-bar > .ed-recipe-btn:not(:disabled) {
+    order: -2;
+  }
+
+  .ed-match .ed-jewel-ribbon-bar > .ed-seal-btn {
+    order: -1;
+  }
+
+  .ed .hub-setup-toast {
+    top: 48px;
+  }
+
+  /* A wide enough phone turns each lane into one row (name and rule to the left of
+     its cards), so the Altar and all three lanes are on screen without scrolling. */
+  @media (min-width: 800px) {
+    .ed-match .ed-workspace {
+      padding-bottom: 3px;
+    }
+
+    .ed-match .ed-lane {
+      --ed-info-w: 100px;
+      --ed-cw: min(46px, calc((100% - var(--ed-info-w) - 104px - 24px) / 5));
+      grid-template-columns:
+        var(--ed-info-w) var(--ed-cw) calc(var(--ed-cw) * 4 + 12px)
+        minmax(104px, 1fr);
+      grid-template-areas: 'info field slots sleep';
+      padding: 3px 6px;
+    }
+
+    .ed-match .ed-lane-info {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 1px;
+      min-height: 0;
+      overflow: hidden;
+      white-space: normal;
+    }
+
+    .ed-match .ed-lane-rule {
+      flex: 0 0 auto;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-height: 1.2;
+    }
+
+    /* The status chip takes the lap line's place, so a lane keeps its height when a card is picked. */
+    .ed-match .ed-lane-info:has(.ed-lane-status-chip) .ed-lane-lap {
+      display: none;
+    }
+
+    .ed-match .ed-lane.is-choosing-wake {
+      grid-template-areas:
+        'info field slots .'
+        'sleep sleep sleep sleep';
+    }
+  }
+}
+
+/* ==========================================================================
+   TOUCH POINTERS (phones and tablets): finger-sized controls, inspect buttons
+   that do not depend on hover, and no hover styles left stuck after a tap.
+   ========================================================================== */
+@media (hover: none) and (pointer: coarse) {
+  .ed .ed-btn {
+    min-height: 40px;
+  }
+
+  .ed .ed-modal-close {
+    min-width: 40px;
+  }
+
+  /* Inside a card-sized slot two of these must share the height. */
+  .ed .ed-dual-btn {
+    min-height: 32px;
+  }
+
+  .ed .ed-help-tab {
+    min-height: 40px;
+  }
+
+  .ed .ed-help-pill {
+    min-height: 36px;
+    padding: 5px 11px;
+    font-size: 12px;
+  }
+
+  .ed .ed-stage-pill,
+  .ed .ed-danger-pill,
+  .ed .ed-log-toggle {
+    min-height: 36px;
+  }
+
+  .ed .ed-hud-meter[role='button'] {
+    cursor: pointer;
+  }
+
+  /* Shared seed row (hub component): the Roll button needs a finger-sized height here. */
+  .ed-setup-wrap button[title^='Roll a random'] {
+    min-height: 40px;
+  }
+
+  .ed .ed-ai-label {
+    min-height: 40px;
+    gap: 8px !important;
+  }
+
+  /* A 32px checkbox hit box around a 22px drawn box. */
+  .ed .ed-ai-label > input {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    margin: 0;
+    border: 5px solid transparent;
+    border-radius: 10px;
+    background: #0a0e16 padding-box;
+    box-shadow: inset 0 0 0 1.5px rgba(218, 185, 114, 0.7);
+    cursor: pointer;
+  }
+
+  .ed .ed-ai-label > input:checked {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23161005' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
+        center / 16px 16px no-repeat padding-box,
+      linear-gradient(180deg, #facc15 0%, #d99a0b 100%) padding-box;
+    box-shadow: inset 0 0 0 1.5px #fef08a;
+  }
+
+  .ed .ed-ai-label > input:focus-visible {
+    outline: 2px solid #fde047;
+    outline-offset: -3px;
+  }
+
+  /* Each hand card shows its own ⓘ, so the ribbon's extra Inspect button is not needed. */
+  .ed .ed-ribbon-inspect {
+    display: none;
+  }
+
+  /* The hand's ⓘ is always visible (no hover to reveal it): a 32px button whose
+     drawn disc stays 22px, plus a few pixels of extra hit area around it. */
+  .ed .ed-fan-inspect-btn {
+    top: 0;
+    right: 0;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    opacity: 1;
+  }
+
+  .ed .ed-fan-inspect-btn::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid rgba(242, 212, 138, 0.72);
+    background: rgba(8, 11, 18, 0.88);
+  }
+
+  .ed .ed-fan-inspect-btn > svg {
+    position: absolute;
+    top: 9.5px;
+    right: 9.5px;
+  }
+
+  .ed .ed-fan-inspect-btn::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+  }
+
+  .ed .ed-fan-inspect-btn:hover {
+    background: transparent;
+    color: #fde68a;
+    transform: none;
+  }
+
+  /* A tapped-then-released hand card must not keep its hover lift or glow. */
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .hub-hand-card {
+    transform: translateY(var(--hf-drop, 0px)) rotate(var(--hf-angle, 0deg));
+    filter: none;
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot[data-dim='true']:hover:not([data-selected='true']) > .hub-hand-card {
+    filter: var(--hf-dim-filter);
+  }
+
+  @media (max-width: 900px) {
+    /* The shared fan lies flat at this width: there is no fan angle to return to. */
+    .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .hub-hand-card {
+      transform: none;
+    }
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card {
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.72);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card.is-playable {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.76),
+      0 0 0 1.5px rgba(246, 213, 122, 0.62),
+      0 0 14px rgba(242, 212, 138, 0.2);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card.is-ability.is-playable {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.78),
+      0 0 0 1.5px rgba(196, 181, 253, 0.78),
+      0 0 18px rgba(139, 92, 246, 0.36);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card.is-rare.is-playable {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.78),
+      0 0 0 1.5px rgba(253, 224, 71, 0.82),
+      0 0 18px rgba(250, 204, 21, 0.35);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot[data-dim='true']:hover:not([data-selected='true']) > .ed-fan-card {
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.62);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card .ed-card-art {
+    border-color: rgba(242, 212, 138, 0.42);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card.is-playable .ed-card-art {
+    border-color: rgba(246, 213, 122, 0.76);
+  }
+
+  .ed .ed-hand-fan .hub-hand-slot:hover:not([data-selected='true']) > .ed-fan-card.is-ability.is-playable .ed-card-art {
+    border-color: rgba(196, 181, 253, 0.82);
+  }
+
+  /* Same for everything else that lifts or lights up under a mouse. */
+  .ed .ed-preset-card:hover,
+  .ed .ed-eternal-chip:hover,
+  .ed .ed-field-card-box:hover,
+  .ed .ed-sleeping-card:hover,
+  .ed .ed-pile-stack.is-clickable:hover,
+  .ed .ed-danger-pill:hover,
+  .ed .ed-pit.is-play-slot:hover,
+  .ed .ed-river-slot.is-play-river:hover,
+  .ed .ed-help-et-card:hover,
+  .ed .ed-help-field-mini:hover {
+    transform: none;
+  }
+
+  .ed .ed-preset-card:hover:not(.is-selected) {
+    border-color: rgba(218, 185, 114, 0.24);
+    box-shadow: none;
+  }
+
+  .ed .ed-eternal-chip:hover:not(.is-sealed):not(.is-target) {
+    border-color: rgba(239, 68, 68, 0.75);
+  }
+
+  .ed .ed-field-card-box:hover {
+    border-color: rgba(218, 185, 114, 0.5);
+  }
+
+  .ed .ed-sleeping-card:hover:not(.is-waking) {
+    border-color: rgba(218, 185, 114, 0.36);
+  }
+
+  .ed .ed-pile-stack.is-clickable:hover {
+    border-color: rgba(218, 185, 114, 0.38);
+  }
+
+  .ed .ed-pile-stack.is-clickable.is-empty:hover {
+    border-color: rgba(218, 185, 114, 0.24);
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.5);
+  }
+
+  .ed .ed-log-toggle:hover:not(.is-open) {
+    border-color: rgba(218, 185, 114, 0.38);
+    background: rgba(22, 30, 44, 0.9);
+    color: #f3ece0;
+  }
+
+  .ed .ed-stage-pill:hover {
+    background: rgba(218, 185, 114, 0.14);
+    border-color: rgba(218, 185, 114, 0.42);
+  }
+
+  .ed .ed-help-et-card:hover:not(.is-cursed):not(.is-sealed),
+  .ed .ed-help-field-mini:hover {
+    border-color: rgba(218, 185, 114, 0.26);
+  }
+}

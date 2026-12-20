@@ -11,6 +11,7 @@
   --foam: #eef8fc;
   --muted: #9dc1d1;
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--foam);
   background:
     radial-gradient(ellipse at 50% -10%, rgba(83, 211, 232, 0.14), transparent 52%),
@@ -722,6 +723,26 @@
   inset: 0;
   background: linear-gradient(180deg, rgba(4, 17, 27, 0.58) 0%, transparent 40%, rgba(4, 17, 27, 0.72) 100%);
   pointer-events: none;
+}
+
+/* Invisible full-tile select button; siblings (info, action chips) sit above it */
+.eds-zone-hit {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.eds .eds-zone-hit:focus-visible {
+  outline: none;
+}
+
+.eds-zone:has(> .eds-zone-hit:focus-visible) {
+  outline: 2px solid var(--aqua);
+  outline-offset: 2px;
 }
 
 .eds-zone-top {
@@ -1809,6 +1830,7 @@
 .eds-modal-card {
   width: min(1080px, 100%);
   max-height: 92vh;
+  max-height: 92dvh;
   background: #071e2e;
   border: 1.5px solid rgba(83, 211, 232, 0.5);
   border-radius: 18px;
@@ -1885,6 +1907,7 @@
 .eds-modal-img {
   max-width: 100%;
   max-height: 70vh;
+  max-height: 70dvh;
   object-fit: contain;
   border-radius: 12px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
@@ -2778,6 +2801,7 @@
 .eds-help-modal {
   width: min(980px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
   background: #061c2b;
   border: 1.5px solid rgba(83, 211, 232, 0.52);
   border-radius: 18px;
@@ -3348,5 +3372,840 @@
   .eds-sc-visual-card,
   .eds-zone-act-chip {
     transition: none;
+  }
+}
+
+/* =========================================================================
+   PHONE — shared by portrait and landscape
+   Fixed 100dvh shell: slim bar, tab strip, one scrolling view, docked prompt.
+   ========================================================================= */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .eds-match {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* --- Slim bar --- */
+  .eds-match .eds-flowbar {
+    position: relative;
+    flex: none;
+    z-index: 70;
+    flex-wrap: nowrap;
+    min-height: 46px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+  .eds-match .eds-flow-center {
+    order: 0;
+    flex: 1 1 0;
+    justify-content: flex-start;
+  }
+  .eds-match .eds-flow-left,
+  .eds-match .eds-flow-right {
+    flex: none;
+    gap: 6px;
+  }
+  .eds-match .eds-phase-stepper,
+  .eds-match .eds-wave-pill,
+  .eds-match .eds-flow-round svg {
+    display: none;
+  }
+  .eds-match .eds-flow-round {
+    padding: 4px 8px;
+  }
+  .eds-match .eds-active-crew-pill {
+    padding: 4px 8px 4px 5px;
+    gap: 5px;
+    min-width: 0;
+  }
+  .eds-match .eds-active-crew-pill strong {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .eds-match .eds-active-crew-pill .eds-tag {
+    display: none;
+  }
+  .eds-match .eds-crew-stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: none;
+    padding-left: 5px;
+  }
+  .eds-match .eds-flow-badge {
+    min-height: 40px;
+    padding: 4px 8px;
+    font-size: 0.78rem;
+  }
+  .eds-match .eds-flow-badge > .eds-tiny-tok,
+  .eds-match .eds-flow-badge:not(.is-goals) > span {
+    display: none;
+  }
+
+  .eds-match .eds-claim-banner {
+    flex: none;
+    max-height: 30dvh;
+    overflow: auto;
+  }
+
+  /* --- Tab strip --- */
+  .eds-phone-tabs {
+    flex: none;
+    display: flex;
+    gap: 3px;
+    padding: 4px 6px;
+    background: rgba(4, 17, 27, 0.86);
+    border-bottom: 1px solid rgba(83, 211, 232, 0.24);
+  }
+  .eds .eds-phone-tab {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 3px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.1;
+  }
+  .eds .eds-phone-tab.is-on {
+    background: rgba(24, 88, 118, 0.72);
+    border-color: var(--aqua);
+    color: var(--foam);
+  }
+  .eds-phone-tab.is-hot::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: calc(50% - 18px);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #79f7c9;
+  }
+
+  /* --- Scrolling view --- */
+  .eds-match .eds-play {
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    margin: 0;
+    padding: 8px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+  .eds-match .eds-subtabs,
+  .eds-play[data-view='ocean'] .eds-crew-strip,
+  .eds-play[data-view='ocean'] .eds-subpanel,
+  .eds-play[data-view='panel'] .eds-crew-strip,
+  .eds-play[data-view='panel'] .eds-ocean-panel,
+  .eds-play[data-view='players'] .eds-ocean-panel,
+  .eds-play[data-view='players'] .eds-subpanel {
+    display: none;
+  }
+  .eds-match .eds-crew-strip {
+    grid-template-columns: 1fr;
+  }
+  .eds-match .eds-pcard-attrs,
+  .eds-match .eds-pcard-meta {
+    font-size: 0.84rem;
+    gap: 4px 11px;
+  }
+  .eds-match .eds-pcard-vp span,
+  .eds-match .eds-tag {
+    font-size: 11px;
+  }
+
+  /* --- Ocean: whole map at once, selected zone enlarged underneath --- */
+  .eds-match .eds-ocean-panel {
+    padding: 8px;
+    background-size: 124% 116%;
+  }
+  .eds-match .eds-ocean-head {
+    padding: 4px 8px;
+    margin-bottom: 6px;
+    gap: 4px 8px;
+  }
+  .eds-match .eds-ocean-title strong,
+  .eds-match .eds-ocean-title svg {
+    display: none;
+  }
+  .eds-match .eds-depth-decks {
+    flex: 1;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .eds-match .eds-deck-chip {
+    white-space: nowrap;
+    padding: 1px 5px;
+  }
+  .eds-match .eds-ocean-grid {
+    grid-template-columns: 24px repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    overflow: visible;
+  }
+  .eds-match .eds-col-head {
+    font-size: 0;
+    line-height: 0;
+  }
+  .eds-match .eds-depth-label {
+    padding: 0;
+    border-radius: 7px;
+  }
+  .eds-match .eds-depth-label b {
+    font-size: 11px;
+  }
+  .eds-match .eds-depth-label small {
+    display: none;
+  }
+  .eds-match .eds-ocean-grid .eds-zone,
+  .eds-match .eds-zone-empty {
+    aspect-ratio: 5 / 4;
+    min-width: 0;
+    border-radius: 8px;
+    padding: 0;
+  }
+  .eds-match .eds-ocean-grid .eds-zone-top {
+    inset: 2px 3px auto;
+    pointer-events: none;
+  }
+  .eds-match .eds-ocean-grid .eds-zone-name {
+    font-size: 11px;
+    line-height: 1.02;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    overflow-wrap: anywhere;
+  }
+  .eds-match .eds-ocean-grid .eds-zoom-fab,
+  .eds-match .eds-ocean-grid .eds-zone-direct-bar,
+  .eds-match .eds-ocean-grid .eds-zone-bottom,
+  .eds-match .eds-ocean-grid .eds-zone-cta {
+    display: none;
+  }
+  .eds-match .eds-ocean-grid .eds-zone-vessels {
+    top: auto;
+    bottom: 2px;
+    right: 2px;
+    left: 2px;
+    flex-flow: row wrap;
+    justify-content: flex-end;
+  }
+  .eds-match .eds-ocean-grid .eds-zone-scrim {
+    background: rgba(4, 17, 27, 0.42);
+  }
+  .eds-match .eds-zone-empty,
+  .eds-match .eds-zone-empty small {
+    font-size: 11px;
+  }
+  .eds-match .eds-ocean-grid .eds-zone.is-target,
+  .eds-match .eds-ocean-grid .eds-zone.is-actionable {
+    outline: 2px solid #79f7c9;
+    outline-offset: -1px;
+  }
+  .eds-match .eds-ocean-grid .eds-zone.is-selected {
+    outline: 3px solid var(--gold);
+    outline-offset: -1px;
+  }
+  .eds-zone-focus {
+    margin-top: 8px;
+  }
+  .eds-zone-focus .eds-zone-name {
+    font-size: 0.95rem;
+  }
+  .eds-zone-focus .eds-zone-pill {
+    font-size: 0.78rem;
+    padding: 3px 7px;
+  }
+  .eds-zone-focus .eds-sub-tok {
+    height: 22px;
+  }
+  .eds-zone-focus .eds-disc-mini {
+    width: 20px;
+    height: 20px;
+  }
+  .eds-match .eds-zone-footer-bar {
+    margin-top: 6px;
+    padding: 8px 10px;
+  }
+  .eds-match .eds-zone-footer-info {
+    gap: 5px 10px;
+    font-size: 0.84rem;
+  }
+
+  /* --- Docked prompt and actions --- */
+  .eds-match .eds-prompt-ribbon {
+    order: 5;
+    flex: none;
+    width: 100%;
+    margin: 0;
+    max-height: 42vh;
+    max-height: 42dvh;
+    overflow-y: auto;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-width: 1.5px 0 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.45);
+    gap: 6px;
+  }
+  .eds-match .eds-prompt-top {
+    gap: 6px 10px;
+  }
+  .eds-match .eds-prompt-lead {
+    flex-wrap: wrap;
+    font-size: 0.9rem;
+    line-height: 1.25;
+  }
+  .eds-match .eds-prompt-lead strong {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .eds-match .eds-prompt-lead .eds-err {
+    flex-basis: 100%;
+  }
+  .eds-match .eds-prompt-ribbon .eds-btn,
+  .eds-match .eds-prompt-ribbon .eds-go {
+    min-height: 42px;
+    padding: 6px 12px;
+    font-size: 0.86rem;
+    justify-content: center;
+    text-align: left;
+  }
+  .eds-match .eds-prompt-ribbon .eds-chip-row > .eds-hint,
+  .eds-match .eds-prompt-ribbon .eds-chip-row > .eds-kicker {
+    flex: 1 1 auto;
+  }
+  .eds-match .eds-prompt-ribbon .eds-hint {
+    font-size: 0.84rem;
+    line-height: 1.3;
+  }
+  .eds-match .eds-show-map {
+    order: -1;
+  }
+  .eds-match .eds-prompt-top > .eds-chip-row {
+    flex: 1 1 auto;
+    align-items: center;
+  }
+  .eds-match .eds-step-pill {
+    flex: 1 1 0;
+    min-width: 88px;
+    border-radius: 8px;
+    padding: 3px 8px;
+    line-height: 1.25;
+  }
+  .eds-match .eds-phone-locked {
+    flex-basis: 100%;
+    color: var(--muted);
+  }
+  .eds-match .eds-wide-only,
+  .eds-match .eds-prompt-sub:empty {
+    display: none;
+  }
+  .eds-match .eds-dive-resolve {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .eds-match .eds-dive-big {
+    width: 56px;
+    height: 56px;
+    flex: none;
+  }
+  .eds-match .eds-discover-cards {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .eds-match .eds-discover-card {
+    grid-template-columns: 92px minmax(0, 1fr);
+    padding: 6px;
+    gap: 8px;
+  }
+  .eds-match .eds-discover-card .eds-btn {
+    min-height: 40px;
+  }
+
+  /* --- Crew / Recruit / Journals / Impact --- */
+  .eds-match .eds-subpanel {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    overflow: visible;
+  }
+  .eds-match .eds-institute,
+  .eds-match .eds-tray-tiered,
+  .eds-match .eds-journals-tab,
+  .eds-match .eds-impact-tab {
+    padding: 0;
+    gap: 10px;
+  }
+  .eds-match .eds-institute {
+    display: flex;
+    flex-direction: column;
+  }
+  .eds-match .eds-spec-section {
+    order: -1;
+  }
+  .eds-match .eds-hand-wrap {
+    padding: 8px;
+  }
+  .eds-match .eds-card-grid,
+  .eds-match .eds-tray-card-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .eds-match .eds-card-grid > *,
+  .eds-match .eds-tray-card-row > * {
+    min-width: 0;
+  }
+  .eds-match .eds-spec {
+    width: 100%;
+    height: 100%;
+  }
+  .eds-match .eds-empty-slot {
+    max-width: none;
+  }
+  .eds-match .eds-spec-foot-top {
+    align-items: flex-start;
+  }
+  .eds-match .eds-spec-name {
+    font-size: 0.75rem;
+    line-height: 1.15;
+    min-height: 2.3em;
+    white-space: normal;
+  }
+  .eds-match .eds-spec-count,
+  .eds-match .eds-spec-state-tag {
+    font-size: 11px;
+  }
+  .eds-match .eds-spec-footer {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .eds-match .eds-spec-action-btn {
+    min-height: 40px;
+    font-size: 0.84rem;
+  }
+  .eds-match .eds-tray-tier-band {
+    padding: 8px;
+    gap: 6px;
+  }
+  .eds-match .eds-res-bar {
+    gap: 8px;
+  }
+  .eds-match .eds-res-pill span,
+  .eds-match .eds-track-card small {
+    font-size: 0.75rem;
+  }
+  .eds-match .eds-track-pips {
+    flex-wrap: nowrap;
+  }
+  .eds-match .eds-tpip {
+    font-size: 11px;
+  }
+  .eds-match .eds-journal-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .eds-match .eds-jfield-pill,
+  .eds-match .eds-jmeta-pill,
+  .eds-match .eds-jcard-status {
+    font-size: 11px;
+  }
+  .eds-match .eds-jcard-foot small {
+    font-size: 0.75rem;
+  }
+  .eds-match .eds-jcard-slots .eds-btn {
+    min-height: 40px;
+  }
+
+  .eds-impact-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    border-radius: 14px;
+  }
+  .eds-match .eds-impact-canvas {
+    width: 780px;
+    height: 420px;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+  .eds-match .eds-hex {
+    width: 54px;
+    height: 44px;
+    padding: 1px;
+    border-radius: 9px;
+    font-size: 11px;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .eds-match .eds-hex-vp {
+    font-size: 11px;
+  }
+  .eds-match .eds-impact-head {
+    gap: 8px;
+  }
+
+  /* --- Log, help and zoom overlays --- */
+  .eds .eds-modal-close {
+    flex: none;
+    width: 42px;
+    height: 42px;
+  }
+  .eds .eds-modal-backdrop {
+    padding: 8px;
+  }
+  .eds .eds-modal-card,
+  .eds .eds-help-modal {
+    max-height: 94vh;
+    max-height: 94dvh;
+  }
+  .eds .eds-modal-head {
+    padding: 8px 10px;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .eds .eds-modal-head h3 {
+    font-size: 1.05rem;
+    line-height: 1.15;
+  }
+  .eds .eds-modal-actions {
+    flex: none;
+    gap: 6px;
+  }
+  .eds .eds-modal-tabs,
+  .eds .eds-help-tabs {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 8px;
+  }
+  .eds .eds-modal-tabs .eds-tab,
+  .eds .eds-help-tabs .eds-tab {
+    flex: none;
+    min-height: 40px;
+    white-space: nowrap;
+  }
+  .eds .eds-modal-body,
+  .eds .eds-help-body {
+    min-height: 0;
+    padding: 10px;
+  }
+  .eds .eds-modal-body {
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .eds .eds-modal-card .eds-btn,
+  .eds .eds-help-modal .eds-btn {
+    min-height: 40px;
+  }
+  .eds .eds-drawer-head {
+    padding: 8px 12px;
+  }
+
+  .eds-log-drawer:not(.is-open) {
+    visibility: hidden;
+  }
+  .eds-match .eds-kicker,
+  .eds .eds-help-badge,
+  .eds-match .eds-count-dot,
+  .eds-match .eds-log-num,
+  .eds-match .eds-tag {
+    font-size: 11.5px;
+  }
+
+  /* AI spotlight sits under the tabs, clear of the docked prompt */
+  .eds-match .eds-ai-toast {
+    top: 106px;
+    bottom: auto;
+    right: 8px;
+    max-width: calc(100vw - 16px);
+  }
+
+  /* --- Final scores --- */
+  .eds-match .eds-scoreboard {
+    margin: 0 auto;
+    padding: 12px 10px;
+  }
+  .eds-match .eds-scoreboard h2 {
+    font-size: 1.25rem;
+  }
+  .eds-match .eds-score-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.4fr);
+    gap: 4px;
+    padding: 8px;
+    text-align: center;
+    font-size: 0.86rem;
+  }
+  .eds-match .eds-score-row > :first-child {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .eds-match .eds-score-row.is-head {
+    font-size: 11px;
+    text-transform: none;
+  }
+}
+
+/* ===== PHONE — PORTRAIT ===== */
+@media (max-width: 720px) {
+  /* The prompt names the acting player; the pill keeps emblem, discs, research */
+  .eds-match .eds-active-crew-pill strong {
+    display: none;
+  }
+
+  /* Setup screen */
+  .eds-top {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 8px 12px;
+  }
+  .eds-top-title {
+    flex: 1 1 0;
+  }
+  .eds-top-right {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .eds-top-right .eds-btn {
+    flex: 1;
+    justify-content: center;
+  }
+  .eds-setup-grid,
+  .eds-lobby-grid {
+    width: calc(100% - 20px);
+    margin: 10px auto 20px;
+    gap: 14px;
+  }
+  .eds-sc-visual-card {
+    grid-template-columns: 112px minmax(0, 1fr);
+    padding: 8px;
+    gap: 10px;
+  }
+  .eds-setup-section-head .eds-muted {
+    display: none;
+  }
+  .eds-sc-thumb {
+    aspect-ratio: auto;
+  }
+  .eds-sc-thumb img {
+    position: absolute;
+    inset: 0;
+  }
+  .eds-sc-content {
+    padding: 0;
+  }
+  .eds-kicker,
+  .eds-sc-num,
+  .eds-sc-launch,
+  .eds-sc-depth-badge,
+  .eds-sc-goal-pill,
+  .eds-mode-tile small {
+    font-size: 0.74rem;
+  }
+  .eds-sc-visual-card:not(.is-on) .eds-sc-goal-badges {
+    display: none;
+  }
+  .eds-tab-btn {
+    min-height: 44px;
+    padding: 6px;
+  }
+  .eds-setup-panel .eds-go {
+    width: 100%;
+    min-height: 48px;
+  }
+  .eds-seat-row {
+    grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) auto;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .eds-seat-row input:not([type='checkbox']),
+  .eds-seat-row select {
+    min-width: 0;
+    padding: 7px 5px;
+  }
+  .eds-seat-sub {
+    width: 32px;
+  }
+  /* Shared seed row has no class of its own; it always sits right above the launch button */
+  .eds div:has(+ .eds-go) button,
+  .eds-link {
+    min-height: 40px;
+  }
+  .eds div:has(+ .eds-go) {
+    margin-bottom: 12px;
+  }
+  .eds-host-box .eds-go,
+  .eds-lobby-side > .eds-btn {
+    width: 100%;
+    min-height: 46px;
+    justify-content: center;
+  }
+  /* Lobby: all four institutes side by side so Ready stays near the top */
+  .eds-faction-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .eds-lobby-grid .eds-card {
+    padding: 12px;
+  }
+  .eds-lobby-grid .eds-card > h2,
+  .eds-lobby-grid .eds-card > h3 {
+    margin: 0 0 10px;
+    font-size: 1.1rem;
+  }
+  .eds-fcard-info {
+    padding: 5px;
+  }
+  .eds-fcard-art .eds-fcard-sub {
+    width: 26px;
+  }
+  .eds-fcard-info strong {
+    font-size: 11px;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .eds-fcard-info small {
+    display: none;
+  }
+}
+
+/* ===== PHONE — LANDSCAPE: board beside the docked prompt ===== */
+@media (max-height: 500px) and (orientation: landscape) {
+  .eds-match {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 330px);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .eds-match > .eds-flowbar,
+  .eds-match > .eds-claim-banner {
+    grid-column: 1 / -1;
+  }
+  .eds-match > .eds-phone-tabs {
+    grid-area: 2 / 1;
+  }
+  .eds-match > .eds-play {
+    grid-area: 3 / 1;
+  }
+  .eds-match > .eds-play:not(:has(.eds-stage)) {
+    grid-column: 1 / -1;
+  }
+  .eds-match .eds-prompt-ribbon {
+    grid-area: 2 / 2 / 4 / 3;
+    max-height: none;
+    border-width: 0 0 0 1.5px;
+    border-radius: 0;
+    justify-content: flex-start;
+  }
+  .eds-match:has(.eds-claim-banner) {
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+  }
+  .eds-match:has(.eds-claim-banner) > .eds-phone-tabs {
+    grid-row: 3;
+  }
+  .eds-match:has(.eds-claim-banner) > .eds-play {
+    grid-row: 4;
+  }
+  .eds-match:has(.eds-claim-banner) .eds-prompt-ribbon {
+    grid-row: 3 / 5;
+  }
+  .eds .eds-phone-tab {
+    flex-direction: row;
+    min-height: 40px;
+  }
+  .eds-phone-tab > svg {
+    display: none;
+  }
+  .eds-match .eds-ai-toast {
+    top: 94px;
+    left: 8px;
+    right: auto;
+    max-width: calc(100vw - 350px);
+  }
+  .eds-match .eds-card-grid,
+  .eds-match .eds-tray-card-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .eds-match .eds-ocean-grid .eds-zone,
+  .eds-match .eds-zone-empty {
+    aspect-ratio: 3 / 2;
+  }
+}
+
+/* ===== ANY TOUCH POINTER ===== */
+@media (hover: none) and (pointer: coarse) {
+  .eds .eds-modal-img-wrap.is-magnified {
+    width: 100%;
+    max-height: 70vh;
+    max-height: 70dvh;
+    overflow: auto;
+  }
+  .eds .eds-modal-img-wrap.is-magnified .eds-modal-img {
+    width: 260%;
+    max-width: none;
+    max-height: none;
+  }
+  .eds .eds-btn,
+  .eds .eds-back,
+  .eds .eds-tab {
+    min-height: 40px;
+  }
+  .eds .eds-zone-act-chip {
+    min-height: 32px;
+  }
+  .eds-check {
+    min-height: 40px;
+  }
+  .eds-check input {
+    width: 22px;
+    height: 22px;
+  }
+  .eds .eds-zoom-fab {
+    width: 32px;
+    height: 32px;
+  }
+  .eds .eds-icon-btn {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex: none;
+  }
+  .eds-zoom-fab::after,
+  .eds-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+  .eds-zone-top .eds-zoom-fab {
+    position: relative;
+  }
+  .eds-sc-visual-card:hover,
+  .eds-zone:hover,
+  .eds-spec.is-pickable:hover,
+  .eds-zone-act-chip:hover {
+    transform: none;
+  }
+  .eds-hex.is-legal:hover {
+    transform: translate(-50%, -50%);
+  }
+  .eds-spec-action-btn:hover {
+    background: #14c693;
+  }
+  .eds-kicker,
+  .eds-sc-num,
+  .eds-sc-launch,
+  .eds-sc-depth-badge,
+  .eds-sc-goal-pill,
+  .eds-mode-tile small {
+    font-size: 0.74rem;
   }
 }

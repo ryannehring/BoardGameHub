@@ -1,5 +1,6 @@
 .botc-app {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: #0e0911;
   background-size: cover;
   background-position: center;
@@ -598,6 +599,7 @@
 .botc-board-stage {
   position: relative;
   width: min(74vh, 660px, 100%);
+  width: min(74dvh, 660px, 100%);
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   user-select: none;
@@ -606,6 +608,7 @@
 
 .botc-board-stage.is-tv {
   width: min(78vh, 740px, 100%);
+  width: min(78dvh, 740px, 100%);
 }
 
 .botc-board-surface {
@@ -918,6 +921,7 @@
   gap: 12px;
   min-height: 0;
   max-height: calc(100vh - 82px);
+  max-height: calc(100dvh - 82px);
 }
 
 .botc-panel-card {
@@ -1217,6 +1221,7 @@
   width: 100%;
   max-width: 920px;
   max-height: 88vh;
+  max-height: 88dvh;
   background: #150e1b;
   border: 1px solid rgba(217, 177, 102, 0.45);
   border-radius: 16px;
@@ -1242,6 +1247,7 @@
 .botc-drawer {
   width: min(400px, 100vw);
   height: 100vh;
+  height: 100dvh;
   background: #150e1b;
   border-left: 1px solid rgba(217, 177, 102, 0.35);
   display: flex;
@@ -2134,6 +2140,7 @@
   }
   .botc-board-stage {
     width: min(70vh, 540px, 100%);
+    width: min(70dvh, 540px, 100%);
   }
 }
 
@@ -2148,5 +2155,2048 @@
   .botc-script-grid,
   .botc-rule-cards {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   PHONE & TOUCH LAYER
+   Every rule below sits inside one of the three shared queries, so a desktop
+   table (mouse pointer, wider than 720px, taller than 500px) is unchanged.
+
+     Phone portrait   @media (max-width: 720px)
+     Phone landscape  @media (max-height: 500px) and (orientation: landscape)
+     Touch pointer    @media (hover: none) and (pointer: coarse)
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   PHONE — PORTRAIT
+   Handset controller, solo table and TV board each become one fixed screen:
+   slim bar · the thing you act on · action buttons in thumb reach.
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  /* ── Shared chrome ── */
+  .botc-topbar {
+    min-height: 46px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .botc-topbar-left {
+    gap: 8px;
+  }
+
+  .botc-topbar-left > div {
+    min-width: 0;
+  }
+
+  .botc-topbar-right {
+    gap: 6px;
+  }
+
+  .botc-brand-tok {
+    width: 28px;
+    height: 28px;
+  }
+
+  .botc-brand-title {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .botc-brand-sub {
+    display: none;
+  }
+
+  .botc-top-btn {
+    min-height: 38px;
+    padding: 0 9px;
+    white-space: nowrap;
+  }
+
+  .botc-primary-cta,
+  .botc-secondary-cta,
+  .botc-danger-cta,
+  .botc-ghost-cta {
+    min-height: 44px;
+  }
+
+  /* Text the player has to read never drops under 11px on a phone. */
+  .botc-dial-kicker,
+  .botc-team-badge,
+  .botc-seat-role-tag,
+  .botc-seat-claim-tag,
+  .botc-feed-claim,
+  .botc-role-night-pill,
+  .botc-log-day,
+  .botc-st-flags span,
+  .botc-feed-item-head small,
+  .botc-sandbox-row small {
+    font-size: 11px;
+  }
+
+  .botc-team-badge {
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Setup launcher ── */
+  .botc-setup-main {
+    padding: 10px 10px 28px;
+    gap: 12px;
+  }
+
+  .botc-setup-hero {
+    min-height: 104px;
+    border-radius: 14px;
+  }
+
+  .botc-setup-hero-copy {
+    padding: 12px 14px;
+  }
+
+  .botc-setup-hero-copy h1 {
+    margin: 2px 0 0;
+    font-size: 23px;
+    line-height: 1.12;
+  }
+
+  /* Each mode card below explains itself; the hero keeps the art and the title. */
+  .botc-setup-hero-copy p {
+    display: none;
+  }
+
+  .botc-setup-cards {
+    gap: 12px;
+  }
+
+  .botc-mode-card {
+    padding: 14px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  /* Joining a room is what a phone is for, so that card leads on a handset. */
+  .botc-setup-cards > .botc-mode-card:nth-child(2) {
+    order: -1;
+  }
+
+  .botc-mode-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .botc-mode-card h2 {
+    font-size: 17px;
+  }
+
+  .botc-setup-field-row label {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .botc-setup-field-row .botc-primary-cta {
+    flex: 1.5 1 0;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .botc-setup-field-row input,
+  .botc-phone-join-form input,
+  .botc-solo-field input[type='text'] {
+    min-height: 44px;
+  }
+
+  .botc-solo-cta-row > button {
+    flex: 1 1 0;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  /* ── TV / projector lobby opened on a phone: never wider than the screen ── */
+  .botc-tv-lobby-grid {
+    padding: 10px 10px 24px;
+    gap: 12px;
+  }
+
+  .botc-tv-lobby-left,
+  .botc-tv-lobby-right {
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .botc-lobby-settings-card,
+  .botc-tv-roster-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .botc-setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .botc-seg-btns {
+    display: flex;
+  }
+
+  .botc-seg-btns button {
+    flex: 1 1 0;
+    padding: 0 8px;
+  }
+
+  .botc-stepper {
+    align-self: flex-end;
+  }
+
+  .botc-dist-pill-row {
+    gap: 6px 12px;
+  }
+
+  .botc-tv-roster-head h2 {
+    font-size: 17px;
+  }
+
+  .botc-live-badge {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+
+  .botc-tv-waiting-box {
+    padding: 18px 14px;
+  }
+
+  .botc-tv-waiting-box p {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .botc-tv-start-bar .botc-primary-cta {
+    width: 100%;
+    padding: 8px 12px;
+  }
+
+  .botc-tv-lobby-shell .bgh-jb-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .botc-tv-lobby-shell .bgh-jb-title {
+    font-size: 18px;
+  }
+
+  .botc-tv-lobby-shell .bgh-jb-code {
+    font-size: 30px;
+    letter-spacing: 0.16em;
+  }
+
+  /* ── Solo table & TV board: one fixed screen ── */
+  .botc-play-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Row 1: phase pill + buttons. Row 2: the public announcement (who died, what to do). */
+  .botc-play-shell .botc-topbar {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .botc-play-shell .botc-topbar-left,
+  .botc-play-shell .botc-phase-strip {
+    display: contents;
+  }
+
+  .botc-play-shell .botc-topbar-right {
+    margin-left: auto;
+    min-height: 46px;
+  }
+
+  .botc-play-shell .botc-phase-banner-text {
+    order: 5;
+    flex: 0 0 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    padding: 0 4px;
+    margin: -2px 0 6px;
+    font-size: 12px;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  /* The room code and QR live behind the button; its icon is enough on a narrow bar. */
+  .botc-play-shell.is-tv-screen .botc-top-btn > span:not(.botc-count-badge) {
+    display: none;
+  }
+
+  .botc-play-shell.is-tv-screen .botc-top-btn {
+    min-width: 40px;
+    justify-content: center;
+  }
+
+  .botc-tabletop-grid,
+  .botc-tabletop-grid.is-tv-layout {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px 0;
+    overflow: hidden;
+  }
+
+  .botc-board-column {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  /* Square board: full width, but never more than ~half the screen so the dock keeps its room. */
+  .botc-board-stage,
+  .botc-board-stage.is-tv {
+    width: min(100%, 54vh);
+    width: min(100%, 54dvh);
+    filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.6));
+  }
+
+  /* TV board opened on a handset: the way-back bar takes a row, so the board gives some up. */
+  .botc-phone-return-bar ~ .botc-tabletop-grid .botc-board-stage,
+  .botc-phone-return-bar ~ .botc-tabletop-grid .botc-board-stage.is-tv {
+    width: min(100%, 46vh);
+    width: min(100%, 46dvh);
+  }
+
+  .botc-board-ribbon {
+    max-width: none;
+    padding: 6px 10px;
+    border-radius: 10px;
+  }
+
+  .botc-ribbon-inner {
+    gap: 6px 10px;
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  .botc-ribbon-inner > span,
+  .botc-ribbon-inner > strong {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .botc-ribbon-inner > button {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 12px;
+  }
+
+  .botc-ribbon-btns {
+    flex: 1 1 100%;
+  }
+
+  .botc-ribbon-btns > button {
+    flex: 1 1 0;
+    min-height: 40px;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+
+  /* Bottom dock: its own scroller, actions first so they sit right under the prompt. */
+  .botc-side-column {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+    gap: 8px;
+    padding-bottom: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .botc-side-column > * {
+    flex-shrink: 0;
+  }
+
+  .botc-panel-card {
+    padding: 10px 12px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+
+  .botc-panel-head {
+    flex-wrap: wrap;
+  }
+
+  .botc-my-role-panel > .botc-dock-action-box {
+    order: -2;
+    padding: 0 0 8px;
+    border-top: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .botc-my-role-panel > .botc-visions-scroll {
+    order: -1;
+    max-height: none;
+    overflow: visible;
+    padding: 0 0 2px;
+    border-top: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .botc-panel-tok {
+    width: 40px;
+    height: 40px;
+  }
+
+  .botc-role-summary {
+    gap: 10px;
+  }
+
+  .botc-role-summary h3 {
+    margin: 3px 0 2px;
+    font-size: 16px;
+  }
+
+  .botc-dock-prompt {
+    font-size: 12.5px;
+  }
+
+  .botc-feed-panel {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .botc-feed-list,
+  .botc-sandbox-list {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  /* ── Handset controller: fixed shell, scrolling cards, tab bar under the thumb ── */
+  .botc-phone-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .botc-phone-header {
+    flex: 0 0 auto;
+    min-height: 46px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .botc-phone-brand {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .botc-phone-brand > span:not(.botc-conn-dot) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .botc-phone-brand > svg,
+  .botc-conn-dot,
+  .botc-phone-head-right {
+    flex: 0 0 auto;
+  }
+
+  .botc-phone-main {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 10px 10px 14px;
+    gap: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .botc-phone-main > * {
+    flex-shrink: 0;
+  }
+
+  .botc-phone-nav {
+    position: static;
+    left: auto;
+    transform: none;
+    flex: 0 0 auto;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .botc-phone-nav button {
+    min-height: 52px;
+    padding: 7px 4px;
+  }
+
+  .botc-phone-card {
+    padding: 12px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .botc-phone-h1 {
+    font-size: 19px;
+    line-height: 1.15;
+  }
+
+  .botc-phone-h2 {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  /* Secret role: one compact row while hidden, so the night's action owns the screen. */
+  .botc-secret-card {
+    position: relative;
+  }
+
+  .botc-secret-card.is-concealed {
+    padding: 6px;
+  }
+
+  .botc-secret-card.is-concealed > .botc-secret-head {
+    display: none;
+  }
+
+  .botc-secret-card.is-concealed > .botc-privacy-curtain {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 1px;
+    align-items: center;
+    justify-items: start;
+    min-height: 52px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    text-align: left;
+  }
+
+  .botc-secret-card.is-concealed > .botc-privacy-curtain > svg {
+    grid-row: 1 / span 2;
+  }
+
+  .botc-secret-card.is-concealed > .botc-privacy-curtain > span {
+    line-height: 1.25;
+  }
+
+  /* Revealed: token, team and name share one row with the Hide button. */
+  .botc-secret-card {
+    container-type: inline-size;
+    container-name: botc-secret;
+  }
+
+  .botc-secret-card.is-revealed > .botc-secret-head {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1;
+  }
+
+  .botc-secret-card.is-revealed > .botc-secret-head > .botc-kicker {
+    display: none;
+  }
+
+  .botc-secret-card.is-revealed > .botc-secret-head > .botc-peek-toggle {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+
+  .botc-secret-card.is-revealed .botc-secret-hero {
+    gap: 10px;
+    min-height: 46px;
+    padding-right: 106px;
+  }
+
+  .botc-secret-card.is-revealed .botc-team-badge {
+    letter-spacing: 0.05em;
+  }
+
+  /* Card too narrow (content box under 312px) for "TOWNSFOLK · GOOD" / "WASHERWOMAN" beside the
+     button: the button takes its own row instead of covering them. */
+  @container botc-secret (max-width: 311px) {
+    .botc-secret-card.is-revealed > .botc-secret-head {
+      position: static;
+    }
+
+    .botc-secret-card.is-revealed > .botc-secret-head > .botc-kicker {
+      display: block;
+    }
+
+    .botc-secret-card.is-revealed > .botc-secret-head > .botc-peek-toggle {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
+    .botc-secret-card.is-revealed .botc-secret-hero {
+      padding-right: 0;
+    }
+  }
+
+  @container botc-secret (max-width: 240px) {
+    .botc-secret-card .botc-secret-token {
+      width: 36px;
+      height: 36px;
+    }
+
+    .botc-secret-card .botc-secret-name {
+      font-size: 16px;
+    }
+  }
+
+  .botc-secret-token {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 auto;
+  }
+
+  .botc-secret-name {
+    margin-top: 3px;
+    font-size: 18px;
+    line-height: 1.1;
+  }
+
+  .botc-secret-ability {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+
+  .botc-secret-tip {
+    margin-top: 4px;
+  }
+
+  /* The open role card already shows the ability, so the night prompt does not repeat it. */
+  .botc-secret-card.is-revealed ~ .botc-night-card .botc-night-ability {
+    display: none;
+  }
+
+  .botc-night-card > .botc-privacy-curtain {
+    padding: 16px 12px;
+  }
+
+  .botc-target-grid {
+    gap: 6px;
+  }
+
+  .botc-target-grid.is-dense {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  /* 13-15 seats: four across, so every target and Confirm still share a 360x640 screen. */
+  .botc-target-grid.is-packed {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* A full 15-seat picker needs the room: the header bar already names the night. */
+  .botc-night-card:has(> .botc-target-grid.is-dense) > .botc-kicker {
+    display: none;
+  }
+
+  .botc-target-pill {
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+
+  .botc-target-pill > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* "(You)" / the skull drop to a second line rather than squeezing the name to "A…". */
+  .botc-target-grid.is-dense .botc-target-pill {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 4px;
+    padding: 6px;
+    font-size: 13px;
+    line-height: 1.12;
+  }
+
+  .botc-target-pill small {
+    font-size: 11px;
+  }
+
+  /* The confirm button stays in view while a long target list scrolls under it. */
+  .botc-night-card > .botc-phone-primary-btn {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    box-shadow: 0 0 0 6px rgba(24, 15, 31, 0.97);
+  }
+
+  .botc-night-card > .botc-phone-primary-btn:disabled {
+    opacity: 1;
+    filter: grayscale(0.6) brightness(0.55);
+  }
+
+  .botc-ready-confirmed {
+    padding: 14px 12px;
+  }
+
+  .botc-vote-btn-row {
+    gap: 8px;
+  }
+
+  .botc-vote-big-btn {
+    min-height: 88px;
+    padding: 12px 8px;
+    justify-content: center;
+  }
+
+  .botc-action-section label {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .botc-inline-row > select,
+  .botc-inline-row > input {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .botc-inline-row > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .botc-phone-form input,
+  .botc-action-section select,
+  .botc-action-section input,
+  .botc-note-row input {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .botc-phone-secondary-btn {
+    text-align: left;
+  }
+
+  .botc-note-top {
+    flex-wrap: wrap;
+  }
+
+  .botc-st-row > div:first-child {
+    min-width: 0;
+  }
+
+  /* Game-over card: no default heading margins, so the role reveal list starts higher. */
+  .botc-victory-card > h2,
+  .botc-victory-card > p {
+    margin: 0;
+  }
+
+  /* Storyteller: the phase button (Resolve Night / Ring Bell / Tally / End Day) stays on screen
+     while a 15-villager Grimoire scrolls under it. */
+  .botc-st-phase-bar:not(:empty) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .botc-st-phase-bar > button {
+    box-shadow: 0 0 0 6px rgba(24, 15, 31, 0.97);
+  }
+
+  .botc-phone-script-item p {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  /* ── Overlays: inside the viewport, own scrolling, finger-sized close ── */
+  /* Shared cutscene pop-up (src/hub): its 10px role labels are raised to the 11px floor here. */
+  .botc-app .bgh-cs-role {
+    font-size: 11px;
+  }
+
+  .botc-modal-backdrop {
+    padding: 8px;
+  }
+
+  .botc-help-modal,
+  .botc-inspect-modal,
+  .botc-qr-modal {
+    max-height: 94vh;
+    max-height: 94dvh;
+    border-radius: 14px;
+  }
+
+  .botc-qr-modal {
+    padding-bottom: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .botc-qr-modal .bgh-jb-card {
+    margin: 0 10px;
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .botc-qr-modal .bgh-jb-sub {
+    font-size: 12.5px;
+  }
+
+  .botc-help-head {
+    flex: 0 0 auto;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .botc-help-head > div {
+    min-width: 0;
+  }
+
+  .botc-help-head h2 {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  /* One swipeable row of tabs instead of three wrapped rows. */
+  .botc-help-tabs {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .botc-help-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .botc-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .botc-help-body {
+    padding: 12px 12px 18px;
+    overscroll-behavior: contain;
+  }
+
+  .botc-script-grid {
+    gap: 14px;
+  }
+
+  .botc-drawer {
+    width: 100vw;
+  }
+
+  .botc-log-list {
+    padding: 10px 12px 16px;
+    overscroll-behavior: contain;
+  }
+
+  .botc-inspect-body {
+    padding: 12px 12px 16px;
+    gap: 12px;
+    overflow-y: auto;
+  }
+
+  .botc-inspect-actions > button {
+    flex: 1 1 140px;
+  }
+
+  /* ── Seat medallions scale with the board and shrink as the circle fills up, so a
+     12-seat town still has one finger-sized, non-overlapping target per villager ── */
+  .botc-board-stage,
+  .botc-board-stage.is-tv {
+    container-type: inline-size;
+  }
+
+  .botc-seat-node {
+    --botc-seat: 50px;
+    --botc-plate: 86px;
+    --botc-seat-name: 12px;
+  }
+
+  .botc-seat-node:is(:nth-last-child(n + 9), .botc-seat-node:nth-last-child(n + 9) ~ .botc-seat-node) {
+    --botc-seat: 44px;
+    --botc-plate: 74px;
+    --botc-seat-name: 11px;
+  }
+
+  .botc-seat-node:is(:nth-last-child(n + 11), .botc-seat-node:nth-last-child(n + 11) ~ .botc-seat-node) {
+    --botc-seat: 38px;
+    --botc-plate: 66px;
+    --botc-plate-lift: -5px;
+  }
+
+  .botc-seat-node:is(:nth-last-child(n + 13), .botc-seat-node:nth-last-child(n + 13) ~ .botc-seat-node) {
+    --botc-seat: 33px;
+    --botc-plate: 58px;
+  }
+
+  .botc-dial-title,
+  .is-tv .botc-dial-title {
+    margin: 1px 0;
+    font-size: 15px;
+    line-height: 1.1;
+  }
+
+  @supports (width: 1cqw) {
+    .botc-seat-node {
+      --botc-seat: clamp(34px, 14.4cqw, 58px);
+      --botc-plate: clamp(64px, 26cqw, 112px);
+    }
+
+    .botc-seat-node:is(:nth-last-child(n + 9), .botc-seat-node:nth-last-child(n + 9) ~ .botc-seat-node) {
+      --botc-seat: clamp(32px, 12.4cqw, 50px);
+      --botc-plate: clamp(58px, 21cqw, 100px);
+    }
+
+    .botc-seat-node:is(:nth-last-child(n + 11), .botc-seat-node:nth-last-child(n + 11) ~ .botc-seat-node) {
+      --botc-seat: clamp(30px, 10.8cqw, 44px);
+      --botc-plate: clamp(54px, 18.5cqw, 88px);
+    }
+
+    .botc-seat-node:is(:nth-last-child(n + 13), .botc-seat-node:nth-last-child(n + 13) ~ .botc-seat-node) {
+      --botc-seat: clamp(28px, 9.4cqw, 40px);
+      --botc-plate: clamp(50px, 16cqw, 76px);
+    }
+
+    .botc-dial-title,
+    .is-tv .botc-dial-title {
+      font-size: clamp(12px, 4.4cqw, 17px);
+    }
+  }
+
+  .botc-seat-btn {
+    gap: 2px;
+    padding: 1px;
+  }
+
+  .botc-seat-medallion,
+  .is-tv .botc-seat-medallion {
+    width: var(--botc-seat);
+    height: var(--botc-seat);
+  }
+
+  .botc-seat-nameplate {
+    gap: 1px;
+    max-width: var(--botc-plate);
+    margin-top: var(--botc-plate-lift, 0px);
+    padding: 1px 4px;
+    border-radius: 7px;
+  }
+
+  .botc-seat-name,
+  .is-tv .botc-seat-name {
+    max-width: 100%;
+    font-size: var(--botc-seat-name);
+    line-height: 1.2;
+  }
+
+  .botc-seat-role-tag,
+  .botc-seat-claim-tag {
+    max-width: 100%;
+    padding: 0 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25;
+  }
+
+  .botc-seat-ghost-badge,
+  .botc-seat-gallows-badge,
+  .botc-seat-hand-badge {
+    width: 22px;
+    height: 22px;
+  }
+
+  .botc-seat-ready-dot {
+    width: 18px;
+    height: 18px;
+  }
+
+  .botc-center-dial {
+    padding: 6px;
+  }
+
+  .botc-dial-votes {
+    font-size: 12.5px;
+  }
+
+  .botc-dial-sub {
+    max-width: 82%;
+    line-height: 1.2;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   PHONE — LANDSCAPE
+   Board on the left at full height; prompt and dock stay beside it and scroll
+   on their own. The handset controller moves its tab bar to a side rail.
+   (Small phones match the portrait query too, so every layout property set
+   above is restated here.)
+   -------------------------------------------------------------------------- */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* ── Shared chrome ── */
+  .botc-topbar {
+    min-height: 42px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .botc-topbar-left > div {
+    min-width: 0;
+  }
+
+  .botc-brand-tok {
+    width: 26px;
+    height: 26px;
+  }
+
+  .botc-brand-title {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .botc-brand-sub {
+    display: none;
+  }
+
+  .botc-top-btn {
+    min-height: 36px;
+    padding: 0 9px;
+    white-space: nowrap;
+  }
+
+  .botc-dial-kicker,
+  .botc-team-badge,
+  .botc-seat-role-tag,
+  .botc-seat-claim-tag,
+  .botc-feed-claim,
+  .botc-role-night-pill,
+  .botc-log-day,
+  .botc-st-flags span,
+  .botc-feed-item-head small,
+  .botc-sandbox-row small {
+    font-size: 11px;
+  }
+
+  /* ── Setup launcher & TV lobby: two columns, compact hero ── */
+  .botc-setup-main {
+    padding: 8px 12px 20px;
+    gap: 10px;
+  }
+
+  .botc-setup-hero {
+    min-height: 64px;
+    border-radius: 14px;
+  }
+
+  .botc-setup-hero-copy {
+    padding: 8px 14px;
+  }
+
+  .botc-setup-hero-copy h1 {
+    margin: 0;
+    font-size: 21px;
+    line-height: 1.12;
+  }
+
+  .botc-setup-hero-copy p {
+    display: none;
+  }
+
+  .botc-setup-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .botc-setup-cards > .botc-mode-card:nth-child(2) {
+    order: -1;
+  }
+
+  .botc-setup-cards > .botc-mode-card:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .botc-mode-card {
+    padding: 12px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .botc-mode-card h2 {
+    font-size: 17px;
+  }
+
+  .botc-tv-lobby-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 8px 12px 20px;
+    gap: 10px;
+  }
+
+  .botc-tv-lobby-left,
+  .botc-tv-lobby-right {
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .botc-lobby-settings-card,
+  .botc-tv-roster-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .botc-setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .botc-seg-btns {
+    display: flex;
+  }
+
+  .botc-seg-btns button {
+    flex: 1 1 0;
+    padding: 0 8px;
+  }
+
+  .botc-stepper {
+    align-self: flex-end;
+  }
+
+  .botc-tv-roster-head h2 {
+    font-size: 17px;
+  }
+
+  .botc-tv-lobby-shell .bgh-jb-card {
+    flex-direction: column;
+    padding: 12px;
+    gap: 10px;
+    text-align: center;
+  }
+
+  .botc-tv-lobby-shell .bgh-jb-code-row,
+  .botc-tv-lobby-shell .bgh-jb-url-row {
+    justify-content: center;
+  }
+
+  .botc-tv-start-bar .botc-primary-cta {
+    width: 100%;
+    padding: 8px 12px;
+  }
+
+  /* ── Solo table & TV board ── */
+  .botc-play-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .botc-play-shell .botc-topbar {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  .botc-play-shell .botc-topbar-left,
+  .botc-play-shell .botc-phase-strip {
+    display: flex;
+  }
+
+  .botc-play-shell .botc-topbar-right {
+    margin-left: 0;
+    min-height: 0;
+  }
+
+  .botc-play-shell .botc-phase-banner-text {
+    order: 0;
+    flex: 0 1 auto;
+    display: block;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .botc-tabletop-grid,
+  .botc-tabletop-grid.is-tv-layout {
+    flex: 1 1 0;
+    min-height: 0;
+    max-width: none;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px 10px;
+    padding: 6px 10px 0;
+    overflow: hidden;
+  }
+
+  .botc-board-column {
+    display: contents;
+  }
+
+  .botc-board-stage,
+  .botc-board-stage.is-tv {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: min(46vw, calc(100vh - 56px));
+    width: min(46vw, calc(100dvh - 56px));
+    margin: 0;
+    filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.6));
+  }
+
+  /* TV board opened on a handset: slimmer way-back bar, and the board shrinks to clear it. */
+  .botc-play-shell > .botc-phone-return-bar {
+    padding-top: 4px;
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .botc-play-shell > .botc-phone-return-bar > button {
+    min-height: 40px;
+  }
+
+  .botc-phone-return-bar ~ .botc-tabletop-grid .botc-board-stage,
+  .botc-phone-return-bar ~ .botc-tabletop-grid .botc-board-stage.is-tv {
+    width: min(46vw, calc(100vh - 106px));
+    width: min(46vw, calc(100dvh - 106px));
+  }
+
+  .botc-board-ribbon {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: none;
+    padding: 6px 10px;
+    border-radius: 10px;
+  }
+
+  .botc-ribbon-inner {
+    gap: 6px 10px;
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  .botc-ribbon-inner > span,
+  .botc-ribbon-inner > strong {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+
+  .botc-ribbon-inner > button {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 12px;
+  }
+
+  .botc-ribbon-btns {
+    flex: 0 0 auto;
+  }
+
+  .botc-ribbon-btns > button {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .botc-side-column {
+    grid-column: 2;
+    grid-row: 2;
+    flex: none;
+    min-height: 0;
+    max-height: none;
+    gap: 8px;
+    padding-bottom: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .botc-side-column > * {
+    flex-shrink: 0;
+  }
+
+  .botc-panel-card {
+    padding: 8px 12px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+
+  .botc-panel-head {
+    flex-wrap: wrap;
+  }
+
+  .botc-my-role-panel > .botc-dock-action-box {
+    order: -2;
+    padding: 0 0 8px;
+    border-top: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .botc-my-role-panel > .botc-visions-scroll {
+    order: -1;
+    max-height: none;
+    overflow: visible;
+    padding: 0 0 2px;
+    border-top: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .botc-panel-tok {
+    width: 40px;
+    height: 40px;
+  }
+
+  .botc-role-summary h3 {
+    margin: 3px 0 2px;
+    font-size: 16px;
+  }
+
+  .botc-feed-panel {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .botc-feed-list,
+  .botc-sandbox-list {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  /* Seats: same board-relative scale as portrait. */
+  .botc-board-stage,
+  .botc-board-stage.is-tv {
+    container-type: inline-size;
+  }
+
+  .botc-seat-node {
+    --botc-seat: 40px;
+    --botc-plate: 68px;
+    --botc-seat-name: 11px;
+  }
+
+  .botc-seat-node:is(:nth-last-child(n + 9), .botc-seat-node:nth-last-child(n + 9) ~ .botc-seat-node) {
+    --botc-seat: 36px;
+    --botc-plate: 60px;
+  }
+
+  .botc-seat-node:is(:nth-last-child(n + 11), .botc-seat-node:nth-last-child(n + 11) ~ .botc-seat-node) {
+    --botc-seat: 32px;
+    --botc-plate: 54px;
+    --botc-plate-lift: -5px;
+  }
+
+  .botc-seat-node:is(:nth-last-child(n + 13), .botc-seat-node:nth-last-child(n + 13) ~ .botc-seat-node) {
+    --botc-seat: 28px;
+    --botc-plate: 50px;
+  }
+
+  .botc-dial-title,
+  .is-tv .botc-dial-title {
+    margin: 1px 0;
+    font-size: 13px;
+    line-height: 1.1;
+  }
+
+  @supports (width: 1cqw) {
+    .botc-seat-node {
+      --botc-seat: clamp(34px, 14.4cqw, 58px);
+      --botc-plate: clamp(64px, 26cqw, 112px);
+    }
+
+    .botc-seat-node:is(:nth-last-child(n + 9), .botc-seat-node:nth-last-child(n + 9) ~ .botc-seat-node) {
+      --botc-seat: clamp(32px, 12.4cqw, 50px);
+      --botc-plate: clamp(58px, 21cqw, 100px);
+    }
+
+    .botc-seat-node:is(:nth-last-child(n + 11), .botc-seat-node:nth-last-child(n + 11) ~ .botc-seat-node) {
+      --botc-seat: clamp(30px, 10.8cqw, 44px);
+      --botc-plate: clamp(54px, 18.5cqw, 88px);
+    }
+
+    .botc-seat-node:is(:nth-last-child(n + 13), .botc-seat-node:nth-last-child(n + 13) ~ .botc-seat-node) {
+      --botc-seat: clamp(28px, 9.4cqw, 40px);
+      --botc-plate: clamp(50px, 16cqw, 76px);
+    }
+
+    .botc-dial-title,
+    .is-tv .botc-dial-title {
+      font-size: clamp(12px, 4.4cqw, 17px);
+    }
+  }
+
+  .botc-seat-btn {
+    gap: 2px;
+    padding: 1px;
+  }
+
+  .botc-seat-medallion,
+  .is-tv .botc-seat-medallion {
+    width: var(--botc-seat);
+    height: var(--botc-seat);
+  }
+
+  .botc-seat-nameplate {
+    gap: 1px;
+    max-width: var(--botc-plate);
+    margin-top: var(--botc-plate-lift, 0px);
+    padding: 0 4px;
+    border-radius: 7px;
+  }
+
+  .botc-seat-name,
+  .is-tv .botc-seat-name {
+    max-width: 100%;
+    font-size: var(--botc-seat-name);
+    line-height: 1.2;
+  }
+
+  .botc-seat-role-tag,
+  .botc-seat-claim-tag {
+    max-width: 100%;
+    padding: 0 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25;
+  }
+
+  .botc-seat-ghost-badge,
+  .botc-seat-gallows-badge,
+  .botc-seat-hand-badge {
+    width: 20px;
+    height: 20px;
+  }
+
+  .botc-seat-ready-dot {
+    width: 16px;
+    height: 16px;
+  }
+
+  .botc-center-dial {
+    padding: 4px;
+  }
+
+  .botc-dial-votes {
+    font-size: 12px;
+  }
+
+  .botc-dial-sub {
+    max-width: 82%;
+    line-height: 1.15;
+  }
+
+  /* ── Handset controller: tab rail on the left, cards in two columns ── */
+  .botc-phone-shell {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    max-width: none;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .botc-phone-header {
+    grid-column: 2;
+    grid-row: 1;
+    position: static;
+    min-height: 42px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .botc-phone-brand {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .botc-phone-brand > span:not(.botc-conn-dot) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .botc-phone-brand > svg,
+  .botc-conn-dot,
+  .botc-phone-head-right {
+    flex: 0 0 auto;
+  }
+
+  .botc-phone-main {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: start;
+    align-content: start;
+    gap: 8px;
+    padding: 8px 10px 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .botc-phone-main > :only-child,
+  .botc-phone-main > .botc-phone-error {
+    grid-column: 1 / -1;
+  }
+
+  .botc-phone-nav {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    position: static;
+    left: auto;
+    transform: none;
+    width: 72px;
+    max-width: none;
+    flex-direction: column;
+    padding-bottom: 0;
+    border-top: 0;
+    border-right: 1px solid rgba(217, 177, 102, 0.3);
+  }
+
+  .botc-phone-nav button {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 4px;
+    justify-content: center;
+  }
+
+  .botc-phone-card {
+    padding: 10px 12px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+
+  .botc-phone-h1 {
+    font-size: 18px;
+    line-height: 1.15;
+  }
+
+  .botc-phone-h2 {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .botc-secret-card {
+    position: relative;
+  }
+
+  .botc-secret-card.is-concealed {
+    padding: 6px;
+  }
+
+  .botc-secret-card.is-concealed > .botc-secret-head {
+    display: none;
+  }
+
+  .botc-secret-card.is-concealed > .botc-privacy-curtain {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 1px;
+    align-items: center;
+    justify-items: start;
+    min-height: 52px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    text-align: left;
+  }
+
+  .botc-secret-card.is-concealed > .botc-privacy-curtain > svg {
+    grid-row: 1 / span 2;
+  }
+
+  .botc-secret-card {
+    container-type: inline-size;
+    container-name: botc-secret;
+  }
+
+  .botc-secret-card.is-revealed > .botc-secret-head {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 1;
+  }
+
+  .botc-secret-card.is-revealed > .botc-secret-head > .botc-kicker {
+    display: none;
+  }
+
+  .botc-secret-card.is-revealed > .botc-secret-head > .botc-peek-toggle {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+
+  .botc-secret-card.is-revealed .botc-secret-hero {
+    gap: 10px;
+    min-height: 46px;
+    padding-right: 106px;
+  }
+
+  .botc-secret-card.is-revealed .botc-team-badge {
+    letter-spacing: 0.05em;
+  }
+
+  /* Narrow landscape phones (card content under 312px): the Hide button takes its own row. */
+  @container botc-secret (max-width: 311px) {
+    .botc-secret-card.is-revealed > .botc-secret-head {
+      position: static;
+    }
+
+    .botc-secret-card.is-revealed > .botc-secret-head > .botc-kicker {
+      display: block;
+    }
+
+    .botc-secret-card.is-revealed > .botc-secret-head > .botc-peek-toggle {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
+    .botc-secret-card.is-revealed .botc-secret-hero {
+      padding-right: 0;
+    }
+  }
+
+  @container botc-secret (max-width: 240px) {
+    .botc-secret-card .botc-secret-token {
+      width: 36px;
+      height: 36px;
+    }
+
+    .botc-secret-card .botc-secret-name {
+      font-size: 16px;
+    }
+  }
+
+  .botc-secret-token {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 auto;
+  }
+
+  .botc-secret-name {
+    margin-top: 3px;
+    font-size: 18px;
+    line-height: 1.1;
+  }
+
+  .botc-secret-ability {
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 1.4;
+  }
+
+  .botc-secret-card.is-revealed ~ .botc-night-card .botc-night-ability {
+    display: none;
+  }
+
+  .botc-night-card > .botc-privacy-curtain {
+    padding: 12px;
+  }
+
+  /* Short screen: as many target columns as fit (15 seats = 3 rows of 5 on an 844px phone),
+     so the prompt, every target and Confirm share one screen. */
+  .botc-night-ability {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .botc-night-card:has(> .botc-target-grid.is-dense) > .botc-kicker {
+    display: none;
+  }
+
+  .botc-target-grid {
+    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    gap: 6px;
+  }
+
+  .botc-target-grid.is-dense {
+    grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
+  }
+
+  .botc-target-pill {
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 8px;
+  }
+
+  .botc-target-pill > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .botc-target-grid.is-dense .botc-target-pill {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 4px;
+    padding: 4px 6px;
+    font-size: 13px;
+    line-height: 1.12;
+  }
+
+  .botc-target-pill small {
+    font-size: 11px;
+  }
+
+  .botc-night-card > .botc-phone-primary-btn {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    box-shadow: 0 0 0 6px rgba(24, 15, 31, 0.97);
+  }
+
+  .botc-night-card > .botc-phone-primary-btn:disabled {
+    opacity: 1;
+    filter: grayscale(0.6) brightness(0.55);
+  }
+
+  .botc-ready-confirmed {
+    padding: 12px;
+  }
+
+  .botc-vote-big-btn {
+    min-height: 72px;
+    padding: 8px;
+    justify-content: center;
+  }
+
+  .botc-action-section label {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .botc-inline-row > select,
+  .botc-inline-row > input {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .botc-inline-row > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .botc-phone-form input,
+  .botc-action-section select,
+  .botc-action-section input,
+  .botc-note-row input {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .botc-note-top {
+    flex-wrap: wrap;
+  }
+
+  .botc-notes-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+
+  .botc-st-row > div:first-child {
+    min-width: 0;
+  }
+
+  .botc-st-phase-bar:not(:empty) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+
+  .botc-st-phase-bar > button {
+    box-shadow: 0 0 0 6px rgba(24, 15, 31, 0.97);
+  }
+
+  .botc-victory-card > h2,
+  .botc-victory-card > p {
+    margin: 0;
+  }
+
+  .botc-victory-card > .botc-grim-mini-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 16px;
+  }
+
+  /* Grimoire rows two across on the wide, short screen. */
+  .botc-st-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+
+  /* ── Overlays use the full short height ── */
+  /* Shared cutscene pop-up (src/hub): its 10px role labels are raised to the 11px floor here. */
+  .botc-app .bgh-cs-role {
+    font-size: 11px;
+  }
+
+  .botc-modal-backdrop {
+    padding: 6px;
+  }
+
+  .botc-help-modal,
+  .botc-inspect-modal,
+  .botc-qr-modal {
+    max-height: 96vh;
+    max-height: 96dvh;
+    border-radius: 14px;
+  }
+
+  .botc-qr-modal {
+    padding-bottom: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .botc-qr-modal .bgh-jb-card {
+    margin: 0 10px;
+    padding: 10px 12px;
+    gap: 14px;
+  }
+
+  .botc-help-head {
+    flex: 0 0 auto;
+    gap: 10px;
+    padding: 6px 12px;
+  }
+
+  .botc-help-head > div {
+    min-width: 0;
+  }
+
+  .botc-help-head h2 {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .botc-help-tabs {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 6px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .botc-help-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .botc-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .botc-help-body {
+    padding: 10px 12px 16px;
+    overscroll-behavior: contain;
+  }
+
+  .botc-script-grid,
+  .botc-rule-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .botc-drawer {
+    width: min(400px, 100vw);
+  }
+
+  .botc-log-list {
+    padding: 8px 12px 14px;
+    overscroll-behavior: contain;
+  }
+
+  .botc-inspect-body {
+    padding: 10px 12px 14px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   TOUCH POINTER (phones and tablets)
+   Finger-sized targets, no sticky hover, and the two touch-only helpers.
+   -------------------------------------------------------------------------- */
+@media (hover: none) and (pointer: coarse) {
+  /* A tap leaves :hover stuck on the last thing touched. */
+  .botc-seat-node.is-clickable .botc-seat-btn:hover {
+    transform: none;
+  }
+
+  .botc-top-btn:not(.is-gold):hover {
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .botc-primary-cta:hover,
+  .botc-secondary-cta:hover,
+  .botc-danger-cta:hover,
+  .botc-ghost-cta:hover {
+    filter: none;
+  }
+
+  .botc-app .bgh-jb-copy-btn:hover {
+    background: rgba(226, 184, 102, 0.14);
+  }
+
+  /* Primary actions 44px, secondary controls 40px, small chips 36px. */
+  .botc-primary-cta,
+  .botc-secondary-cta,
+  .botc-danger-cta,
+  .botc-ghost-cta,
+  .botc-vote-chip,
+  .botc-mini-action-btn,
+  .botc-seg-btns button,
+  .botc-send-btn,
+  .botc-claim-inline select,
+  .botc-claim-inline input {
+    min-height: 44px;
+  }
+
+  .botc-top-btn,
+  .botc-peek-toggle,
+  .botc-tab-btn,
+  .botc-sandbox-btns button,
+  .botc-st-actions button,
+  .botc-app .bgh-jb-copy-btn,
+  .botc-app .bgh-jb-iface-row select,
+  .botc-mode-card button[title^='Roll a random'],
+  .botc-mode-card input[placeholder*='enter seed'] {
+    min-height: 40px;
+  }
+
+  .botc-peek-toggle,
+  .botc-sandbox-btns button,
+  .botc-st-actions button {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  /* Small Hide / Peek toggle keeps its look; the invisible halo makes it a 44px target. */
+  .botc-mini-toggle {
+    position: relative;
+    min-height: 32px;
+    padding: 0 10px;
+  }
+
+  .botc-mini-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+
+  .botc-sandbox-btns button,
+  .botc-st-actions button {
+    font-size: 12px;
+  }
+
+  .botc-phone-mini-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .botc-icon-close {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+  }
+
+  .botc-stepper button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .botc-tag-chip {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .botc-reclaim-btn {
+    min-height: 48px;
+  }
+
+  /* Claim row: room for a 16px select next to the message field and a square send button. */
+  .botc-claim-inline {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) 44px;
+  }
+
+  /* The slider keeps its thin track; the taller box is what a thumb lands on. */
+  .botc-solo-field input[type='range'] {
+    height: 36px;
+    margin: 0;
+  }
+
+  /* Shown only on touch (rendered behind useIsTouch): what the sandbox tooltip says. */
+  .botc-touch-hint {
+    font-size: 12px;
+    line-height: 1.4;
+    color: #b7a899;
+  }
+
+  /* Tablets get the same 11px floor as phones for the smallest labels. */
+  .botc-dial-kicker,
+  .botc-team-badge,
+  .botc-seat-role-tag,
+  .botc-seat-claim-tag,
+  .botc-feed-claim,
+  .botc-role-night-pill,
+  .botc-log-day,
+  .botc-st-flags span,
+  .botc-feed-item-head small,
+  .botc-sandbox-row small,
+  .botc-app .bgh-cs-role {
+    font-size: 11px;
+  }
+
+  /* TV board opened on a handset: one obvious way back to the private controller.
+     (It sits before <main> in the markup so the board can make room for it; order pins it last.) */
+  .botc-phone-return-bar {
+    order: 10;
+    position: sticky;
+    bottom: 0;
+    z-index: 35;
+    flex: 0 0 auto;
+    display: flex;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: rgba(15, 9, 21, 0.96);
+    border-top: 1px solid rgba(217, 177, 102, 0.3);
+  }
+
+  .botc-phone-return-bar > button {
+    flex: 1 1 auto;
   }
 }

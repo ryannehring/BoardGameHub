@@ -2903,7 +2903,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         >
           <div
             className="modal-card"
-            style={{ maxWidth: 660, maxHeight: '85vh', overflowY: 'auto' }}
+            style={{ maxWidth: 660, maxHeight: '85dvh', overflowY: 'auto' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -3086,7 +3086,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         >
           <div
             className="modal-card"
-            style={{ maxWidth: 760, maxHeight: '88vh', overflowY: 'auto' }}
+            style={{ maxWidth: 760, maxHeight: '88dvh', overflowY: 'auto' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>

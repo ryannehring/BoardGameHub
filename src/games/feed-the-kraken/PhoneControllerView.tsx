@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Compass, Map as MapIcon, Smartphone, Users, Wifi, WifiOff } from 'lucide-react';
+import { BookOpen, Compass, Map as MapIcon, Smartphone, Users, Wifi, WifiOff } from 'lucide-react';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { FTK_ASSETS } from './assets';
 import { FACTION_META, getMapNode } from './data';
 import { getPlayer } from './engine';
@@ -17,6 +18,8 @@ interface PhoneControllerViewProps {
   onSwitchToTv: () => void;
   onLeave: () => void;
   onInspectNode: (node: MapNode) => void;
+  /** Opens the rules guide; offered as a header button on phones, where there is no menu or hotkey. */
+  onOpenRules?: () => void;
   handlers: PlayerActionHandlers;
 }
 
@@ -30,9 +33,12 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
   onSwitchToTv,
   onLeave,
   onInspectNode,
+  onOpenRules,
   handlers,
 }) => {
   const [tab, setTab] = useState<'controls' | 'chart' | 'crew'>('controls');
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
   const currentNode = getMapNode(state.journey, state.shipNodeId);
   const viewer = getPlayer(state, viewerId);
 
@@ -40,7 +46,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
     <div className="ftk-phone-shell">
       {/* Compact Phone Status Header */}
       <div
-        className="ftk-panel"
+        className="ftk-panel ftk-phone-head"
         style={{
           padding: '10px 12px',
           display: 'flex',
@@ -49,8 +55,8 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
           gap: 8,
         }}
       >
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div className="ftk-phone-head-info" style={{ minWidth: 0 }}>
+          <div className="ftk-phone-head-pills" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span className="ftk-pill is-phone" style={{ fontSize: 10.5 }}>
               <Smartphone size={11} /> PHONE HANDSET
             </span>
@@ -61,12 +67,17 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
               </span>
             )}
           </div>
-          <div style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 4 }}>
+          <div className="ftk-phone-head-where" style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 4 }}>
             Round <strong>{state.round}</strong> • <em>The Instabil</em> at <strong>{currentNode.name}</strong>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 5 }}>
+        <div className="ftk-phone-head-actions" style={{ display: 'flex', gap: 5 }}>
+          {(isPhone || isTouch) && onOpenRules && (
+            <button type="button" className="ftk-btn is-sm" onClick={onOpenRules} aria-label="Open the rules guide">
+              <BookOpen size={14} /> Rules
+            </button>
+          )}
           <button type="button" className="ftk-btn is-sm" onClick={onSwitchToTv} title="Switch to TV Board Screen">
             TV View
           </button>
@@ -147,16 +158,18 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
           )}
 
           {tab === 'chart' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="ftk-phone-chart-tab" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <VoyageBoard state={state} onInspectNode={onInspectNode} />
               <div className="ftk-panel" style={{ fontSize: 12, color: '#cbd5e1' }}>
-                Tap any sea space or harbor on the chart to inspect its outgoing lanes &amp; map action.
+                {isPhone
+                  ? 'Tap the chart to enlarge it, then tap any sea space or harbor to inspect its outgoing lanes & map action.'
+                  : 'Tap any sea space or harbor on the chart to inspect its outgoing lanes & map action.'}
               </div>
             </div>
           )}
 
           {tab === 'crew' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="ftk-phone-crew-tab" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {state.players.map((p) => (
                 <div
                   key={p.id}

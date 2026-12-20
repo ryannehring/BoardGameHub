@@ -8,7 +8,10 @@ import {
   Swords,
   X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { FIGHTERS } from './fighters';
 import {
   FightCardDef,
@@ -111,6 +114,12 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
 }) => {
   const [guideTab, setGuideTab] = useState<'rules' | 'icons'>('rules');
   const [fighterTab, setFighterTab] = useState<'overview' | 'legend'>('overview');
+  // Touch pointers have no hover tooltips and no keyboard: spell those hints out instead.
+  const isTouch = useIsTouch();
+  // Phones show the Fighter Board as a thumbnail beside the facts; a tap blows it up to full width.
+  const isPhone = useIsPhone();
+  const [boardZoomed, setBoardZoomed] = useState(false);
+  const inspectedFighterId = target?.kind === 'fighter' ? target.fighter.id : null;
 
   useEffect(() => {
     if (target?.kind === 'guide') {
@@ -119,6 +128,10 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
       setFighterTab('overview');
     }
   }, [target]);
+
+  useEffect(() => {
+    setBoardZoomed(false);
+  }, [inspectedFighterId]);
 
   if (!target) return null;
 
@@ -136,7 +149,7 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
         aria-label={`${fighter.name} — ${card.name}`}
       >
         <div
-          className="tt-inspector-modal"
+          className="tt-inspector-modal is-card"
           style={{ '--tt-modal-accent': fighter.color, maxWidth: 720 } as React.CSSProperties}
           onClick={(e) => e.stopPropagation()}
         >
@@ -271,15 +284,30 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
         aria-label={`${fighter.name} Fighter Board`}
       >
         <div
-          className="tt-inspector-modal"
+          className={`tt-inspector-modal is-fighter${isPhone && boardZoomed ? ' is-board-zoomed' : ''}`}
           style={{ '--tt-modal-accent': fighter.color } as React.CSSProperties}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="tt-inspector-layout">
             <div className="tt-inspector-art-col">
-              <div className="tt-inspector-art-frame">
+              <div
+                className="tt-inspector-art-frame"
+                onClick={isPhone ? () => setBoardZoomed((z) => !z) : undefined}
+              >
                 <img src={imgSrc} alt={`${fighter.name} Fighter Board`} />
               </div>
+
+              {isPhone && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm tt-board-zoom-btn"
+                  aria-pressed={boardZoomed}
+                  onClick={() => setBoardZoomed((z) => !z)}
+                >
+                  {boardZoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}{' '}
+                  {boardZoomed ? 'Shrink Board' : 'Enlarge Board'}
+                </button>
+              )}
 
               {fighter.id === 'bodvar' && (
                 <button
@@ -388,12 +416,24 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
                           </span>
                         ))}
                       </div>
+                      {isTouch && (
+                        <ul className="tt-health-key">
+                          {Array.from(new Set(healthIcons.map(([, icon]) => icon))).map(
+                            (icon) => (
+                              <li key={icon}>
+                                <strong>{HEALTH_ICON_META[icon].badge}</strong> —{' '}
+                                {HEALTH_ICON_META[icon].label}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      )}
                     </div>
                   )}
 
                   <div>
                     <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--tt-text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>
-                      Fighter Deck ({fighter.cards.length} Unique / 10 Cards — Click any to zoom)
+                      Fighter Deck ({fighter.cards.length} Unique / 10 Cards — {isTouch ? 'Tap' : 'Click'} any to zoom)
                     </div>
                     <div className="tt-deck-breakdown">
                       {fighter.cards.map((c) => (
@@ -449,7 +489,7 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
       aria-label="Tag Team Rules & Icon Guide"
     >
       <div
-        className="tt-inspector-modal"
+        className="tt-inspector-modal is-guide"
         style={{ '--tt-modal-accent': '#fb923c', maxWidth: 760 } as React.CSSProperties}
         onClick={(e) => e.stopPropagation()}
       >
@@ -511,9 +551,15 @@ export const TagTeamHelpCard: React.FC<TagTeamHelpCardProps> = ({
             </div>
             <div className="tt-callout-box" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Flame size={15} />
-              <span>
-                <strong>Tip:</strong> Click any Fighter portrait, token badge, or card anywhere in the arena to inspect full official board art &amp; card details. Press <kbd className="tt-kbd-hint">Space</kbd> to advance clashes and <kbd className="tt-kbd-hint">Esc</kbd> to close modals.
-              </span>
+              {isTouch ? (
+                <span>
+                  <strong>Tip:</strong> Tap any Fighter portrait, token badge, or card anywhere in the arena to inspect full official board art &amp; card details.
+                </span>
+              ) : (
+                <span>
+                  <strong>Tip:</strong> Click any Fighter portrait, token badge, or card anywhere in the arena to inspect full official board art &amp; card details. Press <kbd className="tt-kbd-hint">Space</kbd> to advance clashes and <kbd className="tt-kbd-hint">Esc</kbd> to close modals.
+                </span>
+              )}
             </div>
           </div>
         ) : (

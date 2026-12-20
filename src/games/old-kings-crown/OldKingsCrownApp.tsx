@@ -32,6 +32,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
@@ -92,6 +93,9 @@ interface SeatDraft {
   aiDifficulty: 'normal' | 'veteran';
 }
 
+/** Phone-only table tabs: each shows one zone of the desktop three-column table. */
+type PhoneTab = 'map' | 'road' | 'councils' | 'realm' | 'log';
+
 type InspectTarget =
   | { kind: 'faction'; defId: string }
   | { kind: 'hq'; defId: string }
@@ -104,7 +108,7 @@ export const FactionCardArt: React.FC<{
   width?: number;
   fluid?: boolean;
   faceDown?: boolean;
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent) => void;
   title?: string;
 }> = ({
   faction,
@@ -339,6 +343,12 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     string | null
   >(null);
 
+  // Phone layout: one table zone at a time above the docked hand
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('map');
+  const tableRef = useRef<HTMLDivElement | null>(null);
+
   // Interactive step draft states
   const [selectedHandCardUid, setSelectedHandCardUid] = useState<string | null>(
     null,
@@ -443,6 +453,24 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     setRegionDraft({});
     setClashOrderDraft([]);
   }, [gameState?.phase, gameState?.activePlayerId, currentHumanPerspective?.id]);
+
+  // Phone: each tab opens at its top, and the Map follows the Region being resolved
+  const phoneClashIndex =
+    gameState?.phase === 'summer_clash_day' ? gameState.currentClashIndex : -1;
+  useEffect(() => {
+    const table = tableRef.current;
+    if (!isPhone || !table) return;
+    const clash =
+      phoneTab === 'map'
+        ? table.querySelector<HTMLElement>('.okc-region-box.active-clash')
+        : null;
+    table.scrollTop = clash
+      ? table.scrollTop +
+        clash.getBoundingClientRect().top -
+        table.getBoundingClientRect().top -
+        6
+      : 0;
+  }, [isPhone, phoneTab, phoneClashIndex]);
 
   // Staged tabletop setup waves: Realm Map -> Sites & Great Road -> Faction HQs -> Opening Hand
   const setupAnim = useSetupChoreography({
@@ -848,6 +876,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                         return (
                           <div
                             key={m.clientId}
+                            className="okc-lan-row"
                             style={{
                               display: 'flex',
                               alignItems: 'center',
@@ -1121,6 +1150,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 <SeedInputRow value={seedInput} onChange={setSeedInput} />
 
                 <div
+                  className="okc-setup-cta"
                   style={{
                     marginTop: 16,
                     display: 'flex',
@@ -1203,8 +1233,152 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
     setRegionDraft(next);
   };
 
+  // ---- PHONE-ONLY TEXT: short prompt + dots on the tabs that hold a legal action ----
+  const selectedCard = me.hand.find((c) => c.uid === selectedHandCardUid);
+  const clashRegionName =
+    REGIONS.find((r) => r.id === curClashRegion)?.name ?? 'the Region';
+  const myDayCommands =
+    gameState.phase === 'summer_clash_day' && curClashRegion
+      ? gameState.regionCards[curClashRegion]
+          .filter((rc) => rc.ownerId === me.id && rc.revealed)
+          .flatMap((rc) =>
+            getCardCommands(gameState, me, rc.card, curClashRegion).filter(
+              (c) => !(rc.card.usedCommandsThisRound ?? []).includes(c),
+            ),
+          )
+      : [];
+  const canAmbushNow = myDayCommands.includes('ambush') && me.hand.length > 0;
+  const canFlankNow =
+    myDayCommands.includes('flank') && gameState.currentClashIndex < 2;
+  const phonePrompt = (() => {
+    if (gameState.phase === 'game_over') {
+      const winner = gameState.players.find((p) => p.id === gameState.winnerId);
+      return winner?.name === 'You'
+        ? 'You claim the Old King’s Crown!'
+        : `${winner?.name ?? 'Champion'} claims the Old King’s Crown!`;
+    }
+    if (!isMyTurn) {
+      return gameState.log[gameState.log.length - 1]?.text ?? 'Waiting…';
+    }
+    switch (gameState.phase) {
+      case 'spring_bids':
+        return selectedCard
+          ? `Bid ${getEffectiveCardDef(selectedCard).title}? Tap Lock Secret Bid.`
+          : 'Tap 1 Hand card to bid for the Great Road (Road tab).';
+      case 'spring_resolve_bids':
+        return 'Road tab: acquire or steal a Kingdom Card, or return your Bid to Hand.';
+      case 'spring_heralds':
+        return 'Map tab: tap a Location to place your Herald.';
+      case 'spring_region_cards':
+        return selectedCard
+          ? `Map tab: tap a Region for ${getEffectiveCardDef(selectedCard).title}.`
+          : 'Tap a Hand card, then a Region on the Map. Fill all 3 Regions.';
+      case 'spring_actions':
+        return 'Add Supporters on the Map (+1 Strength each) or use Spring cards (Realm tab).';
+      case 'summer_clash_order':
+        return 'Map tab: tap the 3 Regions in Clash order, I → II → III.';
+      case 'summer_clash_day':
+        if (canAmbushNow) {
+          return `${clashRegionName}: select the Hand card to play, then tap Ambush on your Map card. Or Pass.`;
+        }
+        if (canFlankNow) {
+          return `${clashRegionName}: set the Flank target below, then tap Flank on your Map card. Or Pass.`;
+        }
+        return myDayCommands.includes('retreat')
+          ? `${clashRegionName}: tap Retreat on your Map card, or Pass.`
+          : `${clashRegionName}: no Day Command on your cards here. Tap Pass Day Step.`;
+      case 'summer_clash_tiebreak':
+        return 'Tiebreaker! Tap 1 Hand card to commit, or Pass.';
+      case 'summer_claim_reward':
+        return curClashRegion === 'highlands'
+          ? `You won ${clashRegionName}! Select a Hand card to Govern or Journey (optional), then tap a Location.`
+          : `You won ${clashRegionName}! Tap one of its Locations to claim its reward.`;
+      case 'autumn_actions':
+        return selectedCard && !me.governedThisRound
+          ? `Govern with ${getEffectiveCardDef(selectedCard).title} on the Councils tab${me.journeyedThisRound ? '.' : ', or Journey for Lore.'}`
+          : me.governedThisRound && me.journeyedThisRound
+            ? 'Govern and Journey done. Spend Lore on the Realm tab, or End Autumn Turn.'
+            : me.governedThisRound
+              ? 'Tap a card to Journey for Lore. Spend Lore on the Realm tab.'
+              : me.journeyedThisRound
+                ? 'Tap a card to Govern a Council. Spend Lore on the Realm tab.'
+                : 'Tap a card to Govern or Journey. Spend Lore on the Realm tab.';
+    }
+  })();
+
+  const phoneSeason =
+    gameState.phase === 'spring_actions'
+      ? 'spring'
+      : gameState.phase === 'summer_clash_day'
+        ? 'day'
+        : gameState.phase === 'autumn_actions'
+          ? 'autumn'
+          : null;
+  const realmHasAction =
+    phoneSeason !== null &&
+    (me.tactics.some(
+      (t) =>
+        !t.exhausted &&
+        !t.burned &&
+        t.defId !== 'tac_royal_seal' &&
+        TACTICS[t.defId].season === phoneSeason,
+    ) ||
+      me.occupiedKingdom.some(
+        (k) =>
+          !k.usedThisRound &&
+          ALL_KINGDOM_CARDS[k.kingdomDefId]?.season === phoneSeason,
+      ) ||
+      me.hqs.some(
+        (h) => !h.usedThisRound && HQ_CARDS[h.defId].season === phoneSeason,
+      ) ||
+      (phoneSeason === 'autumn' &&
+        (me.siteOfPowerCards.some(
+          (id) => me.lore >= (FACTION_CARDS[id].loreCost ?? 99),
+        ) ||
+          me.siteOfPowerHqs.some((id) => me.lore >= HQ_CARDS[id].loreCost))));
+  const phoneTabs: { id: PhoneTab; label: string; hot: boolean }[] = [
+    {
+      id: 'map',
+      label: 'Map',
+      hot:
+        isMyTurn &&
+        [
+          'spring_heralds',
+          'spring_region_cards',
+          'spring_actions',
+          'summer_clash_order',
+          'summer_clash_day',
+          'summer_claim_reward',
+        ].includes(gameState.phase),
+    },
+    {
+      id: 'road',
+      label: 'Road',
+      hot: isMyTurn && gameState.phase === 'spring_resolve_bids',
+    },
+    {
+      id: 'councils',
+      label: 'Councils',
+      hot:
+        isMyTurn &&
+        gameState.phase === 'autumn_actions' &&
+        ((!me.governedThisRound &&
+          me.hand.some((c) => getCardVotes(gameState, me, c) > 0)) ||
+          (!me.usedCouncilSecrets &&
+            getCouncilVotes(gameState, 'secrets', me.id) > 0) ||
+          (!me.usedCouncilOaths &&
+            getCouncilVotes(gameState, 'oaths', me.id) > 0)),
+    },
+    { id: 'realm', label: 'Realm', hot: isMyTurn && realmHasAction },
+    { id: 'log', label: 'Log', hot: false },
+  ];
+  const regionTappable =
+    isMyTurn &&
+    ((gameState.phase === 'spring_region_cards' && Boolean(selectedCard)) ||
+      gameState.phase === 'summer_clash_order');
+
   return (
-    <div className="okc-root">
+    <div className="okc-root okc-match" data-ptab={phoneTab}>
       <SetupStageToast setup={setupAnim} />
 
       {/* Top Bar */}
@@ -1232,7 +1406,10 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   borderColor: fInfo.color,
                   ...setupAnim.itemStyle('factions', orderIdx, 70),
                 }}
-                onClick={() => setViewedPlayerId(p.id)}
+                onClick={() => {
+                  setViewedPlayerId(p.id);
+                  if (isPhone) setPhoneTab('realm');
+                }}
                 title={`Click to inspect ${possessiveName(p.name)} Player Board & Site of Power`}
               >
                 <span
@@ -1251,7 +1428,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 >
                   {orderIdx + 1}
                 </span>
-                <strong style={{ color: fInfo.accent }}>{p.name}</strong>
+                <strong className="okc-chip-name" style={{ color: fInfo.accent }}>{p.name}</strong>
                 <span title="Influence (Victory Points)" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                   <img src={OKC_CUTOUT_ASSETS.tokens.influence} alt="Influence" className="okc-token-icon" />
                   <b>{p.influence}</b>
@@ -1260,7 +1437,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   <img src={OKC_CUTOUT_ASSETS.tokens.lore} alt="Lore" className="okc-token-icon" />
                   <b>{p.lore}</b>
                 </span>
-                <span title="Hand / Max Hand Size" style={{ opacity: 0.8 }}>
+                <span className="okc-chip-hand" title="Hand / Max Hand Size" style={{ opacity: 0.8 }}>
                   🃏 {p.hand.length}/{p.handSize}
                 </span>
                 {gameState.favourHolderId === p.id && (
@@ -1279,7 +1456,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
 
         <div className="okc-topbar-actions">
           <button
-            className="okc-btn"
+            className="okc-btn okc-rules-btn"
             style={{ padding: '4px 9px', fontSize: '0.74rem', whiteSpace: 'nowrap' }}
             onClick={() => {
               setCatalogTab('rules');
@@ -1313,21 +1490,25 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 id: 'chronicle',
                 label: 'Royal Chronicle',
                 icon: <ScrollText size={15} />,
-                badge: 'L',
+                badge: isTouch ? undefined : 'L',
                 onClick: () => setShowChronicleDrawer((v) => !v),
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
               {
                 id: 'catalog',
                 label: 'Rules & Card Compendium',
                 icon: <BookOpen size={15} />,
-                badge: 'G',
+                badge: isTouch ? undefined : 'G',
                 onClick: () => {
                   setCatalogTab('rules');
                   setShowCatalogModal(true);
@@ -1372,14 +1553,17 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
 
       {/* Contextual Step Action Banner */}
       <div className="okc-action-bar">
-        <div>
-          <div style={{ fontSize: '0.75rem', color: '#f6cd68', fontWeight: 800 }}>
-            {gameState.phase === 'game_over'
+        <div className={`okc-prompt ${isMyTurn || gameState.phase === 'game_over' ? 'is-mine' : ''}`}>
+          <div className="okc-prompt-kicker" style={{ fontSize: '0.75rem', color: '#f6cd68', fontWeight: 800 }}>
+            {isPhone && `Year ${gameState.round}/${gameState.maxRounds} · ${isMyTurn ? phaseLabel(gameState).replace(' • ', ' · ') : ''}`}
+            {isPhone && isMyTurn ? null : gameState.phase === 'game_over'
               ? 'SUCCESSION COMPLETE'
               : isMyTurn
                 ? `YOUR ACTION — ${me.name} (${FACTIONS[me.faction].name})`
                 : `WAITING ON ${gameState.players.find((p) => p.id === gameState.activePlayerId)?.name ?? 'OPPONENTS'}`}
           </div>
+          {isPhone && <div className="okc-prompt-text">{phonePrompt}</div>}
+          {!isPhone && (
           <div style={{ fontSize: '0.88rem', color: '#f3ede0', marginTop: 2 }}>
             {gameState.phase === 'spring_bids' &&
               'Select 1 Faction Card from your Hand below and click Lock Secret Bid.'}
@@ -1420,9 +1604,10 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 return `${winnerName === 'You' ? 'You claim' : `${winnerName} claims`} the Old King’s Crown!`;
               })()}
           </div>
+          )}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="okc-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {gameState.phase === 'spring_bids' && isMyTurn && (
             <button
               className="okc-btn okc-btn-gold"
@@ -1588,6 +1773,12 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                     return null;
                   }
                   return (
+                    <>
+                    {isTouch && (
+                      <span className="okc-favour-note">
+                        {FACTIONS[me.faction].favourText}
+                      </span>
+                    )}
                     <button
                       className="okc-btn"
                       onClick={() =>
@@ -1601,6 +1792,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                     >
                       ⚜️ Use {FACTIONS[me.faction].favourTitle}
                     </button>
+                    </>
                   );
                 })()}
 
@@ -1631,18 +1823,35 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
       </div>
 
       {/* Main 3-Column Table */}
-      <div className="okc-main-grid">
+      {isPhone && (
+        <div className="okc-ptabs" role="tablist" aria-label="Table zones">
+          {phoneTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={phoneTab === t.id}
+              className={`okc-ptab ${t.hot ? 'hot' : ''}`}
+              onClick={() => setPhoneTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="okc-main-grid" ref={tableRef}>
         {/* LEFT COLUMN: Great Road, Revealed Bids, Councils & Chronicle */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="okc-col-left" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Great Road */}
-          <div className={`okc-panel ${setupAnim.waveClass('sites', 'slide')}`}>
+          <div className={`okc-panel okc-zone-road ${setupAnim.waveClass('sites', 'slide')}`}>
             <div className="okc-panel-header">
               <span className="okc-panel-title">
                 <Compass size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
                 The Great Road ({gameState.kingdomDeck.length} in Deck)
               </span>
               {gameState.phase === 'spring_resolve_bids' && isMyTurn && (
-                <div style={{ display: 'flex', gap: 4, fontSize: '0.72rem' }}>
+                <div className="okc-road-targets" style={{ display: 'flex', gap: 4, fontSize: '0.72rem' }}>
+                  {isPhone && <span>Attach Region / Location cards to:</span>}
                   <select
                     value={roadTargetRegion}
                     onChange={(e) =>
@@ -1864,7 +2073,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
 
           {/* Three Councils */}
           <div
-            className={`okc-panel ${setupAnim.waveClass('sites', 'slide')}`}
+            className={`okc-panel okc-zone-councils ${setupAnim.waveClass('sites', 'slide')}`}
             style={setupAnim.itemStyle('sites', 1, 90)}
           >
             <div className="okc-panel-header">
@@ -1877,7 +2086,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 !me.governedThisRound &&
                 selectedHandCardUid && (
                   <span style={{ fontSize: '0.72rem', color: '#fde047' }}>
-                    Click Govern on a Council!
+                    {isTouch ? 'Tap' : 'Click'} Govern on a Council!
                   </span>
                 )}
             </div>
@@ -2016,7 +2225,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
           </div>
 
           {/* Chronicle Log */}
-          <div className="okc-panel">
+          <div className="okc-panel okc-zone-log">
             <div className="okc-panel-header">
               <span className="okc-panel-title">
                 <ScrollText size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
@@ -2036,9 +2245,9 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
               {[...gameState.log]
                 .slice(-24)
                 .reverse()
-                .map((entry) => (
+                .map((entry, i) => (
                   <div
-                    key={entry.id}
+                    key={`${entry.id}-${i}`}
                     style={{
                       color: entry.faction
                         ? FACTIONS[entry.faction].accent
@@ -2078,7 +2287,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             return (
               <div
                 key={reg.id}
-                className={`okc-region-box ${isCurrentClash ? 'active-clash' : ''} ${setupAnim.waveClass('board', 'drop')}`}
+                className={`okc-region-box ${isCurrentClash ? 'active-clash' : ''} ${regionTappable && !clashOrderDraft.includes(reg.id) ? 'okc-tappable' : ''} ${setupAnim.waveClass('board', 'drop')}`}
                 style={setupAnim.itemStyle('board', regIdx, 95)}
                 onClick={() => {
                   if (
@@ -2134,7 +2343,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                     <strong style={{ fontSize: '0.95rem', color: '#fde69e' }}>
                       {reg.name}
                     </strong>
-                    <span style={{ fontSize: '0.74rem', color: '#b4c0d4' }}>
+                    <span className="okc-region-sub" style={{ fontSize: '0.74rem', color: '#b4c0d4' }}>
                       {reg.subtitle}
                     </span>
                     {gameState.martialLawRegions.includes(reg.id) && (
@@ -2277,6 +2486,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       return (
                         <div
                           key={rc.card.uid}
+                          className={`okc-region-card ${rc.ownerId === me.id ? 'is-mine' : ''}`}
                           style={{
                             display: 'flex',
                             flexDirection: 'column',
@@ -2304,8 +2514,10 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                             sheetIndex={cDef.sheetIndex}
                             width={74}
                             faceDown={!canPeek}
-                            onClick={() => {
+                            onClick={(e) => {
                               if (canPeek) {
+                                // A finger tap on the card only enlarges it; it must not also pick the Region
+                                if (isTouch) e.stopPropagation();
                                 setInspectTarget({
                                   kind: 'faction',
                                   defId: rc.card.defId,
@@ -2535,6 +2747,8 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                         key={locId}
                         className={`okc-location-card ${canPlaceHerald || canClaimReward ? 'selectable' : ''}`}
                         onClick={(e) => {
+                          // Locations fill most of a Region on a phone: let the tap through when the Region is the target
+                          if (isTouch && regionTappable) return;
                           e.stopPropagation();
                           if (canPlaceHerald) {
                             dispatchAction({
@@ -2649,7 +2863,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
         </div>
 
         {/* RIGHT COLUMN: Viewed Player Board, Occupied Kingdom Cards, Tactics & Site of Power */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="okc-zone-realm" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="okc-panel">
             <div className={setupAnim.waveClass('factions', 'slide')}>
             <div className="okc-panel-header">
@@ -2678,6 +2892,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             </div>
 
             <div
+              className="okc-realm-banner"
               style={{
                 borderRadius: 8,
                 height: 76,
@@ -2700,6 +2915,11 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                 <b>{viewedPlayer.supportersLost}</b>
               </span>
               <span>
+                {isPhone && (
+                  <>
+                    Hand: <b>{viewedPlayer.hand.length}/{viewedPlayer.handSize}</b> •{' '}
+                  </>
+                )}
                 Deck: <b>{viewedPlayer.deck.length}</b> • Discard:{' '}
                 <b>{viewedPlayer.discard.length}</b> • Lost:{' '}
                 <b>{viewedPlayer.lost.length}</b>
@@ -3134,34 +3354,35 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             }
           };
 
+          const idleHint = isTouch ? 'Tap 🔍 on a card to enlarge it' : 'Hover any card to inspect';
           const handHint = (() => {
-            if (!isMyTurn) return 'Waiting for turn — hover any card to read';
+            if (!isMyTurn) return isTouch ? 'Waiting for turn' : 'Waiting for turn — hover any card to read';
             switch (gameState.phase) {
               case 'spring_bids':
                 return 'Select 1 card to Lock Secret Bid';
               case 'spring_region_cards':
-                return 'Select a card, then click a Region to deploy';
+                return isTouch ? 'Select a card, then tap a Region' : 'Select a card, then click a Region to deploy';
               case 'summer_clash_tiebreak':
                 return 'Select 1 card to commit to Tiebreaker';
               case 'summer_clash_day':
                 return hasDayAmbush
-                  ? 'Select a card for Ambush, or hover to inspect'
-                  : 'Hover any card to inspect';
+                  ? isTouch ? 'Select a card for Ambush' : 'Select a card for Ambush, or hover to inspect'
+                  : idleHint;
               case 'summer_claim_reward':
                 return curClashRegion === 'highlands'
                   ? 'Optional: select a card for Castle or Wilderness'
-                  : 'Hover any card to inspect';
+                  : idleHint;
               case 'autumn_actions':
                 return !me.governedThisRound || !me.journeyedThisRound
                   ? 'Select a card to Govern (🗳️) or Journey (🔑)'
-                  : 'Hover any card to inspect';
+                  : idleHint;
               default:
-                return 'Hover any card to inspect';
+                return idleHint;
             }
           })();
 
           const previewCard =
-            me.hand.find((c) => c.uid === hoveredHandCardUid) ??
+            (isTouch ? undefined : me.hand.find((c) => c.uid === hoveredHandCardUid)) ??
             me.hand.find((c) => c.uid === selectedHandCardUid) ??
             null;
           const previewDef = previewCard
@@ -3184,7 +3405,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
           const topLostDef = topLost ? getEffectiveCardDef(topLost) : null;
 
           return (
-            <div className="okc-hand-dock-panel">
+            <div className={`okc-hand-dock-panel ${previewCard ? 'has-preview' : ''}`}>
               <div className="okc-hand-header">
                 <div className="okc-hand-title-group">
                   <span
@@ -3204,8 +3425,8 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {gameState.phase === 'summer_clash_day' && isMyTurn && (
+                <div className="okc-hand-tools" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {gameState.phase === 'summer_clash_day' && isMyTurn && (!isPhone || canFlankNow) && (
                     <div
                       style={{
                         display: 'flex',
@@ -3267,7 +3488,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
               </div>
 
               {/* Illuminated Parchment Live Card Readout */}
-              <div className="okc-hand-preview-strip">
+              <div className={`okc-hand-preview-strip ${previewCard ? '' : 'is-empty'}`}>
                 {previewCard && previewDef ? (
                   <>
                     <span>
@@ -3445,10 +3666,12 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                                 {cDef.title}
                               </div>
                               <div className="okc-fan-card-stats">
-                                ⚔️{strength} · 🗳️{votes} · 🔑{lore}
-                                {traits.includes('pathfinder') ? ' · 🧭' : ''}
-                                {traits.includes('invulnerable') ? ' · 🛡️' : ''}
-                                {traits.includes('resilient') ? ' · ♻️' : ''}
+                                {isPhone
+                                  ? `⚔️${strength} 🗳️${votes} 🔑${lore}`
+                                  : <>⚔️{strength} · 🗳️{votes} · 🔑{lore}</>}
+                                {!isPhone && traits.includes('pathfinder') ? ' · 🧭' : ''}
+                                {!isPhone && traits.includes('invulnerable') ? ' · 🛡️' : ''}
+                                {!isPhone && traits.includes('resilient') ? ' · ♻️' : ''}
                               </div>
                             </div>
                           </div>
@@ -3607,9 +3830,9 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
             </button>
           </div>
           <div className="okc-log-drawer-body">
-            {[...gameState.log].reverse().map((entry) => (
+            {[...gameState.log].reverse().map((entry, i) => (
               <div
-                key={entry.id}
+                key={`${entry.id}-${i}`}
                 style={{
                   color: entry.faction
                     ? FACTIONS[entry.faction].accent
@@ -3718,7 +3941,7 @@ const CardInspectModal: React.FC<{
       onClick={onClose}
     >
       <div
-        className="okc-modal-box"
+        className="okc-modal-box okc-inspect-box"
         style={{ maxWidth: 520, textAlign: 'center' }}
         onClick={(e) => e.stopPropagation()}
       >

@@ -38,6 +38,7 @@ import {
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsTouch } from '../../hub/useViewport';
 import {
   ActiveRoomSummary,
   claimSeatInGame,
@@ -184,6 +185,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('toy-battle');
+  // Touch screens have no keyboard, so prompts drop their [D] hotkey hints.
+  const isTouch = useIsTouch();
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<ToyClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
@@ -1545,7 +1548,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       text: canDrawFromDock
         ? `Your Turn: Select a Troop to deploy on a glowing base, or Draw ${dockDrawCount} Troop${
             dockDrawCount === 1 ? '' : 's'
-          } [D]`
+          }${isTouch ? '' : ' [D]'}`
         : 'Your Turn: Select a Troop from your rack & click a glowing base to deploy',
     };
   })();
@@ -2026,7 +2029,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 getSlotStyle={(_, idx) => setupAnim.itemStyle('rack', idx, 70)}
                 empty={
                   <div className="tb-rack-empty">
-                    Rack empty — draw from Reserve [D]!
+                    Rack empty — draw from Reserve{isTouch ? '' : ' [D]'}!
                   </div>
                 }
                 isSelected={(tile) =>

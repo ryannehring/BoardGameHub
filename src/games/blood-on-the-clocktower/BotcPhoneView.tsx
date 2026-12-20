@@ -20,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { LobbyState } from '../../hub/lanSync';
+import { useIsTouch } from '../../hub/useViewport';
 import { BOTC_ASSETS, getTeamTokenAsset } from './assets';
 import { CHARACTER_LIST, CHARACTERS, TEAM_META } from './data';
 import {
@@ -94,6 +95,8 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
   const [speechText, setSpeechText] = useState('');
   const [whisperTargetId, setWhisperTargetId] = useState('');
   const [whisperText, setWhisperText] = useState('');
+  // Touch handsets get a labelled TV button (a title tooltip never shows under a finger).
+  const isTouch = useIsTouch();
 
   // Private local-only detective notebook saved per room in localStorage
   const notesKey = `botc.notes.${roomId}`;
@@ -368,8 +371,10 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
             className="botc-phone-mini-btn"
             onClick={onSwitchToTv}
             title="Switch to TV Display"
+            aria-label="Switch to TV Display"
           >
             <Tv size={14} />
+            {isTouch && <span>TV View</span>}
           </button>
         </div>
       </header>
@@ -381,7 +386,11 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
         {phoneTab === 'play' && me && perceivedDef && (
           <>
             {/* Privacy-Protected Secret Role Card */}
-            <div className="botc-phone-card botc-secret-card">
+            <div
+              className={`botc-phone-card botc-secret-card${
+                roleRevealed ? ' is-revealed' : ' is-concealed'
+              }`}
+            >
               <div className="botc-secret-head">
                 <span className="botc-kicker">YOUR SECRET CHARACTER</span>
                 <button
@@ -481,9 +490,13 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                         ? `${perceivedDef.name}: Choose 2 Players`
                         : `${perceivedDef.name}: Choose 1 Player`}
                     </h3>
-                    <p className="botc-phone-muted">{perceivedDef.ability}</p>
+                    <p className="botc-phone-muted botc-night-ability">{perceivedDef.ability}</p>
 
-                    <div className="botc-target-grid">
+                    <div
+                      className={`botc-target-grid${state.players.length > 8 ? ' is-dense' : ''}${
+                        state.players.length > 12 ? ' is-packed' : ''
+                      }`}
+                    >
                       {state.players.map((p) => {
                         const disabled =
                           (nightReq === 'single_other' && p.id === me.id) ||

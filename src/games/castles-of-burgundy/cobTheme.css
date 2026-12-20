@@ -3,6 +3,7 @@
 
 .cob-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   color: #2c1b0e;
@@ -290,6 +291,174 @@
   align-items: stretch;
 }
 
+/* Match layout pieces (these were inline styles; they live here so the phone block at the end of
+   this file can re-arrange them without !important). Values are the original desktop ones. */
+.cob-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cob-depot-tiles {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-height: 58px;
+  margin-bottom: 5px;
+}
+
+.cob-btn-brass.cob-load-btn {
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+.cob-pending {
+  margin: 10px 12px 0;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cob-pending-text {
+  font-size: 13.5px;
+}
+
+.cob-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.cob-col-left {
+  gap: 7px;
+}
+
+.cob-col-right {
+  gap: 9px;
+}
+
+.cob-col-center {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.cob-estate-svg {
+  width: min(100%, 720px, calc(100vh - 258px));
+  width: min(100%, 720px, calc(100dvh - 258px));
+}
+
+.cob-p-dice {
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cob-dice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cob-dice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cob-dice-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cob-btn-brass.cob-workers-btn {
+  width: 100%;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+
+.cob-btn-burgundy.cob-endturn-btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.cob-storage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cob-goods-row {
+  padding: 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 56px;
+  align-items: center;
+}
+
+.cob-btn-parchment.cob-goods-btn {
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+}
+
+.cob-p-storage {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cob-storage-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.cob-storage-slot {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cob-storage-empty {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cob-storage-empty > img {
+  width: 60px;
+  height: 60px;
+}
+
+.cob-p-goods {
+  padding: 9px;
+}
+
+.cob-log-list {
+  max-height: 148px;
+  overflow-y: auto;
+}
+
 @media (max-width: 1220px) {
   .cob-workspace {
     grid-template-columns: 248px minmax(460px, 1fr);
@@ -302,5 +471,1050 @@
   }
   .cob-player-dock {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   PHONE & TOUCH LAYOUT
+   Everything below sits inside the three standard hub queries, so a desktop
+   table (>= 1024px wide with a mouse) never reads any of it.
+
+     Phone, portrait    @media (max-width: 720px)
+     Phone, landscape   @media (max-height: 500px) and (orientation: landscape)
+     Touch pointer      @media (hover: none) and (pointer: coarse)
+
+   The first block joins the two phone queries (the same pair useIsPhone()
+   listens to) because the shell, the three views and the dock are shared by
+   both orientations; the portrait-only and landscape-only details follow.
+
+   Phone match = fixed 100dvh shell:
+     top bar (phase, white die, menu, view tabs)
+     -> one scrolling box holding the prompt (pinned), the chosen view
+        (Depots | Estate | Players & Log) and the dock (pinned: dice, stored
+        tiles, Goods, turn button).
+   ========================================================================== */
+
+/* ---------- PHONE — BOTH ORIENTATIONS ---------- */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .cob-match {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    background-attachment: scroll;
+  }
+
+  /* --- top bar --- */
+  .cob-match .cob-wood-topbar {
+    flex: 0 0 auto;
+    padding: 2px 6px 0;
+    gap: 2px 6px;
+  }
+
+  .cob-match .cob-brand {
+    display: none;
+  }
+
+  .cob-match .cob-topbar-left {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .cob-match .cob-phase-chip,
+  .cob-match .cob-white-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cob-ptabs {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .cob-ptab {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0 6px;
+    border: 1px solid rgba(212, 166, 87, 0.42);
+    border-bottom: none;
+    border-radius: 9px 9px 0 0;
+    background: rgba(246, 231, 200, 0.1);
+    color: #f6e7c8;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 800;
+    line-height: 1.1;
+    cursor: pointer;
+  }
+
+  .cob-ptab.is-active {
+    background: linear-gradient(180deg, #f6ebd4 0%, #e5cfa6 100%);
+    border-color: #d4a657;
+    color: #5c1018;
+  }
+
+  /* The view where the current prompt is resolved */
+  .cob-ptab.needs-you::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #facc15;
+    box-shadow: 0 0 0 2px #5e0e17, 0 0 8px #facc15;
+  }
+
+  /* --- the one scrolling box --- */
+  .cob-pscroll {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* The desktop columns dissolve: their panels become direct items of the scrolling box */
+  .cob-match .cob-workspace,
+  .cob-match .cob-col-left,
+  .cob-match .cob-col-right {
+    display: contents;
+  }
+
+  .cob-match .cob-pending,
+  .cob-match .cob-pprompt {
+    order: 0;
+  }
+
+  .cob-match .cob-depot-strip,
+  .cob-match .cob-col-center,
+  .cob-match .cob-p-duchies {
+    order: 1;
+  }
+
+  .cob-match .cob-p-bm,
+  .cob-match .cob-p-phase {
+    order: 2;
+  }
+
+  .cob-match .cob-p-knowledge {
+    order: 3;
+  }
+
+  .cob-match .cob-p-log {
+    order: 4;
+  }
+
+  .cob-match .cob-dock {
+    order: 9;
+  }
+
+  /* --- one view at a time --- */
+  .cob-match[data-ptab='market'] .cob-col-center,
+  .cob-match[data-ptab='market'] .cob-p-duchies,
+  .cob-match[data-ptab='market'] .cob-p-phase,
+  .cob-match[data-ptab='market'] .cob-p-knowledge,
+  .cob-match[data-ptab='market'] .cob-p-log,
+  .cob-match[data-ptab='estate'] .cob-depot-strip,
+  .cob-match[data-ptab='estate'] .cob-p-bm,
+  .cob-match[data-ptab='estate'] .cob-p-duchies,
+  .cob-match[data-ptab='estate'] .cob-p-phase,
+  .cob-match[data-ptab='estate'] .cob-p-knowledge,
+  .cob-match[data-ptab='estate'] .cob-p-log,
+  .cob-match[data-ptab='table'] .cob-depot-strip,
+  .cob-match[data-ptab='table'] .cob-p-bm,
+  .cob-match[data-ptab='table'] .cob-col-center {
+    display: none;
+  }
+
+  /* --- prompt (the bonus ribbon and the turn prompt share one slot) --- */
+  .cob-match .cob-pprompt {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 4px 6px 4px 10px;
+    background: linear-gradient(180deg, #821722 0%, #590c14 100%);
+    border-bottom: 2px solid #d4a657;
+    box-shadow: 0 4px 10px rgba(24, 12, 5, 0.35);
+    color: #fde9b2;
+  }
+
+  .cob-pprompt-text {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12.5px;
+    font-weight: 800;
+    line-height: 1.25;
+    color: #fef08a;
+  }
+
+  .cob-pprompt-res {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding-right: 4px;
+    font-size: 13px;
+    color: #fde9b2;
+  }
+
+  .cob-pprompt-res b + img {
+    margin-left: 5px;
+  }
+
+  .cob-pprompt-btn {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: 9px;
+    border: 1px solid rgba(212, 166, 87, 0.55);
+    background: rgba(246, 231, 200, 0.14);
+    color: #fde9b2;
+    cursor: pointer;
+  }
+
+  .cob-match .cob-pending {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 5px 6px 5px 10px;
+    gap: 6px 8px;
+    border-width: 0 0 2px;
+    border-radius: 0;
+  }
+
+  .cob-match .cob-pending-body {
+    flex: 1 1 190px;
+    min-width: 0;
+  }
+
+  .cob-match .cob-pending-icon {
+    display: none;
+  }
+
+  .cob-match .cob-pending-text {
+    font-size: 12.5px;
+    line-height: 1.25;
+  }
+
+  .cob-match .cob-pending-actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  /* --- small print: nothing a player has to read stays under 11px --- */
+  .cob-match .cob-fine {
+    font-size: 11px !important;
+  }
+
+  /* --- Depots view --- */
+  .cob-match .cob-depot-strip {
+    flex: 0 0 auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    padding: 6px;
+    overflow-x: visible;
+  }
+
+  .cob-match .cob-depot-cell {
+    min-width: 0;
+    padding: 5px;
+  }
+
+  .cob-match .cob-depot-tiles {
+    gap: 4px;
+    min-height: 0;
+    justify-content: center;
+  }
+
+  .cob-match .cob-tile-btn {
+    display: block;
+  }
+
+  .cob-match .cob-tile-btn > svg {
+    width: 52px;
+    height: 52px;
+  }
+
+  .cob-match .cob-depot-goods {
+    flex-wrap: wrap;
+    min-height: 30px;
+    box-sizing: border-box;
+  }
+
+  .cob-match .cob-p-duchies,
+  .cob-match .cob-p-bm,
+  .cob-match .cob-p-phase,
+  .cob-match .cob-p-knowledge,
+  .cob-match .cob-p-log {
+    flex: 0 0 auto;
+    margin: 6px 6px 0;
+  }
+
+  .cob-match .cob-p-bm,
+  .cob-match .cob-p-log {
+    margin-bottom: 6px;
+  }
+
+  .cob-match .cob-bm-title {
+    min-height: 32px;
+  }
+
+  /* Knowledge #6 toggle lives beside the Black Market on phones (dark, so it reads on parchment) */
+  .cob-match .cob-p-bm .cob-open-markets {
+    width: 100%;
+    min-height: 40px;
+    margin-bottom: 6px;
+  }
+
+  .cob-match .cob-p-bm .cob-open-markets.cob-btn-wood {
+    background: linear-gradient(180deg, #4b2a16 0%, #2e180c 100%);
+  }
+
+  /* --- Estate view --- */
+  .cob-match .cob-col-center {
+    flex: 1 1 0;
+    justify-content: flex-start;
+  }
+
+  .cob-match .cob-estate {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .cob-estate-bar {
+    flex: 0 0 auto;
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 8px;
+    padding: 5px 6px 4px;
+  }
+
+  .cob-estate-chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+  }
+
+  .cob-estate-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 9px;
+    border-radius: 99px;
+    border: 1.5px solid rgba(212, 166, 87, 0.5);
+    background: rgba(28, 16, 8, 0.66);
+    color: #f6e7c8;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .cob-estate-chip.is-viewed {
+    background: linear-gradient(180deg, #821722 0%, #590c14 100%);
+    border-color: #f5d57a;
+    color: #fde9b2;
+  }
+
+  .cob-estate-chip-dot {
+    flex: 0 0 auto;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
+  }
+
+  .cob-estate-chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cob-estate-chip strong {
+    flex: 0 0 auto;
+    color: #fde047;
+  }
+
+  .cob-estate-caption {
+    flex: 0 1 auto;
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #f6e7c8;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  }
+
+  .cob-estate-fit {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  /* --- Players & Log view --- */
+  .cob-match .cob-duchy-name {
+    min-height: 32px;
+  }
+
+  .cob-match .cob-duchy-res {
+    min-width: 40px;
+    min-height: 32px;
+  }
+
+  .cob-match .cob-log-list {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  /* --- dock: dice, stored tiles, Goods and the turn button, always in reach --- */
+  .cob-dock {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'note note note'
+      'dice storage actions'
+      'goods goods goods';
+    align-items: center;
+    column-gap: 6px;
+    padding: 5px 6px;
+    padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(180deg, #f3e6cc 0%, #e5cfa6 100%);
+    border-top: 2px solid #9c7444;
+    box-shadow: 0 -5px 14px rgba(24, 12, 5, 0.42);
+    color: #2c1b0e;
+  }
+
+  .cob-dock .cob-p-dice,
+  .cob-dock .cob-dice-head {
+    display: contents;
+  }
+
+  .cob-dock .cob-dice-label,
+  .cob-dock .cob-storage-head,
+  .cob-dock .cob-p-goods > .cob-fine {
+    display: none;
+  }
+
+  .cob-dock-note {
+    grid-area: note;
+    min-height: 34px;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 10px;
+    border-radius: 8px;
+    border: 1.5px solid #b45309;
+    background: #fdf3d7;
+    color: #5c1018;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .cob-dock-note span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cob-dock-note strong {
+    flex: 0 0 auto;
+    color: #8c1b27;
+    text-decoration: underline;
+  }
+
+  /* What another seat just did (the Chronicle log is on its own view): floats above the dock */
+  .cob-ptoasts {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: calc(100% + 6px);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    pointer-events: none;
+  }
+
+  .cob-ptoast {
+    padding: 6px 10px;
+    border-radius: 9px;
+    border: 1px solid #d4a657;
+    background: rgba(36, 20, 9, 0.95);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+    color: #fdf0cf;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .cob-dock .cob-dice-row {
+    grid-area: dice;
+    gap: 4px;
+  }
+
+  .cob-dock .cob-die-btn {
+    min-width: 40px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cob-dock .cob-p-storage {
+    grid-area: storage;
+    display: block;
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+
+  .cob-dock .cob-storage-row {
+    gap: 3px;
+  }
+
+  .cob-dock .cob-storage-slot {
+    width: 46px;
+    height: 46px;
+  }
+
+  .cob-dock .cob-storage-btn {
+    display: block;
+  }
+
+  .cob-dock .cob-storage-btn > svg {
+    width: 46px;
+    height: 46px;
+  }
+
+  .cob-dock .cob-storage-empty {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cob-dock .cob-storage-empty > img {
+    width: 42px;
+    height: 42px;
+  }
+
+  /* The selected stored tile's rules open from the prompt's info button instead */
+  .cob-dock .cob-tile-info {
+    display: none !important;
+  }
+
+  .cob-dock .cob-dice-actions {
+    grid-area: actions;
+    min-width: 0;
+  }
+
+  .cob-dock .cob-btn-brass.cob-workers-btn,
+  .cob-dock .cob-btn-burgundy.cob-endturn-btn {
+    min-height: 44px;
+    padding: 4px 6px;
+    font-size: 12.5px;
+    line-height: 1.1;
+    white-space: normal;
+  }
+
+  .cob-dock .cob-thinking {
+    padding: 4px 6px !important;
+    font-size: 11.5px !important;
+    line-height: 1.2;
+  }
+
+  .cob-dock .cob-p-goods {
+    grid-area: goods;
+    margin-top: 4px;
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+
+  .cob-dock .cob-p-goods[data-empty='true'] {
+    display: none;
+  }
+
+  .cob-dock .cob-goods-row {
+    padding: 0;
+    min-height: 0;
+    flex-wrap: nowrap;
+    gap: 5px;
+    background: none;
+    border-width: 0;
+    box-shadow: none;
+  }
+
+  .cob-dock .cob-goods-row::before {
+    content: 'Goods';
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #5c1018;
+  }
+
+  .cob-dock .cob-goods-slot {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 132px;
+  }
+
+  .cob-dock .cob-btn-parchment.cob-goods-btn {
+    width: 100%;
+    min-height: 40px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 3px 6px;
+  }
+
+  .cob-dock .cob-goods-btn .cob-fine {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 0 !important;
+    line-height: 1.15;
+  }
+
+  /* --- overlays --- */
+  .cob-shell .modal-backdrop > .cob-parchment-panel {
+    box-sizing: border-box;
+    width: 100% !important;
+    max-height: 94vh;
+    max-height: 94dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px !important;
+  }
+
+  .cob-shell .modal-backdrop > .cob-help {
+    max-height: 94vh !important;
+    max-height: 94dvh !important;
+    overflow: hidden;
+    padding: 10px !important;
+  }
+
+  .cob-help-head {
+    padding: 6px 6px 6px 10px !important;
+    margin-bottom: 8px !important;
+    gap: 8px;
+  }
+
+  .cob-help-icon {
+    display: none;
+  }
+
+  .cob-help-title {
+    font-size: 14.5px !important;
+    line-height: 1.2;
+  }
+
+  .cob-help-tabs {
+    margin-bottom: 8px !important;
+  }
+
+  .cob-help-tabs > button {
+    flex: 1 1 40%;
+    padding: 4px 8px !important;
+  }
+
+  .cob-inspector-body {
+    gap: 12px !important;
+    padding-bottom: 14px;
+  }
+
+  .cob-inspector-art > svg,
+  .cob-inspector-art > img {
+    width: 148px !important;
+    height: 148px !important;
+  }
+
+  .cob-shell .modal-backdrop > .cob-inspector {
+    padding-bottom: 0 !important;
+  }
+
+  /* The confirm button stays in view while long rules text scrolls above it */
+  .cob-inspector .cob-inspector-cta {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -14px;
+    padding: 10px 14px 14px;
+    background: #e9d6ae;
+    box-shadow: 0 -6px 10px -6px rgba(45, 24, 9, 0.35);
+  }
+
+  /* Round banner: centred with margins instead of a 50% offset that halves its width */
+  @keyframes cobRoundBannerInPhone {
+    0% {
+      opacity: 0;
+      transform: translateY(-14px) scale(0.92);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .cob-match .cob-round-stage {
+    top: 98px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    display: flex;
+    justify-content: center;
+    animation-name: cobRoundBannerInPhone;
+  }
+
+  /* --- setup & LAN lobby --- */
+  .cob-setup {
+    padding: 12px 10px 32px !important;
+    background-attachment: scroll;
+  }
+
+  .cob-setup-hero {
+    padding: 14px 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .cob-setup-title {
+    font-size: 27px !important;
+    line-height: 1.12;
+  }
+
+  .cob-setup-wrap {
+    flex-wrap: wrap;
+  }
+
+  .cob-setup-2col {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* ---------- PHONE — PORTRAIT ---------- */
+@media (max-width: 720px) {
+  /* Tabs take their own row under the phase chips */
+  .cob-ptabs {
+    order: 5;
+    flex: 1 0 100%;
+  }
+
+  .cob-match .cob-pending,
+  .cob-match .cob-pprompt {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+  }
+
+  .cob-match .cob-dock {
+    position: sticky;
+    bottom: 0;
+    z-index: 7;
+    margin-top: auto;
+  }
+
+  /* Each depot shows its tiles two across, sized to the column */
+  .cob-match .cob-depot-name {
+    display: none;
+  }
+
+  .cob-match .cob-depot-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: center;
+    align-items: center;
+  }
+
+  .cob-match .cob-depot-tiles > .cob-fine {
+    grid-column: 1 / -1;
+  }
+
+  .cob-match .cob-depot-tiles > .cob-tile-slot {
+    width: 100%;
+    max-width: 56px;
+  }
+
+  .cob-match .cob-depot-tiles .cob-tile-btn {
+    width: 100%;
+  }
+
+  .cob-match .cob-depot-tiles .cob-tile-btn > svg {
+    width: 100%;
+    height: auto;
+  }
+
+  /* The Estate board fills what is left between the prompt and the dock */
+  .cob-estate-fit {
+    flex: 1 1 0;
+    min-height: min(100vw, 340px);
+  }
+
+  .cob-match .cob-estate-svg {
+    width: 100%;
+    max-width: 460px;
+  }
+
+  @supports (width: 1cqw) {
+    .cob-estate-fit {
+      container-type: size;
+    }
+
+    .cob-match .cob-estate-svg {
+      width: min(100cqw, 100cqh);
+      max-width: none;
+    }
+  }
+}
+
+/* ---------- PHONE — LANDSCAPE ---------- */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* One 46px bar; the prompt and the dock form a rail on the right, the chosen view scrolls on the left */
+  .cob-match {
+    --cob-bar: 46px;
+    --cob-rail: 288px;
+  }
+
+  .cob-match .cob-wood-topbar {
+    height: var(--cob-bar);
+    box-sizing: border-box;
+    flex-wrap: nowrap;
+    padding: 2px 8px 0;
+  }
+
+  .cob-match .cob-topbar-left {
+    order: 1;
+    flex: 0 1 auto;
+  }
+
+  .cob-ptabs {
+    order: 2;
+    flex: 1 1 0;
+    max-width: 440px;
+    margin: 0 auto;
+    align-self: flex-end;
+  }
+
+  .cob-match .cob-topbar-right {
+    order: 3;
+  }
+
+  .cob-pscroll {
+    margin-right: var(--cob-rail);
+  }
+
+  .cob-match .cob-pending,
+  .cob-match .cob-pprompt {
+    position: fixed;
+    top: var(--cob-bar);
+    right: 0;
+    z-index: 6;
+    width: var(--cob-rail);
+    box-sizing: border-box;
+    max-height: calc(100vh - var(--cob-bar) - 156px);
+    max-height: calc(100dvh - var(--cob-bar) - 156px);
+    overflow-y: auto;
+    border-left: 2px solid #d4a657;
+  }
+
+  .cob-match .cob-dock {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    z-index: 7;
+    width: var(--cob-rail);
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'note note'
+      'dice storage'
+      'goods goods'
+      'actions actions';
+    border-left: 2px solid #9c7444;
+    border-top-left-radius: 10px;
+  }
+
+  .cob-dock .cob-p-storage {
+    justify-self: end;
+  }
+
+  .cob-dock .cob-dice-actions {
+    margin-top: 4px;
+  }
+
+  .cob-dock .cob-btn-brass.cob-workers-btn,
+  .cob-dock .cob-btn-burgundy.cob-endturn-btn {
+    min-height: 40px;
+  }
+
+  .cob-match .cob-tile-btn > svg {
+    width: 50px;
+    height: 50px;
+  }
+
+  /* The Estate board keeps finger-sized hexes and scrolls in its own column */
+  .cob-match .cob-col-center {
+    flex: 0 0 auto;
+  }
+
+  .cob-match .cob-estate-svg {
+    width: min(100%, 380px);
+  }
+
+  .cob-match .cob-round-stage {
+    top: 54px;
+    right: calc(var(--cob-rail) + 8px);
+  }
+
+  .cob-inspector-body {
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+  }
+
+  .cob-inspector-art > svg,
+  .cob-inspector-art > img {
+    width: 112px !important;
+    height: 112px !important;
+  }
+
+  .cob-shell .modal-backdrop > .cob-parchment-panel {
+    max-height: 96vh;
+    max-height: 96dvh;
+    padding: 10px 14px !important;
+  }
+
+  .cob-shell .modal-backdrop > .cob-help {
+    max-height: 96vh !important;
+    max-height: 96dvh !important;
+    padding: 8px !important;
+  }
+
+  .cob-shell .modal-backdrop > .cob-inspector {
+    padding-bottom: 0 !important;
+  }
+
+  .cob-inspector .cob-inspector-cta {
+    padding: 8px 14px 10px;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .cob-setup-title {
+    font-size: 24px !important;
+  }
+}
+
+/* ---------- TOUCH POINTER (phones and tablets) ---------- */
+@media (hover: none) and (pointer: coarse) {
+  .cob-shell .cob-btn-burgundy,
+  .cob-shell .cob-btn-brass,
+  .cob-shell .cob-btn-parchment,
+  .cob-shell .cob-btn-wood {
+    min-height: 40px;
+  }
+
+  /* A tapped button must not stay lifted or brightened */
+  .cob-shell .cob-btn-burgundy:hover:not(:disabled),
+  .cob-shell .cob-btn-brass:hover:not(:disabled) {
+    transform: none;
+    filter: none;
+  }
+
+  .cob-shell .cob-modal-close {
+    min-width: 40px;
+  }
+
+  .cob-shell .cob-input {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  /* Tapping a depot tile, Black Market tile or Goods stack opens its enlarged card (with the
+     confirm button), so the separate corner info buttons are not needed under a finger. */
+  .cob-tile-slot > .cob-tile-info,
+  .cob-goods-slot > .cob-tile-info {
+    display: none !important;
+  }
+
+  /* A stored tile's corner info button keeps its look and gets a finger-sized hit area */
+  .cob-storage-slot > .cob-tile-info::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+
+  /* Confirm row inside the enlarged card */
+  .cob-inspector-cta {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1.5px solid rgba(140, 27, 39, 0.3);
+  }
+
+  .cob-inspector-note {
+    flex: 1 1 auto;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: #7a1520;
+  }
+
+  .cob-shell .cob-inspector-confirm {
+    width: 100%;
+    min-height: 46px;
+    font-size: 15px;
+  }
+
+  /* Small crates that open their card: same look, larger hit area */
+  .cob-depot-goods span[title],
+  .cob-p-phase span[title] {
+    position: relative;
+  }
+
+  .cob-depot-goods span[title]::after,
+  .cob-p-phase span[title]::after {
+    content: '';
+    position: absolute;
+    inset: -8px -3px;
   }
 }

@@ -1798,6 +1798,7 @@
   flex-wrap: wrap;
   gap: 10px;
   max-height: 55vh;
+  max-height: 55dvh;
   overflow-y: auto;
   padding: 4px 2px;
 }
@@ -1807,6 +1808,7 @@
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 10px;
   max-height: 60vh;
+  max-height: 60dvh;
   overflow-y: auto;
 }
 
@@ -2251,6 +2253,7 @@ button.sw-base-choice-card:hover {
   border: 2px solid rgba(232, 193, 112, 0.45);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
   max-height: 74vh;
+  max-height: 74dvh;
   width: auto;
   max-width: 100%;
 }
@@ -3117,6 +3120,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 .sw-help-sheet {
   width: min(920px, 95vw);
   max-height: 90vh;
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -3233,6 +3237,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   border: 2px solid rgba(232, 193, 112, 0.5);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
   max-height: 66vh;
+  max-height: 66dvh;
   width: auto;
   max-width: 100%;
 }
@@ -4117,6 +4122,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
     --hf-selected-y: -32px;
     --hf-selected-scale: 1.24;
     min-height: clamp(122px, 16.5vh, 156px);
+    min-height: clamp(122px, 16.5dvh, 156px);
     padding: 6px 16px 10px;
   }
 
@@ -4799,4 +4805,2018 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   gap: 6px;
   font-size: 12.5px;
   color: #fef3c7;
+}
+
+
+/* ==========================================================================
+   PHONE & TOUCH LAYER
+   Everything below sits inside one of the three shared queries, so desktop
+   tables (mouse, >= 1024px wide) render exactly as before:
+     Touch pointer    (hover: none) and (pointer: coarse)
+     Phone portrait   (max-width: 720px)
+     Phone landscape  (max-height: 500px) and (orientation: landscape)
+   Rules both orientations share use the two phone queries together (the same
+   pair useIsPhone() listens to); the landscape block comes last because a
+   small phone on its side matches the portrait query as well.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   TOUCH POINTERS: finger-sized controls, no keyboard hints, no sticky hover
+   -------------------------------------------------------------------------- */
+@media (hover: none) and (pointer: coarse) {
+  /* Key caps on buttons mean nothing without a keyboard (the hotkey sheet keeps its own). */
+  .sw-kbd:not(.is-lg) {
+    display: none;
+  }
+
+  /* Corner inspect button: a 36px tap target that still draws as the small gold-rimmed chip. */
+  .sw-expand-btn {
+    top: 0;
+    right: 0;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .sw-expand-btn::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    border-radius: 7px;
+    background: rgba(7, 13, 23, 0.86);
+    border: 1px solid rgba(253, 224, 71, 0.6);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  }
+
+  .sw-expand-btn > svg {
+    position: absolute;
+    top: 9.5px;
+    right: 9.5px;
+  }
+
+  .sw-expand-btn:hover {
+    background: transparent;
+    border-color: transparent;
+    color: #fef08a;
+    transform: none;
+  }
+
+  .sw-expand-btn:active::before {
+    background: rgba(202, 138, 4, 0.94);
+    border-color: #fef9c3;
+  }
+
+  /* A tap leaves :hover stuck on the last thing touched — keep every card at rest. */
+  .sw-card-clickable:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: var(--border-subtle);
+  }
+
+  .sw-card.sw-aff-empire.sw-card-clickable:hover {
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+
+  .sw-card.sw-aff-rebel.sw-card-clickable:hover {
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+
+  .sw-card.sw-aff-neutral.sw-card-clickable:hover {
+    border-color: rgba(148, 163, 184, 0.62);
+  }
+
+  .sw-card-selected.sw-card-clickable:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.45);
+  }
+
+  .sw-card-buyable.sw-card-clickable:hover {
+    border-color: rgba(250, 204, 21, 0.85) !important;
+    box-shadow:
+      0 0 0 1px rgba(250, 204, 21, 0.4),
+      0 0 18px rgba(234, 179, 8, 0.34);
+  }
+
+  .sw-card-sabotage-target.sw-card-clickable:hover,
+  .sw-card-targetable.sw-card-clickable:hover,
+  .sw-base-card.is-direct-target:hover {
+    transform: none;
+    border-color: #f87171 !important;
+  }
+
+  .sw-card-targetable.sw-card-clickable:hover {
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
+  }
+
+  .sw-fan-card .sw-card-clickable:hover {
+    box-shadow: none;
+  }
+
+  /* Hand row: no hover lift, no hover glow (the resting rims stay). */
+  .sw-hand-fan .hub-hand-slot:hover > .hub-hand-card {
+    transform: none;
+    filter: none;
+  }
+
+  .sw-hand-fan .hub-hand-slot[data-dim='true']:hover > .hub-hand-card {
+    filter: var(--hf-dim-filter);
+  }
+
+  .sw-hand-fan .hub-hand-slot[data-selected='true']:hover > .hub-hand-card {
+    transform: translateY(-6px) scale(1.03);
+    filter: var(--hf-hover-filter);
+  }
+
+  .sw-hand-fan .hub-hand-slot:hover > .sw-fan-card,
+  .sw-hand-fan .hub-hand-slot:hover > .sw-fan-card.sw-aff-empire,
+  .sw-hand-fan .hub-hand-slot:hover > .sw-fan-card.sw-aff-rebel,
+  .sw-hand-fan .hub-hand-slot[data-dim='true']:hover > .sw-fan-card {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.78),
+      0 2px 6px rgba(0, 0, 0, 0.6);
+  }
+
+  .sw-hand-fan .hub-hand-slot[data-dim='true']:hover > .sw-fan-card {
+    opacity: 0.9;
+  }
+
+  .sw-hand-fan .hub-hand-slot:hover > .sw-fan-card.playable {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.8),
+      0 0 0 1.5px rgba(250, 204, 21, 0.5),
+      0 0 14px rgba(232, 193, 112, 0.18);
+  }
+
+  .sw-hand-fan .hub-hand-slot:hover > .sw-fan-card.playable.sw-aff-empire {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.82),
+      0 0 0 1.5px rgba(248, 113, 113, 0.55),
+      0 0 14px rgba(239, 68, 68, 0.24);
+  }
+
+  .sw-hand-fan .hub-hand-slot:hover > .sw-fan-card.playable.sw-aff-rebel {
+    box-shadow:
+      0 12px 24px rgba(0, 0, 0, 0.82),
+      0 0 0 1.5px rgba(56, 189, 248, 0.56),
+      0 0 14px rgba(56, 189, 248, 0.24);
+  }
+
+  .sw-hand-fan .hub-hand-slot[data-selected='true']:hover > .sw-fan-card {
+    opacity: 1;
+    box-shadow:
+      0 24px 46px rgba(0, 0, 0, 0.9),
+      0 0 0 3px #fde047,
+      0 0 30px rgba(250, 204, 21, 0.78);
+  }
+
+  .sw-pile-stack:hover,
+  .sw-opp-discard-pile:hover .sw-opp-card-frame,
+  button.sw-base-choice-card:hover,
+  .sw-help-catalog-item:hover,
+  button.sw-faction-visual-card:hover:not(:disabled) {
+    transform: none;
+  }
+
+  button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
+    transform: rotate(3deg);
+  }
+
+  .sw-compact-force:hover {
+    border-color: rgba(148, 179, 209, 0.3);
+  }
+
+  .sw-compact-force.is-empire.is-active-holder:hover {
+    border-color: rgba(239, 68, 68, 0.65);
+  }
+
+  .sw-compact-force.is-rebel.is-active-holder:hover {
+    border-color: rgba(56, 189, 248, 0.65);
+  }
+
+  .sw-log-toggle-btn:hover:not(.active) {
+    border-color: rgba(148, 179, 209, 0.32);
+    background: rgba(15, 26, 42, 0.86);
+    color: #e2e8f0;
+  }
+
+  .sw-pile-link:hover {
+    color: #7dd3fc;
+  }
+
+  .sw-help-tab:hover:not(.active) {
+    color: var(--text-secondary);
+    background: transparent;
+  }
+
+  /* Finger-sized secondary controls. */
+  .sw-compact-force,
+  .sw-log-toggle-btn {
+    min-height: 36px;
+  }
+
+  .sw-pile-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(125, 211, 252, 0.4);
+    background: rgba(8, 14, 24, 0.72);
+    text-decoration: none;
+    font-weight: 700;
+  }
+
+  .sw-chronicle-chip,
+  .sw-help-tab {
+    min-height: 36px;
+    padding-inline: 13px;
+  }
+
+  .sw-mode-tab {
+    min-height: 44px;
+  }
+
+  .sw-card-actions .btn,
+  .sw-base-actions .btn {
+    min-height: 40px;
+    font-size: 12px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  .sw-attacker-helpers .btn,
+  .sw-hand-toggle-btn,
+  .sw-peek-board-btn,
+  .sw-peek-banner .btn,
+  .sw-cutscene-peek-bar .btn,
+  .sw-cutscene-foot .btn,
+  .sw-help-header-actions .btn,
+  .sw-filter-row .btn,
+  .sw-base-choice-card > .btn {
+    min-height: 40px;
+  }
+
+  /* Every close button: a full 40px square. */
+  .sw-table-shell button[aria-label^='Close'],
+  .sw-help-sheet button[aria-label^='Close'] {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .sw-dock-actions .btn,
+  .sw-ribbon-right .btn {
+    min-height: 40px;
+  }
+
+  /* Why a locked ability is locked — the desktop tooltip, printed under the button. */
+  .sw-lock-reason {
+    display: block;
+    width: 100%;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: none;
+    text-align: center;
+    color: #fca5a5;
+  }
+
+  .sw-base-actions .sw-lock-reason {
+    display: inline-block;
+    width: auto;
+    margin-left: 8px;
+    text-align: left;
+  }
+
+  /* Setup form: thumb-sized toggles and seed button (the shared seed row is inline-styled). */
+  .sw-toggle-row {
+    min-height: 40px;
+  }
+
+  .sw-toggle-row input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+  }
+
+  .sw-field input,
+  .sw-field select {
+    min-height: 44px;
+  }
+
+  .sw-setup-card button[title^='Roll a random'],
+  .sw-setup-card button[title^='Roll a random'] ~ button {
+    min-height: 40px;
+    padding-inline: 14px !important;
+  }
+
+  .sw-setup-card input[placeholder*='enter seed'] {
+    min-height: 40px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   PHONE — EITHER WAY UP: one fixed screen, a slim table, sheets that fit
+   (46px bar · prompt · scrolling table · hand + actions docked in thumb reach)
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .sw-table-shell {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* ---- Top bar: turn · active side · Force track · score · log · menu ---- */
+  .sw-flow-bar {
+    flex-wrap: nowrap;
+    height: 46px;
+    min-height: 0;
+    padding: 0 5px 0 7px;
+    gap: 4px;
+  }
+
+  .sw-flow-left,
+  .sw-flow-right {
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+
+  /* The prompt line names who is acting; the pill keeps the faction emblem. */
+  .sw-active-name,
+  .sw-ai-dots {
+    display: none;
+  }
+
+  .sw-turn-pill {
+    padding: 3px 7px;
+    font-size: 11.5px;
+  }
+
+  .sw-active-pill {
+    padding: 6px;
+  }
+
+  .sw-flow-center {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .sw-compact-force {
+    flex: 0 0 auto;
+    gap: 5px;
+    padding: 0 7px;
+  }
+
+  /* The marker on the 7-step track shows who holds the Force; the dock repeats it in words. */
+  .sw-cf-owner-badge,
+  .sw-cf-side:not(.is-max) {
+    display: none;
+  }
+
+  .sw-cf-track {
+    gap: 3px;
+    padding: 0;
+  }
+
+  .sw-cf-rail {
+    left: 5px;
+    right: 5px;
+  }
+
+  /* Numberless dots: the marker's place on the 7-step track is the reading. The node hides
+     its numeral and redraws its own disc so nothing unreadable is left on screen. */
+  .sw-cf-node {
+    width: 13px;
+    height: 13px;
+    visibility: hidden;
+  }
+
+  .sw-cf-node::before {
+    content: '';
+    position: absolute;
+    inset: -1.25px;
+    border: inherit;
+    border-radius: 50%;
+    background: inherit;
+    box-shadow: inherit;
+    visibility: visible;
+  }
+
+  .sw-cf-node .sw-force-marker-sprite {
+    position: relative;
+    z-index: 1;
+    width: 13px;
+    height: 13px;
+    visibility: visible;
+  }
+
+  .sw-score-pips-bar {
+    flex: 0 0 auto;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 7px;
+    font-size: 12px;
+  }
+
+  .sw-score-pips,
+  .sw-score-divider,
+  .sw-score-side > svg {
+    display: none;
+  }
+
+  .sw-log-toggle-btn {
+    justify-content: center;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  /* The drawer itself counts its entries. */
+  .sw-log-toggle-label,
+  .sw-log-count-badge {
+    display: none;
+  }
+
+  /* ---- Prompt line: a fixed-height slot, so the table never jumps when the text changes ---- */
+  .sw-action-ribbon {
+    position: relative;
+    z-index: 30;
+    flex-wrap: nowrap;
+    box-sizing: border-box;
+    padding: 3px 10px;
+  }
+
+  .sw-ribbon-left {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sw-ribbon-badge {
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+
+  .sw-ribbon-text {
+    font-size: 12px;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+
+  /* Play All / End Turn live in the bottom dock on phones. */
+  .sw-ribbon-right {
+    display: none;
+  }
+
+  /* The action confirmation hangs under the prompt instead of pushing the table down. */
+  .sw-combat-toast {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 8px;
+    max-width: calc(100% - 16px);
+    padding: 5px 11px;
+    font-size: 12px;
+    background-color: rgba(8, 14, 24, 0.94);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+  }
+
+  /* ---- Table: one scrolling column, dock pinned to its bottom edge ---- */
+  .sw-arena-shell .sw-board-column {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    max-width: none;
+    margin: 0;
+    padding: 6px 6px 0;
+    gap: 6px;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background-size: cover;
+    background-position: center;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sw-zone {
+    flex: 0 0 auto;
+    padding: 6px 7px;
+    backdrop-filter: none;
+  }
+
+  .sw-strip-header {
+    font-size: 11px;
+    letter-spacing: 0.03em;
+    line-height: 1.25;
+    margin-bottom: 0;
+    gap: 4px 8px;
+  }
+
+  .sw-cards-row,
+  .sw-galaxy-grid {
+    gap: 6px;
+    padding-bottom: 2px;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .sw-cards-row::-webkit-scrollbar,
+  .sw-galaxy-grid::-webkit-scrollbar,
+  .sw-hand-fan::-webkit-scrollbar,
+  .sw-pool-meters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sw-cards-row > .sw-card,
+  .sw-galaxy-slot {
+    scroll-snap-align: start;
+  }
+
+  /* ---- Base cards: art · name / HP / ability · action, in one slim row ---- */
+  .sw-base-card {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 3px;
+    padding: 6px;
+  }
+
+  .sw-base-visual {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: 74px;
+  }
+
+  .sw-base-img-frame {
+    width: 74px;
+  }
+
+  /* Bases lost are the score in the top bar. */
+  .sw-base-trophies,
+  .sw-base-owner-line {
+    display: none;
+  }
+
+  .sw-base-body {
+    display: contents;
+  }
+
+  .sw-base-body > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .sw-base-body > .sw-base-body-hit {
+    grid-row: 1 / span 3;
+    gap: 3px;
+  }
+
+  .sw-base-title-group {
+    font-size: 13px;
+  }
+
+  .sw-base-hp-badge,
+  .sw-hoth-shield-badge,
+  .sw-dmg-tok-chip {
+    font-size: 11px;
+  }
+
+  .sw-base-ability-text {
+    font-size: 11px;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .sw-base-body > .sw-base-actions {
+    grid-column: 3;
+    grid-row: 1 / span 3;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    width: 96px;
+    margin: 0;
+    padding: 0;
+  }
+
+  .sw-base-actions .sw-lock-reason {
+    display: block;
+    width: 100%;
+    margin-left: 0;
+    text-align: center;
+  }
+
+  .sw-base-body > .sw-base-actions:empty {
+    display: none;
+  }
+
+  .sw-base-actions .btn {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 46px;
+    padding: 4px 6px;
+    font-size: 12px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  /* ---- Opponent: base, then fleet header beside their piles, then ships ---- */
+  .sw-zone-opponent .sw-zone-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'base base'
+      'head piles'
+      'cards cards';
+    align-items: center;
+    gap: 5px 8px;
+  }
+
+  .sw-zone-opponent .sw-zone-row > :first-child {
+    grid-area: base;
+    min-width: 0;
+  }
+
+  .sw-zone-opponent .sw-ships-strip {
+    display: contents;
+  }
+
+  .sw-zone-opponent .sw-strip-header {
+    grid-area: head;
+    min-width: 0;
+  }
+
+  .sw-zone-opponent .sw-cards-row {
+    grid-area: cards;
+    min-width: 0;
+  }
+
+  /* "(0 Ships)" in the header already says the base is open. */
+  .sw-zone-opponent .sw-empty-slot {
+    display: none;
+  }
+
+  .sw-opp-piles {
+    grid-area: piles;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+  }
+
+  .sw-opp-hand-fan-mini,
+  .sw-opp-card-frame {
+    display: none;
+  }
+
+  .sw-opp-pile-pill {
+    min-height: 26px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .sw-opp-discard-pile {
+    min-height: 36px;
+    justify-content: center;
+  }
+
+  /* ---- Galaxy Row: a sideways card rail, Buy / attack buttons along its bottom edge ---- */
+  .sw-zone-galaxy .sw-strip-header {
+    margin-bottom: 4px;
+  }
+
+  .sw-galaxy-title {
+    flex-wrap: wrap;
+  }
+
+  .sw-galaxy-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    font-size: 11px;
+  }
+
+  .sw-buff-pill {
+    font-size: 11px;
+  }
+
+  .sw-galaxy-grid {
+    display: flex;
+    align-items: stretch;
+    overflow-x: auto;
+  }
+
+  .sw-galaxy-slot {
+    flex: 0 0 auto;
+    justify-content: flex-end;
+  }
+
+  .sw-galaxy-slot > .sw-card {
+    width: 100px;
+  }
+
+  .sw-galaxy-slot > .sw-card.sw-card-is-ship {
+    width: 146px;
+  }
+
+  .sw-pilot-stack-wrap {
+    padding-left: 6px;
+  }
+
+  .sw-pilot-stack-wrap .sw-pilot-remaining-badge {
+    left: 10px;
+    font-size: 11px;
+  }
+
+  .sw-card.sw-card-has-img .sw-card-actions {
+    flex-wrap: wrap;
+    padding: 4px;
+  }
+
+  .sw-card-actions .btn {
+    flex: 1 1 100%;
+    padding: 2px 4px;
+  }
+
+  .sw-live-pill,
+  .sw-card-play .sw-live-pill,
+  .sw-ship-hp-label,
+  .sw-target-preview-banner {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  .sw-live-pill {
+    max-width: 100%;
+    padding: 1px 4px;
+    text-align: left;
+  }
+
+  /* ---- Cards on the table ---- */
+  .sw-card.sw-card-has-img.sw-card-play {
+    width: 68px;
+    min-width: 68px;
+  }
+
+  .sw-zone-opponent .sw-card.sw-card-has-img.sw-card-play {
+    width: 60px;
+    min-width: 60px;
+  }
+
+  .sw-card.sw-card-has-img.sw-card-ship,
+  .sw-card.sw-card-has-img.sw-card-enemy-ship {
+    width: 136px;
+    min-width: 136px;
+  }
+
+  .sw-card-play .sw-card-live-badges {
+    top: 34px;
+    left: 2px;
+    right: 2px;
+  }
+
+  /* A played unit with an ability: thumbnail on the left, its button (and lock reason) beside it. */
+  .sw-card.sw-card-has-img.sw-card-play:has(> .sw-card-actions) {
+    flex-direction: row;
+    width: auto;
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+
+  .sw-card-play:has(> .sw-card-actions) > .sw-card-hit {
+    flex: 0 0 68px;
+    width: 68px;
+  }
+
+  .sw-card-play:has(> .sw-card-actions) > .sw-expand-btn {
+    right: auto;
+    left: 32px;
+  }
+
+  .sw-card.sw-card-has-img.sw-card-play > .sw-card-actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    width: 104px;
+    border-top: 0;
+    border-left: 1px solid rgba(148, 179, 209, 0.2);
+  }
+
+  .sw-card-play > .sw-card-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  /* ---- Your side: base + deployed cards scroll with the table ---- */
+  .sw-board-column > .sw-zone-self {
+    display: contents;
+  }
+
+  .sw-zone-self > .sw-zone-row {
+    order: 1;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 7px;
+    border-radius: 10px;
+    border: 1px solid rgba(180, 204, 228, 0.24);
+    background: rgba(11, 20, 32, 0.68);
+  }
+
+  .sw-zone-self .sw-strip-header {
+    align-items: center;
+  }
+
+  .sw-attacker-helpers {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .sw-attacker-helpers .btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .sw-zone-self .sw-empty-slot {
+    min-height: 0;
+    padding: 8px;
+    font-size: 11.5px;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-stage {
+    position: static;
+    display: block;
+    padding: 0;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-fan .sw-fan-slot {
+    width: var(--sw-hand-w);
+    scroll-snap-align: start;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-fan .sw-fan-slot.is-ship {
+    width: calc(var(--sw-hand-w) * 2);
+  }
+
+  .sw-fan-card,
+  .sw-fan-card .sw-card,
+  .sw-fan-card .sw-card.sw-card-has-img.sw-card-hand {
+    border-radius: 7px;
+  }
+
+  /* Deck and discard piles ride at the left of the action row as two labelled chips. */
+  .sw-hand-floating-overlay .sw-pile-stack {
+    position: absolute;
+    z-index: 3;
+    margin: 0;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-label {
+    inset: 0;
+    transform: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: rgba(7, 13, 23, 0.66);
+    box-shadow: none;
+    font-size: 11px;
+    letter-spacing: 0;
+    line-height: 1.15;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-label strong {
+    font-size: 14px;
+    line-height: 1.1;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-empty-face,
+  .sw-hand-floating-overlay .sw-pile-fallback {
+    display: none;
+  }
+
+  .sw-pool-meters {
+    flex-wrap: nowrap;
+    gap: 5px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sw-meter {
+    flex: 1 1 auto;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .sw-meter strong {
+    font-size: 14px;
+  }
+
+  /* Short labels: the full names do not fit four across. */
+  .sw-meter > span {
+    display: none;
+  }
+
+  .sw-meter::after {
+    order: 1;
+    font-weight: 600;
+  }
+
+  .sw-meter > strong {
+    order: 2;
+  }
+
+  .sw-meter-res::after {
+    content: 'Res';
+  }
+
+  .sw-meter-atk::after {
+    content: 'Atk';
+  }
+
+  .sw-meter-row::after {
+    content: 'Row';
+  }
+
+  .sw-meter-force::after {
+    content: 'No Force';
+  }
+
+  .sw-meter-force.active::after {
+    content: 'Force \2713';
+  }
+
+  .sw-dock-actions .btn {
+    min-height: 44px;
+    padding: 4px 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  /* Words only: five controls share this row at 360px. */
+  .sw-dock-actions .btn > svg {
+    display: none;
+  }
+
+  .sw-dock-actions .sw-hand-toggle-btn {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+
+  /* ---- Action spotlight: a slim banner (placed per orientation below), never over the hand ---- */
+  @keyframes sw-spotlight-pop-phone {
+    0% {
+      opacity: 0;
+      transform: translateY(-10px) scale(0.97);
+    }
+    14%,
+    86% {
+      opacity: 1;
+      transform: none;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+    }
+  }
+
+  .sw-spotlight-art-wrap {
+    width: 40px;
+  }
+
+  .sw-spotlight-art-wrap.is-base {
+    width: 66px;
+  }
+
+  .sw-spotlight-tag {
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+
+  .sw-spotlight-copy strong {
+    font-size: 13px;
+  }
+
+  /* ---- Peek Board bars: still 18px off the bottom edge, now inside the screen width ---- */
+  .sw-peek-banner,
+  .sw-cutscene-peek-bar {
+    left: 8px;
+    right: 8px;
+    transform: none;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 16px;
+    white-space: normal;
+  }
+
+  .sw-peek-banner > svg {
+    flex: 0 0 auto;
+  }
+
+  .sw-peek-banner > span {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .sw-cutscene-peek-label {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .sw-cutscene-peek-label > strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sw-peek-banner .btn,
+  .sw-cutscene-peek-bar .btn {
+    flex: 0 0 auto;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
+
+  /* ---- Combat cutscene: attacker · damage · target side by side, whole scene on one screen ---- */
+  .sw-cutscene-modal {
+    gap: 10px;
+  }
+
+  .sw-cutscene-head {
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .sw-cutscene-kicker {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+
+  .sw-cutscene-title {
+    margin: 2px 0;
+    font-size: 17px;
+    line-height: 1.15;
+  }
+
+  .sw-cutscene-sub {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+
+  .sw-cutscene-head-actions {
+    gap: 6px;
+  }
+
+  .sw-cutscene-head-actions .btn {
+    padding-inline: 10px;
+  }
+
+  .sw-cutscene-clash {
+    grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1.25fr);
+    gap: 6px;
+    padding: 10px 6px;
+  }
+
+  .sw-clash-side {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sw-clash-role {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+
+  .sw-clash-card-img {
+    width: min(100%, 104px);
+  }
+
+  .sw-clash-card-img.is-wingman {
+    width: 56px;
+    margin-left: -36px;
+  }
+
+  .sw-clash-base-img {
+    width: min(100%, 156px);
+  }
+
+  .sw-clash-fallback-card {
+    width: 92px;
+    height: 130px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .sw-clash-bolt-badge {
+    width: 62px;
+    height: 62px;
+  }
+
+  .sw-clash-bolt-badge > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .sw-clash-bolt-badge strong {
+    font-size: 17px;
+  }
+
+  .sw-clash-bolt-badge span {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+
+  .sw-clash-shield-pill {
+    padding: 3px 5px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .sw-clash-name {
+    font-size: 12.5px;
+    line-height: 1.2;
+  }
+
+  .sw-clash-destroyed-stamp {
+    padding: 4px 8px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+
+  .sw-cutscene-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .sw-cutscene-foot .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  /* ---- Choice prompts and pile viewers: the sheet scrolls, its buttons stay in reach ---- */
+  .sw-modal-head-row {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .sw-modal-head-row .modal-title {
+    min-width: 0;
+  }
+
+  .sw-peek-board-btn {
+    flex: 0 0 auto;
+  }
+
+  .sw-table-shell .modal-subtitle {
+    margin-bottom: 10px;
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
+  .sw-modal-subhead {
+    margin: 8px 0 4px;
+    font-size: 11.5px;
+    letter-spacing: 0.05em;
+  }
+
+  /* Pile viewers: the title and its close button stay put while the cards scroll. */
+  .sw-modal-header-row {
+    position: sticky;
+    top: -16px;
+    z-index: 9;
+    align-items: center;
+    gap: 8px;
+    margin: -16px -14px 8px;
+    padding: 8px 8px 8px 14px;
+    background: #17273a;
+    border-bottom: 1px solid rgba(148, 179, 209, 0.22);
+  }
+
+  .sw-modal-header-row .modal-title {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .sw-modal-header-row .modal-subtitle {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+  }
+
+  /* Three cards across on a portrait phone; the sheet is the only scroller. */
+  .sw-modal-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    align-items: start;
+    gap: 6px;
+    max-height: none;
+    overflow: visible;
+    padding: 2px 0;
+  }
+
+  .sw-modal-card-grid > .sw-card,
+  .sw-modal-card-grid > .sw-card.sw-card-has-img {
+    width: auto;
+    min-width: 0;
+  }
+
+  .sw-modal-card-grid > .sw-card.sw-card-is-ship {
+    grid-column: span 2;
+  }
+
+  .sw-modal-card-grid > .sw-empty-slot,
+  .sw-modal-card-grid > .sw-inspector-placeholder {
+    grid-column: 1 / -1;
+  }
+
+  .sw-choice-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .sw-choice-row .btn {
+    width: 100%;
+    min-height: 46px;
+    white-space: normal;
+  }
+
+  .sw-modal-footer {
+    position: sticky;
+    bottom: -16px;
+    z-index: 5;
+    margin: 10px -14px -16px;
+    padding: 8px 14px 12px;
+    gap: 8px;
+    background: #101c2a;
+    border-top: 1px solid rgba(148, 179, 209, 0.22);
+  }
+
+  .sw-modal-footer .btn {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding-inline: 8px;
+    white-space: normal;
+  }
+
+  /* Next-base picker: art beside the text, one base per row. */
+  .sw-base-choice-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .sw-base-choice-card {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: start;
+    gap: 5px 10px;
+    padding: 8px;
+  }
+
+  .sw-base-choice-img-wrap {
+    grid-row: 1 / span 2;
+  }
+
+  .sw-base-choice-head {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sw-base-choice-card p {
+    font-size: 11.5px;
+    line-height: 1.32;
+  }
+
+  .sw-base-choice-card > .btn {
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+
+  /* ---- End screen and pass-the-phone curtain ---- */
+  .sw-victory-stats {
+    gap: 6px;
+  }
+
+  .sw-victory-stats > div {
+    padding: 8px 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .sw-victory-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .sw-victory-actions .btn,
+  .sw-handoff-modal .btn {
+    width: 100%;
+    min-height: 46px;
+  }
+
+  /* ---- Battle log drawer ---- */
+  .sw-chronicle-drawer {
+    width: min(390px, 94vw);
+  }
+
+  .sw-chronicle-header {
+    padding: 8px 8px 8px 14px;
+  }
+
+  .sw-chronicle-filters {
+    padding: 8px 10px;
+  }
+
+  .sw-chronicle-list {
+    padding: 10px;
+  }
+
+  /* ---- Card / base inspector and rules guide ---- */
+  .sw-help-sheet {
+    width: 100%;
+    max-height: 94vh;
+    max-height: 94dvh;
+  }
+
+  .sw-help-header {
+    gap: 8px;
+    padding: 8px 8px 8px 14px;
+  }
+
+  .sw-help-brand {
+    min-width: 0;
+  }
+
+  .sw-help-kicker {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+  }
+
+  .sw-help-brand h2 {
+    font-size: 16px;
+    line-height: 1.15;
+  }
+
+  .sw-help-tabs {
+    gap: 4px;
+    padding: 6px 8px;
+    scrollbar-width: none;
+  }
+
+  .sw-help-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sw-help-body {
+    padding: 12px 12px 16px;
+  }
+
+  /* Portrait cards: art on the left, identity and stats beside it, the ability text right
+     below — so what a card does is readable without scrolling. "Full Card" enlarges the art. */
+  .sw-help-inspect-layout {
+    display: block;
+  }
+
+  .sw-help-inspect-layout::after {
+    content: '';
+    display: block;
+    clear: both;
+  }
+
+  .sw-help-art-col {
+    display: block;
+    float: left;
+    width: 42%;
+    max-width: 168px;
+    margin: 0 12px 8px 0;
+  }
+
+  .sw-help-card-art,
+  .sw-help-card-art.is-portrait,
+  .sw-help-card-art.is-landscape,
+  .sw-help-inspect-layout.is-full-art .sw-help-card-art.is-portrait,
+  .sw-help-inspect-layout.is-full-art .sw-help-card-art.is-landscape {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    border-radius: 9px;
+  }
+
+  /* Bases and Capital Ships are landscape: they (and the Full Card view) take the full width. */
+  .sw-help-art-col:has(> .is-landscape),
+  .sw-help-inspect-layout.is-full-art .sw-help-art-col {
+    float: none;
+    width: auto;
+    max-width: none;
+    margin: 0 0 10px;
+  }
+
+  .sw-help-art-fallback {
+    width: 100%;
+    height: 150px;
+  }
+
+  .sw-help-detail-col {
+    display: block;
+  }
+
+  .sw-help-detail-col > * + * {
+    margin-top: 8px;
+  }
+
+  .sw-help-ability-box,
+  .sw-help-bounty-box,
+  .sw-help-notes {
+    clear: both;
+  }
+
+  .sw-help-identity-row,
+  .sw-help-traits-row,
+  .sw-help-stats-grid {
+    gap: 5px;
+  }
+
+  .sw-help-stat-box {
+    gap: 6px;
+    padding: 5px 8px;
+  }
+
+  .sw-help-stat-box small {
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+
+  .sw-help-section-label {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+
+  .sw-help-bounty-head {
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+
+  .sw-help-ability-box {
+    padding: 10px 12px;
+  }
+
+  .sw-help-ability-box p {
+    line-height: 1.45;
+  }
+
+  .sw-help-rules-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .sw-help-force-diagram {
+    padding: 10px;
+  }
+
+  .sw-help-force-cell {
+    padding: 6px 2px;
+  }
+
+  .sw-help-force-cell span,
+  .sw-help-catalog-meta span {
+    font-size: 11px;
+  }
+
+  /* Catalog: three thumbnails across on a portrait phone, tap one to inspect it. */
+  .sw-help-catalog-grid {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    align-items: start;
+    gap: 6px;
+  }
+
+  .sw-help-catalog-item {
+    gap: 4px;
+    min-width: 0;
+    padding: 5px;
+  }
+
+  .sw-help-catalog-meta {
+    min-width: 0;
+  }
+
+  .sw-help-catalog-meta strong {
+    font-size: 11.5px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   PHONE — PORTRAIT: prompt under the bar, hand rail + meters + actions pinned
+   to the bottom edge of the scrolling table
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  .sw-table-shell {
+    /* Meters row + action row of the bottom dock (see .sw-dock-bar below). */
+    --sw-bar-h: 94px;
+    /* Five hand cards share the row; a sixth starts the sideways scroll. */
+    --sw-hand-w: clamp(60px, calc((100vw - 40px) / 5), 78px);
+  }
+
+  /* ---- Prompt line: three lines of text under the top bar ---- */
+  .sw-action-ribbon {
+    height: 52px;
+  }
+
+  /* Anything scrolled into view lands above the docked hand. */
+  .sw-arena-shell .sw-board-column {
+    scroll-padding-bottom: calc(var(--sw-bar-h) + 130px);
+  }
+
+  /* ---- Bottom dock: hand rail, then meters, then the action row ---- */
+  .sw-zone-self > .sw-hand-floating-overlay {
+    order: 2;
+    position: sticky;
+    bottom: var(--sw-bar-h);
+    z-index: 22;
+    flex: 0 0 auto;
+    margin: auto -6px 0;
+    padding: 0;
+    border-top: 1px solid rgba(232, 193, 112, 0.34);
+    background: #070c16;
+    box-shadow: 0 -10px 22px rgba(0, 0, 0, 0.5);
+    transition: none;
+  }
+
+  .sw-hand-floating-overlay .hub-hand-fan.sw-hand-fan {
+    justify-content: flex-start;
+    gap: 5px;
+    min-height: 0;
+    padding: 8px 8px 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  /* A short hand sits centred; a long one scrolls from its first card. */
+  .sw-hand-floating-overlay .sw-hand-fan .hub-hand-slot:first-child {
+    margin-left: auto !important;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-fan .hub-hand-slot:last-child {
+    margin-right: auto !important;
+  }
+
+  /* An empty or tucked hand folds away so the table gets the room. */
+  .sw-hand-floating-overlay.is-empty-hand .hub-hand-fan.sw-hand-fan,
+  .sw-hand-floating-overlay.is-tucked .hub-hand-fan.sw-hand-fan {
+    display: none;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-stack {
+    top: calc(100% + 42px);
+    width: 44px;
+    height: 44px;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-deck {
+    left: 8px;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-discard {
+    left: 56px;
+    width: 52px;
+  }
+
+  .sw-zone-self > .sw-dock-bar {
+    order: 3;
+    position: sticky;
+    bottom: 0;
+    z-index: 21;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    height: var(--sw-bar-h);
+    margin: -6px -6px 0;
+    padding: 6px 8px 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 30px 44px;
+    justify-content: normal;
+    row-gap: 6px;
+    border: 0;
+    background: #070c16;
+  }
+
+  .sw-dock-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 6px;
+    padding-left: 106px;
+  }
+
+  .sw-action-spotlight {
+    top: 104px;
+    left: 8px;
+    right: 8px;
+    /* Under any open sheet: a choice prompt is never papered over by the last AI move. */
+    z-index: 90;
+    max-width: none;
+    transform: none;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    animation-name: sw-spotlight-pop-phone;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   PHONE — LANDSCAPE (short screens): bar + prompt share one row, the table
+   scrolls on the left, hand + meters + actions stay docked on the right
+   -------------------------------------------------------------------------- */
+@media (max-height: 500px) and (orientation: landscape) {
+  .sw-table-shell {
+    /* Right-hand dock: hand (four cards across), meters, action row. */
+    --sw-dock-w: clamp(270px, 36vw, 310px);
+    --sw-bar-h: 89px;
+    --sw-hand-w: calc((var(--sw-dock-w) - 34px) / 4);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr);
+  }
+
+  /* ---- Row 1: top bar on the left, prompt on the right ---- */
+  .sw-flow-bar {
+    grid-column: 1;
+    grid-row: 1;
+    height: 44px;
+    padding: 0 6px 0 8px;
+  }
+
+  .sw-flow-center {
+    flex: 0 0 auto;
+  }
+
+  /* Same icon-only menu button the shared menu uses on narrow portrait screens. */
+  .sw-flow-bar .hm-menu-name,
+  .sw-flow-bar .hm-chevron,
+  .sw-flow-bar .hm-room-badge {
+    display: none;
+  }
+
+  .sw-flow-bar .hm-menu > summary {
+    width: 40px;
+    min-height: 40px;
+    padding: 4px;
+  }
+
+  .sw-action-ribbon {
+    grid-column: 2;
+    grid-row: 1;
+    height: 44px;
+    min-width: 0;
+    padding: 2px 10px 2px 8px;
+    border-left: 1px solid rgba(148, 179, 209, 0.22);
+    border-bottom: 1px solid rgba(232, 193, 112, 0.26);
+  }
+
+  .sw-ribbon-text {
+    font-size: 11.5px;
+    line-height: 1.2;
+  }
+
+  .sw-combat-toast {
+    right: auto;
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+
+  /* ---- Row 2: scrolling table with room on its right for the dock ---- */
+  .sw-arena-shell {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    position: relative;
+  }
+
+  .sw-arena-shell .sw-board-column {
+    padding: 5px calc(var(--sw-dock-w) + 6px) 6px 6px;
+    scroll-padding-bottom: 0;
+  }
+
+  /* ---- Right dock: the hand wraps four across and scrolls on its own ---- */
+  .sw-zone-self > .sw-hand-floating-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: var(--sw-bar-h);
+    left: auto;
+    z-index: 22;
+    width: var(--sw-dock-w);
+    margin: 0;
+    padding: 0;
+    border-top: 0;
+    border-left: 1px solid rgba(232, 193, 112, 0.34);
+    background: #070c16;
+    box-shadow: -10px 0 22px rgba(0, 0, 0, 0.45);
+    transition: none;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-stage {
+    height: 100%;
+  }
+
+  .sw-hand-floating-overlay .hub-hand-fan.sw-hand-fan {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: center;
+    gap: 5px;
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0;
+    padding: 6px 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: none;
+    scrollbar-width: none;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-fan .hub-hand-slot:first-child {
+    margin-left: 0 !important;
+  }
+
+  .sw-hand-floating-overlay .sw-hand-fan .hub-hand-slot:last-child {
+    margin-right: 0 !important;
+  }
+
+  /* The dock never covers the table, so the hand stays open here whatever the toggle says. */
+  .sw-hand-floating-overlay.is-empty-hand .hub-hand-fan.sw-hand-fan,
+  .sw-hand-floating-overlay.is-tucked .hub-hand-fan.sw-hand-fan {
+    display: flex;
+  }
+
+  .sw-hand-floating-overlay .hub-hand-fan.sw-hand-fan.is-empty {
+    align-content: center;
+    align-items: center;
+  }
+
+  .sw-hand-empty-pill {
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-stack {
+    top: calc(100% + 39px);
+    width: 40px;
+    height: 44px;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-deck {
+    left: 8px;
+  }
+
+  .sw-hand-floating-overlay .sw-pile-discard {
+    left: 52px;
+    width: 50px;
+  }
+
+  .sw-zone-self > .sw-dock-bar {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    z-index: 21;
+    box-sizing: border-box;
+    width: var(--sw-dock-w);
+    height: var(--sw-bar-h);
+    margin: 0;
+    padding: 6px 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 28px 44px;
+    justify-content: normal;
+    row-gap: 5px;
+    border: 0;
+    border-left: 1px solid rgba(232, 193, 112, 0.34);
+    background: #070c16;
+  }
+
+  /* Words and numbers only: four meters share a dock as narrow as 270px. */
+  .sw-meter {
+    padding: 0 4px;
+  }
+
+  .sw-meter > .sw-token-sprite,
+  .sw-meter > svg {
+    display: none;
+  }
+
+  .sw-dock-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 6px;
+    padding-left: 100px;
+  }
+
+  .sw-dock-actions .btn {
+    padding: 4px 2px;
+    font-size: 12.5px;
+  }
+
+  .sw-dock-actions .sw-hand-toggle-btn {
+    display: none;
+  }
+
+  /* ---- Action spotlight: top-left of the table, clear of the dock ---- */
+  .sw-action-spotlight {
+    top: 52px;
+    right: auto;
+    left: 8px;
+    z-index: 90;
+    max-width: min(380px, calc(100vw - var(--sw-dock-w) - 24px));
+    transform: none;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    animation-name: sw-spotlight-pop-phone;
+  }
+
+  /* ---- Sheets on a 340px-tall screen ---- */
+  .sw-modal-header-row {
+    top: -12px;
+    margin: -12px -14px 8px;
+  }
+
+  .sw-modal-footer {
+    bottom: -12px;
+    margin: 8px -14px -12px;
+    padding: 6px 14px 8px;
+  }
+
+  .sw-choice-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .sw-choice-row .btn {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .sw-base-choice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sw-cutscene-modal {
+    gap: 8px;
+  }
+
+  .sw-cutscene-title {
+    font-size: 16px;
+  }
+
+  .sw-cutscene-clash {
+    grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr);
+    padding: 8px;
+  }
+
+  .sw-clash-card-img {
+    width: auto;
+    height: min(34vh, 150px);
+    height: min(34dvh, 150px);
+  }
+
+  .sw-clash-card-img.is-wingman {
+    width: auto;
+    height: min(24vh, 104px);
+    height: min(24dvh, 104px);
+  }
+
+  .sw-clash-base-img {
+    width: auto;
+    height: min(30vh, 132px);
+    height: min(30dvh, 132px);
+    max-width: 100%;
+  }
+
+  .sw-clash-fallback-card {
+    width: 82px;
+    height: min(34vh, 116px);
+    height: min(34dvh, 116px);
+  }
+
+  .sw-cutscene-foot {
+    flex-direction: row-reverse;
+    align-items: center;
+  }
+
+  .sw-cutscene-foot .btn {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .sw-victory-icon > svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .sw-victory-stats {
+    margin: 2px 0;
+  }
+
+  .sw-victory-actions {
+    flex-direction: row;
+  }
+
+  .sw-victory-actions .btn {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .sw-help-sheet {
+    max-height: 96vh;
+    max-height: 96dvh;
+  }
+
+  .sw-help-header {
+    padding: 4px 8px 4px 14px;
+  }
+
+  .sw-help-tabs {
+    padding: 4px 8px;
+  }
+
+  /* Landscape art floats too — a full-width base would fill two screens. */
+  .sw-help-art-col,
+  .sw-help-art-col:has(> .is-landscape) {
+    float: left;
+    width: 26%;
+    max-width: 170px;
+    margin: 0 12px 8px 0;
+  }
+
+  .sw-help-art-col:has(> .is-landscape) {
+    width: 40%;
+    max-width: 290px;
+  }
+
+  .sw-help-inspect-layout.is-full-art .sw-help-art-col,
+  .sw-help-inspect-layout.is-full-art .sw-help-art-col:has(> .is-landscape) {
+    float: none;
+    width: min(100%, 420px);
+    max-width: none;
+    margin: 0 auto;
+  }
+
+  .sw-help-inspect-layout.is-full-art .sw-help-art-col:has(> .is-landscape) {
+    width: min(100%, 600px);
+  }
+
+  .sw-help-ability-box,
+  .sw-help-bounty-box,
+  .sw-help-notes {
+    clear: none;
+    overflow: hidden;
+  }
+
+  .sw-help-rules-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sw-help-force-nodes {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
 }

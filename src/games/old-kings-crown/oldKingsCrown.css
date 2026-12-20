@@ -1,5 +1,6 @@
 .okc-root {
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(circle at 18% 12%, rgba(236, 187, 94, 0.14), transparent 45%),
     radial-gradient(circle at 85% 82%, rgba(88, 52, 132, 0.2), transparent 48%),
@@ -828,6 +829,7 @@
   inset: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   box-sizing: border-box;
   background: rgba(4, 7, 14, 0.82);
   backdrop-filter: blur(6px);
@@ -844,6 +846,7 @@
   margin: 0 auto;
   box-sizing: border-box;
   max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   background: #121a2a;
   border: 1px solid rgba(240, 196, 90, 0.48);
@@ -868,4 +871,1316 @@
     url('/assets/old-kings-crown/cover.webp') center/cover no-repeat;
   padding: 26px 28px;
   margin-bottom: 16px;
+}
+
+/* ==========================================================================
+   PHONE & TOUCH LAYER (scoped to phone widths, short landscape and touch pointers;
+   desktop is untouched). The two phone blocks share the same shell rules.
+   ========================================================================== */
+@media (max-width: 720px) {
+  /* Match shell: bar / prompt / tabs / one zone / actions / hand, never a long page */
+  .okc-match {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .okc-match .okc-topbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    height: 48px;
+    box-sizing: border-box;
+    padding: 3px 6px;
+    flex: 0 0 auto;
+  }
+
+  .okc-match .okc-brand,
+  .okc-match .okc-rules-btn,
+  .okc-match .okc-chip-hand {
+    display: none !important;
+  }
+
+  .okc-match .okc-scoreboard {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 2px;
+  }
+
+  .okc-match .okc-score-chip {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 130px;
+    height: 40px;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 4px;
+    padding: 2px 5px;
+    overflow: hidden;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+
+  .okc-match .okc-score-chip > span:first-child {
+    width: 15px !important;
+    height: 15px !important;
+    font-size: 0.69rem !important;
+  }
+
+  .okc-match .okc-chip-name {
+    flex: 1 1 0;
+    width: calc(100% - 20px);
+    min-width: calc(100% - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.72rem;
+  }
+
+  .okc-match .okc-score-chip .okc-token-icon {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* The banner splits: prompt stays under the bar, its buttons dock above the hand */
+  .okc-match .okc-action-bar {
+    display: contents;
+  }
+
+  .okc-prompt {
+    flex: 0 0 auto;
+    min-height: 60px;
+    box-sizing: border-box;
+    padding: 5px 10px;
+    background: linear-gradient(135deg, rgba(34, 27, 16, 0.96), rgba(19, 27, 44, 0.96));
+    border-bottom: 1px solid rgba(246, 202, 98, 0.34);
+    border-left: 3px solid transparent;
+  }
+
+  .okc-prompt.is-mine {
+    border-left-color: #fbbf24;
+  }
+
+  .okc-prompt-kicker {
+    font-size: 0.69rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .okc-prompt-text {
+    margin-top: 1px;
+    font-size: 0.82rem;
+    line-height: 1.25;
+    color: #f3ede0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .okc-actions {
+    order: 3;
+    flex: 0 0 auto;
+    gap: 6px !important;
+    padding: 5px 8px;
+    background: rgba(12, 17, 28, 0.97);
+    border-top: 1px solid rgba(232, 194, 108, 0.3);
+  }
+
+  .okc-actions:empty {
+    display: none !important;
+  }
+
+  .okc-actions > .okc-btn {
+    flex: 1 1 36%;
+    min-height: 42px;
+    padding: 3px 8px;
+    line-height: 1.2;
+  }
+
+  .okc-favour-note {
+    flex: 1 1 100%;
+    font-size: 0.7rem;
+    line-height: 1.3;
+    color: #e6dcc2;
+  }
+
+  .okc-ptabs {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 3px;
+    padding: 4px 6px 0;
+    background: rgba(11, 16, 27, 0.9);
+    border-bottom: 1px solid rgba(240, 196, 90, 0.42);
+  }
+
+  .okc-ptab {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 0 6px;
+    border: 1px solid rgba(240, 196, 90, 0.26);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    background: rgba(25, 34, 52, 0.7);
+    color: #cfc5ab;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  .okc-ptab[aria-selected='true'] {
+    background: linear-gradient(180deg, rgba(217, 155, 38, 0.42), rgba(120, 82, 22, 0.34));
+    border-color: rgba(249, 214, 122, 0.72);
+    color: #fff3d0;
+  }
+
+  .okc-ptab.hot::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fbbf24;
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.9);
+  }
+
+  .okc-match .okc-main-grid {
+    order: 2;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    display: block;
+    padding: 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* One zone per tab */
+  .okc-match:not([data-ptab='map']) .okc-map-board,
+  .okc-match:not([data-ptab='realm']) .okc-zone-realm,
+  .okc-match:not([data-ptab='road']) .okc-zone-road,
+  .okc-match:not([data-ptab='councils']) .okc-zone-councils,
+  .okc-match:not([data-ptab='log']) .okc-zone-log,
+  .okc-match[data-ptab='map'] .okc-col-left,
+  .okc-match[data-ptab='realm'] .okc-col-left {
+    display: none !important;
+  }
+
+  .okc-match .okc-panel {
+    padding: 8px;
+  }
+
+  .okc-match .okc-panel-header {
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .okc-match .okc-panel-title {
+    font-size: 0.78rem;
+  }
+
+  .okc-zone-log > div:last-child {
+    max-height: none !important;
+  }
+
+  /* Map */
+  .okc-match .okc-map-board {
+    padding: 9px;
+    gap: 7px;
+  }
+
+  .okc-match .okc-region-box {
+    padding: 6px 7px;
+  }
+
+  .okc-match .okc-region-sub {
+    display: none;
+  }
+
+  .okc-match .okc-locations-row {
+    gap: 6px;
+    margin-top: 5px;
+  }
+
+  .okc-match .okc-location-card {
+    padding: 5px 7px;
+    gap: 2px;
+  }
+
+  .okc-match .okc-region-card {
+    max-width: 80px;
+    box-sizing: border-box;
+    gap: 2px !important;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  /* Your own card leads the row so its Day / Autumn commands need no hunting */
+  .okc-match .okc-region-card.is-mine {
+    order: -1;
+  }
+
+  .okc-match .okc-region-card .okc-faction-sprite {
+    width: 52px !important;
+    height: 88px !important;
+  }
+
+  .okc-match .okc-region-box.okc-tappable {
+    border-color: #facc15;
+    border-style: dashed;
+    cursor: pointer;
+  }
+
+  .okc-match .okc-region-box .okc-btn {
+    min-height: 36px;
+    min-width: 0;
+    font-size: 0.74rem !important;
+  }
+
+  .okc-match .okc-region-box div,
+  .okc-match .okc-region-box span {
+    font-size: 0.71rem !important;
+  }
+
+  /* Road */
+  .okc-road-targets {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .okc-road-targets > span {
+    flex: 1 1 100%;
+  }
+
+  .okc-road-targets select {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .okc-match .okc-road-card .okc-kingdom-sprite {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 0.655;
+  }
+
+  .okc-match .okc-road-card .okc-btn,
+  .okc-match .okc-zone-road .okc-btn,
+  .okc-match .okc-zone-councils .okc-btn {
+    min-height: 40px;
+  }
+
+  .okc-match .okc-road-card .okc-btn {
+    margin-top: auto;
+  }
+
+  /* Realm */
+  .okc-match .okc-realm-banner {
+    display: none;
+  }
+
+  .okc-match .okc-zone-realm .okc-btn {
+    min-height: 36px;
+    font-size: 0.74rem !important;
+  }
+
+  .okc-match .okc-zone-realm .okc-tactic-sprite {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 0.68;
+  }
+
+  .okc-match .okc-zone-realm div,
+  .okc-match .okc-zone-realm span {
+    font-size: 0.71rem !important;
+  }
+
+  /* Hand dock: pile chips + hint, readout of the selected card, then the cards */
+  .okc-match .okc-hand-dock-panel {
+    order: 4;
+    flex: 0 0 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 5px;
+    margin: 0;
+    padding: 5px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    border-width: 1px 0 0;
+    box-shadow: none;
+  }
+
+  .okc-match .okc-hand-header,
+  .okc-match .okc-hand-dock,
+  .okc-match .okc-pile-group {
+    display: contents;
+  }
+
+  .okc-match .okc-hand-title-group {
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+
+  .okc-match .okc-hand-title-group .okc-panel-title,
+  .okc-match .okc-hand-faction-crest,
+  .okc-match .okc-hand-hint-pill {
+    display: none;
+  }
+
+  /* The selected card's readout takes the pile row's place, so the cards never jump */
+  .okc-match .has-preview .okc-pile-stack,
+  .okc-match .has-preview .okc-hand-title-group {
+    display: none;
+  }
+
+  .okc-match .okc-hand-count-pill {
+    white-space: nowrap;
+  }
+
+  .okc-match .okc-pile-stack {
+    order: 1;
+    width: auto;
+    aspect-ratio: auto;
+    min-height: 34px;
+    margin: 0;
+    padding: 0 9px;
+    border-radius: 8px;
+    border-style: solid;
+    box-shadow: none;
+  }
+
+  .okc-match .okc-pile-stack::before,
+  .okc-match .okc-pile-stack::after,
+  .okc-match .okc-pile-stack > :not(.okc-pile-label) {
+    display: none;
+  }
+
+  .okc-match .okc-pile-label {
+    position: static;
+    transform: none;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    font-size: 0.74rem;
+  }
+
+  .okc-match .okc-hand-tools {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .okc-match .okc-hand-tools:empty {
+    display: none !important;
+  }
+
+  .okc-match .okc-hand-tools > .okc-btn {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+
+  .okc-match .okc-hand-tools select {
+    min-height: 36px;
+  }
+
+  .okc-match .okc-hand-preview-strip {
+    order: 4;
+    flex: 1 1 100%;
+    box-sizing: border-box;
+    height: 52px;
+    overflow-y: auto;
+    padding: 3px 8px;
+    align-items: flex-start;
+  }
+
+  .okc-match .okc-hand-preview-strip.is-empty {
+    display: none;
+  }
+
+  .okc-match .okc-hand-fan.hub-hand-fan {
+    order: 5;
+    flex: 1 1 100%;
+    min-width: 0;
+    min-height: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 9px 2px 3px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Auto margins centre a short hand yet still let a long one scroll from its first card */
+  .okc-match .okc-hand-fan .hub-hand-slot:first-child {
+    margin-left: auto;
+  }
+
+  .okc-match .okc-hand-fan .hub-hand-slot:last-child {
+    margin-right: auto;
+  }
+
+  .okc-match .okc-hand-fan .okc-fan-card {
+    width: 84px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+  }
+
+  .okc-match .okc-fan-card-art {
+    aspect-ratio: 1 / 1.05;
+    overflow: hidden;
+  }
+
+  .okc-match .okc-fan-card-footer {
+    padding: 3px 2px 4px;
+  }
+
+  .okc-match .okc-fan-card-title {
+    font-size: 0.7rem;
+  }
+
+  .okc-match .okc-fan-card-stats {
+    font-size: 0.69rem;
+    letter-spacing: -0.04em;
+  }
+
+  .okc-match .okc-fan-badge {
+    top: auto;
+    bottom: 38px;
+    padding: 1px 6px;
+    font-size: 0.69rem;
+  }
+
+  .okc-match .okc-fan-zoom-btn {
+    top: 3px;
+    right: 3px;
+    width: 32px;
+    height: 32px;
+    opacity: 1;
+  }
+
+  /* Overlays */
+  .okc-modal-backdrop {
+    padding: 8px;
+  }
+
+  .okc-modal-box {
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding: 0 12px 12px;
+  }
+
+  .okc-modal-box .okc-btn {
+    min-height: 40px;
+  }
+
+  /* The title / tab / Close row stays in view while the content scrolls */
+  .okc-modal-box > div:first-child {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    gap: 8px;
+    padding: 8px 0;
+    flex-wrap: nowrap !important;
+    background: #121a2a;
+  }
+
+  /* Tabs swipe sideways in one row so Close never wraps away */
+  .okc-modal-box > div:first-child > div {
+    min-width: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .okc-modal-box > div:first-child > div > .okc-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .okc-modal-box > svg:first-child {
+    margin-top: 16px;
+  }
+
+  .okc-modal-box > div:first-child > .okc-btn {
+    flex: 0 0 auto;
+    align-self: flex-start;
+  }
+
+  .okc-inspect-box .okc-faction-sprite,
+  .okc-inspect-box .okc-hq-sprite,
+  .okc-inspect-box .okc-tactic-sprite,
+  .okc-inspect-box .okc-kingdom-sprite {
+    height: auto !important;
+  }
+
+  .okc-inspect-box .okc-faction-sprite {
+    width: min(100%, 290px, 43vh) !important;
+    width: min(100%, 290px, 43dvh) !important;
+    aspect-ratio: 100 / 169 !important;
+  }
+
+  .okc-inspect-box .okc-hq-sprite {
+    width: min(100%, 290px, 52vh) !important;
+    width: min(100%, 290px, 52dvh) !important;
+    aspect-ratio: 1 / 1.38;
+  }
+
+  .okc-inspect-box .okc-tactic-sprite {
+    width: min(100%, 360px) !important;
+    aspect-ratio: 1 / 0.68;
+  }
+
+  .okc-inspect-box .okc-kingdom-sprite {
+    width: min(100%, 380px) !important;
+    aspect-ratio: 1 / 0.655;
+  }
+
+  .okc-log-drawer {
+    inset: 8px;
+    width: auto;
+    z-index: 90;
+  }
+
+  .okc-log-drawer .okc-btn {
+    min-height: 40px;
+  }
+
+  .okc-modal-box:not(.okc-inspect-box) .okc-kingdom-sprite {
+    width: calc(50% - 4px) !important;
+    height: auto !important;
+    aspect-ratio: 1 / 0.655;
+  }
+
+  /* Setup */
+  .okc-lan-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .okc-lan-row > div {
+    flex: 1 1 100%;
+  }
+
+  .okc-lan-row .okc-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 4px;
+    font-size: 0.74rem;
+  }
+
+  .okc-setup-wrap {
+    margin: 10px auto;
+    padding: 0 10px 12px;
+  }
+
+  .okc-setup-hero {
+    padding: 14px 16px;
+    margin-bottom: 10px;
+  }
+
+  .okc-setup-hero h1 {
+    font-size: 1.35rem !important;
+  }
+
+  .okc-setup-hero p {
+    font-size: 0.82rem !important;
+    line-height: 1.4 !important;
+  }
+
+  .okc-setup-cta {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 12px -12px -12px !important;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0 0 12px 12px;
+    background: rgba(13, 19, 31, 0.97);
+    border-top: 1px solid rgba(232, 194, 108, 0.3);
+  }
+
+  .okc-setup-cta > .okc-btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Match shell: bar / prompt / tabs / one zone / actions / hand, never a long page */
+  .okc-match {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .okc-match .okc-topbar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    height: 48px;
+    box-sizing: border-box;
+    padding: 3px 6px;
+    flex: 0 0 auto;
+  }
+
+  .okc-match .okc-brand,
+  .okc-match .okc-rules-btn,
+  .okc-match .okc-chip-hand {
+    display: none !important;
+  }
+
+  .okc-match .okc-scoreboard {
+    flex: 1 1 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 2px;
+  }
+
+  .okc-match .okc-score-chip {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 130px;
+    height: 40px;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 0 4px;
+    padding: 2px 5px;
+    overflow: hidden;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+
+  .okc-match .okc-score-chip > span:first-child {
+    width: 15px !important;
+    height: 15px !important;
+    font-size: 0.69rem !important;
+  }
+
+  .okc-match .okc-chip-name {
+    flex: 1 1 0;
+    width: calc(100% - 20px);
+    min-width: calc(100% - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.72rem;
+  }
+
+  .okc-match .okc-score-chip .okc-token-icon {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* The banner splits: prompt stays under the bar, its buttons dock above the hand */
+  .okc-match .okc-action-bar {
+    display: contents;
+  }
+
+  .okc-prompt {
+    flex: 0 0 auto;
+    min-height: 60px;
+    box-sizing: border-box;
+    padding: 5px 10px;
+    background: linear-gradient(135deg, rgba(34, 27, 16, 0.96), rgba(19, 27, 44, 0.96));
+    border-bottom: 1px solid rgba(246, 202, 98, 0.34);
+    border-left: 3px solid transparent;
+  }
+
+  .okc-prompt.is-mine {
+    border-left-color: #fbbf24;
+  }
+
+  .okc-prompt-kicker {
+    font-size: 0.69rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .okc-prompt-text {
+    margin-top: 1px;
+    font-size: 0.82rem;
+    line-height: 1.25;
+    color: #f3ede0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .okc-actions {
+    order: 3;
+    flex: 0 0 auto;
+    gap: 6px !important;
+    padding: 5px 8px;
+    background: rgba(12, 17, 28, 0.97);
+    border-top: 1px solid rgba(232, 194, 108, 0.3);
+  }
+
+  .okc-actions:empty {
+    display: none !important;
+  }
+
+  .okc-actions > .okc-btn {
+    flex: 1 1 36%;
+    min-height: 42px;
+    padding: 3px 8px;
+    line-height: 1.2;
+  }
+
+  .okc-favour-note {
+    flex: 1 1 100%;
+    font-size: 0.7rem;
+    line-height: 1.3;
+    color: #e6dcc2;
+  }
+
+  .okc-ptabs {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 3px;
+    padding: 4px 6px 0;
+    background: rgba(11, 16, 27, 0.9);
+    border-bottom: 1px solid rgba(240, 196, 90, 0.42);
+  }
+
+  .okc-ptab {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 0 6px;
+    border: 1px solid rgba(240, 196, 90, 0.26);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    background: rgba(25, 34, 52, 0.7);
+    color: #cfc5ab;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+  }
+
+  .okc-ptab[aria-selected='true'] {
+    background: linear-gradient(180deg, rgba(217, 155, 38, 0.42), rgba(120, 82, 22, 0.34));
+    border-color: rgba(249, 214, 122, 0.72);
+    color: #fff3d0;
+  }
+
+  .okc-ptab.hot::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fbbf24;
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.9);
+  }
+
+  .okc-match .okc-main-grid {
+    order: 2;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    display: block;
+    padding: 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* One zone per tab */
+  .okc-match:not([data-ptab='map']) .okc-map-board,
+  .okc-match:not([data-ptab='realm']) .okc-zone-realm,
+  .okc-match:not([data-ptab='road']) .okc-zone-road,
+  .okc-match:not([data-ptab='councils']) .okc-zone-councils,
+  .okc-match:not([data-ptab='log']) .okc-zone-log,
+  .okc-match[data-ptab='map'] .okc-col-left,
+  .okc-match[data-ptab='realm'] .okc-col-left {
+    display: none !important;
+  }
+
+  .okc-match .okc-panel {
+    padding: 8px;
+  }
+
+  .okc-match .okc-panel-header {
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .okc-match .okc-panel-title {
+    font-size: 0.78rem;
+  }
+
+  .okc-zone-log > div:last-child {
+    max-height: none !important;
+  }
+
+  /* Map */
+  .okc-match .okc-map-board {
+    padding: 9px;
+    gap: 7px;
+  }
+
+  .okc-match .okc-region-box {
+    padding: 6px 7px;
+  }
+
+  .okc-match .okc-region-sub {
+    display: none;
+  }
+
+  .okc-match .okc-locations-row {
+    gap: 6px;
+    margin-top: 5px;
+  }
+
+  .okc-match .okc-location-card {
+    padding: 5px 7px;
+    gap: 2px;
+  }
+
+  .okc-match .okc-region-card {
+    max-width: 80px;
+    box-sizing: border-box;
+    gap: 2px !important;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  /* Your own card leads the row so its Day / Autumn commands need no hunting */
+  .okc-match .okc-region-card.is-mine {
+    order: -1;
+  }
+
+  .okc-match .okc-region-card .okc-faction-sprite {
+    width: 52px !important;
+    height: 88px !important;
+  }
+
+  .okc-match .okc-region-box.okc-tappable {
+    border-color: #facc15;
+    border-style: dashed;
+    cursor: pointer;
+  }
+
+  .okc-match .okc-region-box .okc-btn {
+    min-height: 36px;
+    min-width: 0;
+    font-size: 0.74rem !important;
+  }
+
+  .okc-match .okc-region-box div,
+  .okc-match .okc-region-box span {
+    font-size: 0.71rem !important;
+  }
+
+  /* Road */
+  .okc-road-targets {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .okc-road-targets > span {
+    flex: 1 1 100%;
+  }
+
+  .okc-road-targets select {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .okc-match .okc-road-card .okc-kingdom-sprite {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 0.655;
+  }
+
+  .okc-match .okc-road-card .okc-btn,
+  .okc-match .okc-zone-road .okc-btn,
+  .okc-match .okc-zone-councils .okc-btn {
+    min-height: 40px;
+  }
+
+  .okc-match .okc-road-card .okc-btn {
+    margin-top: auto;
+  }
+
+  /* Realm */
+  .okc-match .okc-realm-banner {
+    display: none;
+  }
+
+  .okc-match .okc-zone-realm .okc-btn {
+    min-height: 36px;
+    font-size: 0.74rem !important;
+  }
+
+  .okc-match .okc-zone-realm .okc-tactic-sprite {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 1 / 0.68;
+  }
+
+  .okc-match .okc-zone-realm div,
+  .okc-match .okc-zone-realm span {
+    font-size: 0.71rem !important;
+  }
+
+  /* Hand dock: pile chips + hint, readout of the selected card, then the cards */
+  .okc-match .okc-hand-dock-panel {
+    order: 4;
+    flex: 0 0 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 5px;
+    margin: 0;
+    padding: 5px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    border-width: 1px 0 0;
+    box-shadow: none;
+  }
+
+  .okc-match .okc-hand-header,
+  .okc-match .okc-hand-dock,
+  .okc-match .okc-pile-group {
+    display: contents;
+  }
+
+  .okc-match .okc-hand-title-group {
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+
+  .okc-match .okc-hand-title-group .okc-panel-title,
+  .okc-match .okc-hand-faction-crest,
+  .okc-match .okc-hand-hint-pill {
+    display: none;
+  }
+
+  /* The selected card's readout takes the pile row's place, so the cards never jump */
+  .okc-match .has-preview .okc-pile-stack,
+  .okc-match .has-preview .okc-hand-title-group {
+    display: none;
+  }
+
+  .okc-match .okc-hand-count-pill {
+    white-space: nowrap;
+  }
+
+  .okc-match .okc-pile-stack {
+    order: 1;
+    width: auto;
+    aspect-ratio: auto;
+    min-height: 34px;
+    margin: 0;
+    padding: 0 9px;
+    border-radius: 8px;
+    border-style: solid;
+    box-shadow: none;
+  }
+
+  .okc-match .okc-pile-stack::before,
+  .okc-match .okc-pile-stack::after,
+  .okc-match .okc-pile-stack > :not(.okc-pile-label) {
+    display: none;
+  }
+
+  .okc-match .okc-pile-label {
+    position: static;
+    transform: none;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    font-size: 0.74rem;
+  }
+
+  .okc-match .okc-hand-tools {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .okc-match .okc-hand-tools:empty {
+    display: none !important;
+  }
+
+  .okc-match .okc-hand-tools > .okc-btn {
+    flex: 1 1 auto;
+    min-height: 42px;
+  }
+
+  .okc-match .okc-hand-tools select {
+    min-height: 36px;
+  }
+
+  .okc-match .okc-hand-preview-strip {
+    order: 4;
+    flex: 1 1 100%;
+    box-sizing: border-box;
+    height: 52px;
+    overflow-y: auto;
+    padding: 3px 8px;
+    align-items: flex-start;
+  }
+
+  .okc-match .okc-hand-preview-strip.is-empty {
+    display: none;
+  }
+
+  .okc-match .okc-hand-fan.hub-hand-fan {
+    order: 5;
+    flex: 1 1 100%;
+    min-width: 0;
+    min-height: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 9px 2px 3px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Auto margins centre a short hand yet still let a long one scroll from its first card */
+  .okc-match .okc-hand-fan .hub-hand-slot:first-child {
+    margin-left: auto;
+  }
+
+  .okc-match .okc-hand-fan .hub-hand-slot:last-child {
+    margin-right: auto;
+  }
+
+  .okc-match .okc-hand-fan .okc-fan-card {
+    width: 84px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+  }
+
+  .okc-match .okc-fan-card-art {
+    aspect-ratio: 1 / 1.05;
+    overflow: hidden;
+  }
+
+  .okc-match .okc-fan-card-footer {
+    padding: 3px 2px 4px;
+  }
+
+  .okc-match .okc-fan-card-title {
+    font-size: 0.7rem;
+  }
+
+  .okc-match .okc-fan-card-stats {
+    font-size: 0.69rem;
+    letter-spacing: -0.04em;
+  }
+
+  .okc-match .okc-fan-badge {
+    top: auto;
+    bottom: 38px;
+    padding: 1px 6px;
+    font-size: 0.69rem;
+  }
+
+  .okc-match .okc-fan-zoom-btn {
+    top: 3px;
+    right: 3px;
+    width: 32px;
+    height: 32px;
+    opacity: 1;
+  }
+
+  /* Overlays */
+  .okc-modal-backdrop {
+    padding: 8px;
+  }
+
+  .okc-modal-box {
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding: 0 12px 12px;
+  }
+
+  .okc-modal-box .okc-btn {
+    min-height: 40px;
+  }
+
+  /* The title / tab / Close row stays in view while the content scrolls */
+  .okc-modal-box > div:first-child {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    gap: 8px;
+    padding: 8px 0;
+    flex-wrap: nowrap !important;
+    background: #121a2a;
+  }
+
+  /* Tabs swipe sideways in one row so Close never wraps away */
+  .okc-modal-box > div:first-child > div {
+    min-width: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .okc-modal-box > div:first-child > div > .okc-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .okc-modal-box > svg:first-child {
+    margin-top: 16px;
+  }
+
+  .okc-modal-box > div:first-child > .okc-btn {
+    flex: 0 0 auto;
+    align-self: flex-start;
+  }
+
+  .okc-inspect-box .okc-faction-sprite,
+  .okc-inspect-box .okc-hq-sprite,
+  .okc-inspect-box .okc-tactic-sprite,
+  .okc-inspect-box .okc-kingdom-sprite {
+    height: auto !important;
+  }
+
+  .okc-inspect-box .okc-faction-sprite {
+    width: min(100%, 290px, 43vh) !important;
+    width: min(100%, 290px, 43dvh) !important;
+    aspect-ratio: 100 / 169 !important;
+  }
+
+  .okc-inspect-box .okc-hq-sprite {
+    width: min(100%, 290px, 52vh) !important;
+    width: min(100%, 290px, 52dvh) !important;
+    aspect-ratio: 1 / 1.38;
+  }
+
+  .okc-inspect-box .okc-tactic-sprite {
+    width: min(100%, 360px) !important;
+    aspect-ratio: 1 / 0.68;
+  }
+
+  .okc-inspect-box .okc-kingdom-sprite {
+    width: min(100%, 380px) !important;
+    aspect-ratio: 1 / 0.655;
+  }
+
+  .okc-log-drawer {
+    inset: 8px;
+    width: auto;
+    z-index: 90;
+  }
+
+  .okc-log-drawer .okc-btn {
+    min-height: 40px;
+  }
+
+  /* Landscape: the zone scrolls on the left; prompt, buttons and hand stay on the right */
+  .okc-match {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+    grid-template-rows: 44px auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'bar bar'
+      'tabs prompt'
+      'zone actions'
+      'zone hand';
+  }
+
+  .okc-match .okc-topbar {
+    grid-area: bar;
+    height: 44px;
+    padding-block: 1px;
+  }
+
+  .okc-prompt {
+    grid-area: prompt;
+  }
+
+  .okc-ptabs {
+    grid-area: tabs;
+  }
+
+  .okc-match .okc-main-grid {
+    grid-area: zone;
+  }
+
+  .okc-actions {
+    grid-area: actions;
+  }
+
+  .okc-match .okc-hand-dock-panel {
+    grid-area: hand;
+    min-height: 0;
+    overflow-y: auto;
+    align-content: flex-start;
+  }
+
+  .okc-match .okc-fan-card-art {
+    aspect-ratio: 1 / 0.84;
+  }
+
+  .okc-inspect-box .okc-faction-sprite {
+    width: min(100%, 240px) !important;
+  }
+
+  .okc-inspect-box .okc-hq-sprite {
+    width: min(100%, 240px) !important;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .okc-root .okc-btn {
+    min-height: 40px;
+  }
+
+  /* No sticky hover lifts after a tap */
+  .okc-score-chip:hover,
+  .okc-road-card:hover,
+  .okc-pile-stack:hover,
+  .okc-fan-zoom-btn:hover {
+    transform: none;
+  }
+
+  .okc-match .okc-hand-fan .hub-hand-slot:not([data-selected='true']):hover > .hub-hand-card,
+  .okc-match .okc-hand-fan .hub-hand-slot:not([data-selected='true']):has(:focus-visible) > .hub-hand-card {
+    transform: none;
+  }
+
+  .okc-match .okc-hand-fan .hub-hand-slot:not([data-selected='true']):hover > .okc-fan-card {
+    border-color: rgba(232, 194, 108, 0.5);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
+  }
+
+  .okc-match .okc-hand-fan .hub-hand-slot[data-selected='true'] > .hub-hand-card,
+  .okc-match .okc-hand-fan .hub-hand-slot[data-selected='true']:hover > .hub-hand-card,
+  .okc-match .okc-hand-fan .hub-hand-slot[data-selected='true']:has(:focus-visible) > .hub-hand-card {
+    transform: translateY(-4px);
+  }
 }

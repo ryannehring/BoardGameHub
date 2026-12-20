@@ -57,6 +57,7 @@ import {
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import {
@@ -183,6 +184,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [popupDismissedRound, setPopupDismissedRound] = useState<number | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
+  // Phone / touch layout switches (wording without keyboard or hover, phone-only helpers).
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
 
   const controlledPlayerIndex = useMemo<0 | 1 | null>(() => {
     if (!lanRoomId || !state) return null;
@@ -1132,7 +1136,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             {isHost ? (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary tt-start-cta"
                 style={{ padding: '12px 34px', fontSize: 15 }}
                 disabled={!bothReadyToStart}
                 onClick={handleStartLobbyMatch}
@@ -1476,8 +1480,16 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                     <Shuffle size={13} /> Randomize Teams
                   </button>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--tt-text-muted)' }}>
-                  Click a Fighter’s portrait or <strong>i</strong> icon to inspect full board art &amp; 10-card deck.
+                <div className="tt-presets-hint" style={{ fontSize: 12, color: 'var(--tt-text-muted)' }}>
+                  {isTouch ? (
+                    <>
+                      Tap a Fighter’s portrait to inspect full board art &amp; 10-card deck. Your <strong>1st</strong> Fighter’s starting card plays Turn 1, your <strong>2nd</strong> plays Turn 2.
+                    </>
+                  ) : (
+                    <>
+                      Click a Fighter’s portrait or <strong>i</strong> icon to inspect full board art &amp; 10-card deck.
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1594,7 +1606,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 />
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary tt-start-cta"
                   style={{ padding: '12px 32px', fontSize: 15 }}
                   onClick={startLocalOrAiMatch}
                 >
@@ -2352,7 +2364,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             {autoFightAgreed
               ? 'All players opted into Auto-Fight — revealing Turn #1 automatically!'
               : state.round === 1 && state.fightTurnIndex === 0
-              ? 'Optionally swap your 2 Starting Cards below, then press Reveal Turn #1 (or Space)!'
+              ? isTouch
+                ? 'Optionally swap your 2 Starting Cards below, then tap Reveal Turn #1!'
+                : 'Optionally swap your 2 Starting Cards below, then press Reveal Turn #1 (or Space)!'
+              : isTouch
+              ? `Tap Reveal Turn #1 or start Auto-Fight to clash through Round ${state.round}!`
               : `Press Reveal Turn #1 (or Space) or start Auto-Fight to clash through Round ${state.round}!`}
           </div>
         </div>
@@ -2539,7 +2555,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
           : fightFinished
           ? clashPlayer.isPlaying
             ? 'Finishing the final clash animation...'
+            : isPhone
+            ? 'Next: secretly draft 1 new card into your Fight Deck.'
             : 'All Fight Deck cards resolved! Enter Build! to secretly draft and insert 1 new card.'
+          : isPhone
+          ? '' // Phones keep the dock to one title line: the ring banner carries the start-of-round advice.
           : isRound1Start
           ? 'Optional: swap your 2 starting cards below, then reveal Turn #1 or toggle Auto-Fight.'
           : 'Both fighters flip simultaneously—watch attacks, blocks, and triggers step through.';
@@ -2552,7 +2572,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
             </span>
             <div className="tt-prompt-copy">
               <div className="tt-prompt-title">{title}</div>
-              <div className="tt-prompt-sub">{sub}</div>
+              {sub && <div className="tt-prompt-sub">{sub}</div>}
             </div>
           </div>
 
@@ -2662,17 +2682,32 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       );
     }
 
+    // Phones get one-line titles (the top bar already says BUILD!) and tap wording; touch tablets only swap the pointer verbs.
     const buildTitle =
       chosenBuildCard === null
-        ? `BUILD! Step (${activeBuilder?.name}) — Step 1/2: Pick 1 of 3 Fanned Cards`
+        ? isPhone
+          ? `Step 1/2 — ${activeBuilder?.name}: Pick 1 of 3 Cards`
+          : `BUILD! Step (${activeBuilder?.name}) — Step 1/2: Pick 1 of 3 Fanned Cards`
         : selectedInsertIndex === null
-        ? `BUILD! Step (${activeBuilder?.name}) — Step 2/2: Click a Glowing "+ Insert Here" Slot`
+        ? isPhone
+          ? `Step 2/2 — ${activeBuilder?.name}: Tap an Insert Slot`
+          : `BUILD! Step (${activeBuilder?.name}) — Step 2/2: ${
+              isTouch ? 'Tap' : 'Click'
+            } a Glowing "+ Insert Here" Slot`
+        : isPhone
+        ? `Lock In "${chosenBuildCard.name}" at Slot #${selectedInsertIndex + 1}?`
         : `Ready to Lock In "${chosenBuildCard.name}" at Slot #${selectedInsertIndex + 1}`;
     const buildSub =
       chosenBuildCard === null
-        ? 'Hover any card in the fan to lift it, click to draft, or press the zoom button to inspect.'
+        ? isPhone
+          ? 'Tap a card to select it and read its effect. The zoom button shows it full-size.'
+          : isTouch
+          ? 'Tap a card to draft it, or tap its zoom button to inspect.'
+          : 'Hover any card in the fan to lift it, click to draft, or press the zoom button to inspect.'
         : selectedInsertIndex === null
         ? `Selected ${chosenBuildCard.name}. Slide it anywhere in your Fight Deck—existing order never changes!`
+        : isPhone
+        ? 'Tap Lock In to confirm your deck for the next Fight! round.'
         : 'Confirm below to lock your deck programming for the next Fight! round.';
 
     return (
@@ -2703,7 +2738,11 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   };
 
   return (
-    <div className="app-shell tt-arena-shell">
+    <div
+      className={`app-shell tt-arena-shell${
+        showFightPopup && clashPeek ? ' is-peeking' : ''
+      }`}
+    >
       <SetupStageToast setup={setupAnim} />
       {/* Slim Top Flow Bar (~60px) */}
       <header className="tt-flowbar">
@@ -2993,7 +3032,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 </button>
               </div>
             ) : activeBuilder ? (
-              <div>
+              <div className="tt-build-layout">
                 <div className="tt-build-fan-wrap">
                   <div
                     className="tt-section-kicker"
@@ -3027,16 +3066,50 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                       />
                     )}
                   />
+
+                  {/* Phones: three cards share one row, so the picked card's rules text is spelled out here. */}
+                  {isPhone && (
+                    <div className="tt-build-detail" aria-live="polite">
+                      {chosenBuildCard ? (
+                        <>
+                          <strong
+                            style={{ color: FIGHTERS[chosenBuildCard.fighterId].color }}
+                          >
+                            {chosenBuildCard.name}
+                          </strong>
+                          <span>{chosenBuildCard.description}</span>
+                          {chosenBuildCard.instantBonus && (
+                            <span className="tt-build-detail-bonus">
+                              Instant Bonus: {chosenBuildCard.instantBonus.label}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="tt-build-detail-hint">
+                          Tap a card to read its effect here.
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="tt-section-kicker">
                   <span>
                     Step 2 — Slide Into Your Fight Deck (Existing Order Never Changes)
                   </span>
-                  {chosenBuildCard && (
-                    <span style={{ color: '#7dd3fc' }}>
-                      Drafting: {chosenBuildCard.name}
-                    </span>
+                  {isPhone ? (
+                    // Phones name the drafted card in the read-out above; from 3 cards on, the track scrolls sideways.
+                    activeBuilder.fightDeck.length >= 3 && (
+                      <span className="tt-swipe-hint">
+                        Swipe ↔ for all {activeBuilder.fightDeck.length + 1} slots
+                      </span>
+                    )
+                  ) : (
+                    chosenBuildCard && (
+                      <span style={{ color: '#7dd3fc' }}>
+                        Drafting: {chosenBuildCard.name}
+                      </span>
+                    )
                   )}
                 </div>
 

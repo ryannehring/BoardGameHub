@@ -110,6 +110,7 @@ export const SeedInputRow: React.FC<{
         />
         <button
           type="button"
+          className="hub-seed-btn"
           onClick={() => onChange(String(generateCryptoSeed()))}
           title="Roll a random cryptographic seed now"
           style={{
@@ -131,6 +132,7 @@ export const SeedInputRow: React.FC<{
         {value && (
           <button
             type="button"
+            className="hub-seed-btn"
             onClick={() => onChange('')}
             style={{
               padding: '6px 9px',

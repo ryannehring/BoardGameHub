@@ -33,6 +33,7 @@ import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPr
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -212,14 +213,27 @@ export const EndeavorDeepSeaApp: React.FC<{
   const [logOpen, setLogOpen] = useState(false);
   const [aiToast, setAiToast] = useState<string | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
+  // Phones show one zone of the table at a time; 'panel' is the activeTab workspace.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const tapWord = isTouch ? 'Tap' : 'Click';
+  const [phoneView, setPhoneView] = useState<'ocean' | 'panel' | 'players'>('ocean');
+  const playRef = useRef<HTMLDivElement | null>(null);
+
+  const showPhoneView = useCallback((view: 'ocean' | 'panel' | 'players') => {
+    setPhoneView(view);
+    if (playRef.current) playRef.current.scrollTop = 0;
+  }, []);
   const prevLogHeadRef = useRef<string | null>(null);
 
   const jumpToTab = useCallback((tab: 'institute' | 'tray' | 'journals' | 'impact') => {
     setActiveTab(tab);
+    showPhoneView('panel');
+    if (isPhone) return;
     window.requestAnimationFrame(() => {
       workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
-  }, []);
+  }, [isPhone, showPhoneView]);
 
   // LAN Setup state
   const [lanName, setLanName] = useState('Oceanographer');
@@ -320,11 +334,11 @@ export const EndeavorDeepSeaApp: React.FC<{
 
   // Auto-switch helpful tab ONLY when the active/pending prompt belongs to the local human viewer
   useEffect(() => {
-    if (!game || !canActLocally) return;
+    if (!game || !canActLocally || isPhone) return;
     if (topPending?.kind === 'impact') setActiveTab('impact');
     else if (topPending?.kind === 'promote' || topPending?.kind === 'reassign') setActiveTab('institute');
     else if (game.phase === 'recruit' && !topPending) setActiveTab('tray');
-  }, [game?.phase, topPending?.kind, canActLocally]);
+  }, [game?.phase, topPending?.kind, canActLocally, isPhone]);
 
   // Show non-intrusive AI Action Spotlight toast & Deep Dive / Discovery Cutscene (unshift order: game.log[0] is newest)
   useEffect(() => {
@@ -367,9 +381,14 @@ export const EndeavorDeepSeaApp: React.FC<{
     const aiActor = game.players.find((p) => p.ai && head.startsWith(p.name));
     if (!aiActor) return;
     setAiToast(head);
-    const timer = window.setTimeout(() => setAiToast((cur) => (cur === head ? null : cur)), 3200);
-    return () => window.clearTimeout(timer);
   }, [game, cutscenesEnabled, actor]);
+
+  // Own timer, so a later non-AI log line cannot cancel it and leave the toast stuck on screen
+  useEffect(() => {
+    if (!aiToast) return;
+    const timer = window.setTimeout(() => setAiToast(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [aiToast]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {
@@ -1244,12 +1263,26 @@ export const EndeavorDeepSeaApp: React.FC<{
   const activeStepChoices: ActionChoice[] =
     canActLocally && topPending?.kind === 'action-step' ? topPending.remaining : [];
 
+  const phoneActs = selectedPlaced ? zoneDirectActionsMap[selectedPlaced.zoneId] : undefined;
+  const phoneZoneActionCount = phoneActs
+    ? (phoneActs.dive ? 1 : 0) + phoneActs.sonar.length + phoneActs.conserve.length + phoneActs.journal.length
+    : 0;
+
+  const phoneLocked: string[] = [];
+  for (const [label, list] of [
+    ['conserve', phoneActs?.conserve],
+    ['publish', phoneActs?.journal],
+  ] as const) {
+    const costs = (list ?? []).filter((x) => !x.canPay).map((x) => x.cost);
+    if (costs.length > 0) phoneLocked.push(`${label} needs ${[...new Set(costs)].sort((a, b) => a - b).join(' or ')}`);
+  }
+
   const leaderScore = liveScores[0];
   const wavePlayerObj = game.players[game.wavePlayer];
 
   return (
     <div
-      className="eds"
+      className="eds eds-match"
       style={{ '--eds-tabletop-bg': `url(${ENDEAVOR_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
     >
       <SetupStageToast setup={setupAnim} />
@@ -1325,10 +1358,16 @@ export const EndeavorDeepSeaApp: React.FC<{
                 Goals <b>{liveCoop.achieved}/{liveCoop.needed}</b>
               </span>
             ) : (
+              isPhone ? (
+              <span>
+                <b>{liveScores.find((x) => x.seat === viewerPlayer.id)?.total ?? 0}</b> VP
+              </span>
+              ) : (
               <span>
                 M{scenario.number}
                 {leaderScore ? ` · Top ${leaderScore.total}VP` : ' · Goals'}
               </span>
+              )
             )}
           </button>
 
@@ -1377,13 +1416,17 @@ export const EndeavorDeepSeaApp: React.FC<{
                 keepOpen: true,
                 onClick: toggleCutscenes,
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
               {
                 id: 'guide',
                 label: 'Scenario & Specialist Guide',
@@ -1442,7 +1485,7 @@ export const EndeavorDeepSeaApp: React.FC<{
               <span className="eds-prompt-pulse" aria-hidden="true" />
               <strong>
                 {setupAnim.isAnimating
-                  ? `${setupAnim.currentLabel} (Press Space or Skip to start immediately)`
+                  ? `${setupAnim.currentLabel} (${isTouch ? 'Tap Skip' : 'Press Space or Skip'} to start immediately)`
                   : promptSummary(game)}
               </strong>
               {note ? <span className="eds-err">{note}</span> : null}
@@ -1486,6 +1529,11 @@ export const EndeavorDeepSeaApp: React.FC<{
                     <Shield size={13} /> Pass Round {game.round}
                   </button>
                 )}
+                {isPhone && !game.turnActivated && !(phoneView === 'panel' && activeTab === 'institute') ? (
+                  <button type="button" className="eds-go" onClick={() => jumpToTab('institute')}>
+                    Choose a Specialist
+                  </button>
+                ) : null}
               </div>
             ) : null}
 
@@ -1550,6 +1598,23 @@ export const EndeavorDeepSeaApp: React.FC<{
             </div>
           ) : (
             <div className="eds-prompt-sub">
+              {/* Phone: launch site confirm (map tiles only select on phones) */}
+              {isPhone && topPending?.kind === 'pick-launch' && (
+                <div className="eds-chip-row">
+                  {selectedPlaced?.depth === 1 ? (
+                    <button
+                      type="button"
+                      className="eds-go"
+                      onClick={() => dispatch({ type: 'choose-launch', zoneId: selectedPlaced.zoneId })}
+                    >
+                      Launch at {zoneById(selectedPlaced.zoneId).name}
+                    </button>
+                  ) : (
+                    <span className="eds-hint">Tap a glowing zone on the Ocean map</span>
+                  )}
+                </div>
+              )}
+
               {/* Pending: Attribute Choice */}
               {(topPending?.kind === 'any-attr' || topPending?.kind === 'lowest-attr') && (
                 <div className="eds-chip-row">
@@ -1571,7 +1636,9 @@ export const EndeavorDeepSeaApp: React.FC<{
               {/* Pending: Promote Specialist */}
               {topPending?.kind === 'promote' && actorPlayer && (
                 <div className="eds-chip-row">
-                  <span className="eds-hint">Click a glowing Junior Specialist below or pick here:</span>
+                  <span className="eds-hint">
+                    {isPhone ? 'Pick a Junior Specialist:' : 'Click a glowing Junior Specialist below or pick here:'}
+                  </span>
                   {actorPlayer.specialists
                     .filter((s) => !s.senior)
                     .map((s) => {
@@ -1594,7 +1661,7 @@ export const EndeavorDeepSeaApp: React.FC<{
               {topPending?.kind === 'impact' && (
                 <div className="eds-chip-row">
                   <span className="eds-hint">
-                    Click any glowing space on the <b>Impact Board</b> below to place your Impact marker.
+                    {tapWord} any glowing space on the <b>Impact Board</b> {isPhone ? '' : 'below '}to place your Impact marker.
                   </span>
                   <button
                     type="button"
@@ -1730,6 +1797,27 @@ export const EndeavorDeepSeaApp: React.FC<{
                             Discovery: {d.discoveryBonus.map(rewardText).join(', ') || 'None'}
                           </small>
                           <div className="eds-chip-row">
+                            {isTouch ? (
+                              <button
+                                type="button"
+                                className="eds-btn eds-btn-xs"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setZoomSpec({
+                                    title: d.name,
+                                    subtitle: `Ocean Zone · Depth ${d.depth}`,
+                                    image: zoneArt(zid),
+                                    rules: [
+                                      `Discovery Bonus: ${d.discoveryBonus.map(rewardText).join(', ') || 'None'}`,
+                                      `Arrival Bonus: ${d.arrivalBonus.map(rewardText).join(', ') || 'None'}`,
+                                      ...(d.specialRule ? [`Special Rule: ${d.specialRule}`] : []),
+                                    ],
+                                  });
+                                }}
+                              >
+                                <ZoomIn size={13} /> View
+                              </button>
+                            ) : null}
                             {cols.map((col) => (
                               <button
                                 key={col}
@@ -1781,8 +1869,10 @@ export const EndeavorDeepSeaApp: React.FC<{
                 <div className="eds-action-step-box">
                   {activeTravelStep && actorPlayer.vessels.length > 0 ? (
                     <div className="eds-chip-row">
-                      <span className="eds-muted">Travel Submersible:</span>
-                      {actorPlayer.vessels.map((v, i) => (
+                      {isPhone && actorPlayer.vessels.length < 2 ? null : (
+                        <span className="eds-muted">Travel Submersible:</span>
+                      )}
+                      {(isPhone && actorPlayer.vessels.length < 2 ? [] : actorPlayer.vessels).map((v, i) => (
                         <button
                           key={v.id}
                           type="button"
@@ -1793,15 +1883,47 @@ export const EndeavorDeepSeaApp: React.FC<{
                           Sub #{i + 1} ({zoneById(v.zoneId).name})
                         </button>
                       ))}
-                      <small className="eds-hint">→ Click any glowing Ocean Zone below</small>
+                      {isPhone ? (
+                        reachableZoneIds.has(selectedPlaced?.zoneId ?? '') && selectedVesselId ? (
+                          <button
+                            type="button"
+                            className="eds-go"
+                            onClick={() =>
+                              dispatch({
+                                type: 'do-travel',
+                                vesselId: selectedVesselId,
+                                targetZoneId: selectedPlaced!.zoneId,
+                                stepIndex: activeTravelStep.stepIndex,
+                              })
+                            }
+                          >
+                            Travel to {selectedDef?.name}
+                          </button>
+                        ) : (
+                          <small className="eds-hint">To travel, tap a glowing zone on the Ocean map</small>
+                        )
+                      ) : (
+                        <small className="eds-hint">→ Click any glowing Ocean Zone below</small>
+                      )}
                     </div>
                   ) : null}
 
-                  {selectedPlaced && selectedDef ? (
+                  {selectedPlaced &&
+                  selectedDef &&
+                  !(isPhone && activeStepChoices.every((c) => c.options.every((o) => o === 'travel'))) ? (
                     <div className="eds-chip-row">
                       <span className="eds-kicker">
                         {selectedDef.name} (D{selectedDef.depth}):
                       </span>
+                      {isPhone && phoneZoneActionCount === 0 ? (
+                        <span className="eds-hint">
+                          {actorPlayer.vessels.some((v) => v.zoneId === selectedPlaced.zoneId)
+                            ? actorPlayer.stagingDiscs < 1
+                              ? 'No site action here (sites need a staging disc)'
+                              : 'No open site for this action here'
+                            : 'No site action here. Select a zone with your sub'}
+                        </span>
+                      ) : null}
                       {activeStepChoices.map((choice, stepIdx) => {
                         const hasVesselHere = actorPlayer.vessels.some(
                           (v) => v.zoneId === selectedPlaced.zoneId
@@ -1876,6 +1998,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                             if (selectedPlaced.discs[site.id] !== undefined) return;
                             const cost = Math.max(0, site.cost - (choice.discount ?? 0));
                             const canPay = actorPlayer.research >= cost;
+                            if (isPhone && !canPay) return; // summarised below
                             const rw =
                               site.rewards.map(rewardText).join(', ') ||
                               (site.discover ? `Discover D${site.discover[0]}–${site.discover[1]}` : 'Link');
@@ -1895,6 +2018,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                                 }
                               >
                                 🐢 Conserve #{ci + 1} ({cost}🧬): {rw}
+                                {isTouch && !canPay ? ` · have ${actorPlayer.research}` : ''}
                               </button>
                             );
                           });
@@ -1911,6 +2035,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                               const jDef = journalById(jId);
                               if (!jDef.fields.includes(site.field)) return;
                               const canPay = actorPlayer.research >= jDef.cost;
+                              if (isPhone && !canPay) return; // summarised below
                               btns.push(
                                 <button
                                   key={`j-${stepIdx}-${site.id}-${jId}`}
@@ -1928,7 +2053,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                                     })
                                   }
                                 >
-                                  📓 Publish &ldquo;{jDef.title}&rdquo; ({jDef.cost}🧬)
+                                  📓 Publish &ldquo;{jDef.title}&rdquo; ({jDef.cost}🧬{isTouch ? ` · ${jDef.vp} VP` : ''})
+                                  {isTouch && !canPay ? ` · have ${actorPlayer.research}` : ''}
                                 </button>
                               );
                             });
@@ -1936,15 +2062,20 @@ export const EndeavorDeepSeaApp: React.FC<{
                         }
                         return btns;
                       })}
+                      {isPhone && phoneLocked.length > 0 ? (
+                        <small className="eds-hint eds-phone-locked">
+                          Not enough research (have {actorPlayer.research}): {phoneLocked.join(', ')}
+                        </small>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
               )}
 
               {/* Idle Recruitment hint */}
-              {!topPending && game.phase === 'recruit' && (
+              {!topPending && game.phase === 'recruit' && !(isPhone && phoneView === 'panel' && activeTab === 'tray') && (
                 <div className="eds-chip-row">
-                  <span className="eds-hint">
+                  <span className="eds-hint eds-wide-only">
                     Recruit any glowing Specialist in the <b>Specialist Tray</b> (up to Tier{' '}
                     {attributeLevel(actorPlayer?.attributes.reputation ?? 0)}).
                   </span>
@@ -1959,7 +2090,7 @@ export const EndeavorDeepSeaApp: React.FC<{
               )}
 
               {/* Idle Activation hint */}
-              {!topPending && game.phase === 'activation' && !game.turnActivated && (
+              {!isPhone && !topPending && game.phase === 'activation' && !game.turnActivated && (
                 <div className="eds-chip-row">
                   <span className="eds-hint">
                     Spend 1 Staging Disc on a ready Specialist in <b>My Institute</b> or a Journal slot, spend a Dive Token, or Pass.
@@ -1973,13 +2104,58 @@ export const EndeavorDeepSeaApp: React.FC<{
                   </button>
                 </div>
               )}
+
+              {/* Phone: the map is on another tab, so offer a way to it when the step needs it */}
+              {isPhone &&
+              phoneView !== 'ocean' &&
+              (activeTravelStep || topPending?.kind === 'pick-launch' || topPending?.kind === 'action-step') ? (
+                <button type="button" className="eds-btn eds-show-map" onClick={() => showPhoneView('ocean')}>
+                  <MapIcon size={14} /> Show Ocean Map
+                </button>
+              ) : null}
             </div>
           )}
         </section>
       ) : null}
 
+      {/* ===== PHONE TAB STRIP (one table zone at a time) ===== */}
+      {isPhone && game.phase !== 'game-over' ? (
+        <nav className="eds-phone-tabs" aria-label="Table views">
+          {(
+            [
+              ['ocean', 'Ocean', <MapIcon key="i" size={16} />, activeTravelStep || topPending?.kind === 'pick-launch' || topPending?.kind === 'discover-place'],
+              ['institute', 'Crew', <Sparkles key="i" size={16} />, topPending?.kind === 'promote' || topPending?.kind === 'reassign' || (!topPending && game.phase === 'activation' && !game.turnActivated)],
+              ['tray', 'Recruit', <Layers key="i" size={16} />, game.phase === 'recruit' && !topPending],
+              ['journals', 'Journals', <BookOpen key="i" size={16} />, false],
+              ['impact', 'Impact', <Trophy key="i" size={16} />, topPending?.kind === 'impact'],
+              ['players', 'Players', <Users key="i" size={16} />, false],
+            ] as const
+          ).map(([id, label, icon, hot]) => {
+            const on = id === 'ocean' || id === 'players' ? phoneView === id : phoneView === 'panel' && activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`eds-phone-tab ${on ? 'is-on' : ''} ${hot && canActLocally ? 'is-hot' : ''}`}
+                aria-pressed={on}
+                onClick={() => {
+                  if (id === 'ocean' || id === 'players') showPhoneView(id);
+                  else {
+                    setActiveTab(id);
+                    showPhoneView('panel');
+                  }
+                }}
+              >
+                {icon}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
+
       {/* ===== MAIN FULL-WIDTH BOARD-FIRST PLAYFIELD ===== */}
-      <div className="eds-play">
+      <div ref={playRef} className="eds-play" data-view={phoneView}>
         {game.phase === 'game-over' ? (
           <EndGameScoreboard
             game={game}
@@ -2026,6 +2202,16 @@ export const EndeavorDeepSeaApp: React.FC<{
                         <span>VP</span>
                       </div>
                     </header>
+                    {isPhone && sc ? (
+                      <div className="eds-pcard-meta">
+                        <span>Tracks <b>{sc.attributes}</b></span>
+                        <span>Impact <b>{sc.impact}</b></span>
+                        <span>Journals <b>{sc.journals}</b></span>
+                        <span>Tier 5 <b>{sc.tier5}</b></span>
+                        <span>Goals <b>{sc.goals.reduce((a, b) => a + b, 0)}</b></span>
+                        <span>Leftovers <b>{sc.leftovers}</b></span>
+                      </div>
+                    ) : null}
                     <div className="eds-pcard-attrs">
                       {ATTRIBUTES.map((at) => (
                         <span key={at} style={{ color: ATTR_META[at].color }} title={ATTR_META[at].name}>
@@ -2051,7 +2237,7 @@ export const EndeavorDeepSeaApp: React.FC<{
                   <Compass size={15} />
                   <strong>Modular Ocean Map</strong>
                   <small>
-                    {game.zones.length} Zones · Click glowing tiles or action chips directly on the board
+                    {game.zones.length} Zones · {isPhone ? 'Tap a zone to see it below' : 'Click glowing tiles or action chips directly on the board'}
                   </small>
                 </div>
                 <div className="eds-depth-decks">
@@ -2108,6 +2294,10 @@ export const EndeavorDeepSeaApp: React.FC<{
                               className={setupAnim.waveClass('zones', 'drop')}
                               style={setupAnim.itemStyle('zones', placedIdx, 75)}
                               onSelect={() => {
+                                if (isPhone) {
+                                  setSelectedZoneId(placed.zoneId);
+                                  return;
+                                }
                                 if (isLaunchTarget) {
                                   dispatch({ type: 'choose-launch', zoneId: placed.zoneId });
                                   return;
@@ -2179,7 +2369,8 @@ export const EndeavorDeepSeaApp: React.FC<{
                           >
                             {discoverCandidateId ? (
                               <span>
-                                + {zoneById(discoverCandidateId).name} ({'ABCDE'[col]}{depth})
+                                {isPhone ? '+ ' : `+ ${zoneById(discoverCandidateId).name} (`}
+                                {'ABCDE'[col]}{depth}{isPhone ? '' : ')'}
                               </span>
                             ) : (
                               <small>{'ABCDE'[col]}{depth}</small>
@@ -2190,6 +2381,19 @@ export const EndeavorDeepSeaApp: React.FC<{
                     </React.Fragment>
                   ))}
               </div>
+
+              {/* Phone: the selected map tile, enlarged to full width */}
+              {isPhone && selectedPlaced ? (
+                <OceanZoneTile
+                  state={game}
+                  placed={selectedPlaced}
+                  selected={false}
+                  className="eds-zone-focus"
+                  onSelect={() => setHelpTarget({ kind: 'zone', placed: selectedPlaced })}
+                  onZoom={setZoomSpec}
+                  onInspect={() => setHelpTarget({ kind: 'zone', placed: selectedPlaced })}
+                />
+              ) : null}
 
               {/* Compact Selected Zone Footer Bar */}
               {selectedPlaced && selectedDef ? (
@@ -2382,9 +2586,9 @@ export const EndeavorDeepSeaApp: React.FC<{
                   <div className="eds-spec-section">
                     <div className="eds-spec-section-head">
                       <span className="eds-kicker">
-                        Your Specialists ({viewerPlayer.specialists.length}) — Click a ready Specialist to activate
+                        Your Specialists ({viewerPlayer.specialists.length}){isTouch ? '' : ' — Click a ready Specialist to activate'}
                       </span>
-                      <small className="eds-muted">Click ⓘ on any card to inspect Junior &amp; Senior abilities</small>
+                      <small className="eds-muted">{isTouch ? 'Tap a card to enlarge it' : 'Click ⓘ on any card to inspect Junior & Senior abilities'}</small>
                     </div>
                     <div className="eds-hand-wrap eds-hand-flat">
                       <div className="eds-card-grid" role="list" aria-label="Your Specialists">

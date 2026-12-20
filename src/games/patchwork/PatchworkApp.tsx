@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   Bot,
+  Check,
   Clock,
   Film,
   FlipHorizontal2,
@@ -39,6 +40,7 @@ import {
   isTypingInInput,
   useCutscenesPreference,
 } from '../../hub/useTabletopPreferences';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { chooseAiAction } from './ai';
 import { PATCHWORK_ASSETS } from './assets';
 import {
@@ -128,6 +130,12 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   const [hoveredMarketIdx, setHoveredMarketIdx] = useState<0 | 1 | 2 | null>(null);
   const [hoverAdvance, setHoverAdvance] = useState(false);
   const [focusedQuiltId, setFocusedQuiltId] = useState<PlayerId | null>(null);
+
+  // ─── Phone & Touch ─────────────────────────────────────────────────
+  // Phones show one view at a time above the patch dock: a quilt or the time track.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const [phoneView, setPhoneView] = useState<'quilt' | 'track'>('quilt');
 
   // ─── Modals, Drawers, Cutscenes & Toasts ───────────────────────────
   const [helpTarget, setHelpTarget] = useState<HelpInspectTarget | null>(null);
@@ -230,6 +238,55 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
     return transformCells(selectedPatch.cells, rotation, flipped);
   }, [selectedPatch, rotation, flipped]);
 
+  // Bounding box of the patch as currently rotated / flipped (1×1 for a leather patch).
+  const ghostSize = useMemo(() => {
+    if (!transformedCells || transformedCells.length === 0) return { rows: 1, cols: 1 };
+    return {
+      rows: Math.max(...transformedCells.map(([r]) => r)) + 1,
+      cols: Math.max(...transformedCells.map(([, c]) => c)) + 1,
+    };
+  }, [transformedCells]);
+
+  // Top-left quilt square of the ghost. With a mouse or the arrow keys that is `hoverCell` itself.
+  // On touch `hoverCell` is the square the player tapped: the patch is centred on it and kept on
+  // the quilt, so Rotate / Flip spin it in place instead of swinging it around a corner.
+  const placementCell = useMemo(() => {
+    if (!hoverCell) return null;
+    if (!isTouch) return hoverCell;
+    const clampTo = (value: number, max: number) => Math.min(Math.max(0, max), Math.max(0, value));
+    return {
+      row: clampTo(
+        hoverCell.row - Math.floor((ghostSize.rows - 1) / 2),
+        GRID_SIZE - ghostSize.rows
+      ),
+      col: clampTo(
+        hoverCell.col - Math.floor((ghostSize.cols - 1) / 2),
+        GRID_SIZE - ghostSize.cols
+      ),
+    };
+  }, [hoverCell, isTouch, ghostSize]);
+
+  // Can the ghost be stitched where it currently sits? (Drives the touch Stitch button.)
+  const placementValid = useMemo(() => {
+    if (!gameState || !canActLocally || !placementCell) return false;
+    const grid = gameState.players[actingPlayerId].grid;
+    if (isPlacingLeather) {
+      return grid[placementCell.row]?.[placementCell.col] === null;
+    }
+    if (selectedCircleIdx !== null && transformedCells) {
+      return canPlaceCells(grid, transformedCells, placementCell.row, placementCell.col);
+    }
+    return false;
+  }, [
+    gameState,
+    canActLocally,
+    placementCell,
+    actingPlayerId,
+    isPlacingLeather,
+    selectedCircleIdx,
+    transformedCells,
+  ]);
+
   // Spiral Time Board hovered move preview
   const spiralPreview: MovePreview | null = useMemo(() => {
     if (!gameState || gameState.phase !== 'playing' || !canActLocally) return null;
@@ -281,6 +338,29 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
     setFlipped(false);
     setHoverCell(null);
   }, [gameState?.turn, gameState?.pendingPrompt?.kind, gameState?.activePlayerId]);
+
+  // Phones show one view at a time: when the local player claims a 1×1 leather patch, bring
+  // their own quilt forward so the prompt and the squares it refers to are on the same screen.
+  useEffect(() => {
+    if (!isPhone || !isPlacingLeather) return;
+    setFocusedQuiltId(actingPlayerId);
+    setPhoneView('quilt');
+  }, [isPhone, isPlacingLeather, actingPlayerId]);
+
+  // Hot-seat on one phone: when the turn passes to the other human, their quilt becomes the
+  // one behind the quilt tab (a desktop shows both quilts at once, a phone only one).
+  const isPhoneHotSeat = Boolean(
+    isPhone &&
+      gameState &&
+      gameState.phase === 'playing' &&
+      !lan.roomId &&
+      !gameState.players.p1.ai &&
+      !gameState.players.p2.ai
+  );
+  useEffect(() => {
+    if (!isPhoneHotSeat) return;
+    setFocusedQuiltId(actingPlayerId);
+  }, [isPhoneHotSeat, actingPlayerId]);
 
   // ─── Structured Engine Event Cutscenes + AI Spotlight Toast ────────
   useEffect(() => {
@@ -469,16 +549,18 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
       if (
         (selectedPatch || isPlacingLeather) &&
         (e.key === 'Enter' || e.key === ' ') &&
-        hoverCell
+        placementCell
       ) {
         e.preventDefault();
         if (isPlacingLeather) {
-          if (gameState.players[actingPlayerId].grid[hoverCell.row][hoverCell.col] === null) {
+          if (
+            gameState.players[actingPlayerId].grid[placementCell.row][placementCell.col] === null
+          ) {
             dispatchAction({
               type: 'PLACE_LEATHER',
               playerId: actingPlayerId,
-              row: hoverCell.row,
-              col: hoverCell.col,
+              row: placementCell.row,
+              col: placementCell.col,
             });
           }
         } else if (selectedCircleIdx !== null && transformedCells) {
@@ -486,8 +568,8 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
             canPlaceCells(
               gameState.players[actingPlayerId].grid,
               transformedCells,
-              hoverCell.row,
-              hoverCell.col
+              placementCell.row,
+              placementCell.col
             )
           ) {
             dispatchAction({
@@ -496,8 +578,8 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               circleIndex: selectedCircleIdx,
               rotation,
               flipped,
-              row: hoverCell.row,
-              col: hoverCell.col,
+              row: placementCell.row,
+              col: placementCell.col,
             });
           }
         }
@@ -520,7 +602,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
     selectedCircleIdx,
     selectedPatch,
     transformedCells,
-    hoverCell,
+    placementCell,
     rotation,
     flipped,
     dispatchAction,
@@ -1152,6 +1234,13 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   const handleQuiltCellClick = (row: number, col: number) => {
     if (!canActLocally || actingPlayerId !== primaryQuiltId) return;
 
+    if (isTouch) {
+      // Touch: a tap only moves the ghost. Squares are ~36px on a phone and mis-taps are easy,
+      // so nothing is stitched until the player presses the Stitch button.
+      if (isPlacingLeather || selectedCircleIdx !== null) setHoverCell({ row, col });
+      return;
+    }
+
     if (isPlacingLeather) {
       if (primaryPlayer.grid[row][col] === null) {
         dispatchAction({
@@ -1179,12 +1268,104 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
     }
   };
 
+  // ─── Touch placement helpers ───────────────────────────────────────
+  const canConfirmPlacement = primaryIsInteractive && placementValid;
+
+  const confirmPlacement = () => {
+    if (!canConfirmPlacement || !placementCell) return;
+    if (isPlacingLeather) {
+      dispatchAction({
+        type: 'PLACE_LEATHER',
+        playerId: actingPlayerId,
+        row: placementCell.row,
+        col: placementCell.col,
+      });
+    } else if (selectedCircleIdx !== null) {
+      dispatchAction({
+        type: 'BUY_PATCH',
+        playerId: actingPlayerId,
+        circleIndex: selectedCircleIdx,
+        rotation,
+        flipped,
+        row: placementCell.row,
+        col: placementCell.col,
+      });
+    }
+  };
+
+  // A finger drag reports the ghost's top-left square; keep the stored square at its centre.
+  const handleDragGhost = (row: number, col: number) => {
+    setHoverCell({
+      row: row + Math.floor((ghostSize.rows - 1) / 2),
+      col: col + Math.floor((ghostSize.cols - 1) / 2),
+    });
+  };
+
+  // Where a freshly picked-up patch first appears on touch: the first spot it fits unrotated
+  // (so the ghost starts out legal), else the middle of the quilt for the player to rotate.
+  const firstTouchSquare = (cells: ReadonlyArray<readonly [number, number]>) => {
+    const grid = gameState.players[actingPlayerId].grid;
+    const rows = Math.max(...cells.map(([r]) => r)) + 1;
+    const cols = Math.max(...cells.map(([, c]) => c)) + 1;
+    for (let r = 0; r <= GRID_SIZE - rows; r++) {
+      for (let c = 0; c <= GRID_SIZE - cols; c++) {
+        if (canPlaceCells(grid, cells, r, c)) {
+          return {
+            row: r + Math.floor((rows - 1) / 2),
+            col: c + Math.floor((cols - 1) / 2),
+          };
+        }
+      }
+    }
+    return { row: Math.floor(GRID_SIZE / 2), col: Math.floor(GRID_SIZE / 2) };
+  };
+
+  const rotateSelected = () => setRotation((r) => ((r + 1) % 4) as 0 | 1 | 2 | 3);
+  const flipSelected = () => setFlipped((f) => !f);
+  const cancelSelected = () => {
+    setSelectedCircleIdx(null);
+    setHoverCell(null);
+  };
+  const showActingQuilt = () => {
+    setFocusedQuiltId(actingPlayerId);
+    setPhoneView('quilt');
+  };
+  const openScoreSummary = () => {
+    const ev = [...gameState.events].reverse().find((e) => e.kind === 'game-finished');
+    if (ev) {
+      setPeekBoard(false);
+      setActiveCutscene(ev);
+    }
+  };
+
+  // Phone: is the quilt the local player is stitching on the one currently on screen?
+  const actingQuiltInView = phoneView === 'quilt' && primaryQuiltId === actingPlayerId;
+  // Phone tabs put the local seat first (LAN seat, else the only human, else the Emerald seat).
+  const homeQuiltId: PlayerId =
+    lan.roomId && (lan.controlledPlayerId === 'p1' || lan.controlledPlayerId === 'p2')
+      ? lan.controlledPlayerId
+      : gameState.players.p1.ai && !gameState.players.p2.ai
+      ? 'p2'
+      : 'p1';
+  const phoneTabOrder: PlayerId[] = [homeQuiltId, getOpponentId(homeQuiltId)];
+
+  const timeBoard = (
+    <SpiralTimeBoard
+      state={gameState}
+      previewMove={spiralPreview}
+      previewActorId={canActLocally ? actingPlayerId : null}
+      onInspectSpace={(space) => setHelpTarget({ kind: 'space', space })}
+      largeLabels={isPhone}
+    />
+  );
+
   // Remaining patches around the ring AFTER the 3 buyable ones (index 3..end)
   const upcomingCircleIds = gameState.circle.slice(3);
 
   return (
     <div
       className="pw-root pw-game-screen"
+      data-phone-view={isPhone ? phoneView : undefined}
       style={{ backgroundImage: `url(${PATCHWORK_ASSETS.tabletopBg})` }}
     >
       {/* ─── TIER 1: SLIM SINGLE-ROW STICKY TOP FLOW BAR ──────────── */}
@@ -1209,9 +1390,24 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               alt="7x7 Bonus"
               className="pw-token-xs"
             />
-            {gameState.sevenBySevenClaimedBy
-              ? `7×7: ${gameState.players[gameState.sevenBySevenClaimedBy].name}`
-              : '7×7 Bonus (+7) Open'}
+            {isPhone ? (
+              <span className="pw-bonus-short">
+                {gameState.sevenBySevenClaimedBy ? (
+                  <>
+                    <span className="pw-bonus-extra">7×7: </span>
+                    {gameState.players[gameState.sevenBySevenClaimedBy].name}
+                  </>
+                ) : (
+                  <>
+                    7×7 open<span className="pw-bonus-extra"> (+7)</span>
+                  </>
+                )}
+              </span>
+            ) : gameState.sevenBySevenClaimedBy ? (
+              `7×7: ${gameState.players[gameState.sevenBySevenClaimedBy].name}`
+            ) : (
+              '7×7 Bonus (+7) Open'
+            )}
           </span>
         </div>
 
@@ -1271,21 +1467,21 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 id: 'hotkeys',
                 label: 'Keyboard Hotkeys',
                 icon: <Keyboard size={15} />,
-                badge: '?',
+                badge: isTouch ? undefined : '?',
                 onClick: () => setShowHotkeys(true),
               },
               {
                 id: 'rules',
                 label: 'Rules & 33-Patch Catalog',
                 icon: <BookOpen size={15} />,
-                badge: 'G',
+                badge: isTouch ? undefined : 'G',
                 onClick: () => setHelpTarget({ kind: 'rules' }),
               },
               {
                 id: 'chronicle',
                 label: showChronicle ? 'Hide Chronicle' : 'Open Chronicle',
                 icon: <ScrollText size={15} />,
-                badge: 'L',
+                badge: isTouch ? undefined : 'L',
                 onClick: () => setShowChronicle((prev) => !prev),
               },
             ]}
@@ -1294,6 +1490,90 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
           />
         </div>
       </header>
+
+      {/* ─── PHONE: VIEW TABS THAT DOUBLE AS THE SCOREBOARD ───────── */}
+      {isPhone && (
+        <nav className="pw-phone-tabs" role="tablist" aria-label="Quilts and time track">
+          {phoneTabOrder.map((pid, idx) => {
+            const pl = gameState.players[pid];
+            const isShown = phoneView === 'quilt' && primaryQuiltId === pid;
+            const isActing = gameState.phase === 'playing' && actingPlayerId === pid;
+            const tab = (
+              <button
+                key={pid}
+                type="button"
+                role="tab"
+                aria-selected={isShown}
+                className={`pw-phone-tab is-${pid} ${isShown ? 'is-active' : ''} ${
+                  isActing ? 'is-acting' : ''
+                }`}
+                aria-label={`${pl.name}'s quilt: ${pl.buttons} buttons, income +${
+                  pl.buttonIncome
+                }, ${computeScoreBreakdown(pl).finalScore} points${
+                  isActing ? ', taking a turn' : ''
+                }`}
+                onClick={() => {
+                  setFocusedQuiltId(pid);
+                  setPhoneView('quilt');
+                }}
+              >
+                <img
+                  src={
+                    pid === 'p1'
+                      ? PATCHWORK_ASSETS.tokens.tokenP1
+                      : PATCHWORK_ASSETS.tokens.tokenP2
+                  }
+                  alt=""
+                  className="pw-token-sm"
+                />
+                <span className="pw-phone-tab-text">
+                  <strong>{pl.name}</strong>
+                  <span className="pw-phone-tab-stats">
+                    <img
+                      src={PATCHWORK_ASSETS.tokens.button1}
+                      alt=""
+                      className="pw-token-xs"
+                    />
+                    <b className="is-buttons">{pl.buttons}</b>
+                    <b className="is-income">+{pl.buttonIncome}</b>
+                    <b className="is-score">{computeScoreBreakdown(pl).finalScore} pts</b>
+                  </span>
+                </span>
+              </button>
+            );
+            if (idx !== 0) return tab;
+            return (
+              <React.Fragment key={pid}>
+                {tab}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={phoneView === 'track'}
+                  className={`pw-phone-tab is-track ${
+                    phoneView === 'track' ? 'is-active' : ''
+                  }`}
+                  aria-label={`Time track: ${gameState.players.p1.name} on space ${gameState.players.p1.timePos}, ${gameState.players.p2.name} on space ${gameState.players.p2.timePos}`}
+                  onClick={() => setPhoneView('track')}
+                >
+                  <Clock size={15} />
+                  <span className="pw-phone-tab-text">
+                    <strong>Track</strong>
+                    <span className="pw-phone-tab-stats">
+                      <b className={`is-${phoneTabOrder[0]}`}>
+                        {gameState.players[phoneTabOrder[0]].timePos}
+                      </b>
+                      <i>·</i>
+                      <b className={`is-${phoneTabOrder[1]}`}>
+                        {gameState.players[phoneTabOrder[1]].timePos}
+                      </b>
+                    </span>
+                  </span>
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </nav>
+      )}
 
       {/* ─── TIER 2: CONTEXTUAL ACTION RIBBON ─────────────────────── */}
       <section className="pw-ribbon" aria-live="polite">
@@ -1313,30 +1593,24 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 {gameState.tiebreakerUsed ? ' (Space 53 tiebreaker)' : ''}
               </span>
             </div>
-            <div className="pw-ribbon-actions">
-              <button
-                type="button"
-                className="pw-secondary-btn is-sm"
-                onClick={() => {
-                  const ev = [...gameState.events]
-                    .reverse()
-                    .find((e) => e.kind === 'game-finished');
-                  if (ev) {
-                    setPeekBoard(false);
-                    setActiveCutscene(ev);
-                  }
-                }}
-              >
-                <Trophy size={14} /> Score Summary
-              </button>
-              <button
-                type="button"
-                className="pw-primary-btn is-sm"
-                onClick={handleNewGame}
-              >
-                New Match
-              </button>
-            </div>
+            {!isPhone && (
+              <div className="pw-ribbon-actions">
+                <button
+                  type="button"
+                  className="pw-secondary-btn is-sm"
+                  onClick={openScoreSummary}
+                >
+                  <Trophy size={14} /> Score Summary
+                </button>
+                <button
+                  type="button"
+                  className="pw-primary-btn is-sm"
+                  onClick={handleNewGame}
+                >
+                  New Match
+                </button>
+              </div>
+            )}
           </div>
         ) : actingPlayer?.ai ? (
           /* Respect the human player during AI turns: calm non-intrusive status */
@@ -1372,18 +1646,38 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               />
               <div>
                 <strong>
-                  Claimed Special 1×1 Leather Patch (Space{' '}
-                  {gameState.pendingPrompt.trackSpace})!
+                  {isPhone ? (
+                    `1×1 Leather Patch claimed (Space ${gameState.pendingPrompt.trackSpace})!`
+                  ) : (
+                    <>
+                      Claimed Special 1×1 Leather Patch (Space{' '}
+                      {gameState.pendingPrompt.trackSpace})!
+                    </>
+                  )}
                 </strong>
                 <span>
-                  Click any glowing empty square on your 9×9 linen quilt to stitch it in place.
+                  {isPhone
+                    ? 'Tap a glowing empty square, then Stitch.'
+                    : isTouch
+                    ? 'Tap a glowing empty square on your quilt, then press Stitch.'
+                    : 'Click any glowing empty square on your 9×9 linen quilt to stitch it in place.'}
                   {gameState.pendingPrompt.remainingSpaces.length > 0
                     ? ` (${gameState.pendingPrompt.remainingSpaces.length} more waiting)`
                     : ''}
                 </span>
               </div>
             </div>
-            {primaryQuiltId !== actingPlayerId && (
+            {isTouch && !isPhone && primaryQuiltId === actingPlayerId && (
+              <button
+                type="button"
+                className="pw-primary-btn is-sm pw-confirm-btn"
+                disabled={!canConfirmPlacement}
+                onClick={confirmPlacement}
+              >
+                <Check size={14} /> {placementCell ? 'Stitch Here' : 'Pick a Square'}
+              </button>
+            )}
+            {!isPhone && primaryQuiltId !== actingPlayerId && (
               <button
                 type="button"
                 className="pw-primary-btn is-sm"
@@ -1407,35 +1701,57 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                   ? ' · Extra Turn!'
                   : ''}
               </span>
+              {isTouch && (
+                <span
+                  className={`pw-touch-hint ${
+                    actingQuiltInView && !placementValid ? 'is-bad' : ''
+                  }`}
+                >
+                  {!actingQuiltInView && isPhone
+                    ? 'Go back to your quilt to place it.'
+                    : placementValid
+                    ? 'Tap or drag on your quilt to move it, then Stitch.'
+                    : 'It does not fit there — move it, or Rotate / Flip.'}
+                </span>
+              )}
             </div>
-            <div className="pw-ribbon-actions">
-              <button
-                type="button"
-                className="pw-tool-btn"
-                onClick={() => setRotation((r) => ((r + 1) % 4) as 0 | 1 | 2 | 3)}
-                title="Rotate 90° clockwise (R or Right-Click)"
-              >
-                <RotateCw size={14} /> Rotate <kbd>R</kbd>
-              </button>
-              <button
-                type="button"
-                className="pw-tool-btn"
-                onClick={() => setFlipped((f) => !f)}
-                title="Mirror horizontally (F)"
-              >
-                <FlipHorizontal2 size={14} /> Flip <kbd>F</kbd>
-              </button>
-              <button
-                type="button"
-                className="pw-ghost-btn is-sm"
-                onClick={() => {
-                  setSelectedCircleIdx(null);
-                  setHoverCell(null);
-                }}
-              >
-                <X size={14} /> Cancel <kbd>Esc</kbd>
-              </button>
-            </div>
+            {!isPhone && (
+              <div className="pw-ribbon-actions">
+                <button
+                  type="button"
+                  className="pw-tool-btn"
+                  onClick={rotateSelected}
+                  title="Rotate 90° clockwise (R or Right-Click)"
+                >
+                  <RotateCw size={14} /> Rotate <kbd>R</kbd>
+                </button>
+                <button
+                  type="button"
+                  className="pw-tool-btn"
+                  onClick={flipSelected}
+                  title="Mirror horizontally (F)"
+                >
+                  <FlipHorizontal2 size={14} /> Flip <kbd>F</kbd>
+                </button>
+                <button
+                  type="button"
+                  className="pw-ghost-btn is-sm"
+                  onClick={cancelSelected}
+                >
+                  <X size={14} /> Cancel <kbd>Esc</kbd>
+                </button>
+                {isTouch && (
+                  <button
+                    type="button"
+                    className="pw-primary-btn is-sm pw-confirm-btn"
+                    disabled={!canConfirmPlacement}
+                    onClick={confirmPlacement}
+                  >
+                    <Check size={14} /> Stitch
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="pw-ribbon-turn">
@@ -1456,11 +1772,13 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                     : `${actingPlayer?.name}’s Turn`}
                 </strong>
                 <span>
-                  Choose 1 of the next 3 fabric patches clockwise, or advance ahead for buttons.
+                  {isPhone
+                    ? 'Buy one of the 3 patches below, or advance for buttons.'
+                    : 'Choose 1 of the next 3 fabric patches clockwise, or advance ahead for buttons.'}
                 </span>
               </div>
             </div>
-            {advancePreview && (
+            {advancePreview && !isPhone && (
               <button
                 type="button"
                 className="pw-advance-btn"
@@ -1547,12 +1865,12 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
               selectedPatch={primaryIsInteractive ? selectedPatch : null}
               transformedCells={primaryIsInteractive ? transformedCells : null}
               placingLeather={primaryIsInteractive && isPlacingLeather}
-              hoverCell={primaryIsInteractive ? hoverCell : null}
+              hoverCell={primaryIsInteractive ? placementCell : null}
               onHoverCell={setHoverCell}
               onClickCell={handleQuiltCellClick}
-              onRightClickRotate={() =>
-                setRotation((r) => ((r + 1) % 4) as 0 | 1 | 2 | 3)
-              }
+              onRightClickRotate={rotateSelected}
+              touchPlacement={isTouch}
+              onDragGhost={handleDragGhost}
             />
           </div>
 
@@ -1578,12 +1896,11 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
           className={`pw-col-center ${setupChoreo.waveClass('time', 'drop')}`}
           aria-label="Time Board and Available Patches"
         >
-          <SpiralTimeBoard
-            state={gameState}
-            previewMove={spiralPreview}
-            previewActorId={canActLocally ? actingPlayerId : null}
-            onInspectSpace={(space) => setHelpTarget({ kind: 'space', space })}
-          />
+          {isPhone ? (
+            <div className="pw-timeboard-stage">{timeBoard}</div>
+          ) : (
+            timeBoard
+          )}
 
           <div
             className={`pw-market-box ${setupChoreo.waveClass('market', 'slide')}`}
@@ -1597,7 +1914,9 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                 />
                 <strong>Next 3 Available Patches</strong>
               </div>
-              <span className="pw-market-hint">Click patch or press 1–3</span>
+              <span className="pw-market-hint">
+                {isTouch ? 'Tap a patch to pick it up' : 'Click patch or press 1–3'}
+              </span>
             </div>
 
             <div className="pw-market-grid">
@@ -1617,8 +1936,11 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                       className={`pw-market-card ${isSelected ? 'is-selected' : ''} ${
                         !av.isLegal ? 'is-disabled' : ''
                       }`}
-                      onMouseEnter={() => setHoveredMarketIdx(av.circleIndex)}
-                      onMouseLeave={() => setHoveredMarketIdx(null)}
+                      onMouseEnter={
+                        // A tap leaves :hover stuck on touch; selecting the patch previews its move.
+                        isTouch ? undefined : () => setHoveredMarketIdx(av.circleIndex)
+                      }
+                      onMouseLeave={isTouch ? undefined : () => setHoveredMarketIdx(null)}
                     >
                       <button
                         type="button"
@@ -1632,7 +1954,10 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                           );
                           setRotation(0);
                           setFlipped(false);
-                          setHoverCell({ row: 0, col: 0 });
+                          setHoverCell(
+                            isTouch ? firstTouchSquare(av.patch.cells) : { row: 0, col: 0 }
+                          );
+                          if (isPhone) setPhoneView('quilt');
                         }}
                       >
                         <div className="pw-card-top">
@@ -1680,13 +2005,26 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
                         </div>
 
                         {av.disabledReason ? (
-                          <div className="pw-card-reason">{av.disabledReason}</div>
+                          <div className="pw-card-reason">
+                            {isPhone
+                              ? !av.canAfford && !av.canFit
+                                ? `Need ${av.patch.buttonCost} · no fit`
+                                : !av.canAfford
+                                ? `Need ${
+                                    av.patch.buttonCost -
+                                    gameState.players[actingPlayerId].buttons
+                                  } more`
+                                : 'No space'
+                              : av.disabledReason}
+                          </div>
                         ) : (
                           <div className="pw-card-footer-tag">
-                            {isSelected
+                            {isSelected && !isTouch
                               ? 'Click quilt to stitch'
                               : av.preview.nextTurnIsMine
-                              ? 'Stitch · Extra Turn!'
+                              ? isPhone
+                                ? `${av.patch.cells.length} sq · Extra turn`
+                                : 'Stitch · Extra Turn!'
                               : `${av.patch.cells.length} sq · To #${av.preview.toPos}`}
                           </div>
                         )}
@@ -1830,7 +2168,9 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
             className="pw-token-xs"
           />
           <span>
-            Upcoming Ring ({upcomingCircleIds.length} behind next 3)
+            {isPhone
+              ? `Next in the ring (${upcomingCircleIds.length})`
+              : `Upcoming Ring (${upcomingCircleIds.length} behind next 3)`}
           </span>
         </div>
         <div className="pw-ring-scroll">
@@ -1871,6 +2211,87 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
         </div>
       </footer>
 
+      {/* ─── PHONE: THUMB-REACH ACTION ROW UNDER THE PATCH DOCK ───── */}
+      {isPhone && (
+        <div className="pw-phone-actions">
+          {gameState.phase === 'game-over' ? (
+            <>
+              <button type="button" className="pw-secondary-btn" onClick={openScoreSummary}>
+                <Trophy size={16} /> Score Summary
+              </button>
+              <button type="button" className="pw-primary-btn" onClick={handleNewGame}>
+                New Match
+              </button>
+            </>
+          ) : !canActLocally ? (
+            <div className="pw-phone-wait">
+              {actingPlayer?.ai ? <Bot size={15} /> : <Clock size={15} />}
+              <span>Waiting for {actingPlayer?.name}…</span>
+            </div>
+          ) : (isPlacingLeather || selectedPatch) && !actingQuiltInView ? (
+            <>
+              {selectedPatch && (
+                <button type="button" className="pw-ghost-btn" onClick={cancelSelected}>
+                  <X size={16} /> Cancel
+                </button>
+              )}
+              <button
+                type="button"
+                className="pw-primary-btn pw-confirm-btn"
+                onClick={showActingQuilt}
+              >
+                Back to Your Quilt
+              </button>
+            </>
+          ) : isPlacingLeather ? (
+            <button
+              type="button"
+              className="pw-primary-btn pw-confirm-btn"
+              disabled={!canConfirmPlacement}
+              onClick={confirmPlacement}
+            >
+              <Check size={17} />
+              {placementCell ? 'Stitch Leather Patch Here' : 'Tap an Empty Square First'}
+            </button>
+          ) : selectedPatch ? (
+            <>
+              <button type="button" className="pw-ghost-btn" onClick={cancelSelected}>
+                <X size={16} /> Cancel
+              </button>
+              <button type="button" className="pw-tool-btn" onClick={rotateSelected}>
+                <RotateCw size={16} /> Rotate
+              </button>
+              <button type="button" className="pw-tool-btn" onClick={flipSelected}>
+                <FlipHorizontal2 size={16} /> Flip
+              </button>
+              <button
+                type="button"
+                className="pw-primary-btn pw-confirm-btn"
+                disabled={!canConfirmPlacement}
+                onClick={confirmPlacement}
+              >
+                <Check size={17} /> Stitch
+              </button>
+            </>
+          ) : advancePreview ? (
+            <button
+              type="button"
+              className="pw-advance-btn"
+              onClick={() => dispatchAction({ type: 'ADVANCE', playerId: actingPlayerId })}
+            >
+              <Footprints size={16} />
+              <span>
+                Advance to Space {advancePreview.toPos} (+{advancePreview.advanceButtons} btn
+                {advancePreview.incomeButtons > 0
+                  ? ` & +${advancePreview.incomeButtons} inc`
+                  : ''}
+                {advancePreview.leatherSpaces.length > 0 ? ' + Leather!' : ''})
+              </span>
+            </button>
+          ) : null}
+        </div>
+      )}
+
       {/* ─── CHRONICLE SLIDE-OVER DRAWER ──────────────────────────── */}
       {showChronicle && (
         <aside
@@ -1907,7 +2328,11 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
       )}
 
       {/* ─── NON-BLOCKING BOTTOM-RIGHT AI SPOTLIGHT TOAST ─────────── */}
-      {aiToast && !showChronicle && !activeCutscene && (
+      {aiToast &&
+        !showChronicle &&
+        !activeCutscene &&
+        // On phones the toast sits over the prompt line, so it steps aside while placing.
+        !(isPhone && (selectedPatch !== null || isPlacingLeather)) && (
         <div className="pw-ai-toast" role="status" aria-live="polite">
           <Bot size={14} />
           <span>{aiToast}</span>

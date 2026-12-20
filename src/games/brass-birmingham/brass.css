@@ -2160,3 +2160,677 @@
     height: 10px;
   }
 }
+
+/* ==========================================================================
+   TOUCH — finger-sized controls, no keyboard hints, no sticky hover
+   ========================================================================== */
+@media (hover: none) and (pointer: coarse) {
+  .bb-shell kbd {
+    display: none;
+  }
+
+  .bb-circle-act[aria-disabled='true'] {
+    opacity: 0.42;
+  }
+
+  .bb-art-card:hover,
+  .bb-circle-act:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .bb-art-card:not(.is-selected):hover {
+    border-color: #b59254;
+  }
+
+  .bb-parchment-cta,
+  .bb-btn,
+  .bb-btn.is-sm,
+  .bb-iron-pill-btn,
+  .bb-role-toggle,
+  .bb-count-pill,
+  .bb-help-tab,
+  .bb-ind-pill,
+  .bb-cy-player-tab,
+  .bb-back-pill {
+    min-height: 40px;
+  }
+
+  .bb-swap-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .bb-icon-close {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+}
+
+/* ==========================================================================
+   PHONE — docked shell around a pinch / drag map.
+   Sideways is the main layout: map and hand left, actions in a right column.
+   ========================================================================== */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  /* --- Setup --- */
+  .bb-setup-screen {
+    padding: 8px;
+    justify-content: flex-start;
+  }
+
+  .bb-setup-banner {
+    height: 148px;
+  }
+
+  .bb-setup-banner-overlay {
+    padding: 10px 14px;
+    gap: 3px;
+  }
+
+  .bb-setup-banner-overlay h1 {
+    font-size: 22px;
+  }
+
+  .bb-setup-banner-overlay p {
+    font-size: 12px;
+  }
+
+  .bb-era-badge {
+    letter-spacing: 0.6px;
+  }
+
+  .bb-back-pill {
+    top: 8px;
+    left: 10px;
+  }
+
+  .bb-setup-body {
+    padding: 12px;
+  }
+
+  .bb-setup-row,
+  .bb-count-pills,
+  .bb-setup-actions {
+    flex-wrap: wrap;
+  }
+
+  .bb-seat-row {
+    gap: 7px;
+    padding: 6px 8px;
+  }
+
+  .bb-seat-row .bb-name-input {
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  .bb-lan-bar .bb-name-input,
+  .bb-lan-bar .bb-btn {
+    flex: 1 1 40%;
+    min-height: 42px;
+    justify-content: center;
+  }
+
+  /* --- Match shell --- */
+  .bb-steam-viewport {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 206px;
+    grid-template-rows: 44px minmax(0, 1fr) auto;
+    grid-template-areas: 'bar actions' 'map actions' 'hand actions';
+    padding: 0;
+    gap: 0;
+  }
+
+  .bb-phone-map {
+    grid-area: map;
+    background: #14120d;
+  }
+
+  .bb-phone-map .bb-steam-board-img {
+    inset: 0;
+  }
+
+  .bb-left-portraits,
+  .bb-right-industry-dock,
+  .bb-deck-plaque,
+  .bb-era-sep,
+  .bb-top-right-ribbons {
+    display: none;
+  }
+
+  /* Top bar */
+  .bb-steam-top-hud {
+    position: relative;
+    grid-area: bar;
+    min-width: 0;
+    padding: 2px 4px;
+    gap: 4px;
+    align-items: center;
+    justify-content: flex-start;
+    pointer-events: auto;
+    background: linear-gradient(180deg, #1a130e, #0f0b08);
+    border-bottom: 1px solid #6f5733;
+  }
+
+  .bb-top-left-plaque {
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    gap: 6px;
+  }
+
+  .bb-era-plaque {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .bb-era-label,
+  .bb-era-round {
+    font-size: 11px;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  .bb-phone-status {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .bb-phone-status::-webkit-scrollbar {
+    display: none;
+  }
+
+  .bb-phone-chip {
+    flex: 1 0 auto;
+    max-width: 118px;
+    height: 40px;
+    padding: 2px 7px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    border: 1px solid rgba(204, 168, 104, 0.35);
+    border-bottom: 3px solid var(--p-color, #9e7d47);
+    background: #1d1610;
+    color: #f3e4c3;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  .bb-phone-chip.is-active {
+    background: #4a3617;
+    border-top-color: #fde047;
+    border-left-color: #fde047;
+    border-right-color: #fde047;
+  }
+
+  .bb-phone-chip-name {
+    max-width: 74px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #cdbb98;
+  }
+
+  .bb-phone-chip.is-me .bb-phone-chip-name {
+    color: #fff6dd;
+    font-weight: 800;
+  }
+
+  .bb-phone-chip-nums {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .bb-phone-chip-nums img {
+    width: 14px;
+    height: 14px;
+    object-fit: contain;
+  }
+
+  /* Map tools and market tubes float over the map */
+  .bb-bottom-left-markets {
+    position: relative;
+    inset: auto;
+    grid-area: map;
+    align-self: end;
+    justify-self: start;
+    z-index: 25;
+    margin: 0 0 6px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+  }
+
+  .bb-quick-filters {
+    gap: 5px;
+    pointer-events: auto;
+  }
+
+  .bb-qf-pill {
+    min-width: 36px;
+    height: 36px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .bb-qf-pill svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .bb-market-tubes-row {
+    display: none;
+  }
+
+  .bb-bottom-left-markets.is-open {
+    flex-direction: column-reverse;
+  }
+
+  .bb-bottom-left-markets.is-open .bb-market-tubes-row {
+    display: flex;
+  }
+
+  .bb-tube {
+    padding: 3px 5px;
+    gap: 1px;
+    border-radius: 10px;
+  }
+
+  .bb-tube-body {
+    gap: 0;
+  }
+
+  .bb-tube-price,
+  .bb-tube-cap,
+  .bb-tube-label {
+    font-size: 11px;
+  }
+
+  .bb-tube-cap {
+    width: 18px;
+    height: 18px;
+  }
+
+  .bb-tube-socket {
+    width: 15px;
+    height: 15px;
+  }
+
+  .bb-tube-price {
+    width: 15px;
+    height: 15px;
+  }
+
+  .bb-tube-cube-img {
+    width: 12px;
+    height: 12px;
+  }
+
+  /* Action column */
+  .bb-bottom-right-actions {
+    position: relative;
+    inset: auto;
+    grid-area: actions;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .bb-action-arch {
+    width: 100%;
+    height: 100%;
+    padding: 8px 7px;
+    border-radius: 0;
+    border-width: 0 0 0 1.5px;
+    box-shadow: none;
+    gap: 6px;
+    overflow-y: auto;
+  }
+
+  .bb-arch-kicker {
+    font-size: 13px;
+  }
+
+  .bb-arch-circle-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .bb-circle-act {
+    width: auto;
+    height: 56px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .bb-circle-act svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .bb-circle-act.is-subtle {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    height: 40px;
+  }
+
+  .bb-arch-card-cue {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .bb-phone-info-btn {
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid #9e7d47;
+    background: #1d1610;
+    color: #f6dc9b;
+  }
+
+  .bb-arch-mode-label,
+  .bb-arch-error,
+  .bb-arch-sub {
+    font-size: 12.5px;
+  }
+
+  .bb-arch-mode-panel {
+    gap: 9px;
+  }
+
+  .bb-parchment-cta {
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+
+  .bb-dev-chips {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    gap: 5px;
+  }
+
+  .bb-dev-chip {
+    min-height: 38px;
+    font-size: 12px;
+  }
+
+  /* Hand strip: every card at once */
+  .bb-peek-hand-dock,
+  .bb-peek-hand-dock.is-expanded {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    grid-area: hand;
+    min-width: 0;
+    z-index: 26;
+  }
+
+  .bb-peek-hand-tab {
+    display: none;
+  }
+
+  .bb-illustrated-hand-row {
+    width: 100%;
+    justify-content: safe center;
+    gap: 4px;
+    padding: 5px;
+    border-radius: 0;
+    border-width: 1px 0 0;
+    box-shadow: none;
+    overflow-x: auto;
+  }
+
+  .bb-art-card {
+    flex: 1 1 0;
+    min-width: 70px;
+    max-width: 110px;
+    width: auto;
+    height: 74px;
+  }
+
+  .bb-art-card.is-selected {
+    transform: none;
+  }
+
+  .bb-ac-banner {
+    padding: 3px 2px;
+    justify-content: center;
+  }
+
+  .bb-ac-title {
+    font-size: 11px;
+    letter-spacing: -0.5px;
+  }
+
+  .bb-ac-center-medallion {
+    width: 36px;
+    height: 36px;
+  }
+
+  .bb-ac-medallion-img {
+    width: 25px;
+    height: 25px;
+  }
+
+  .bb-ac-slot-strip {
+    bottom: 3px;
+  }
+
+  .bb-ac-inspect-btn {
+    display: none;
+  }
+
+  /* --- Overlays --- */
+  .bb-modal-backdrop,
+  .bb-radial-backdrop {
+    padding: 6px;
+  }
+
+  .bb-help-modal,
+  .bb-choice-modal,
+  .bb-courtyard-modal {
+    max-height: 96vh;
+    max-height: 96dvh;
+  }
+
+  .bb-choice-modal {
+    overflow-y: auto;
+    padding: 10px 12px;
+  }
+
+  .bb-choice-option {
+    min-height: 48px;
+  }
+
+  .bb-radial-stage {
+    max-height: 96vh;
+    max-height: 96dvh;
+    overflow-y: auto;
+    padding: 8px 12px 12px;
+  }
+
+  .bb-radial-topbar {
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    gap: 8px;
+  }
+
+  .bb-radial-topbar h2 {
+    font-size: 17px;
+  }
+
+  .bb-radial-cards-grid {
+    grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+    gap: 8px;
+  }
+
+  .bb-radial-card {
+    padding: 8px;
+    gap: 7px;
+  }
+
+  .bb-rc-blocked-reason {
+    font-size: 11px;
+  }
+
+  .bb-courtyard-head {
+    padding: 6px 10px;
+  }
+
+  .bb-courtyard-tracks {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .bb-cy-track-row {
+    padding: 6px 8px;
+  }
+
+  .bb-cy-tile-meta,
+  .bb-cy-tile-sub,
+  .bb-cy-qty,
+  .bb-cy-roman {
+    font-size: 11px;
+  }
+
+  .bb-help-tabs {
+    overflow-x: auto;
+  }
+
+  .bb-help-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .bb-help-body {
+    overflow: auto;
+  }
+
+  .bb-tile-table th,
+  .bb-tile-table td {
+    white-space: nowrap;
+  }
+
+  .bb-log-drawer {
+    top: 0;
+  }
+
+  .bb-choice-peek-bar {
+    max-width: calc(100vw - 16px);
+    white-space: nowrap;
+  }
+
+  .bb-ai-toast {
+    top: 50px;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 20px));
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .bb-era-badge {
+    display: none;
+  }
+
+  .bb-radial-cards-grid {
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  }
+
+  .bb-setup-banner {
+    height: 112px;
+  }
+
+  .bb-ai-toast {
+    left: calc((100% - 206px) / 2);
+    max-width: calc(100vw - 230px);
+  }
+}
+
+/* --- Upright fallback: map on top, actions in rows beneath the hand --- */
+@media (max-width: 720px) and (orientation: portrait) {
+  .bb-steam-viewport {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'bar' 'map' 'hand' 'actions';
+  }
+
+  .bb-steam-top-hud {
+    flex-wrap: wrap;
+  }
+
+  .bb-top-left-plaque {
+    flex: 1 0 100%;
+  }
+
+  .bb-era-plaque {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .bb-phone-status {
+    flex: 1 0 100%;
+  }
+
+  .bb-action-arch {
+    height: auto;
+    max-height: 46dvh;
+    border-width: 1.5px 0 0;
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .bb-arch-circle-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .bb-circle-act,
+  .bb-circle-act.is-subtle {
+    grid-column: auto;
+    flex-direction: column;
+    height: 48px;
+  }
+
+  .bb-dev-chips {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .bb-cy-track-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+
+  .bb-courtyard-head {
+    flex-wrap: wrap;
+  }
+}

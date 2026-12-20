@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { GAME_IDS, getGameById } from './games/registry';
 import { GameErrorBoundary } from './hub/GameErrorBoundary';
 import { HomeScreen } from './hub/HomeScreen';
+import { RotateHint } from './hub/RotateHint';
 import {
   fetchRoomState,
   GameType,
@@ -76,6 +77,7 @@ export const App: React.FC = () => {
             initialRoomCode={pendingRoomCode}
             onBackHome={handleBackHome}
           />
+          {activeModule.phoneOrientation !== 'portrait' && <RotateHint gameName={activeModule.name} />}
         </Suspense>
       ) : (
         <HomeScreen onSelectGame={handleSelectGame} />

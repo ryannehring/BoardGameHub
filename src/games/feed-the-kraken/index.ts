@@ -28,6 +28,7 @@ export const feedTheKrakenModule: GameModule = {
   turnLabel: 'Round',
   playersSeparator: ' · ',
   maxPlayers: 11,
+  phoneOrientation: 'portrait',
   titleColor: '#f4d38c',
   badgeBg: 'rgba(14, 116, 144, 0.28)',
   badgeColor: '#bae6fd',

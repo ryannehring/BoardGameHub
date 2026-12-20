@@ -28,12 +28,20 @@ import {
 } from 'lucide-react';
 import { CombatCutsceneModal, HotkeysGuideModal, type HotkeySpec } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import type { PanZoomHandle, PanZoomRect } from '../../hub/PanZoomStage';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import type { GameAppProps } from '../../hub/types';
 import { BRASS_ASSETS } from './assets';
-import { BrassBoard, type LegalSlotHighlight, type MapResourceHighlight } from './BrassBoard';
+import {
+  BrassBoard,
+  edgeFocusRect,
+  locationFocusRect,
+  type LegalSlotHighlight,
+  type MapResourceHighlight,
+} from './BrassBoard';
 import { BrassHelpCard } from './BrassHelpCard';
 import {
   ALL_INDUSTRY_TYPES,
@@ -220,6 +228,12 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
   const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('brass-birmingham');
   const [zoom, setZoom] = useState<number>(1);
+  // Phones get a pinch / drag map, a docked hand and slide-up market tubes instead of floating HUDs.
+  const isPhone = useIsPhone();
+  const isTouch = useIsTouch();
+  const mapRef = useRef<PanZoomHandle>(null);
+  const [showPhoneMarkets, setShowPhoneMarkets] = useState<boolean>(false);
+  const [tappedCardId, setTappedCardId] = useState<string | null>(null);
   const [handPinnedOpen, setHandPinnedOpen] = useState<boolean>(false);
   const [handHovered, setHandHovered] = useState<boolean>(false);
   const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
@@ -451,7 +465,8 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
 
   const legalNetworkEdges = useMemo<Set<string>>(() => {
     if (!state || !canActLocally || !activePlayer) return new Set();
-    if (selectedNetworkEdges.length === 0) {
+    // On touch a Canal waits for a confirm tap, so the other choices stay open until then.
+    if (selectedNetworkEdges.length === 0 || (isTouch && state.era === 'canal')) {
       return new Set(getLegalSingleNetworkEdges(state, activePlayer.id));
     }
     if (state.era === 'canal' || selectedNetworkEdges.length >= 2) {
@@ -464,7 +479,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       if (chk.ok) legal.add(edge.id);
     }
     return legal;
-  }, [state, canActLocally, activePlayer, selectedNetworkEdges]);
+  }, [state, canActLocally, activePlayer, selectedNetworkEdges, isTouch]);
 
   const sellableOptions = useMemo(() => {
     if (!state || !canActLocally || !activePlayer) return [];
@@ -519,6 +534,28 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
     focusedTargetIdx >= 0 && focusedTargetIdx < keyboardTargetKeys.length
       ? keyboardTargetKeys[focusedTargetIdx]
       : null;
+
+  // Phone map: glide to whatever the player can act on now. Null never moves their view.
+  const mapFocusRect = useMemo<PanZoomRect | null>(() => {
+    if (!isPhone || !state || !canActLocally) return null;
+    if (actionMode === 'build') return locationFocusRect(legalBuildSlots.map((s) => s.locationId));
+    if (actionMode === 'network') return edgeFocusRect(Array.from(legalNetworkEdges));
+    if (actionMode === 'sell') return locationFocusRect(sellableOptions.map((o) => o.locationId));
+    if (actionMode === 'idle' && tappedCardId && tappedCardId === selectedCard?.id) {
+      return locationFocusRect(selectedCard.locationId ? [selectedCard.locationId] : []);
+    }
+    return null;
+  }, [
+    isPhone,
+    state,
+    canActLocally,
+    actionMode,
+    legalBuildSlots,
+    legalNetworkEdges,
+    sellableOptions,
+    tappedCardId,
+    selectedCard,
+  ]);
 
   // Radial City Build options: checks selectedCard first, or auto-matches another legal card in hand!
   const radialCityOptions = useMemo(() => {
@@ -615,6 +652,11 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
         return;
       }
 
+      if (state.era === 'canal' && isTouch) {
+        setSelectedNetworkEdges([edgeId]);
+        return;
+      }
+
       if (state.era === 'canal') {
         commitAction({
           type: 'network',
@@ -637,7 +679,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
         setSelectedNetworkEdges(pair);
       }
     },
-    [state, canActLocally, activePlayer, selectedCard, actionMode, selectedNetworkEdges, commitAction]
+    [state, canActLocally, activePlayer, selectedCard, actionMode, selectedNetworkEdges, commitAction, isTouch]
   );
 
   const confirmNetworkRails = useCallback(() => {
@@ -1225,6 +1267,9 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       <BrassBoard
         state={state}
         zoom={zoom}
+        phoneMap={isPhone}
+        phoneMapRef={mapRef}
+        phoneFocusRect={mapFocusRect}
         actionMode={actionMode}
         canActLocally={canActLocally}
         legalBuildSlots={legalBuildSlots}
@@ -1287,13 +1332,17 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                 badge: 'T',
                 onClick: () => setShowIncomeModal(true),
               },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
+              ...(isTouch
+                ? []
+                : [
+                    {
+                      id: 'hotkeys',
+                      label: 'Keyboard Hotkeys',
+                      icon: <Keyboard size={15} />,
+                      badge: '?',
+                      onClick: () => setShowHotkeys(true),
+                    },
+                  ]),
               {
                 id: 'rules',
                 label: 'Rules & 45-Tile Catalog',
@@ -1330,6 +1379,55 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
             <span>Wild Ind <strong>{state.wildIndustrySupply}</strong></span>
           </div>
         </div>
+
+        {isPhone && (
+          <div className="bb-phone-status">
+            {state.turnOrder.map((pid) => {
+              const p = state.players.find((pl) => pl.id === pid)!;
+              const isAct = state.phase === 'playing' && activePlayer?.id === p.id;
+              return (
+                <button
+                  key={pid}
+                  type="button"
+                  className={`bb-phone-chip${isAct ? ' is-active' : ''}${p.id === viewedPlayer?.id ? ' is-me' : ''}`}
+                  style={{ ['--p-color' as string]: p.color }}
+                  aria-label={`${p.name}: £${p.money}, ${p.vp} VP. Open standings`}
+                  onClick={() => setShowIncomeModal(true)}
+                >
+                  <span className="bb-phone-chip-name">{p.name}</span>
+                  <span className="bb-phone-chip-nums">
+                    £{p.money} · {p.vp}★
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={`bb-phone-chip is-market${showPhoneMarkets ? ' is-active' : ''}`}
+              aria-expanded={showPhoneMarkets}
+              onClick={() => setShowPhoneMarkets((v) => !v)}
+            >
+              <span className="bb-phone-chip-name">Market</span>
+              <span className="bb-phone-chip-nums">
+                <img src={BRASS_ASSETS.tokens.coal} alt="Coal" />£
+                {marketNextBuyPrice(state.coalMarket.cubes, state.coalMarket.maxCubes, state.coalMarket.overflowPrice)}
+                <img src={BRASS_ASSETS.tokens.iron} alt="Iron" />£
+                {marketNextBuyPrice(state.ironMarket.cubes, state.ironMarket.maxCubes, state.ironMarket.overflowPrice)}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="bb-phone-chip is-tiles"
+              onClick={() => {
+                setMatTabPlayerId(viewedPlayer?.id ?? null);
+                setShowIndustriesModal(true);
+              }}
+            >
+              <Factory size={16} aria-hidden="true" />
+              <span className="bb-phone-chip-nums">Tiles</span>
+            </button>
+          </div>
+        )}
 
         {/* Top-Right Cream Parchment Ribbons: INCOME TRACK | GAME LOG | TIPS */}
         <div className="bb-top-right-ribbons">
@@ -1427,7 +1525,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       </aside>
 
       {/* 4. BOTTOM-LEFT FLOATING COAL & IRON MARKET TUBES + QUICK MAP FILTERS (Screenshot #1) */}
-      <aside className="bb-bottom-left-markets" aria-label="Coal and Iron Market tubes">
+      <aside className={`bb-bottom-left-markets${showPhoneMarkets ? ' is-open' : ''}`} aria-label="Coal and Iron Market tubes">
         <div className="bb-quick-filters">
           <button
             type="button"
@@ -1448,7 +1546,9 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           <button
             type="button"
             className="bb-qf-pill"
-            onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(2)))}
+            onClick={() =>
+              isPhone ? mapRef.current?.zoomBy(1.35) : setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(2)))
+            }
             aria-label="Zoom in"
             title="Zoom in (+)"
           >
@@ -1457,7 +1557,9 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           <button
             type="button"
             className="bb-qf-pill"
-            onClick={() => setZoom((z) => Math.max(0.8, +(z - 0.1).toFixed(2)))}
+            onClick={() =>
+              isPhone ? mapRef.current?.zoomBy(1 / 1.35) : setZoom((z) => Math.max(0.8, +(z - 0.1).toFixed(2)))
+            }
             aria-label="Zoom out"
             title="Zoom out (-)"
           >
@@ -1466,7 +1568,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           <button
             type="button"
             className="bb-qf-pill"
-            onClick={() => setZoom(1)}
+            onClick={() => (isPhone ? mapRef.current?.reset() : setZoom(1))}
             aria-label="Reset zoom"
             title="Reset zoom (0)"
           >
@@ -1577,7 +1679,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           </div>
         ) : !canActLocally ? (
           <div className="bb-action-arch is-ai">
-            <div className="bb-arch-kicker">AI TURN</div>
+            <div className="bb-arch-kicker">{actingPlayer?.ai ? 'AI TURN' : 'WAITING FOR'}</div>
             <div className="bb-arch-title">{actingPlayer?.name}</div>
             <div className="bb-arch-sub">
               Action {state.actionsTakenThisTurn + 1}/{state.actionsAllowedThisTurn}
@@ -1595,13 +1697,18 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act"
-                    disabled={!firstBuildableCardId}
+                    disabled={!isTouch && Boolean(!firstBuildableCardId)}
+                    aria-disabled={Boolean(!firstBuildableCardId)}
                     title={
                       firstBuildableCardId
                         ? `Build industry (${legalBuildSlots.length > 0 ? `${legalBuildSlots.length} slots for selected card` : 'switches to buildable card'}) (B)`
                         : 'No legal Build targets for any card in hand'
                     }
-                    onClick={() => enterActionMode('build')}
+                    onClick={() =>
+                      !firstBuildableCardId
+                        ? setActionError('No card in your hand can build anything right now.')
+                        : enterActionMode('build')
+                    }
                   >
                     <Hammer size={14} />
                     <span>Build</span>
@@ -1609,9 +1716,14 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act"
-                    disabled={!selectedCard || legalNetworkCount === 0}
+                    disabled={!isTouch && Boolean(!selectedCard || legalNetworkCount === 0)}
+                    aria-disabled={Boolean(!selectedCard || legalNetworkCount === 0)}
                     title="Build Canal or Rail link (N)"
-                    onClick={() => enterActionMode('network')}
+                    onClick={() =>
+                      !selectedCard || legalNetworkCount === 0
+                        ? setActionError('No link you can build: it must touch your network, and you must afford it.')
+                        : enterActionMode('network')
+                    }
                   >
                     <TrainFront size={14} />
                     <span>Link</span>
@@ -1619,13 +1731,18 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act"
-                    disabled={!selectedCard || !canAffordAnyDevelop}
+                    disabled={!isTouch && Boolean(!selectedCard || !canAffordAnyDevelop)}
+                    aria-disabled={Boolean(!selectedCard || !canAffordAnyDevelop)}
                     title={
                       canAffordAnyDevelop
                         ? `Develop 1–2 tiles (1 Iron = £${minDevelopCost}) (D)`
                         : `Develop requires £${minDevelopCost} for Iron`
                     }
-                    onClick={() => enterActionMode('develop')}
+                    onClick={() =>
+                      !selectedCard || !canAffordAnyDevelop
+                        ? setActionError(`Develop needs £${minDevelopCost} for Iron and a tile you may remove.`)
+                        : enterActionMode('develop')
+                    }
                   >
                     <Wrench size={14} />
                     <span>Dev</span>
@@ -1633,9 +1750,14 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act"
-                    disabled={!selectedCard || sellableOptions.length === 0}
+                    disabled={!isTouch && Boolean(!selectedCard || sellableOptions.length === 0)}
+                    aria-disabled={Boolean(!selectedCard || sellableOptions.length === 0)}
                     title={`Sell connected goods (${sellableOptions.length} ready) (S)`}
-                    onClick={() => enterActionMode('sell')}
+                    onClick={() =>
+                      !selectedCard || sellableOptions.length === 0
+                        ? setActionError('Nothing to sell yet: you need a built mill, pottery or goods tile linked to a buying merchant, plus Beer.')
+                        : enterActionMode('sell')
+                    }
                   >
                     <TrendingUp size={14} />
                     <span>Sell</span>
@@ -1643,9 +1765,14 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act"
-                    disabled={!selectedCard || !loanInfo?.ok}
+                    disabled={!isTouch && Boolean(!selectedCard || !loanInfo?.ok)}
+                    aria-disabled={Boolean(!selectedCard || !loanInfo?.ok)}
                     title={loanInfo?.ok ? `Take +£30 Loan (O)` : loanInfo?.reason}
-                    onClick={() => enterActionMode('loan')}
+                    onClick={() =>
+                      !selectedCard || !loanInfo?.ok
+                        ? setActionError(loanInfo?.reason ?? 'You cannot take a Loan now.')
+                        : enterActionMode('loan')
+                    }
                   >
                     <HandCoins size={14} />
                     <span>Loan</span>
@@ -1653,9 +1780,14 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act"
-                    disabled={!scoutInfo?.ok}
+                    disabled={!isTouch && Boolean(!scoutInfo?.ok)}
+                    aria-disabled={Boolean(!scoutInfo?.ok)}
                     title={scoutInfo?.ok ? 'Scout 3 cards for 2 Wilds (C)' : scoutInfo?.reason}
-                    onClick={() => enterActionMode('scout')}
+                    onClick={() =>
+                      !scoutInfo?.ok
+                        ? setActionError(scoutInfo?.reason ?? 'You cannot Scout now.')
+                        : enterActionMode('scout')
+                    }
                   >
                     <Compass size={14} />
                     <span>Scout</span>
@@ -1663,9 +1795,14 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                   <button
                     type="button"
                     className="bb-circle-act is-subtle"
-                    disabled={!selectedCard}
+                    disabled={!isTouch && Boolean(!selectedCard)}
+                    aria-disabled={Boolean(!selectedCard)}
                     title="Pass action (X)"
-                    onClick={() => enterActionMode('pass')}
+                    onClick={() =>
+                      !selectedCard
+                        ? setActionError('Choose a card to discard first.')
+                        : enterActionMode('pass')
+                    }
                   >
                     <SkipForward size={14} />
                     <span>Pass</span>
@@ -1674,6 +1811,18 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                 {selectedCard && (
                   <div className="bb-arch-card-cue">
                     Card: <strong>{selectedCard.name}</strong>
+                    {isPhone && selectedCard.locationId && (
+                      <button
+                        type="button"
+                        className="bb-phone-info-btn"
+                        aria-label={`About ${selectedCard.name}`}
+                        onClick={() =>
+                          setHelpState({ open: true, tab: 'inspect', locationId: selectedCard.locationId! })
+                        }
+                      >
+                        <Info size={16} />
+                      </button>
+                    )}
                   </div>
                 )}
               </>
@@ -1695,9 +1844,11 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                     : 'PASS ACTION'}
                 </div>
 
-                {actionMode === 'network' && state.era === 'rail' && selectedNetworkEdges.length > 0 && (
+                {actionMode === 'network' && (state.era === 'rail' || isTouch) && selectedNetworkEdges.length > 0 && (
                   <button type="button" className="bb-parchment-cta is-confirm" onClick={confirmNetworkRails}>
-                    BUILD {selectedNetworkEdges.length} RAIL{selectedNetworkEdges.length === 2 ? 'S' : ''}
+                    {state.era === 'canal'
+                      ? 'BUILD CANAL (£3)'
+                      : `BUILD ${selectedNetworkEdges.length} RAIL${selectedNetworkEdges.length === 2 ? 'S' : ''}`}
                   </button>
                 )}
 
@@ -1840,7 +1991,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
         <section
           className={`bb-peek-hand-dock${handExpanded ? ' is-expanded' : ''}`}
           aria-label="Your illustrated card hand"
-          onMouseEnter={() => setHandHovered(true)}
+          onMouseEnter={() => !isTouch && setHandHovered(true)}
           onMouseLeave={() => {
             setHandHovered(false);
             setHoveredCardId(null);
@@ -1883,7 +2034,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                 <div
                   key={card.id}
                   className={`bb-art-card${isSelected ? ' is-selected' : ''}`}
-                  onMouseEnter={() => setHoveredCardId(card.id)}
+                  onMouseEnter={() => !isTouch && setHoveredCardId(card.id)}
                   onMouseLeave={() => setHoveredCardId((cur) => (cur === card.id ? null : cur))}
                 >
                   <button
@@ -1900,6 +2051,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                         );
                       } else {
                         setSelectedCardId(card.id);
+                        setTappedCardId(card.id);
                       }
                     }}
                   >

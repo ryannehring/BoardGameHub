@@ -1,6 +1,8 @@
 import React from 'react';
+import { PanZoomStage, type PanZoomHandle, type PanZoomRect } from '../../hub/PanZoomStage';
 import { BRASS_ASSETS } from './assets';
 import {
+  EDGE_BY_ID,
   INDUSTRY_META,
   LINK_EDGES,
   LOCATION_BY_ID,
@@ -21,6 +23,10 @@ export type MapResourceHighlight = 'coal' | 'iron' | 'beer' | 'network' | null;
 export interface BrassBoardProps {
   state: BrassState;
   zoom: number;
+  /** Phones: pinch / drag map with larger labels and finger-sized cities. */
+  phoneMap?: boolean;
+  phoneMapRef?: React.Ref<PanZoomHandle>;
+  phoneFocusRect?: PanZoomRect | null;
   actionMode: 'idle' | 'build' | 'network' | 'develop' | 'sell' | 'loan' | 'scout' | 'pass';
   canActLocally: boolean;
   legalBuildSlots: LegalSlotHighlight[];
@@ -72,6 +78,29 @@ function mapXY(loc: LocationDef): { x: number; y: number } {
   const x = Math.round(196 + (loc.x / 1200) * 1054);
   const y = Math.round(50 + (loc.y / 675) * 594);
   return { x, y };
+}
+
+/** Every town and merchant, with room for their tiles and labels. */
+const MAP_BOUNDS: PanZoomRect = { x: 176, y: 54, width: 1070, height: 640 };
+
+/** The smallest map rectangle showing all these towns at a comfortable size (null if none). */
+export function locationFocusRect(locationIds: string[]): PanZoomRect | null {
+  const pts = locationIds.flatMap((id) => (LOCATION_BY_ID[id] ? [mapXY(LOCATION_BY_ID[id])] : []));
+  if (pts.length === 0) return null;
+  const pad = 85;
+  const x0 = Math.min(...pts.map((p) => p.x)) - pad;
+  const x1 = Math.max(...pts.map((p) => p.x)) + pad;
+  const y0 = Math.min(...pts.map((p) => p.y)) - pad;
+  const y1 = Math.max(...pts.map((p) => p.y)) + pad;
+  const width = Math.max(x1 - x0, 560);
+  const height = Math.max(y1 - y0, 230);
+  return { x: (x0 + x1 - width) / 2, y: (y0 + y1 - height) / 2, width, height };
+}
+
+export function edgeFocusRect(edgeIds: string[]): PanZoomRect | null {
+  return locationFocusRect(
+    edgeIds.flatMap((id) => (EDGE_BY_ID[id] ? [EDGE_BY_ID[id].from, EDGE_BY_ID[id].to] : []))
+  );
 }
 
 function slotOffset(total: number, index: number): { dx: number; dy: number } {
@@ -169,6 +198,9 @@ function getPhysicalTokenPositions(
 export const BrassBoard: React.FC<BrassBoardProps> = ({
   state,
   zoom,
+  phoneMap = false,
+  phoneMapRef,
+  phoneFocusRect = null,
   actionMode,
   canActLocally,
   legalBuildSlots,
@@ -207,15 +239,8 @@ export const BrassBoard: React.FC<BrassBoardProps> = ({
     return { edge, geom, pillAngle };
   }).filter((x): x is NonNullable<typeof x> => x !== null);
 
-  return (
-    <div className="bb-steam-board-stage">
-      <div
-        className="bb-steam-board-canvas"
-        style={{
-          transform: `scale(${zoom})`,
-          transformOrigin: 'center center',
-        }}
-      >
+  const board = (
+    <>
         <img
           src={BRASS_ASSETS.boardMidlands}
           alt="Victorian West Midlands Map"
@@ -502,6 +527,22 @@ export const BrassBoard: React.FC<BrassBoardProps> = ({
 
               return (
                 <g key={loc.id} transform={`translate(${pos.x}, ${pos.y})`} className="bb-city-node">
+                  {phoneMap && (
+                    <rect
+                      x={-58}
+                      y={isFourSlot ? -44 : -34}
+                      width={116}
+                      height={isFourSlot ? 108 : 78}
+                      fill="transparent"
+                      onClick={() => {
+                        if (actionMode === 'build' || (actionMode === 'idle' && isCityBuildable)) {
+                          onClickCityForBuild(loc.id);
+                        } else {
+                          onInspectLocation(loc.id);
+                        }
+                      }}
+                    />
+                  )}
                   {(isCardHoveredLoc || isInNetwork) && (
                     <circle
                       cx={0}
@@ -725,7 +766,7 @@ export const BrassBoard: React.FC<BrassBoardProps> = ({
 
                   {/* Region-Colored Dovetail City Ribbon Banner */}
                   <g
-                    transform={`translate(0, ${ribbonY})`}
+                    transform={`translate(0, ${ribbonY + (phoneMap ? 3 : 0)})${phoneMap ? ` scale(${loc.isFarmBrewery ? 1.05 : 1.3})` : ''}`}
                     onClick={() => {
                       if (actionMode === 'build' || (actionMode === 'idle' && isCityBuildable)) {
                         onClickCityForBuild(loc.id);
@@ -779,7 +820,7 @@ export const BrassBoard: React.FC<BrassBoardProps> = ({
                     }}
                     style={{ cursor: 'pointer' }}
                   >
-                    <path d={geom.d} fill="none" stroke="transparent" strokeWidth={24} />
+                    <path d={geom.d} fill="none" stroke="transparent" strokeWidth={phoneMap ? 46 : 24} />
                     <g
                       transform={`translate(${geom.mx}, ${geom.my}) rotate(${pillAngle})`}
                       filter={isSelected || isFocused ? 'url(#bb-gold-glow)' : 'url(#bb-green-glow)'}
@@ -803,7 +844,7 @@ export const BrassBoard: React.FC<BrassBoardProps> = ({
                         fill={isSelected ? '#fef08a' : '#dcfce7'}
                         transform={`rotate(${-pillAngle})`}
                       >
-                        {isSelected ? `#${selectedNetworkEdges.indexOf(edge.id) + 1}` : state.era === 'canal' ? '£3' : 'RAIL'}
+                        {isSelected ? (state.era === 'canal' ? '✓' : `#${selectedNetworkEdges.indexOf(edge.id) + 1}`) : state.era === 'canal' ? '£3' : 'RAIL'}
                       </text>
                     </g>
                   </g>
@@ -812,6 +853,34 @@ export const BrassBoard: React.FC<BrassBoardProps> = ({
             </g>
           )}
         </svg>
+    </>
+  );
+
+  if (phoneMap) {
+    return (
+      <PanZoomStage
+        ref={phoneMapRef}
+        className="bb-phone-map"
+        contentWidth={VIEW_W}
+        contentHeight={VIEW_H}
+        bounds={MAP_BOUNDS}
+        focusRect={phoneFocusRect}
+      >
+        {board}
+      </PanZoomStage>
+    );
+  }
+
+  return (
+    <div className="bb-steam-board-stage">
+      <div
+        className="bb-steam-board-canvas"
+        style={{
+          transform: `scale(${zoom})`,
+          transformOrigin: 'center center',
+        }}
+      >
+        {board}
       </div>
     </div>
   );

@@ -26,6 +26,7 @@ export const toyBattleModule: GameModule = {
   turnLabel: 'Turn',
   playersSeparator: ' vs ',
   maxPlayers: 2,
+  phoneOrientation: 'portrait',
   titleColor: '#4ade80',
   badgeBg: 'rgba(74, 222, 128, 0.2)',
   badgeColor: '#86efac',

@@ -217,7 +217,8 @@ export function useLanRoom<TState>({
         extra?.terrainId,
         settings
       );
-      if (res.data) {
+      if (res.error) setError(res.error);
+      else if (res.data) {
         applySnapshot(res.data);
       }
     },
@@ -242,7 +243,8 @@ export function useLanRoom<TState>({
     async (playerId: string, force = false) => {
       if (!roomId) return;
       const res = await claimSeatInGame<TState>(roomId, clientId, playerId, force);
-      if (res.data) {
+      if (res.error) setError(res.error);
+      else if (res.data) {
         applySnapshot(res.data, true);
       }
     },

@@ -3,6 +3,7 @@ import {
   buildDeckForPlayerCount,
   highestSpaceForIncomeLevel,
   incomeSpaceToLevel,
+  LINK_EDGES,
   marketNextBuyPrice,
   marketNextSellPrice,
 } from './data';
@@ -197,6 +198,59 @@ describe('Brass: Birmingham core rules engine', () => {
     const est = estimateCurrentEraScoring(s0);
     expect(est.p1.total).toBe(0);
     expect(est.p2.total).toBe(0);
+  });
+
+  it('handles pass action, rejects wrong-player actions, and rejects loans when income cannot drop 3 levels', () => {
+    const s0 = createInitialState(makePlayers(2), 707);
+    const active = getActivePlayer(s0);
+    const other = s0.players.find((p) => p.id !== active.id)!;
+
+    // Out-of-turn action rejected
+    expect(() =>
+      applyAction(s0, { type: 'pass', playerId: other.id, cardId: other.hand[0].id })
+    ).toThrow();
+
+    // Valid pass discards the chosen card and advances turn (Round 1 = 1 action)
+    const cardId = active.hand[0].id;
+    const afterPass = applyAction(s0, { type: 'pass', playerId: active.id, cardId });
+    expect(afterPass.players.find((p) => p.id === active.id)!.discard.some((c) => c.id === cardId)).toBe(true);
+    expect(getActivePlayer(afterPass).id).toBe(other.id);
+
+    // Loan rejected below -10 income floor (space 2 -> income Lv -8 -> cannot drop 3 levels to -11)
+    s0.players[0].incomeSpace = 2;
+    expect(canTakeLoan(s0.players[0]).ok).toBe(false);
+    expect(() =>
+      applyAction(s0, { type: 'loan', playerId: s0.players[0].id, cardId: s0.players[0].hand[0].id })
+    ).toThrow();
+  });
+
+  it('enforces Canal Era 1-link cap and builds a valid Canal link for £3', () => {
+    const s0 = createInitialState(makePlayers(2), 808);
+    const active = getActivePlayer(s0);
+    const canalEdges = LINK_EDGES.filter((e) => e.modes.includes('canal'));
+    expect(canalEdges.length).toBeGreaterThanOrEqual(2);
+
+    // 2 links in Canal Era rejected
+    expect(() =>
+      applyAction(s0, {
+        type: 'network',
+        playerId: active.id,
+        cardId: active.hand[0].id,
+        edgeIds: [canalEdges[0].id, canalEdges[1].id],
+      })
+    ).toThrow(/1 canal/i);
+
+    // 1 valid link builds cleanly and spends £3
+    const moneyBefore = active.money;
+    const s1 = applyAction(s0, {
+      type: 'network',
+      playerId: active.id,
+      cardId: active.hand[0].id,
+      edgeIds: [canalEdges[0].id],
+    });
+    const p1 = s1.players.find((p) => p.id === active.id)!;
+    expect(p1.money).toBe(moneyBefore - 3);
+    expect(s1.links[canalEdges[0].id]?.ownerId).toBe(active.id);
   });
 });
 

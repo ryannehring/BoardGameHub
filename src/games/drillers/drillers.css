@@ -23,6 +23,12 @@
   filter: grayscale(0.35) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 
+.dr-mineral-sprite,
+.dr-credit-sprite {
+  display: inline-block;
+  vertical-align: middle;
+}
+
 .dr-card-back-img {
   display: block;
   object-fit: contain;

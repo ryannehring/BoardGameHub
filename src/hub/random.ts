@@ -50,8 +50,7 @@ export function resolveGameSeed(input?: string | number | null): number {
 }
 
 /**
- * Formats a 32-bit seed as a clean 8-character uppercase hex code + decimal tooltip,
- * or `#<decimal>` for compact display.
+ * Formats a 32-bit unsigned seed as a decimal string, or `—` when unset.
  */
 export function formatSeed(seed: number | undefined | null): string {
   if (seed == null || !Number.isFinite(seed)) return '—';

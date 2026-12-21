@@ -28,10 +28,10 @@ export function useCutscenesPreference(gameId: string): {
 } {
   const storageKey = `${STORAGE_PREFIX}${gameId}`;
 
-  const [cutscenesEnabled, setCutscenesState] = useState<boolean>(() => {
+  const readSaved = useCallback((key: string): boolean => {
     if (typeof window === 'undefined') return true;
     try {
-      const saved = window.localStorage.getItem(storageKey);
+      const saved = window.localStorage.getItem(key);
       if (saved === '0' || saved === 'false') return false;
       if (saved === '1' || saved === 'true') return true;
     } catch {
@@ -45,24 +45,36 @@ export function useCutscenesPreference(gameId: string): {
       // Ignore matchMedia errors
     }
     return true;
-  });
+  }, []);
 
+  const [cutscenesEnabled, setCutscenesState] = useState<boolean>(() => readSaved(storageKey));
+
+  // Sync if gameId changes without writing the previous game's value into the new key.
   useEffect(() => {
+    setCutscenesState(readSaved(storageKey));
+  }, [storageKey, readSaved]);
+
+  const persist = useCallback((next: boolean) => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(storageKey, cutscenesEnabled ? '1' : '0');
+      window.localStorage.setItem(storageKey, next ? '1' : '0');
     } catch {
       // Ignore storage write errors
     }
-  }, [storageKey, cutscenesEnabled]);
+  }, [storageKey]);
 
   const setCutscenesEnabled = useCallback((next: boolean) => {
     setCutscenesState(next);
-  }, []);
+    persist(next);
+  }, [persist]);
 
   const toggleCutscenes = useCallback(() => {
-    setCutscenesState((prev) => !prev);
-  }, []);
+    setCutscenesState((prev) => {
+      const next = !prev;
+      persist(next);
+      return next;
+    });
+  }, [persist]);
 
   return { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes };
 }

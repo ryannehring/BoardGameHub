@@ -197,3 +197,15 @@ Verified after this batch: full `vitest` **68/69 files / 1151/1152 tests passed*
 - **Hansa AI bug caught by new test (`hansa-teutonica/ai.ts`):** `move-tradesmen` was keeping a stranded piece's own `+16` presence bonus on its source route score, making higher-value open targets look artificially worse. Stripped `+16` when `ownOnRoute === 1` so stranded pieces actually relocate to better open routes up to the Liber limit.
 - **Test depth (+8 cases):** Everdell (`engine.test.ts` — 15-space cap + 0-space Wanderer, Innkeeper explicit sacrifice, basic exclusive worker spot blocking), Forest Shuffle (`engine.test.ts` — illegal payment & 10-card draw limit, clearing/deck draw + deterministic full-match score replay), and Hansa Teutonica (`engine.test.ts` — AI merchant-disc displacement, AI multi-piece Liber relocation, illegal displacement rejection).
 
+## 16. Hub preference/error polish, DrillerArt CSS, and Brass action tests (2026-12-21)
+
+Committed §15 locally (not pushed): `8fe9bf0`.
+
+Verified together after all edits: `npx tsc --noEmit` pass · full `vitest` **69 files / 1154 tests pass** · `npm run build` pass (entry chunk `index-BGd95ueM.js` 308.39 kB / 97.06 kB gzip) · `audit-assets.mjs` **28 games / 1101 referenced assets / 0 broken paths / 0 missing covers / 0 undefined cutout CSS classes**.
+
+- **`useCutscenesPreference` mount-write (`src/hub/useTabletopPreferences.ts`):** removed the mount-time `localStorage.setItem` effect; preference is now only persisted when explicitly changed via `setCutscenesEnabled` / `toggleCutscenes`, and re-reads cleanly when `gameId` changes.
+- **LAN error surfacing (`src/hub/useLanRoom.ts`):** `updateSettings` and `claimSeat` now call `setError(res.error)` on failure instead of silently discarding errors.
+- **PRNG JSDoc (`src/hub/random.ts`):** corrected `formatSeed` doc comment to match its decimal return value.
+- **DrillerArt CSS (`src/games/drillers/drillers.css`):** added `.dr-mineral-sprite` and `.dr-credit-sprite`, bringing `undefinedCutoutCssClassesCount` from `2` to `0`.
+- **Brass action tests (`src/games/brass-birmingham/engine.test.ts`):** added `pass` + out-of-turn rejection + loan `-10` income floor, and Canal Era 1-link cap + valid £3 link placement via `LINK_EDGES` / `state.links`.
+

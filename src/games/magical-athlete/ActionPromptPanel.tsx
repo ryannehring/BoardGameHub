@@ -446,6 +446,35 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
         </div>
       );
 
+    case 'racer_order': {
+      const ordinal = ['first', 'second', 'third', 'fourth'][top.chosenInstanceIds.length] ?? 'next';
+      return (
+        <div className="ma-panel ma-action-panel">
+          <span className="ma-pill is-gold">RACER ORDER</span>
+          <h3 style={{ margin: '4px 0 6px' }}>Which of your racers moves {ordinal}?</h3>
+          <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#cbd5e1' }}>
+            On your turn you move all of your racers, one after the other, in this order.
+          </p>
+          <div className="ma-target-grid">
+            {top.optionInstanceIds.map((id) => {
+              const r = getRacer(state, id);
+              return r ? (
+                <button
+                  key={id}
+                  type="button"
+                  className="ma-target-btn"
+                  onClick={() => onAction({ type: 'RACER_ORDER_PICK', playerId: pid, racerInstanceId: id })}
+                >
+                  <strong>{getRacerDisplayName(state, r)}</strong>
+                  <span>{getRacerDef(r.racerId).shortText}</span>
+                </button>
+              ) : null;
+            })}
+          </div>
+        </div>
+      );
+    }
+
     case 'pre_roll': {
       const r = getRacer(state, top.racerInstanceId);
       const rName = r ? getRacerDisplayName(state, r) : 'Your Racer';
@@ -455,7 +484,11 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
             <div>
               <span className="ma-pill is-gold">YOUR TURN • {rName.toUpperCase()}</span>
               <h3 style={{ margin: '4px 0 0' }}>
-                {r ? `Space ${r.space} — Use a power or roll!` : 'Roll your main move!'}
+                {top.standUp
+                  ? `Space ${r?.space ?? 0} — Tripped! Use a power, then stand up.`
+                  : r
+                  ? `Space ${r.space} — Use a power or roll!`
+                  : 'Roll your main move!'}
               </h3>
             </div>
             <button
@@ -463,7 +496,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
               className="ma-btn is-roll"
               onClick={() => onAction({ type: 'ROLL_MAIN_MOVE', playerId: pid })}
             >
-              <Dices size={18} /> Roll Main Move!
+              <Dices size={18} /> {top.standUp ? 'Stand Up (No Move)' : 'Roll Main Move!'}
             </button>
           </div>
 

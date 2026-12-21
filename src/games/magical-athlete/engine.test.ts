@@ -780,3 +780,190 @@ describe('Races stuck in a loop', () => {
     expect(s.phase).toBe('racing');
   });
 });
+
+describe('A trip only costs the main move', () => {
+  it('lets a tripped Hypnotist use its power, then stands up instead of rolling', () => {
+    let s = makeRacingSandbox([
+      plain('a', 'p_1', 5),
+      makeRacer({ instanceId: 'hy', racerId: 'hypnotist', ownerId: 'p_2', space: 8, tripped: true }),
+      plain('c', 'p_3', 20),
+    ]);
+    s.activeRacers[0].fixedDieRoll = 1;
+    s.promptQueue = [preRoll('p_1', 'a')];
+    s = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(s.promptQueue[0]).toMatchObject({ kind: 'pre_roll', racerInstanceId: 'hy', standUp: true, canHypnotist: true });
+    s = applyAction(s, { type: 'USE_HYPNOTIST', playerId: 'p_2', targetInstanceId: 'c' });
+    expect(getRacer(s, 'c')?.space).toBe(8);
+    // No power left: it stands up without moving and play passes on.
+    expect(getRacer(s, 'hy')).toMatchObject({ space: 8, tripped: false });
+    expect(s.turn?.activeRacerId).toBe('c');
+  });
+
+  it('skips straight past a tripped racer with nothing to use, and does not offer main-move powers', () => {
+    let s = makeRacingSandbox([
+      plain('a', 'p_1', 5, { fixedDieRoll: 1 }),
+      makeRacer({ instanceId: 'legs', racerId: 'legs', ownerId: 'p_2', space: 8, tripped: true }),
+      plain('c', 'p_3', 20),
+    ]);
+    s.promptQueue = [preRoll('p_1', 'a')];
+    s = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(getRacer(s, 'legs')).toMatchObject({ space: 8, tripped: false });
+    expect(s.turn?.activeRacerId).toBe('c');
+  });
+
+  it('still fires start-of-turn powers: Lovable Loser earns its point while tripped', () => {
+    let s = makeRacingSandbox([
+      plain('a', 'p_1', 9, { fixedDieRoll: 1 }),
+      makeRacer({ instanceId: 'll', racerId: 'lovable_loser', ownerId: 'p_2', space: 2, tripped: true }),
+    ]);
+    s.promptQueue = [preRoll('p_1', 'a')];
+    s = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(getPlayer(s, 'p_2')?.bronzePoints).toBe(1);
+    expect(getRacer(s, 'll')?.tripped).toBe(false);
+  });
+});
+
+describe('Arriving by warp counts as stopping', () => {
+  const pair = (track: keyof typeof TRACKS = 'wild_wilds') =>
+    makeRacingSandbox([plain('a', 'p_1', 20), plain('b', 'p_2', 8), plain('c', 'p_3', 27)], track);
+
+  it('applies star chips, trip rocks and arrows', () => {
+    let s = pair();
+    warpRacer(s, getRacer(s, 'a')!, 13, 'test');
+    expect(getPlayer(s, 'p_1')?.bronzePoints).toBe(1);
+    warpRacer(s, getRacer(s, 'a')!, 5, 'test');
+    expect(getRacer(s, 'a')?.tripped).toBe(true);
+    s = pair();
+    warpRacer(s, getRacer(s, 'a')!, 7, 'test');
+    expect(getRacer(s, 'a')?.space).toBe(10);
+  });
+
+  it('goes through a whirl once and stays at the far end', () => {
+    const s = pair('whirly_world');
+    warpRacer(s, getRacer(s, 'a')!, 4, 'test');
+    expect(getRacer(s, 'a')?.space).toBe(6);
+  });
+
+  it('charges the Hotel fee and trips on Baba Yaga', () => {
+    const s = pair('mild_mile');
+    s.activeRacers.push(makeRacer({ instanceId: 'baba', racerId: 'baba_yaga', ownerId: 'p_2', space: 12 }));
+    s.activeRacers.push(makeRacer({ instanceId: 'hotel', racerId: 'hotel', ownerId: 'p_2', space: 14 }));
+    getPlayer(s, 'p_1')!.bronzePoints = 2;
+    warpRacer(s, getRacer(s, 'a')!, 14, 'test');
+    expect(getPlayer(s, 'p_1')?.bronzePoints).toBe(1);
+    warpRacer(s, getRacer(s, 'a')!, 12, 'test');
+    expect(getRacer(s, 'a')?.tripped).toBe(true);
+  });
+
+  it('settles a duel started by a warp before offering the roll', () => {
+    let s = makeRacingSandbox([
+      makeRacer({ instanceId: 'hy', racerId: 'hypnotist', ownerId: 'p_1', space: 10 }),
+      makeRacer({ instanceId: 'du', racerId: 'duelist', ownerId: 'p_2', space: 15 }),
+    ]);
+    s.promptQueue = [{ ...preRoll('p_1', 'hy'), canHypnotist: true, hypnotistTargets: ['du'] } as PendingPrompt];
+    s = applyAction(s, { type: 'USE_HYPNOTIST', playerId: 'p_1', targetInstanceId: 'du' });
+    expect(s.promptQueue.map((p) => p.kind)).toEqual(['reaction_choice']);
+    s = applyAction(s, { type: 'REACTION_DECIDE', playerId: 'p_2', accept: false });
+    expect(s.promptQueue.map((p) => p.kind)).toEqual(['pre_roll']);
+    expect(s.turn?.activeRacerId).toBe('hy');
+  });
+
+  it('lands both racers after a Flip Flop swap', () => {
+    let s = makeRacingSandbox(
+      [makeRacer({ instanceId: 'ff', racerId: 'flip_flop', ownerId: 'p_1', space: 5 }), plain('b', 'p_2', 13)],
+      'wild_wilds'
+    );
+    s.promptQueue = [{ ...preRoll('p_1', 'ff'), canFlipFlop: true, flipFlopTargets: ['b'] } as PendingPrompt];
+    s = applyAction(s, { type: 'USE_FLIP_FLOP', playerId: 'p_1', targetInstanceId: 'b' });
+    expect(getRacer(s, 'ff')?.space).toBe(13);
+    expect(getPlayer(s, 'p_1')?.bronzePoints).toBe(1); // star on 13
+    expect(s.log.some((l) => l.text.includes('Trip rock (space 5)'))).toBe(true);
+  });
+
+  it('does not set off stop powers when racers arrive together (Kraken)', () => {
+    let s = makeRacingSandbox([
+      makeRacer({ instanceId: 'kr', racerId: 'kraken', ownerId: 'p_1', space: 10 }),
+      makeRacer({ instanceId: 'mo', racerId: 'mouth', ownerId: 'p_2', space: 15 }),
+      makeRacer({ instanceId: 'ro', racerId: 'romantic', ownerId: 'p_3', space: 18 }),
+    ]);
+    s.promptQueue = [{ ...preRoll('p_1', 'kr'), canKraken: true } as PendingPrompt];
+    s = applyAction(s, { type: 'USE_KRAKEN', playerId: 'p_1' });
+    expect(s.activeRacers.map((r) => [r.space, r.eliminated])).toEqual([[10, false], [10, false], [10, false]]);
+    expect(getRacer(s, 'mo')?.tripped).toBe(true);
+  });
+});
+
+describe('Who goes first, and players with two racers', () => {
+  const game = (count: number) =>
+    createMagicalAthleteGame({
+      players: Array.from({ length: count }, (_, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, isAi: false })),
+      edition: 'original',
+      seed: 7,
+    });
+  const lineUp = (s: MagicalAthleteState, picks: RacerId[][]) => {
+    s.phase = 'race_select';
+    s.players.forEach((p, i) => (p.handRacerIds = [...picks[i]]));
+    return s.players.reduce(
+      (cur, p, i) => applyAction(cur, { type: 'LOCK_RACE_SELECTION', playerId: p.id, racerIds: picks[i] }),
+      s
+    );
+  };
+  const owners = (s: MagicalAthleteState) => s.turnOrderIds.map((id) => getRacer(s, id)?.ownerId);
+
+  /** Ends a 4-player race: p_1 has already won, and p_2 now crosses for 2nd. */
+  const endRace = (tweak: (s: MagicalAthleteState) => void) => {
+    const s = makeRacingSandbox([
+      plain('a', 'p_1', 30, { finishedPlace: 1 }),
+      plain('b', 'p_2', 28),
+      plain('c', 'p_3', 4),
+      plain('d', 'p_4', 11),
+    ]);
+    s.firstPlaceId = 'a';
+    tweak(s);
+    moveRacer(s, getRacer(s, 'b')!, 2, { cause: 'power' });
+    expect(s.phase).toBe('race_summary');
+    return s;
+  };
+
+  it('starts the next race with the player farthest behind', () => {
+    let s = endRace(() => {});
+    expect(s.nextStartPlayerId).toBe('p_3');
+    s = applyAction(s, { type: 'START_NEXT_RACE' });
+    s = lineUp(s, [['gunk'], ['banana'], ['coach'], ['hare']]);
+    expect(owners(s)).toEqual(['p_3', 'p_4', 'p_1', 'p_2']);
+  });
+
+  it('starts with the first racer eliminated when there was one', () => {
+    const s = endRace((st) => {
+      Object.assign(getRacer(st, 'd')!, { eliminated: true, eliminatedOrder: 1 });
+    });
+    expect(s.nextStartPlayerId).toBe('p_4');
+  });
+
+  it('rolls off a tie for farthest behind', () => {
+    const s = endRace((st) => {
+      getRacer(st, 'd')!.space = 4;
+    });
+    expect(['p_3', 'p_4']).toContain(s.nextStartPlayerId);
+    expect(s.log.some((l) => l.text.startsWith('Roll-off'))).toBe(true);
+  });
+
+  it('with 2 players, starts with whoever scored least', () => {
+    const s = makeRacingSandbox([plain('a', 'p_1', 28), plain('b', 'p_2', 5)]);
+    moveRacer(s, getRacer(s, 'a')!, 2, { cause: 'power' });
+    expect(s.phase).toBe('race_summary');
+    expect(s.nextStartPlayerId).toBe('p_2');
+  });
+
+  it('moves both of a player’s racers back to back, in the order they choose', () => {
+    let s = lineUp(game(2), [['gunk', 'banana'], ['coach', 'hare']]);
+    expect(owners(s)).toEqual(['p_1', 'p_1', 'p_2', 'p_2']);
+    for (const [playerId, racer] of [['p_1', 'banana'], ['p_2', 'coach']] as const) {
+      expect(s.promptQueue[0]).toMatchObject({ kind: 'racer_order', actorPlayerId: playerId });
+      const id = s.activeRacers.find((r) => r.racerId === racer)!.instanceId;
+      s = applyAction(s, { type: 'RACER_ORDER_PICK', playerId, racerInstanceId: id });
+    }
+    expect(s.phase).toBe('racing');
+    expect(s.turnOrderIds.map((id) => getRacer(s, id)?.racerId)).toEqual(['banana', 'gunk', 'coach', 'hare']);
+  });
+});

@@ -102,6 +102,16 @@ export function chooseAiAction(
   if (explicitPlayerId && pid !== explicitPlayerId) return null;
 
   switch (top.kind) {
+    case 'racer_order': {
+      // Faster racer first.
+      const best = [...top.optionInstanceIds].sort((a, b) => {
+        const ra = getRacer(state, a);
+        const rb = getRacer(state, b);
+        return (rb ? getRacerDef(rb.racerId).speedRating : 0) - (ra ? getRacerDef(ra.racerId).speedRating : 0);
+      })[0];
+      return { type: 'RACER_ORDER_PICK', playerId: pid, racerInstanceId: best };
+    }
+
     case 'egg_pick': {
       const best = [...top.options].sort(
         (a, b) => scoreRacerForDraft(b, [], 1) - scoreRacerForDraft(a, [], 1)
@@ -170,7 +180,8 @@ export function chooseAiAction(
           targetInstanceId: pickBestRacerTarget(state, top.divaTargets, isLast),
         };
       }
-      if (top.canKingtripper && top.kingtripperTargets.length > 0) {
+      // Tripping the same racer forever can leave nobody able to move: ease off when that happens.
+      if (top.canKingtripper && top.kingtripperTargets.length > 0 && !state.loopGuard?.repeating) {
         return {
           type: 'USE_KINGTRIPPER',
           playerId: pid,
@@ -353,6 +364,8 @@ function describeAction(state: MagicalAthleteState, action: MagicalAthleteAction
       return action.forceReroll ? `${pName}'s Critic forced a reroll!` : `${pName}'s Critic let the roll stand`;
     case 'START_NEXT_RACE':
       return `Starting Race ${state.raceNumber + 1}!`;
+    case 'RACER_ORDER_PICK':
+      return `${pName} set their racer order`;
     default:
       return `${pName} acted`;
   }

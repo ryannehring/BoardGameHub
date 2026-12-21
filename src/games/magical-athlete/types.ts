@@ -231,6 +231,8 @@ export interface ActiveRacer {
   duelUsedThisTurn: boolean;
   /** Whether racer already triggered extra turn this turn chain */
   bonusTurnCount: number;
+  /** 1 = first racer eliminated this race, 2 = second, … */
+  eliminatedOrder?: number;
 }
 
 export type PendingPrompt =
@@ -271,9 +273,19 @@ export type PendingPrompt =
       targetInstanceIds: string[];
     }
   | {
+      /** A player with two or more racers sets which one moves first each round. */
+      kind: 'racer_order';
+      actorPlayerId: string;
+      /** Racers already placed, first mover first. */
+      chosenInstanceIds: string[];
+      optionInstanceIds: string[];
+    }
+  | {
       kind: 'pre_roll';
       actorPlayerId: string;
       racerInstanceId: string;
+      /** The racer is tripped: before-move powers still work, but it stands up instead of moving. */
+      standUp?: boolean;
       canLegs: boolean;
       canMole: boolean;
       canFlipFlop: boolean;
@@ -383,6 +395,8 @@ export interface TurnContext {
   /** Remaining triggers already fired this turn */
   awaitingRollResolution: boolean;
   startOfTurnDone: boolean;
+  /** End-of-turn powers (Heckler, The Hose, the escaped monster) already happened this turn. */
+  endStepsDone?: boolean;
   /** Resolved pre-roll optional flags so prompt doesn't re-offer endlessly */
   usedCheerleader: boolean;
   usedHypnotist: boolean;
@@ -472,7 +486,7 @@ export interface LoopGuard {
   exact: Record<string, number>;
   /** Position hash → turns begun in it this race, random rolls or not. */
   total: Record<string, number>;
-  /** The current position has come up before: one more time round ends the race. */
+  /** The current position keeps coming up. Computer players try something else. */
   repeating: boolean;
 }
 
@@ -519,6 +533,10 @@ export interface MagicalAthleteState {
   /** Season Finale twist progress this race (absent in saves from before it existed) */
   seasonFinale?: SeasonFinaleState | null;
   loopGuard?: LoopGuard | null;
+  /** Who goes first in the next race, worked out when a race ends (absent in older saves). */
+  nextStartPlayerId?: string | null;
+  /** Players still to set the order of their racers before the race. */
+  orderQueue?: string[];
   /** Pre-race queue of racers needing before_race prompts */
   preRaceQueue: string[];
   turn: TurnContext | null;
@@ -545,6 +563,7 @@ export type MagicalAthleteAction =
   | { type: 'DRAFT_PICK'; playerId: string; racerId: RacerId }
   | { type: 'TOGGLE_SELECT_RACER'; playerId: string; racerId: RacerId }
   | { type: 'LOCK_RACE_SELECTION'; playerId: string; racerIds: RacerId[] }
+  | { type: 'RACER_ORDER_PICK'; playerId: string; racerInstanceId: string }
   | { type: 'EGG_PICK'; playerId: string; racerId: RacerId }
   | { type: 'TWIN_PICK'; playerId: string; racerId: RacerId | null }
   | { type: 'SOULMATE_PICK'; playerId: string; targetInstanceId: string }

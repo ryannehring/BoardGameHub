@@ -304,7 +304,7 @@ function notifyPowerTriggered(
   }
 }
 
-function applyHugeBabyBump(s: MagicalAthleteState, mover: ActiveRacer): void {
+function applyHugeBabyBump(s: MagicalAthleteState, mover: ActiveRacer, chain: LandingChain): void {
   if (mover.space === 0 || mover.space === 30) return;
   const hugeBabies = findActiveRacersWithPower(s, 'huge_baby');
   if (hugeBabies.length === 0) return;
@@ -321,6 +321,8 @@ function applyHugeBabyBump(s: MagicalAthleteState, mover: ActiveRacer): void {
       o.space = target;
       addLog(s, 'power', `Huge Baby bumped ${getRacerDisplayName(s, o)} back to space ${target}!`);
     }
+    // Card: "it's like they just stopped on that space instead."
+    landTogether(s, others, chain);
   } else {
     for (const baby of hugeBabies) {
       if (baby.space === mover.space) {
@@ -342,6 +344,7 @@ function eliminateRacer(
   if (victim.eliminated || victim.finishedPlace !== null) return;
   victim.eliminated = true;
   victim.tripped = false;
+  victim.eliminatedOrder = 1 + Math.max(0, ...s.activeRacers.map((r) => r.eliminatedOrder ?? 0));
   addLog(s, 'hazard', `${getRacerDisplayName(s, victim)} was ELIMINATED (${reason})!`);
 
   emitCutscene(s, {
@@ -443,11 +446,13 @@ function resolveNextTwistCard(
     }
     case 'conveyor_belt': {
       const target = s.raceDirection === 1 ? 1 : 29;
-      for (const r of getActiveUnfinishedRacers(s)) {
-        r.space = target;
-      }
+      const warped = getActiveUnfinishedRacers(s);
+      for (const r of warped) r.space = target;
       s.globalMoveBonus += 3;
       addLog(s, 'twist', `All active racers warped to space ${target} and gain +3 main move!`);
+      const chain: LandingChain = new Set();
+      for (const baby of findActiveRacersWithPower(s, 'huge_baby').slice(0, 1)) applyHugeBabyBump(s, baby, chain);
+      landTogether(s, warped, chain);
       break;
     }
     case 'pinata_leaking': {
@@ -695,6 +700,7 @@ function bronzeDeltaSinceRaceStart(s: MagicalAthleteState): Record<string, numbe
  * trophies yet; START_NEXT_RACE then starts the one-on-one race (startSeasonFinale).
  */
 function announceSeasonFinale(s: MagicalAthleteState, first: ActiveRacer, second: ActiveRacer): void {
+  s.nextStartPlayerId = pickNextStartPlayer(s);
   applyEndOfRacePowers(s);
   s.seasonFinale = { stage: 'next', firstId: first.instanceId, secondId: second.instanceId };
   const goldPts = getGoldPointsForRace(s.raceNumber);
@@ -893,6 +899,8 @@ function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | 
 
   s.raceSummaries.push(summary);
   s.lastRaceSummary = summary;
+  // The Season Finale is an extra one-on-one: the main race already decided who starts next.
+  if (!wasSeasonFinale || s.players.length <= 3) s.nextStartPlayerId = pickNextStartPlayer(s, summary);
   s.promptQueue = [];
   s.turn = null;
   s.phase = 'race_summary';
@@ -942,6 +950,51 @@ function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | 
   }
 }
 
+/**
+ * Who goes first in the next race. Rulebook: the player with the farthest-behind (or first
+ * eliminated) racer. The 2- and 3-player variants use the fewest points last race instead.
+ * Ties roll off.
+ */
+function pickNextStartPlayer(s: MagicalAthleteState, summary?: RaceSummaryRecord): string | null {
+  if (s.raceNumber >= s.totalRaces) return null;
+  let tied: string[];
+  let why: string;
+  if (s.players.length <= 3) {
+    if (!summary) return null; // Season Finale still to come: points are not final yet.
+    const points = (id: string) =>
+      (summary.bronzeDeltaByPlayer[id] ?? 0) +
+      (summary.firstPlaceOwnerId === id ? summary.firstPoints : 0) +
+      (summary.secondPlaceOwnerId === id ? summary.secondPoints : 0);
+    const least = Math.min(...s.players.map((p) => points(p.id)));
+    tied = s.players.filter((p) => points(p.id) === least).map((p) => p.id);
+    why = 'fewest points last race';
+  } else {
+    const out = s.activeRacers.filter((r) => r.eliminated && r.eliminatedOrder);
+    const running = getActiveUnfinishedRacers(s);
+    if (out.length > 0) {
+      const first = Math.min(...out.map((r) => r.eliminatedOrder!));
+      tied = out.filter((r) => r.eliminatedOrder === first).map((r) => r.ownerId);
+      why = 'first racer eliminated';
+    } else if (running.length > 0) {
+      const back = Math.min(...running.map((r) => getTrackProgress(s, r.space)));
+      tied = running.filter((r) => getTrackProgress(s, r.space) === back).map((r) => r.ownerId);
+      why = 'farthest behind';
+    } else {
+      return null;
+    }
+  }
+  tied = [...new Set(tied)];
+  while (tied.length > 1) {
+    const rolls = tied.map((id) => ({ id, roll: rollDieRaw(s) }));
+    addLog(s, 'roll', `Roll-off to start the next race: ${rolls.map((r) => `${getPlayer(s, r.id)?.name ?? ''} ${r.roll}`).join(', ')}.`);
+    const best = Math.max(...rolls.map((r) => r.roll));
+    tied = rolls.filter((r) => r.roll === best).map((r) => r.id);
+  }
+  const name = getPlayer(s, tied[0])?.name ?? 'Player';
+  addLog(s, 'info', `${name} ${name === 'You' ? 'go' : 'goes'} first in the next race (${why}).`);
+  return tied[0];
+}
+
 function finalizeTournamentWinners(s: MagicalAthleteState): void {
   const ranked = [...s.players].sort((a, b) => {
     const ptDiff = getPlayerTotalPoints(b) - getPlayerTotalPoints(a);
@@ -968,23 +1021,70 @@ function finalizeTournamentWinners(s: MagicalAthleteState): void {
 }
 
 /**
- * Warp places a racer instantly onto a space. Does NOT trigger Passing powers,
- * does NOT trigger track arrows/trips/whirls unless requested.
+ * Landings already resolved in one chain of effects ("racer@space"). A racer that comes back to a
+ * space within the same chain is in a loop: rulebook, "complete the loop once, then end it".
+ */
+type LandingChain = Set<string>;
+
+/**
+ * Lands several racers that arrived at the same moment. Track spaces still affect each of them, but
+ * racers arriving together don't set off powers about stopping on a space (publisher ruling).
+ */
+function landTogether(s: MagicalAthleteState, racers: ActiveRacer[], chain: LandingChain): void {
+  const spaceOnly = racers.length > 1;
+  for (const r of racers) {
+    if (s.phase !== 'racing') return;
+    resolveStopEffects(s, r, { triggerScooch: false, chain, spaceOnly });
+  }
+}
+
+/** Swaps two racers' spaces. Both warp at once, so they never share a space; then both land. */
+function swapSpaces(s: MagicalAthleteState, a: ActiveRacer, b: ActiveRacer): void {
+  if (a.space === b.space) return;
+  [a.space, b.space] = [b.space, a.space];
+  const aSpace = a.space;
+  const bSpace = b.space;
+  const chain: LandingChain = new Set();
+  for (const [r, space] of [[a, aSpace], [b, bSpace]] as const) {
+    // Skip a racer that the other one's landing has already moved on.
+    if (s.phase !== 'racing' || r.eliminated || r.finishedPlace !== null || r.space !== space) continue;
+    applyHugeBabyBump(s, r, chain);
+    resolveStopEffects(s, r, { triggerScooch: false, chain });
+  }
+}
+
+/**
+ * Warp places a racer instantly onto a space. It is not a move, so it never passes anyone, but
+ * arriving by warp counts as stopping: track spaces and stop powers apply.
  */
 export function warpRacer(
   s: MagicalAthleteState,
   racer: ActiveRacer,
   targetSpace: number,
-  reason: string
+  reason: string,
+  landing: LandingOptions = {}
 ): void {
   if (racer.eliminated || racer.finishedPlace !== null) return;
   const clamped = Math.max(0, Math.min(30, targetSpace));
+  if (racer.space === clamped) return; // already there: nothing arrives
+  const chain = landing.chain ?? new Set<string>();
   racer.space = clamped;
   addLog(s, 'power', `${getRacerDisplayName(s, racer)} warped to space ${clamped} (${reason}).`);
-  applyHugeBabyBump(s, racer);
   if (clamped === getFinishSpace(s)) {
     awardFinishPlace(s, racer);
+    return;
   }
+  applyHugeBabyBump(s, racer, chain);
+  resolveStopEffects(s, racer, { ...landing, chain });
+}
+
+interface LandingOptions {
+  triggerScooch?: boolean;
+  chain?: LandingChain;
+  /** Arrived together with other racers: track spaces only, no stop powers. */
+  spaceOnly?: boolean;
+  /** Arrived through a whirl: its other end does not send the racer back. */
+  viaWhirl?: boolean;
 }
 
 interface MoveOptions {
@@ -992,7 +1092,9 @@ interface MoveOptions {
   triggerScooch?: boolean;
   tripPassed?: boolean;
   weremouthPassElim?: boolean;
-  allowStopEffects?: boolean;
+  chain?: LandingChain;
+  /** Moving together with other racers: see LandingOptions.spaceOnly. */
+  spaceOnly?: boolean;
   offerSuckerfish?: boolean;
 }
 
@@ -1135,25 +1237,31 @@ export function moveRacer(
   // Twist threshold crossing check
   if (crossedTwist && !s.twistTriggered && getTrackDef(s.trackId).hasTwistThreshold) {
     handleTwistTrigger(s, racer);
-    if (s.phase !== 'racing' || racer.eliminated) return;
+    if (s.phase !== 'racing' || racer.eliminated || racer.finishedPlace !== null) return;
+    // The twist warped this racer (Conveyor Belt) and it has already landed there.
+    if (racer.space !== curSpace) return;
   }
 
   // Huge Baby space exclusion
-  applyHugeBabyBump(s, racer);
-
-  if (opts.allowStopEffects !== false && s.phase === 'racing' && !racer.eliminated) {
-    resolveStopEffects(s, racer, opts.triggerScooch !== false);
-  }
+  const chain = opts.chain ?? new Set<string>();
+  applyHugeBabyBump(s, racer, chain);
+  if (s.phase !== 'racing' || racer.eliminated) return;
+  resolveStopEffects(s, racer, { triggerScooch: opts.triggerScooch !== false, chain, spaceOnly: opts.spaceOnly });
 }
 
 function resolveStopEffects(
   s: MagicalAthleteState,
   mover: ActiveRacer,
-  triggerScooch: boolean
+  { triggerScooch = false, chain = new Set<string>(), spaceOnly = false, viaWhirl = false }: LandingOptions
 ): void {
-  if (mover.eliminated || mover.finishedPlace !== null || mover.space === 0 || mover.space === 30) {
-    return;
-  }
+  // Start counts as a space; the finish does not.
+  if (mover.eliminated || mover.finishedPlace !== null || mover.space === getFinishSpace(s)) return;
+  const key = `${mover.instanceId}@${mover.space}`;
+  if (chain.has(key)) return;
+  chain.add(key);
+
+  // Rulebook order: the track space first, then racer powers. A space that sends the racer on
+  // (arrow, whirl, Bonkbug) means it stops at the new space, so powers happen there instead.
 
   // 1. Collect Piñata chip if on this space
   const pinIdx = s.pinataSpaces.indexOf(mover.space);
@@ -1162,11 +1270,43 @@ function resolveStopEffects(
     addBronze(s, mover.ownerId, 1, `Piñata chip on space ${mover.space}`);
   }
 
+  // 2. Bonkbug Infestation twist (last 2 spaces before finish → -5)
+  if (s.activeTwists.includes('bonkbug_infestation')) {
+    const prog = getTrackProgress(s, mover.space);
+    if (prog === 28 || prog === 29) {
+      addLog(s, 'twist', `Bonkbug Infestation! ${getRacerDisplayName(s, mover)} gets knocked back -5!`);
+      moveRacer(s, mover, -5, { cause: 'twist', triggerScooch, chain, spaceOnly });
+      return;
+    }
+  }
+
+  // 3. Track Space Effects (Star / Trip / Arrow / Whirl)
+  const spDef = getTrackDef(s.trackId).spaces[mover.space];
+  if (spDef?.kind === 'star') {
+    addBronze(s, mover.ownerId, 1, `Star space ${mover.space}`);
+  } else if (spDef?.kind === 'trip') {
+    mover.tripped = true;
+    addLog(s, 'hazard', `${getRacerDisplayName(s, mover)} landed on a Trip rock (space ${mover.space})!`);
+  } else if (spDef?.kind === 'arrow' && spDef.arrowDelta) {
+    addLog(s, 'info', `Track arrow on space ${mover.space}: ${spDef.arrowDelta > 0 ? '+' : ''}${spDef.arrowDelta}!`);
+    moveRacer(s, mover, spDef.arrowDelta, { cause: 'track', triggerScooch, chain, spaceOnly });
+    return;
+  } else if (spDef?.kind === 'whirl' && spDef.whirlTarget !== undefined && !viaWhirl) {
+    warpRacer(s, mover, spDef.whirlTarget, `Whirl portal ${mover.space} → ${spDef.whirlTarget}`, {
+      triggerScooch,
+      chain,
+      spaceOnly,
+      viaWhirl: true,
+    });
+    return;
+  }
+  if (spaceOnly) return;
+
   const othersHere = getActiveUnfinishedRacers(s).filter(
     (o) => o.instanceId !== mover.instanceId && o.space === mover.space
   );
 
-  // 2. Hog steal: stopping on the Hog rider's space steals the Hog!
+  // 4. Hog steal: stopping on the Hog rider's space steals the Hog!
   if (s.hogHolderInstanceId && s.hogHolderInstanceId !== mover.instanceId) {
     const holder = getRacer(s, s.hogHolderInstanceId);
     if (holder && !holder.eliminated && holder.space === mover.space) {
@@ -1175,24 +1315,27 @@ function resolveStopEffects(
     }
   }
 
-  // 3. M.O.U.T.H. chomp if exactly 1 other racer on space
+  // 5. M.O.U.T.H. chomp if exactly 1 other racer on space
   if (othersHere.length === 1 && hasPower(s, mover, 'mouth')) {
     eliminateRacer(s, othersHere[0], 'chomped by M.O.U.T.H.', mover);
     if (triggerScooch) notifyPowerTriggered(s, mover, 'Chomp');
     if (s.phase !== 'racing') return;
   }
 
-  // 4. Romantic reacts when anyone stops on a space with exactly 1 other racer
+  // 6. Romantic reacts when anyone stops on a space with exactly 1 other racer
   if (othersHere.length === 1) {
     const romantics = findActiveRacersWithPower(s, 'romantic');
     for (const rom of romantics) {
       if (s.phase !== 'racing') break;
       addLog(s, 'power', `Romantic sighs "Ah, Love!" and moves +2!`);
-      moveRacer(s, rom, 2, { cause: 'power', triggerScooch: false, allowStopEffects: false });
+      moveRacer(s, rom, 2, { cause: 'power', triggerScooch: false, chain });
     }
   }
 
-  // 5. Baba Yaga mutual trip
+  // The mover may be Romantic herself and have just crossed the line.
+  if (mover.eliminated || mover.finishedPlace !== null) return;
+
+  // 7. Baba Yaga mutual trip
   if (othersHere.length > 0) {
     if (hasPower(s, mover, 'baba_yaga')) {
       for (const o of othersHere) {
@@ -1212,7 +1355,7 @@ function resolveStopEffects(
     }
   }
 
-  // 6. Hotel charges 1 pt or trips stopper
+  // 8. Hotel charges 1 pt or trips stopper
   const hotels = othersHere.filter((o) => !o.eliminated && hasPower(s, o, 'hotel'));
   for (const hotel of hotels) {
     const stopper = getPlayer(s, mover.ownerId);
@@ -1226,13 +1369,13 @@ function resolveStopEffects(
     if (triggerScooch) notifyPowerTriggered(s, hotel, 'Monopolize');
   }
 
-  // 7. Duelist optional duel prompt (once per turn per racer)
-  if (!mover.duelUsedThisTurn && othersHere.length > 0) {
-    const duelist = hasPower(s, mover, 'duelist')
-      ? mover
-      : othersHere.find((o) => !o.eliminated && hasPower(s, o, 'duelist'));
+  // 9. Duelist optional duel prompt (once per turn per racer)
+  if (!mover.duelUsedThisTurn && !mover.eliminated && mover.finishedPlace === null) {
+    // Earlier powers may have moved someone on: a duel needs both racers on the same space.
+    const here = othersHere.filter((o) => !o.eliminated && o.finishedPlace === null && o.space === mover.space);
+    const duelist = hasPower(s, mover, 'duelist') ? mover : here.find((o) => hasPower(s, o, 'duelist'));
     if (duelist) {
-      const opp = duelist.instanceId === mover.instanceId ? othersHere[0] : mover;
+      const opp = duelist.instanceId === mover.instanceId ? here[0] : mover;
       if (opp && !opp.eliminated) {
         mover.duelUsedThisTurn = true;
         s.promptQueue.push({
@@ -1245,31 +1388,6 @@ function resolveStopEffects(
         });
       }
     }
-  }
-
-  // 8. Bonkbug Infestation twist (last 2 spaces before finish → -5)
-  if (s.activeTwists.includes('bonkbug_infestation')) {
-    const prog = getTrackProgress(s, mover.space);
-    if (prog === 28 || prog === 29) {
-      addLog(s, 'twist', `Bonkbug Infestation! ${getRacerDisplayName(s, mover)} gets knocked back -5!`);
-      moveRacer(s, mover, -5, { cause: 'twist', triggerScooch: false, allowStopEffects: false });
-      return;
-    }
-  }
-
-  // 9. Track Space Effects (Star / Trip / Arrow / Whirl)
-  const spDef = getTrackDef(s.trackId).spaces[mover.space];
-  if (!spDef) return;
-  if (spDef.kind === 'star') {
-    addBronze(s, mover.ownerId, 1, `Star space ${mover.space}`);
-  } else if (spDef.kind === 'trip') {
-    mover.tripped = true;
-    addLog(s, 'hazard', `${getRacerDisplayName(s, mover)} landed on a Trip rock (space ${mover.space})!`);
-  } else if (spDef.kind === 'arrow' && spDef.arrowDelta) {
-    addLog(s, 'info', `Track arrow on space ${mover.space}: ${spDef.arrowDelta > 0 ? '+' : ''}${spDef.arrowDelta}!`);
-    moveRacer(s, mover, spDef.arrowDelta, { cause: 'track', triggerScooch: false, allowStopEffects: false });
-  } else if (spDef.kind === 'whirl' && spDef.whirlTarget !== undefined) {
-    warpRacer(s, mover, spDef.whirlTarget, `Whirl portal ${mover.space} → ${spDef.whirlTarget}`);
   }
 }
 
@@ -1535,20 +1653,14 @@ function beginRaceLineup(s: MagicalAthleteState): void {
     p.selectionLocked = false;
   }
 
-  // Rotate starting turn order each race
-  const startIdx = (s.raceNumber - 1) % s.players.length;
-  const order: string[] = [];
-  const maxPerPlayer = Math.max(
-    ...s.players.map((p) => s.activeRacers.filter((r) => r.ownerId === p.id).length)
-  );
-  for (let wave = 0; wave < maxPerPlayer; wave++) {
-    for (let i = 0; i < s.players.length; i++) {
-      const p = s.players[(startIdx + i) % s.players.length];
-      const mine = s.activeRacers.filter((r) => r.ownerId === p.id);
-      if (mine[wave]) order.push(mine[wave].instanceId);
-    }
-  }
-  s.turnOrderIds = order;
+  // Clockwise from the start player. A player with several racers completes one, then the next.
+  const starter = s.raceNumber > 1 ? s.players.findIndex((p) => p.id === s.nextStartPlayerId) : 0;
+  const startIdx = starter >= 0 ? starter : (s.raceNumber - 1) % s.players.length;
+  const seats = s.players.map((_, i) => s.players[(startIdx + i) % s.players.length]);
+  const racersOf = (id: string) => s.activeRacers.filter((r) => r.ownerId === id).map((r) => r.instanceId);
+  s.turnOrderIds = seats.flatMap((p) => racersOf(p.id));
+  s.orderQueue = seats.filter((p) => racersOf(p.id).length > 1).map((p) => p.id);
+  s.nextStartPlayerId = null;
   s.turnCursor = 0;
 
   addLog(
@@ -1592,6 +1704,16 @@ function applyStartOfRacePowers(s: MagicalAthleteState, racers: ActiveRacer[]): 
 }
 
 function advancePreRaceQueue(s: MagicalAthleteState): void {
+  const orderPlayer = s.orderQueue?.shift();
+  if (orderPlayer) {
+    s.promptQueue.push({
+      kind: 'racer_order',
+      actorPlayerId: orderPlayer,
+      chosenInstanceIds: [],
+      optionInstanceIds: s.turnOrderIds.filter((id) => getRacer(s, id)?.ownerId === orderPlayer),
+    });
+    return;
+  }
   while (s.preRaceQueue.length > 0) {
     const instId = s.preRaceQueue.shift()!;
     const r = getRacer(s, instId);
@@ -1722,10 +1844,10 @@ function endRaceIfLooping(s: MagicalAthleteState, racerId: string): boolean {
     concludeRace(s, null, true);
     return true;
   }
-  if (exact > 1 && !guard.repeating) {
+  if (exact === 2 && !guard.repeating) {
     addLog(s, 'hazard', '🔁 The race is repeating itself. If nothing changes, it ends after one more time round.');
   }
-  guard.repeating = exact > 1;
+  guard.repeating = exact > 1 || total >= LOOP_TOTAL_TO_END / 4;
   return false;
 }
 
@@ -1780,14 +1902,6 @@ function beginCurrentTurn(s: MagicalAthleteState, extraTurnRacerId?: string): vo
   racer.turnStartSpace = racer.space;
   racer.duelUsedThisTurn = false;
 
-  // Check if Tripped (Penguin doubles roll instead of skipping!)
-  if (racer.tripped && !hasPower(s, racer, 'penguin')) {
-    racer.tripped = false;
-    addLog(s, 'hazard', `${getRacerDisplayName(s, racer)} stands up from being Tripped and skips their turn.`);
-    endCurrentTurn(s);
-    return;
-  }
-
   // Copy Cat tied-leader choice prompt if needed
   if (hasPower(s, racer, 'copy_cat')) {
     const leaders = getLeadRacers(s, racer.instanceId);
@@ -1803,6 +1917,20 @@ function beginCurrentTurn(s: MagicalAthleteState, extraTurnRacerId?: string): vo
   }
 
   runStartOfTurnTriggers(s);
+}
+
+/** Tripped, so it skips its next main move (Penguin doubles its roll instead). */
+function mustStandUp(s: MagicalAthleteState, racer: ActiveRacer): boolean {
+  return racer.tripped && !hasPower(s, racer, 'penguin');
+}
+
+/** A trip only costs the main move: start-of-turn and before-move powers have already had their say. */
+function standUpInsteadOfMoving(s: MagicalAthleteState, racer: ActiveRacer): void {
+  if (!s.turn) return;
+  racer.tripped = false;
+  s.turn.skippedMainMove = true;
+  addLog(s, 'hazard', `${getRacerDisplayName(s, racer)} stands up from being Tripped and skips the main move.`);
+  endCurrentTurn(s);
 }
 
 function runStartOfTurnTriggers(s: MagicalAthleteState): void {
@@ -1870,14 +1998,24 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
 
   // 5. Party Animal pulls all other active racers 1 space toward Party Animal
   if (hasPower(s, racer, 'party_animal')) {
-    const others = getActiveUnfinishedRacers(s).filter((o) => o.instanceId !== racer.instanceId);
-    for (const o of others) {
+    // Everyone moves at the same time, so work out who is pulled before anyone moves.
+    const pulled = getActiveUnfinishedRacers(s).filter(
+      (o) => o.instanceId !== racer.instanceId && o.space !== racer.space
+    );
+    const chain: LandingChain = new Set();
+    addLog(s, 'power', `Party Animal pulls all racers 1 space closer!`);
+    for (const o of pulled) {
       if (o.space !== racer.space) {
         const dir = o.space < racer.space ? 1 : -1;
-        o.space = Math.max(0, Math.min(30, o.space + dir));
+        moveRacer(s, o, dir * s.raceDirection, {
+          cause: 'power',
+          triggerScooch: false,
+          chain,
+          spaceOnly: pulled.length > 1,
+        });
       }
+      if (raceEnded(s)) return;
     }
-    addLog(s, 'power', `Party Animal pulled all racers 1 space closer!`);
     notifyPowerTriggered(s, racer, 'Animal Magnetism');
     if (raceEnded(s)) return;
   }
@@ -1889,15 +2027,13 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
     const pool = isLast ? getLeadRacers(s, racer.instanceId) : getLastRacers(s, racer.instanceId);
     if (pool.length === 1) {
       const t = pool[0];
-      const tmp = racer.space;
-      racer.space = t.space;
-      t.space = tmp;
       s.turn.usedDiva = true;
       addLog(
         s,
         'power',
-        `Diva cried "Quelle Dramatique!" and swapped spaces with ${getRacerDisplayName(s, t)} (${t.space} ↔ ${racer.space})!`
+        `Diva cried "Quelle Dramatique!" and swapped spaces with ${getRacerDisplayName(s, t)} (${racer.space} ↔ ${t.space})!`
       );
+      swapSpaces(s, racer, t);
       notifyPowerTriggered(s, racer, 'Quelle Dramatique!');
       if (raceEnded(s)) return;
     }
@@ -1929,6 +2065,7 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
       if (raceEnded(s)) return;
       s.turn.startOfTurnDone = true;
       s.turn.skippedMainMove = true;
+      racer.tripped = false; // the skipped main move is the one a trip would have cost
       endCurrentTurn(s);
       return;
     }
@@ -1938,9 +2075,14 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
   offerPreRollOrWait(s);
 }
 
-function buildPreRollPrompt(s: MagicalAthleteState, racer: ActiveRacer): PendingPrompt {
+function buildPreRollPrompt(
+  s: MagicalAthleteState,
+  racer: ActiveRacer
+): Extract<PendingPrompt, { kind: 'pre_roll' }> {
   const activeOthers = getActiveUnfinishedRacers(s).filter((o) => o.instanceId !== racer.instanceId);
   const myProg = getTrackProgress(s, racer.space);
+  // While tripped there is no main move to replace or predict; before-move powers still work.
+  const canMove = !mustStandUp(s, racer);
 
   // Spaces with exactly 2 active racers (for Third Wheel)
   const counts = new Map<number, number>();
@@ -1965,22 +2107,23 @@ function buildPreRollPrompt(s: MagicalAthleteState, racer: ActiveRacer): Pending
     kind: 'pre_roll',
     actorPlayerId: racer.ownerId,
     racerInstanceId: racer.instanceId,
-    canLegs: hasPower(s, racer, 'legs'),
-    canMole: hasPower(s, racer, 'mole') && !someoneWithin1,
-    canFlipFlop: hasPower(s, racer, 'flip_flop') && activeOthers.length > 0,
+    ...(canMove ? {} : { standUp: true }),
+    canLegs: canMove && hasPower(s, racer, 'legs'),
+    canMole: canMove && hasPower(s, racer, 'mole') && !someoneWithin1,
+    canFlipFlop: canMove && hasPower(s, racer, 'flip_flop') && activeOthers.length > 0,
     flipFlopTargets: activeOthers.map((o) => o.instanceId),
     canCheerleader: hasPower(s, racer, 'cheerleader') && !s.turn?.usedCheerleader && activeOthers.length > 0,
     canHypnotist: hasPower(s, racer, 'hypnotist') && !s.turn?.usedHypnotist && activeOthers.length > 0,
     hypnotistTargets: activeOthers.map((o) => o.instanceId),
     canThirdWheel: hasPower(s, racer, 'third_wheel') && !s.turn?.usedThirdWheel && thirdWheelSpaces.length > 0,
     thirdWheelSpaces,
-    canGenius: hasPower(s, racer, 'genius') && s.turn?.geniusPrediction === null,
+    canGenius: canMove && hasPower(s, racer, 'genius') && s.turn?.geniusPrediction === null,
     geniusPrediction: s.turn?.geniusPrediction ?? null,
     canKingtripper: hasPower(s, racer, 'kingtripper') && !s.turn?.usedKingtripper && leadTargets.length > 0,
     kingtripperTargets: leadTargets,
     canKraken: hasPower(s, racer, 'kraken') && !racer.krakenUsed && activeOthers.length > 0,
     canTail: hasPower(s, racer, 'tail') && !s.turn?.usedTail && hasAhead,
-    canCheatah: hasPower(s, racer, 'cheatah'),
+    canCheatah: canMove && hasPower(s, racer, 'cheatah'),
     canDivaTie,
     divaTargets: canDivaTie ? divaPool.map((d) => d.instanceId) : [],
   };
@@ -1992,12 +2135,28 @@ function offerPreRollOrWait(s: MagicalAthleteState): void {
   // chomped the Cheerleader during Rah Rah), a stale prompt would block the next turn forever and
   // keep re-offering a power that was already used.
   s.promptQueue = s.promptQueue.filter((p) => p.kind !== 'pre_roll');
+  // A power just set off someone else's decision (such as a duel): settle that first.
+  // resumeAfterPrompt comes back here afterwards.
+  if (s.promptQueue.length > 0) return;
   const racer = getRacer(s, s.turn.activeRacerId);
   if (!racer || racer.eliminated || racer.finishedPlace !== null) {
     endCurrentTurn(s);
     return;
   }
-  s.promptQueue.push(buildPreRollPrompt(s, racer));
+  const prompt = buildPreRollPrompt(s, racer);
+  const hasPowerLeft =
+    prompt.canCheerleader ||
+    prompt.canHypnotist ||
+    prompt.canThirdWheel ||
+    prompt.canKingtripper ||
+    prompt.canKraken ||
+    prompt.canTail ||
+    prompt.canDivaTie;
+  if (prompt.standUp && !hasPowerLeft) {
+    standUpInsteadOfMoving(s, racer);
+    return;
+  }
+  s.promptQueue.push(prompt);
 }
 
 function executeMainMoveRoll(s: MagicalAthleteState, isReroll = false): void {
@@ -2005,6 +2164,10 @@ function executeMainMoveRoll(s: MagicalAthleteState, isReroll = false): void {
   const racer = getRacer(s, s.turn.activeRacerId);
   if (!racer || racer.eliminated) {
     endCurrentTurn(s);
+    return;
+  }
+  if (!s.turn.mainMoveRolled && mustStandUp(s, racer)) {
+    standUpInsteadOfMoving(s, racer);
     return;
   }
 
@@ -2349,6 +2512,22 @@ function commitMainMoveWithRoll(
   }
 }
 
+/** Warps racers to one space at the same moment (Magical Athlete's 2, Kraken). */
+function warpAllTo(s: MagicalAthleteState, racers: ActiveRacer[], space: number, reason: string): void {
+  const arriving = racers.filter((r) => r.space !== space);
+  if (arriving.length === 1) {
+    warpRacer(s, arriving[0], space, reason);
+    return;
+  }
+  for (const r of arriving) {
+    r.space = space;
+    addLog(s, 'power', `${getRacerDisplayName(s, r)} warped to space ${space} (${reason}).`);
+  }
+  const chain: LandingChain = new Set();
+  for (const r of arriving) applyHugeBabyBump(s, r, chain);
+  landTogether(s, arriving, chain);
+}
+
 function resolveMagicalAthleteTable(s: MagicalAthleteState, racer: ActiveRacer, roll: number): void {
   addLog(s, 'power', `Magical Athlete rolls ${roll} on the Wild Table!`);
   const mod = computeMainMoveModifier(s, racer);
@@ -2358,7 +2537,7 @@ function resolveMagicalAthleteTable(s: MagicalAthleteState, racer: ActiveRacer, 
       break;
     case 2: {
       const lasts = getLastRacers(s, racer.instanceId);
-      for (const l of lasts) warpRacer(s, l, racer.space, 'Magical Athlete rolled 2');
+      warpAllTo(s, lasts, racer.space, 'Magical Athlete rolled 2');
       break;
     }
     case 3: {
@@ -2368,6 +2547,7 @@ function resolveMagicalAthleteTable(s: MagicalAthleteState, racer: ActiveRacer, 
       if (targets.length === 1) {
         const t = getRacer(s, targets[0])!;
         warpRacer(s, racer, t.space, 'Magical Athlete rolled 3');
+        if (raceEnded(s) || t.eliminated) return;
         t.tripped = true;
         addLog(s, 'power', `${getRacerDisplayName(s, t)} was tripped!`);
       } else if (targets.length > 1) {
@@ -2398,11 +2578,8 @@ function resolveMagicalAthleteTable(s: MagicalAthleteState, racer: ActiveRacer, 
   }
 }
 
-function endCurrentTurn(s: MagicalAthleteState): void {
-  if (s.phase !== 'racing' || !s.turn) return;
-  const racer = getRacer(s, s.turn.activeRacerId);
-  const ctx = s.turn;
-
+/** Powers that happen as a turn ends, once per turn. */
+function runEndOfTurnPowers(s: MagicalAthleteState, racer: ActiveRacer | undefined): void {
   // 1. Heckler: any racer ending within 1 space of where they started → Heckler +2
   if (racer && !racer.eliminated && racer.finishedPlace === null) {
     if (Math.abs(racer.space - racer.turnStartSpace) <= 1) {
@@ -2444,8 +2621,20 @@ function endCurrentTurn(s: MagicalAthleteState): void {
       }
     }
   }
+}
 
-  if (s.phase !== 'racing') return;
+function endCurrentTurn(s: MagicalAthleteState): void {
+  if (s.phase !== 'racing' || !s.turn) return;
+  // Decisions still open (a duel, a Nemesis roll): resumeAfterPrompt ends the turn afterwards.
+  if (s.promptQueue.length > 0) return;
+  const racer = getRacer(s, s.turn.activeRacerId);
+  const ctx = s.turn;
+  if (!ctx.endStepsDone) {
+    ctx.endStepsDone = true;
+    runEndOfTurnPowers(s, racer);
+    // Heckler's move may have started a duel; the turn ends once it is settled.
+    if (s.phase !== 'racing' || s.promptQueue.length > 0) return;
+  }
 
   // 4. Hopfrog: ended turn exactly 1 space behind another racer → extra turn! (cap 1 bonus per normal turn)
   if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'hopfrog') && racer.bonusTurnCount < 1) {
@@ -2652,6 +2841,23 @@ export function applyAction(
       return s;
     }
 
+    case 'RACER_ORDER_PICK': {
+      const top = s.promptQueue[0];
+      if (!top || top.kind !== 'racer_order' || top.actorPlayerId !== action.playerId) return prevState;
+      if (!top.optionInstanceIds.includes(action.racerInstanceId)) return prevState;
+      top.chosenInstanceIds.push(action.racerInstanceId);
+      top.optionInstanceIds = top.optionInstanceIds.filter((id) => id !== action.racerInstanceId);
+      if (top.optionInstanceIds.length > 1) return s;
+      const order = [...top.chosenInstanceIds, ...top.optionInstanceIds];
+      let next = 0;
+      s.turnOrderIds = s.turnOrderIds.map((id) => (order.includes(id) ? order[next++] : id));
+      const names = order.map((id) => getRacerDisplayName(s, getRacer(s, id)!));
+      addLog(s, 'info', `${getPlayer(s, action.playerId)?.name ?? 'Player'} set the racer order: ${names.join(', then ')}.`);
+      s.promptQueue.shift();
+      resumeAfterPrompt(s);
+      return s;
+    }
+
     case 'EGG_PICK': {
       const top = s.promptQueue[0];
       if (!top || top.kind !== 'egg_pick' || top.actorPlayerId !== action.playerId) return prevState;
@@ -2827,12 +3033,9 @@ export function applyAction(
       if (r) {
         r.krakenUsed = true;
         addLog(s, 'power', `KRAKEN: "GET OVER HERE!" All other racers warped to space ${r.space} and tripped!`);
-        for (const o of getActiveUnfinishedRacers(s)) {
-          if (o.instanceId !== r.instanceId) {
-            o.space = r.space;
-            o.tripped = true;
-          }
-        }
+        const others = getActiveUnfinishedRacers(s).filter((o) => o.instanceId !== r.instanceId);
+        for (const o of others) o.tripped = true;
+        warpAllTo(s, others, r.space, 'Kraken');
         notifyPowerTriggered(s, r, 'Get Over Here');
         offerPreRollOrWait(s);
       }
@@ -2866,11 +3069,9 @@ export function applyAction(
       const r = getRacer(s, top.racerInstanceId);
       const t = getRacer(s, action.targetInstanceId);
       if (r && t && s.turn) {
-        const tmp = r.space;
-        r.space = t.space;
-        t.space = tmp;
         s.turn.usedDiva = true;
-        addLog(s, 'power', `Diva swapped spaces with ${getRacerDisplayName(s, t)} (${t.space} ↔ ${r.space})!`);
+        addLog(s, 'power', `Diva swapped spaces with ${getRacerDisplayName(s, t)} (${r.space} ↔ ${t.space})!`);
+        swapSpaces(s, r, t);
         notifyPowerTriggered(s, r, 'Quelle Dramatique!');
         offerPreRollOrWait(s);
       }
@@ -2918,12 +3119,9 @@ export function applyAction(
       s.promptQueue.shift();
       if (r && t && s.turn) {
         s.turn.mainMoveRolled = true;
-        const tmp = r.space;
-        r.space = t.space;
-        t.space = tmp;
-        addLog(s, 'power', `Flip Flop swapped spaces with ${getRacerDisplayName(s, t)} (${t.space} ↔ ${r.space})!`);
+        addLog(s, 'power', `Flip Flop swapped spaces with ${getRacerDisplayName(s, t)} (${r.space} ↔ ${t.space})!`);
+        swapSpaces(s, r, t);
         notifyPowerTriggered(s, r, 'Flop Flip');
-        if (r.space === getFinishSpace(s)) awardFinishPlace(s, r);
         if (s.phase === 'racing' && s.promptQueue.length === 0) endCurrentTurn(s);
       }
       return s;
@@ -3199,8 +3397,10 @@ export function applyAction(
       s.promptQueue.shift();
       if (r && t) {
         warpRacer(s, r, t.space, 'Magical Athlete rolled 3');
-        t.tripped = true;
-        addLog(s, 'power', `${getRacerDisplayName(s, t)} was tripped!`);
+        if (s.phase === 'racing' && !t.eliminated) {
+          t.tripped = true;
+          addLog(s, 'power', `${getRacerDisplayName(s, t)} was tripped!`);
+        }
       }
       resumeAfterPrompt(s);
       return s;

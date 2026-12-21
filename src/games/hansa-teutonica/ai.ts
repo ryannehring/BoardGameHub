@@ -445,8 +445,11 @@ export function chooseAiAction(state: HansaState): HansaAction {
   const emptyTargets: Array<{ routeId: string; slotIndex: number; val: number }> = [];
   for (const r of ROUTES) {
     const rv = chooseRouteValue(state, active, r.id);
+    const ownOnRoute = state.routeSpaces[r.id].filter((s) => s?.ownerId === active.id).length;
+    // Strip the single lifted piece's own presence bonus (+16) so stranded pieces don't look artificially better than open targets
+    const srcVal = rv - (ownOnRoute === 1 ? 16 : 0);
     state.routeSpaces[r.id].forEach((s, idx) => {
-      if (s?.ownerId === active.id) ownRoutePieces.push({ routeId: r.id, slotIndex: idx, val: rv });
+      if (s?.ownerId === active.id) ownRoutePieces.push({ routeId: r.id, slotIndex: idx, val: srcVal });
       if (s === null) emptyTargets.push({ routeId: r.id, slotIndex: idx, val: rv });
     });
   }

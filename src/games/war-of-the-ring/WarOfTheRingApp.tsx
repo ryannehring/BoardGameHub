@@ -3042,7 +3042,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
       {/* === MODAL 1: HUNT DAMAGE RESOLUTION (phones ask in the thumb dock instead) === */}
       {!isPhone && state.phase === 'hunt_damage' && state.pendingHunt && (
-        <div className="modal-backdrop" style={{ zIndex: 180 }}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Hunt damage resolution" style={{ zIndex: 180 }}>
           <div className="modal-card" style={{ maxWidth: 520, borderColor: '#ef4444' }}>
             <h2 className="modal-title" style={{ color: '#fca5a5', marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
               <img
@@ -3159,7 +3159,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
             ? EVENT_CARD_BY_ID[hoveredModalCardId]
             : null;
         return (
-          <div className="modal-backdrop" style={{ zIndex: 185 }}>
+          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Hand limit discard" style={{ zIndex: 185 }}>
             <div className="modal-card" style={{ maxWidth: 700, borderColor: '#f87171' }}>
               <h2 className="modal-title" style={{ marginTop: 0, color: '#fecaca' }}>
                 Hand Limit (6 Cards) — Choose a Card to Discard ({discardHand.length}/6)
@@ -3248,7 +3248,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
       {/* === MODAL 4: GAME OVER VICTORY BANNER === */}
       {state.winner && (
-        <div className="modal-backdrop" style={{ zIndex: 195 }}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Game over" style={{ zIndex: 195 }}>
           <div
             className="modal-card"
             style={{
@@ -3436,7 +3436,7 @@ const WotrZoomModal: React.FC<{
   onClose: () => void;
 }> = ({ target, onPlayEvent, phonePlay, onClose }) => {
   return (
-    <div className="modal-backdrop wotr-zoom-backdrop" style={{ zIndex: 220 }} onClick={onClose}>
+    <div className="modal-backdrop wotr-zoom-backdrop" role="dialog" aria-modal="true" aria-label="Card preview" style={{ zIndex: 220 }} onClick={onClose}>
       <div
         className="modal-card"
         style={{ maxWidth: 660, display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}
@@ -3600,7 +3600,7 @@ const WotrReferenceModal: React.FC<{
   onClose: () => void;
 }> = ({ tab, setTab, deckFilter, setDeckFilter, onZoom, onClose }) => {
   return (
-    <div className="modal-backdrop wotr-ref-backdrop" style={{ zIndex: 210 }} onClick={onClose}>
+    <div className="modal-backdrop wotr-ref-backdrop" role="dialog" aria-modal="true" aria-label="War of the Ring reference" style={{ zIndex: 210 }} onClick={onClose}>
       <div
         className="modal-card"
         style={{ maxWidth: 920, maxHeight: '86dvh', overflowY: 'auto' }}

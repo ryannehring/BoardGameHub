@@ -101,4 +101,42 @@ describe('Forest Shuffle data & engine', () => {
       expect(totals.every((t) => Number.isFinite(t) && t >= 0)).toBe(true);
     }
   });
+
+  it('rejects illegal payment counts and enforces the 10-card hand limit on draw', () => {
+    const seats: ForestSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: false, aiDifficulty: 'casual' },
+    ];
+    const st = createForestShuffleGame(seats, 818, { alpine: false, woodland: false, collectorsCaves: false });
+    const priceyTree = FOREST_CARDS.find((c) => c.kind === 'tree' && (c.cost ?? 0) >= 2)!;
+    st.players[0].hand = [priceyTree.id];
+    expect(() => applyForestAction(st, { type: 'play-tree', handIndex: 0, paymentIndices: [] })).toThrow();
+
+    // Hand of 10 cards cannot draw more cards
+    st.players[0].hand = FOREST_CARDS.slice(0, 10).map((c) => c.id);
+    expect(() => applyForestAction(st, { type: 'draw-deck' })).toThrow();
+  });
+
+  it('draws from clearing or deck accurately and replays full match scores deterministically', () => {
+    const seats: ForestSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: true, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: true, aiDifficulty: 'casual' },
+    ];
+    const st = createForestShuffleGame(seats, 819, { alpine: false, woodland: false, collectorsCaves: false });
+    st.clearing = [FOREST_CARDS[0].id, FOREST_CARDS[1].id];
+    const handBefore = st.players[0].hand.length;
+    let after = applyForestAction(st, { type: 'draw-clearing', index: 0 });
+    after = applyForestAction(after, { type: 'draw-deck' });
+    expect(after.players[0].hand.length).toBe(handBefore + 2);
+    expect(after.clearing).toEqual([FOREST_CARDS[1].id]);
+    expect(after.activePlayerIndex).toBe(1);
+
+    const run = () => {
+      let s = createForestShuffleGame(seats, 919, { alpine: false, woodland: false, collectorsCaves: false });
+      let g = 0;
+      while (s.phase === 'playing' && g++ < 900) s = applyForestAction(s, chooseForestAiAction(s));
+      return s.scores;
+    };
+    expect(run()).toEqual(run());
+  });
 });

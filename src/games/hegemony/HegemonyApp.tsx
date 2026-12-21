@@ -3185,7 +3185,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               <strong className="font-display" style={{ fontSize: 18, color: viewedRoleMeta.accent }}>
                 {viewedPlayer.name} — {pileModal === 'deck' ? `Draw Deck (${viewedPlayer.deck.length})` : `Discard Pile (${viewedPlayer.discard.length})`}
               </strong>
-              <button type="button" className="heg-btn" onClick={() => setPileModal(null)}>
+              <button type="button" className="heg-btn" aria-label={pileModal === 'deck' ? 'Close draw deck viewer' : 'Close discard pile viewer'} onClick={() => setPileModal(null)}>
                 <X size={15} />
               </button>
             </div>

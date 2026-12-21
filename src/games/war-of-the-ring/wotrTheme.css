@@ -2223,7 +2223,8 @@
 /* Floating Peek Board Return Pill */
 .wotr-battle-peek-bar {
   position: fixed;
-  top: 56px;
+  top: auto;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 176;

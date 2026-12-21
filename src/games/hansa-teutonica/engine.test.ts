@@ -226,4 +226,95 @@ describe('Hansa Teutonica deterministic multi-AI self-play', () => {
       expect(st.finalScores![0].totalVp).toBeGreaterThan(15);
     });
   }
+
+  it('AI displaces a blocking merchant disc when completing a route and pays 2 extra pieces', () => {
+    const st = createInitialState({ playerCount: 3, seed: 303, seats: makeSeats(3, true) });
+    const p1 = st.players[0];
+    p1.supplyTraders = 5;
+    p1.supplyMerchants = 1;
+    // Almost complete groningen-emden except p2 holds a merchant disc on the last slot
+    st.routeSpaces['groningen-emden'] = [
+      { ownerId: 'p1', pieceType: 'trader' },
+      { ownerId: 'p1', pieceType: 'trader' },
+      { ownerId: 'p2', pieceType: 'merchant' },
+    ];
+    const act = chooseAiAction(st);
+    expect(act.type).toBe('displace-tradesman');
+    if (act.type === 'displace-tradesman') {
+      expect(act.routeId).toBe('groningen-emden');
+      expect(act.slotIndex).toBe(2);
+      expect(act.paymentTraders + act.paymentMerchants).toBe(2);
+      const next = applyAction(st, act);
+      expect(next.routeSpaces['groningen-emden'][2]?.ownerId).toBe('p1');
+    }
+  });
+
+  it('AI move-tradesmen relocates multiple pieces up to Liber limit when supply is empty', () => {
+    const st = createInitialState({ playerCount: 3, seed: 304, seats: makeSeats(3, true) });
+    const p1 = st.players[0];
+    p1.supplyTraders = 0;
+    p1.supplyMerchants = 0;
+    p1.stockTraders = 0;
+    p1.stockMerchants = 0;
+    p1.desk.liber = 1; // Liber limit = 3
+    // Clear routes and place 3 p1 pieces on low-value routes with no bonus markers
+    for (const r of ROUTES) {
+      st.routeSpaces[r.id] = Array(r.spaces).fill(null);
+      st.routeBonusMarkers[r.id] = null;
+    }
+    const lowRoutes = ['kampen-osnabruck', 'bremen-minden', 'bremen-hannover'];
+    lowRoutes.forEach((rid) => {
+      st.routeSpaces[rid][0] = { ownerId: 'p1', pieceType: 'trader' };
+    });
+    // Place bonus marker on coellen-warburg so it is far higher value than the low routes
+    st.routeBonusMarkers['coellen-warburg'] = {
+      id: 'gold-test',
+      kind: GOLD_STARTING_MARKERS[0],
+      gold: true,
+      used: false,
+    };
+
+    const act = chooseAiAction(st);
+    expect(act.type).toBe('move-tradesmen');
+    if (act.type === 'move-tradesmen') {
+      expect(act.moves.length).toBeGreaterThanOrEqual(2);
+      expect(act.moves.length).toBeLessThanOrEqual(getPlayerLiberMax(p1));
+      const next = applyAction(st, act);
+      expect(next.actionsRemaining).toBe(st.actionsRemaining - 1);
+    }
+  });
+
+  it('rejects illegal displacement (own piece or wrong payment count)', () => {
+    let st = createInitialState({ playerCount: 3, seed: 305, seats: makeSeats(3, false) });
+    st = applyAction(st, {
+      type: 'place-tradesman',
+      playerId: 'p1',
+      routeId: 'kampen-osnabruck',
+      slotIndex: 0,
+      pieceType: 'trader',
+    });
+    expect(() =>
+      applyAction(st, {
+        type: 'displace-tradesman',
+        playerId: 'p1',
+        routeId: 'kampen-osnabruck',
+        slotIndex: 0,
+        myPieceType: 'trader',
+        paymentTraders: 1,
+        paymentMerchants: 0,
+      })
+    ).toThrow();
+    st = applyAction(st, { type: 'end-turn', playerId: 'p1' });
+    expect(() =>
+      applyAction(st, {
+        type: 'displace-tradesman',
+        playerId: 'p2',
+        routeId: 'kampen-osnabruck',
+        slotIndex: 0,
+        myPieceType: 'trader',
+        paymentTraders: 2,
+        paymentMerchants: 0,
+      })
+    ).toThrow();
+  });
 });

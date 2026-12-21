@@ -336,6 +336,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
       <div
         className="modal-card wotr-battle-modal"
         role="dialog"
+        aria-modal="true"
         aria-label={`Battle of ${targetDef.name}`}
       >
         {/* === TOP HEADER + PEEK BOARD TOGGLE === */}

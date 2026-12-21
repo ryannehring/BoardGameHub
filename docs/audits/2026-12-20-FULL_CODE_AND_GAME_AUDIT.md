@@ -186,3 +186,14 @@ Verified together after all edits: `npx tsc --noEmit` pass · full `vitest` **67
 - **Dune room-fetch error handling (`DuneRoot.tsx`):** missing rooms and failed `fetchRoomState` calls now show an alert with Retry / Open New Table / Back Home instead of silently dropping into the legacy table (existing rooms with no `mode` setting still route to `legacy` for backward compatibility).
 - **Test depth:** added 3 Puerto Rico tests (`puertoRicoEngine.test.ts` — illegal actions, Prospector immediate doubloon, deterministic VP-pool endgame) and 3 Hegemony tests (`hegemonyEngine.test.ts` — structured `lastCutscene` monotonic sequence, illegal-action `prevState` rejections, smart `use_education` AI skill pick).
 
+## 15. Peek bars, dialog a11y, Hansa AI scoring fix, and test depth (2026-12-21)
+
+Committed prior stack locally (not pushed): `5aea555` (Magical Athlete + `useSetupChoreography`) and `cbc3693` (audit fixes & P1 refactors).
+
+Verified after this batch: full `vitest` **68/69 files / 1151/1152 tests passed** on first run (only the new Hansa multi-move test failed), then fixed the Hansa stranded-piece bias and re-ran `npx vitest run src/games/hansa-teutonica/engine.test.ts` (**13/13 pass**), `npx tsc --noEmit` (pass), `npm run build` (pass, entry chunk `index-Bn-0ZBma.js` 308.39 kB / 97.06 kB gzip), and `audit-wave-compliance.mjs` (**28/28 compliant**).
+
+- **Bottom-anchored desktop peek bars (Invariant 7):** moved `.rb-peek-bar` (`rebirth.css`) and `.wotr-battle-peek-bar` (`wotrTheme.css`) from `top: 66px`/`top: 56px` to `top: auto; bottom: 18px` to match mobile and the Hub shell.
+- **Dialog a11y gaps:** added `role="dialog" aria-modal="true"` + labels on Eternal Decks' shared discard viewer (`EternalDecksApp.tsx`), `aria-modal="true"` on `WotrBattleModal.tsx`, `role="dialog" aria-modal="true"` + labels on 5 modals in `WarOfTheRingApp.tsx` (hunt damage, hand limit discard, game over, card preview, reference), and a descriptive close `aria-label` on Hegemony's pile modal (`HegemonyApp.tsx`).
+- **Hansa AI bug caught by new test (`hansa-teutonica/ai.ts`):** `move-tradesmen` was keeping a stranded piece's own `+16` presence bonus on its source route score, making higher-value open targets look artificially worse. Stripped `+16` when `ownOnRoute === 1` so stranded pieces actually relocate to better open routes up to the Liber limit.
+- **Test depth (+8 cases):** Everdell (`engine.test.ts` — 15-space cap + 0-space Wanderer, Innkeeper explicit sacrifice, basic exclusive worker spot blocking), Forest Shuffle (`engine.test.ts` — illegal payment & 10-card draw limit, clearing/deck draw + deterministic full-match score replay), and Hansa Teutonica (`engine.test.ts` — AI merchant-disc displacement, AI multi-piece Liber relocation, illegal displacement rejection).
+

@@ -114,4 +114,69 @@ describe('Everdell data & rules', () => {
       expect(scores.every((s) => s.total >= 0 && Number.isFinite(s.total))).toBe(true);
     }
   });
+
+  it('enforces the 15-space city cap while allowing 0-space Wanderer', () => {
+    const seats: EverdellSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#8b5a2b', clan: 'Hedgehogs', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#ea580c', clan: 'Squirrels', isAi: false, aiDifficulty: 'casual' },
+    ];
+    const st = createEverdellGame(seats, 515);
+    st.players[0].city = Array.from({ length: 15 }, (_, i) => ({
+      uid: `c${i}`,
+      defId: 'farm',
+      occupied: false,
+      resources: emptyBag(),
+      vpTokens: 0,
+      tuckedCount: 0,
+      workers: [],
+    }));
+    st.players[0].resources = { twig: 9, resin: 9, pebble: 9, berry: 9 };
+    st.players[0].hand = ['resorts', 'wanderer'];
+    const farmIdx = st.players[0].hand.indexOf('wanderer');
+    expect(citySpacesUsed(st.players[0].city)).toBe(15);
+    // Replace index 0 with a real non-unique construction to verify cap
+    st.players[0].hand[0] = 'twig_barge';
+    expect(canPlayCard(st, st.players[0], 'hand', 0).ok).toBe(false);
+    expect(canPlayCard(st, st.players[0], 'hand', farmIdx).ok).toBe(true);
+  });
+
+  it('requires explicit sacrificeUid for Innkeeper discount and rejects silent discard', () => {
+    const seats: EverdellSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#8b5a2b', clan: 'Hedgehogs', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#ea580c', clan: 'Squirrels', isAi: false, aiDifficulty: 'casual' },
+    ];
+    const st = createEverdellGame(seats, 516);
+    st.players[0].city.push({
+      uid: 'ink1',
+      defId: 'innkeeper',
+      occupied: false,
+      resources: emptyBag(),
+      vpTokens: 0,
+      tuckedCount: 0,
+      workers: [],
+    });
+    const priceyCritter = EVERDELL_CARDS.find((c) => c.kind === 'critter' && c.id !== 'innkeeper' && c.cost.berry >= 3)!;
+    st.players[0].hand = [priceyCritter.id];
+    st.players[0].resources = { twig: 0, resin: 0, pebble: 0, berry: Math.max(0, priceyCritter.cost.berry - 3) };
+    expect(canPlayCard(st, st.players[0], 'hand', 0).ok).toBe(true);
+    expect(() => applyEverdellAction(st, { type: 'play-card', source: 'hand', index: 0 })).toThrow();
+    const after = applyEverdellAction(st, { type: 'play-card', source: 'hand', index: 0, sacrificeUid: 'ink1' });
+    expect(after.players[0].city.some((c) => c.defId === priceyCritter.id)).toBe(true);
+    expect(after.players[0].city.some((c) => c.defId === 'innkeeper')).toBe(false);
+    expect(after.discard).toContain('innkeeper');
+  });
+
+  it('places workers on basic spots and enforces exclusive spot blocking', () => {
+    const seats: EverdellSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#8b5a2b', clan: 'Hedgehogs', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#ea580c', clan: 'Squirrels', isAi: false, aiDifficulty: 'casual' },
+    ];
+    let st = createEverdellGame(seats, 517);
+    const twigsBefore = st.players[0].resources.twig;
+    st = applyEverdellAction(st, { type: 'place-basic', locationId: '3-twigs' });
+    expect(st.players[0].resources.twig).toBe(twigsBefore + 3);
+    expect(st.activePlayerIndex).toBe(1);
+    // Exclusive spot cannot be taken again by opponent
+    expect(() => applyEverdellAction(st, { type: 'place-basic', locationId: '3-twigs' })).toThrow();
+  });
 });

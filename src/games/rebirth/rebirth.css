@@ -1698,7 +1698,8 @@
 
 .rb-peek-bar {
   position: fixed;
-  top: 66px;
+  top: auto;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 180;

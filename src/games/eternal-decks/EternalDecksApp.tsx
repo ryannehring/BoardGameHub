@@ -713,7 +713,13 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       )}
 
       {showDiscard && game && (
-        <div className="ed-modal-backdrop" onClick={() => setShowDiscard(false)}>
+        <div
+          className="ed-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shared discard pile"
+          onClick={() => setShowDiscard(false)}
+        >
           <div className="ed-modal-card" style={{ width: 'min(660px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div className="ed-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>

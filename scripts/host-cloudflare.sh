@@ -88,8 +88,8 @@ echo "Connecting a Cloudflare Quick Tunnel to BoardGameHub on port $port…"
 # Ignore existing named tunnel settings and keep diagnostics on loopback.
 printf '{}\n' >"$session/cloudflared.yml"
 env -i HOME="$session" PATH="$PATH" "$cloudflared" tunnel \
-  --config "$session/cloudflared.yml" --no-autoupdate --metrics 127.0.0.1:0 \
-  --grace-period 3s --url "http://127.0.0.1:$port" >"$session/tunnel.log" 2>&1 &
+  --config "$session/cloudflared.yml" --no-autoupdate --protocol "${CLOUDFLARED_PROTOCOL:-http2}" \
+  --metrics 127.0.0.1:0 --grace-period 3s --url "http://127.0.0.1:$port" >"$session/tunnel.log" 2>&1 &
 tunnel_pid=$!
 
 deadline=$((SECONDS + 90))

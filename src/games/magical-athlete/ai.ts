@@ -262,7 +262,8 @@ export function chooseAiAction(
       if (r && top.canRocketDouble) {
         const mod = computeMainMoveModifier(state, r);
         const prog = getTrackProgress(state, r.space);
-        if (top.roll >= 5 || prog + top.roll * 2 + mod >= 30) {
+        // Going round in circles: the bigger move may break out of the loop.
+        if (state.loopGuard?.repeating || top.roll >= 5 || prog + top.roll * 2 + mod >= 30) {
           return { type: 'USE_ROCKET_DOUBLE', playerId: pid };
         }
       }
@@ -283,13 +284,26 @@ export function chooseAiAction(
       if (top.reactionKind === 'suckerfish') {
         return { type: 'REACTION_DECIDE', playerId: pid, accept: (top.moveDelta ?? 0) > 0 };
       }
-      // Switcharoo: accept if target is strictly ahead!
+      // Switcharoo: take over the furthest-ahead racer in range if it is ahead of mine.
+      // Every option is within 1 space, so "ahead" means exactly 1 space ahead.
+      // Only take a racer that has already moved this round: it then moves again on my next
+      // turn, and nobody loses a turn. (Swapping with a racer that hasn't moved yet pushes
+      // its turn back, and bots doing that every turn can keep a racer from ever moving.)
       const src = getRacer(state, top.sourceInstanceId);
-      const tgt = getRacer(state, top.targetInstanceId);
-      const accept = Boolean(
-        src && tgt && getTrackProgress(state, tgt.space) > getTrackProgress(state, src.space) + 1
-      );
-      return { type: 'REACTION_DECIDE', playerId: pid, accept };
+      const mySlot = state.turnOrderIds.indexOf(top.sourceInstanceId);
+      const options = top.targetOptions ?? (top.targetInstanceId ? [top.targetInstanceId] : []);
+      let best: { id: string; progress: number } | null = null;
+      for (const id of options) {
+        const r = getRacer(state, id);
+        const slot = state.turnOrderIds.indexOf(id);
+        if (!r || slot < 0 || slot > mySlot) continue;
+        const progress = getTrackProgress(state, r.space);
+        if (!best || progress > best.progress) best = { id, progress };
+      }
+      if (src && best && best.progress > getTrackProgress(state, src.space)) {
+        return { type: 'REACTION_DECIDE', playerId: pid, accept: true, targetInstanceId: best.id };
+      }
+      return { type: 'REACTION_DECIDE', playerId: pid, accept: false };
     }
 
     case 'swap_meet_pick': {

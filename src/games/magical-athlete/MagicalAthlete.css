@@ -429,6 +429,12 @@
   color: #67e8f9;
 }
 
+.ma-finale-badge {
+  font-size: 10px;
+  font-weight: 900;
+  color: #fca5a5;
+}
+
 .ma-trophy-stacks {
   display: flex;
   gap: 6px;
@@ -1311,6 +1317,8 @@
   font-weight: 700;
   color: #e2e8f0;
   overflow-wrap: break-word;
+  /* Names the result, so it waits for the die to land too. */
+  animation: ma-spot-num 260ms ease-out 600ms both;
 }
 
 .ma-roll-spot.is-tv .ma-roll-spot-card {
@@ -1362,9 +1370,38 @@
   font-size: 10.5px;
 }
 
+/* Phone close-up of the board following the moving racer. */
+.ma-move-cam {
+  position: relative;
+  height: 150px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 3px solid var(--spot-accent);
+  background: #0a0e1a;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.6);
+}
+
+.ma-move-cam-board {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transition-property: transform;
+  transition-timing-function: linear;
+}
+
+/* Wraps the action panel so its buttons wait while a die lands or a racer hops. */
+.ma-settle {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 /* Reduced motion: no pop, no tumble — the result simply appears. */
 .ma-roll-spot.is-still,
-.ma-roll-spot.is-still .ma-roll-spot-num {
+.ma-roll-spot.is-still .ma-roll-spot-num,
+.ma-roll-spot.is-still .ma-roll-spot-label {
   animation: none;
 }
 

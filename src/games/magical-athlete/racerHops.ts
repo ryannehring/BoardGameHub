@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MagicalAthleteState } from './types';
 
 /**
@@ -46,7 +46,20 @@ export function planHops(
   return paths;
 }
 
+/** How long the die tumbles. */
+export const ROLL_TUMBLE_MS = 650;
+/** The beat after the die lands, before the racer moves or anything else happens. */
+export const ROLL_PAUSE_MS = 1000;
+/** From the roll to the first hop. The AI, cutscenes and action buttons wait this long too. */
+export const ROLL_HOLD_MS = ROLL_TUMBLE_MS + ROLL_PAUSE_MS;
+
 const LEAD_IN_MS = 40;
+
+/** Wait before the first hop: never before the latest roll has landed and been seen. */
+export function hopLeadInMs(now: number, rollReadyAt: number, midHop: boolean, stepMs: number): number {
+  return Math.max(midHop ? stepMs : LEAD_IN_MS, rollReadyAt - now);
+}
+
 const RACE_PHASES = new Set<MagicalAthleteState['phase']>(['pre_race', 'racing', 'race_summary', 'game_over']);
 
 /**
@@ -54,8 +67,8 @@ const RACE_PHASES = new Set<MagicalAthleteState['phase']>(['pre_race', 'racing',
  * `busy`, which the AI runner waits on so every move is seen before the next one starts.
  * Disabled (or a new race / a fresh game) → racers are simply drawn where they are.
  *
- * Most rolls move the racer in the same engine step, so when a move arrives together with a new
- * roll the racers wait `rollLeadInMs` (the die's tumble) before hopping: die first, then the move.
+ * Moves wait until `rollLeadInMs` after the latest roll (tumble + pause): die first, then the move.
+ * That holds even if the state arrives again meanwhile (LAN echo) or the player confirms early.
  */
 export function useRacerHops(
   state: MagicalAthleteState | null,
@@ -67,16 +80,24 @@ export function useRacerHops(
   const hopCountRef = useRef<Record<string, number>>({});
   const raceKeyRef = useRef<string | null>(null);
   const rollKeyRef = useRef<string | null>(null);
+  const rollReadyAtRef = useRef(0);
   const timerRef = useRef<number | null>(null);
 
   const racers = state?.activeRacers;
-  const raceKey = state && RACE_PHASES.has(state.phase) ? `${state.seed}:${state.raceNumber}:${state.trackId}` : null;
+  // The Season Finale restarts the same race from the second corner: draw that as a new race
+  // (racers appear there) rather than hopping everyone backwards.
+  const raceKey =
+    state && RACE_PHASES.has(state.phase)
+      ? `${state.seed}:${state.raceNumber}:${state.trackId}:${state.seasonFinale?.stage === 'running' ? 'finale' : 'main'}`
+      : null;
   const rollKey = state?.lastDie ? `${state.seed}:${state.lastDie.seq}` : null;
 
-  useEffect(() => {
+  // Layout effect: the racer must never flash on its new space before the hop starts.
+  useLayoutEffect(() => {
     const running = timerRef.current !== null;
     const freshRoll = rollKey !== null && rollKey !== rollKeyRef.current;
     rollKeyRef.current = rollKey;
+    if (freshRoll) rollReadyAtRef.current = performance.now() + rollLeadInMs;
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -101,12 +122,12 @@ export function useRacerHops(
       return;
     }
     const stepMs = hopStepMs(Math.max(...moving.map((id) => paths[id].length)));
-    const emit = () => {
+    const emit = (waiting = false) => {
       const at: Record<string, number> = {};
       const hop: Record<string, number> = {};
       for (const id of moving) {
         at[id] = drawnRef.current.get(id)!;
-        hop[id] = hopCountRef.current[id] ?? 0;
+        hop[id] = waiting ? 0 : hopCountRef.current[id] ?? 0; // 0 = standing still
       }
       setFrame({ at, hop, stepMs });
     };
@@ -129,8 +150,8 @@ export function useRacerHops(
       timerRef.current = window.setTimeout(tick, stepMs);
     };
     // Draw the travellers on their starting space first, so the first hop animates from there.
-    emit();
-    timerRef.current = window.setTimeout(tick, freshRoll ? Math.max(LEAD_IN_MS, rollLeadInMs) : running ? stepMs : LEAD_IN_MS);
+    emit(true);
+    timerRef.current = window.setTimeout(tick, hopLeadInMs(performance.now(), rollReadyAtRef.current, running, stepMs));
   }, [racers, raceKey, rollKey, enabled, rollLeadInMs]);
 
   useEffect(

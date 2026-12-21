@@ -182,9 +182,52 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
   if (state.phase === 'race_summary' && state.lastRaceSummary) {
     const sum = state.lastRaceSummary;
     const canStartNext = !viewerId || Boolean(viewer && !viewer.isAi);
+    if (sum.seasonFinale === 'next') {
+      // The main race is over, but the Season Finale twist decides the trophies one-on-one.
+      const ownerName = (id: string | null) => getPlayer(state, id)?.name ?? '';
+      return (
+        <div className="ma-panel ma-action-panel">
+          <span className="ma-pill is-gold">RACE {sum.raceNumber} • SEASON FINALE NEXT</span>
+          <h3 style={{ margin: '6px 0 4px' }}>{sum.note}</h3>
+          <div className="ma-summary-row">
+            {sum.firstPlaceRacerId && (
+              <div className="ma-summary-chip is-gold">
+                <span>
+                  🏁 1st: <strong>{getRacerDef(sum.firstPlaceRacerId).name}</strong> ({ownerName(sum.firstPlaceOwnerId)}) •
+                  goes first
+                </span>
+              </div>
+            )}
+            {sum.secondPlaceRacerId && (
+              <div className="ma-summary-chip is-silver">
+                <span>
+                  🏁 2nd: <strong>{getRacerDef(sum.secondPlaceRacerId).name}</strong> ({ownerName(sum.secondPlaceOwnerId)})
+                </span>
+              </div>
+            )}
+          </div>
+          <p style={{ margin: '8px 0 0', fontSize: 12, color: '#cbd5e1' }}>
+            No trophies yet: the finale decides Gold and Silver. Every other racer sits it out, and their players keep
+            the chips they earned.
+          </p>
+          {canStartNext && (
+            <button
+              type="button"
+              className="ma-btn is-gold"
+              style={{ marginTop: 10 }}
+              onClick={() => onAction({ type: 'START_NEXT_RACE' })}
+            >
+              <Sparkles size={15} /> Start the Season Finale
+            </button>
+          )}
+        </div>
+      );
+    }
     return (
       <div className="ma-panel ma-action-panel">
-        <span className="ma-pill is-gold">RACE {sum.raceNumber} COMPLETE</span>
+        <span className="ma-pill is-gold">
+          RACE {sum.raceNumber} {sum.seasonFinale === 'done' ? 'SEASON FINALE ' : ''}COMPLETE
+        </span>
         <h3 style={{ margin: '6px 0 4px' }}>{sum.note}</h3>
         <div className="ma-summary-row">
           {sum.firstPlaceRacerId && (
@@ -631,7 +674,47 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
       );
     }
 
-    case 'reaction_choice':
+    case 'reaction_choice': {
+      if (top.reactionKind === 'switcharoo') {
+        const options = top.targetOptions ?? (top.targetInstanceId ? [top.targetInstanceId] : []);
+        const mine = getRacer(state, top.sourceInstanceId);
+        const mineName = mine ? getRacerDisplayName(state, mine) : 'your racer';
+        return (
+          <div className="ma-panel ma-action-panel">
+            <span className="ma-pill is-gold">REACTION: SWITCHAROO</span>
+            <h3 style={{ margin: '4px 0 4px' }}>
+              {options.length > 1 ? `Swap control of ${mineName} with which racer?` : top.label}
+            </h3>
+            <div style={{ fontSize: 12.5, color: '#cbd5e1', marginBottom: 8 }}>
+              That player takes {mineName} and you take their racer for the rest of the race. Turn order stays the same.
+            </div>
+            <div className="ma-target-grid">
+              {options.map((tid) => {
+                const tr = getRacer(state, tid);
+                if (!tr) return null;
+                const def = getRacerDef(tr.racerId);
+                return (
+                  <button
+                    key={tid}
+                    type="button"
+                    className="ma-target-btn"
+                    onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: true, targetInstanceId: tid })}
+                  >
+                    <strong>Take {getRacerDisplayName(state, tr)}</strong>
+                    <span>{getPlayer(state, tr.ownerId)?.name} • Sp {tr.space}</span>
+                    <span style={{ fontSize: 10.5, color: '#7dd3fc' }}>{def.powerName}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+              <button type="button" className="ma-btn" onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: false })}>
+                Keep {mineName}
+              </button>
+            </div>
+          </div>
+        );
+      }
       return (
         <div className="ma-panel ma-action-panel">
           <span className="ma-pill is-gold">REACTION: {top.reactionKind.toUpperCase()}</span>
@@ -646,6 +729,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
           </div>
         </div>
       );
+    }
 
     case 'swap_meet_pick': {
       const offered = getRacerDef(top.offeredRacerId);

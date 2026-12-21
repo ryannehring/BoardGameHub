@@ -14,11 +14,13 @@ import {
   getEffectivePowers,
   getPlayer,
   getPlayerTotalPoints,
+  getRacer,
   getStandings,
+  isSittingOutFinale,
   moveRacer,
   warpRacer,
 } from './engine';
-import type { ActiveRacer, MagicalAthleteState, RacerId } from './types';
+import type { ActiveRacer, MagicalAthleteState, PendingPrompt, RacerId, TwistId } from './types';
 
 function makeRacer(
   overrides: Partial<ActiveRacer> & { instanceId: string; racerId: RacerId; ownerId: string }
@@ -94,6 +96,22 @@ function makeRacingSandbox(
   };
   return s;
 }
+
+/** The pre-roll prompt with no optional powers, so ROLL_MAIN_MOVE is the only move. */
+function preRoll(actorPlayerId: string, racerInstanceId: string): PendingPrompt {
+  return {
+    kind: 'pre_roll', actorPlayerId, racerInstanceId,
+    canLegs: false, canMole: false, canFlipFlop: false, flipFlopTargets: [],
+    canCheerleader: false, canHypnotist: false, hypnotistTargets: [],
+    canThirdWheel: false, thirdWheelSpaces: [], canGenius: false, geniusPrediction: null,
+    canKingtripper: false, kingtripperTargets: [], canKraken: false, canTail: false,
+    canCheatah: false, canDivaTie: false, divaTargets: [],
+  };
+}
+
+/** A racer with its power blanked, so only the rule under test acts. */
+const plain = (instanceId: string, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
+  makeRacer({ instanceId, racerId: 'gunk', ownerId, space, replacedOwnPower: true, ...extra });
 
 function simulateFullMatch(
   playerCount: number,
@@ -405,6 +423,289 @@ describe('Core Movement & Power Invariants', () => {
   });
 });
 
+describe('Switcharoo keeps the turn order with the players', () => {
+  // The rulebook: "After a player finishes their turn, the next player goes clockwise."
+  // p_1 plays Switcharoo, rolls a fixed 2 from space 3 and ends its turn on space 5.
+  // The other players sit after p_1 in the order their racers are listed.
+  function afterSwitcharooTurn(others: ActiveRacer[], switcharoo: Partial<ActiveRacer> = {}) {
+    const s = makeRacingSandbox([
+      makeRacer({ instanceId: 'sw', racerId: 'switcharoo', ownerId: 'p_1', space: 3, fixedDieRoll: 2, ...switcharoo }),
+      ...others,
+    ]);
+    s.promptQueue = [preRoll('p_1', 'sw')];
+    return applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+  }
+  const placeOwners = (s: MagicalAthleteState) => s.turnOrderIds.map((id) => getRacer(s, id)?.ownerId);
+
+  it('swaps who controls the racers, and the next player still goes next', () => {
+    let state = afterSwitcharooTurn([plain('b', 'p_2', 6), plain('c', 'p_3', 15)]);
+    expect(state.promptQueue[0]).toMatchObject({
+      kind: 'reaction_choice', reactionKind: 'switcharoo', actorPlayerId: 'p_1', targetOptions: ['b'],
+    });
+
+    state = applyAction(state, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'b' });
+    expect(getRacer(state, 'sw')?.ownerId).toBe('p_2');
+    expect(getRacer(state, 'b')?.ownerId).toBe('p_1');
+    // p_2 goes next, now with Switcharoo; p_1 doesn't get a second turn in a row.
+    expect(placeOwners(state)).toEqual(['p_1', 'p_2', 'p_3']);
+    expect(state.turn?.activeRacerId).toBe('sw');
+    expect(state.promptQueue[0]?.actorPlayerId).toBe('p_2');
+  });
+
+  it('lets the Switcharoo player pick when several racers are within 1 space', () => {
+    const state = afterSwitcharooTurn([plain('b', 'p_2', 6), plain('c', 'p_3', 4), plain('d', 'p_4', 12)]);
+    expect(state.promptQueue[0]).toMatchObject({ kind: 'reaction_choice', targetOptions: ['b', 'c'] });
+    // A racer that isn't within 1 space can't be picked.
+    expect(applyAction(state, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'd' })).toBe(state);
+
+    const swapped = applyAction(state, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'c' });
+    expect(getRacer(swapped, 'sw')?.ownerId).toBe('p_3');
+    expect(getRacer(swapped, 'c')?.ownerId).toBe('p_1');
+    expect(getRacer(swapped, 'b')?.ownerId).toBe('p_2');
+    expect(placeOwners(swapped)).toEqual(['p_1', 'p_2', 'p_3', 'p_4']);
+    expect(swapped.turn?.activeRacerId).toBe('b');
+
+    const kept = applyAction(state, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: false });
+    expect(getRacer(kept, 'sw')?.ownerId).toBe('p_1');
+    expect(kept.turnOrderIds).toEqual(['sw', 'b', 'c', 'd']);
+    expect(kept.turn?.activeRacerId).toBe('b');
+  });
+
+  it('AI only takes a racer ahead that has already moved this round', () => {
+    // Turn order: b (p_2), Switcharoo (p_1), c (p_3). It is Switcharoo's turn, so b has moved.
+    function aiChoice(bSpace: number) {
+      const s = makeRacingSandbox([
+        plain('b', 'p_2', bSpace),
+        makeRacer({ instanceId: 'sw', racerId: 'switcharoo', ownerId: 'p_1', space: 3, fixedDieRoll: 2 }),
+        plain('c', 'p_3', 6),
+      ]);
+      s.turn = { ...s.turn!, activeRacerId: 'sw' };
+      s.turnCursor = 1;
+      s.promptQueue = [preRoll('p_1', 'sw')];
+      return chooseAiAction(applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' }));
+    }
+    expect(aiChoice(6)).toEqual({ type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'b' });
+    // Only c is in range, and c hasn't moved yet: taking it would push its turn back.
+    expect(aiChoice(12)).toEqual({ type: 'REACTION_DECIDE', playerId: 'p_1', accept: false });
+  });
+
+  it('gives an extra turn earned on the same turn to the racer that earned it', () => {
+    // Switcharoo also holds Hopfrog's power and ends 1 space behind p_2's racer.
+    let state = afterSwitcharooTurn([plain('b', 'p_2', 6), plain('c', 'p_3', 15)], { copiedPowerIds: ['hopfrog'] });
+    state = applyAction(state, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'b' });
+    expect(state.turn?.activeRacerId).toBe('sw');
+    expect(state.promptQueue[0]?.actorPlayerId).toBe('p_2');
+    // The cursor stays on p_1's place, so clockwise order resumes from there.
+    expect(getRacer(state, state.turnOrderIds[state.turnCursor])?.ownerId).toBe('p_1');
+  });
+});
+
+describe('Twist cards', () => {
+  // Twisty Twirl is the track with the twist gate between spaces 13 and 14.
+  function twistRace(racers: ActiveRacer[], twist: TwistId, raceNumber = 1): MagicalAthleteState {
+    const s = makeRacingSandbox(racers, 'twisty_twirl');
+    s.twistDeck = [twist];
+    s.raceNumber = raceNumber;
+    return s;
+  }
+  const move = (s: MagicalAthleteState, id: string, steps: number) =>
+    moveRacer(s, getRacer(s, id)!, steps, { cause: 'main' });
+  const trophies = (s: MagicalAthleteState, playerId: string) => getPlayer(s, playerId)!.trophies;
+
+  describe('Season Finale', () => {
+    // a (p_1) crosses the twist gate and draws Season Finale; b (p_2) and c (p_3) are racing too.
+    function drawFinale(raceNumber = 1): MagicalAthleteState {
+      const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 20), plain('c', 'p_3', 5)], 'season_finale', raceNumber);
+      move(s, 'a', 2);
+      return s;
+    }
+    // b finishes 1st and a 2nd in the main race.
+    function mainRaceOver(raceNumber = 1): MagicalAthleteState {
+      const s = drawFinale(raceNumber);
+      move(s, 'b', 10);
+      move(s, 'a', 15);
+      return s;
+    }
+
+    it('lets the race run until 1st and 2nd are decided', () => {
+      const s = drawFinale();
+      expect(s.activeTwists).toEqual(['season_finale']);
+      // Nobody is cut or moved, and the turn order is untouched: the race just carries on.
+      expect(s.activeRacers.map((r) => [r.instanceId, r.space, r.eliminated])).toEqual([
+        ['a', 15, false],
+        ['b', 20, false],
+        ['c', 5, false],
+      ]);
+      expect(s.turnOrderIds).toEqual(['a', 'b', 'c']);
+      expect(s.phase).toBe('racing');
+
+      move(s, 'b', 10);
+      expect(s.firstPlaceId).toBe('b');
+      expect(s.phase).toBe('racing');
+      expect(trophies(s, 'p_2')).toEqual([]);
+
+      move(s, 'a', 15);
+      expect(s.phase).toBe('race_summary');
+      expect(s.lastRaceSummary).toMatchObject({ seasonFinale: 'next', firstPlaceInstanceId: 'b', secondPlaceInstanceId: 'a' });
+      // No trophies and no race result yet: the finale decides them.
+      expect(s.players.flatMap((p) => p.trophies)).toEqual([]);
+      expect(s.raceSummaries).toEqual([]);
+    });
+
+    it('then races 1st and 2nd one-on-one from the second corner, 1st place first, for both trophies', () => {
+      const finale = applyAction(mainRaceOver(), { type: 'START_NEXT_RACE' });
+      expect(finale.phase).toBe('racing');
+      expect(finale.raceNumber).toBe(1);
+      expect(finale.turnOrderIds).toEqual(['b', 'a']);
+      expect(finale.turn?.activeRacerId).toBe('b');
+      expect(finale.promptQueue[0]).toMatchObject({ kind: 'pre_roll', actorPlayerId: 'p_2' });
+      expect(getRacer(finale, 'b')).toMatchObject({ space: 15, finishedPlace: null, eliminated: false });
+      expect(getRacer(finale, 'a')).toMatchObject({ space: 15, finishedPlace: null, eliminated: false });
+      expect(getRacer(finale, 'c')?.eliminated).toBe(true);
+      expect(isSittingOutFinale(finale, getRacer(finale, 'c')!)).toBe(true);
+      expect(isSittingOutFinale(finale, getRacer(finale, 'a')!)).toBe(false);
+
+      // a wins the finale: a takes Gold and b Silver, as the race's only result.
+      move(finale, 'a', 15);
+      expect(finale.phase).toBe('race_summary');
+      expect(trophies(finale, 'p_1')).toEqual([{ race: 1, place: 1, points: GOLD_TROPHY_VALUES[0] }]);
+      expect(trophies(finale, 'p_2')).toEqual([{ race: 1, place: 2, points: SILVER_TROPHY_VALUES[0] }]);
+      expect(trophies(finale, 'p_3')).toEqual([]);
+      expect(finale.raceSummaries).toHaveLength(1);
+      expect(finale.raceSummaries[0]).toMatchObject({
+        seasonFinale: 'done',
+        firstPlaceInstanceId: 'a',
+        secondPlaceInstanceId: 'b',
+      });
+
+      const next = applyAction(finale, { type: 'START_NEXT_RACE' });
+      expect(next.phase).toBe('race_select');
+      expect(next.raceNumber).toBe(2);
+      expect(next.seasonFinale).toBeNull();
+    });
+
+    it('on the last race, plays the finale before the tournament ends', () => {
+      const s = mainRaceOver(4);
+      expect(s.totalRaces).toBe(4);
+      expect(s.phase).toBe('race_summary');
+      const finale = applyAction(s, { type: 'START_NEXT_RACE' });
+      expect(finale.phase).toBe('racing');
+      move(finale, 'b', 15);
+      expect(finale.phase).toBe('game_over');
+      expect(trophies(finale, 'p_2')).toEqual([{ race: 4, place: 1, points: GOLD_TROPHY_VALUES[3] }]);
+      expect(trophies(finale, 'p_1')).toEqual([{ race: 4, place: 2, points: SILVER_TROPHY_VALUES[3] }]);
+    });
+
+    it('counts as a new race, so start-of-race powers trigger again for the two finalists', () => {
+      const s = twistRace(
+        [
+          makeRacer({ instanceId: 'a', racerId: 'sisyphus', ownerId: 'p_1', space: 13 }),
+          makeRacer({ instanceId: 'b', racerId: 'nepo_baby', ownerId: 'p_2', space: 20 }),
+          makeRacer({ instanceId: 'c', racerId: 'hog_knight', ownerId: 'p_3', space: 5 }),
+        ],
+        'season_finale'
+      );
+      s.hogHolderInstanceId = 'c';
+      move(s, 'a', 2);
+      move(s, 'b', 10);
+      move(s, 'a', 15);
+      expect(s.lastRaceSummary?.seasonFinale).toBe('next');
+      const chipsBefore = getPlayer(s, 'p_1')!.bronzePoints;
+
+      const finale = applyAction(s, { type: 'START_NEXT_RACE' });
+      expect(getPlayer(finale, 'p_1')!.bronzePoints).toBe(chipsBefore + 4); // Sisyphus takes 4 chips again
+      expect(getRacer(finale, 'b')!.space).toBe(12); // Nepo Baby starts on the first corner
+      expect(getRacer(finale, 'a')!.space).toBe(15);
+      expect(finale.hogHolderInstanceId).toBeNull(); // Hog Knight sits out, and the Hog with it
+    });
+
+    it('has no finale when nobody else is left: the last racer standing takes Gold', () => {
+      // b is M.O.U.T.H. and chomps a, the only other racer, after a draws the twist.
+      const s = twistRace(
+        [plain('a', 'p_1', 13), makeRacer({ instanceId: 'b', racerId: 'mouth', ownerId: 'p_2', space: 10 })],
+        'season_finale'
+      );
+      move(s, 'a', 2);
+      move(s, 'b', 5);
+      expect(getRacer(s, 'a')?.eliminated).toBe(true);
+      expect(s.phase).toBe('race_summary');
+      expect(s.lastRaceSummary?.seasonFinale).toBeUndefined();
+      expect(trophies(s, 'p_2')).toEqual([{ race: 1, place: 1, points: GOLD_TROPHY_VALUES[0] }]);
+      expect(applyAction(s, { type: 'START_NEXT_RACE' }).phase).toBe('race_select');
+    });
+
+    it('puts a Gold already won on hold when the twist is drawn after 1st place finished', () => {
+      const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 25), plain('c', 'p_3', 5)], 'season_finale');
+      move(s, 'b', 5);
+      expect(trophies(s, 'p_2')).toHaveLength(1);
+      move(s, 'a', 2);
+      expect(trophies(s, 'p_2')).toEqual([]);
+      move(s, 'a', 15);
+      expect(s.lastRaceSummary).toMatchObject({ seasonFinale: 'next', firstPlaceInstanceId: 'b', secondPlaceInstanceId: 'a' });
+    });
+  });
+
+  it('Mirror World finishes racers still on Start at once, in turn order from the current player', () => {
+    // Turn order b, a, c, d and it is a's turn; b and c are still on Start.
+    const s = twistRace(
+      [plain('b', 'p_2', 0), plain('a', 'p_1', 13), plain('c', 'p_3', 0), plain('d', 'p_4', 6)],
+      'mirror_world'
+    );
+    s.turnCursor = 1;
+    s.turn = { ...s.turn!, activeRacerId: 'a' };
+    move(s, 'a', 2);
+    expect(s.raceDirection).toBe(-1);
+    expect(s.firstPlaceId).toBe('c');
+    expect(s.secondPlaceId).toBe('b');
+    expect(s.phase).toBe('race_summary');
+  });
+
+  it('Randomness Has Randomly Ceased: each player rolls once, for all of their racers', () => {
+    // 2-player double-racer game: p_1 runs a and c, p_2 runs b and d.
+    const s = twistRace(
+      [plain('a', 'p_1', 13), plain('b', 'p_2', 4), plain('c', 'p_1', 6), plain('d', 'p_2', 8)],
+      'randomness_ceased'
+    );
+    move(s, 'a', 2);
+    const die = (id: string) => getRacer(s, id)!.fixedDieRoll;
+    for (const id of ['a', 'b', 'c', 'd']) expect(die(id)).toBeGreaterThanOrEqual(1);
+    expect(die('c')).toBe(die('a'));
+    expect(die('d')).toBe(die('b'));
+    expect(s.log.filter((e) => e.text.includes('for everything for the rest of the race'))).toHaveLength(2);
+  });
+
+  it('a Stunner still turns a locked die into a 1', () => {
+    function rollFrom4(stunnerSpace: number) {
+      const s = makeRacingSandbox([
+        plain('a', 'p_1', 4, { fixedDieRoll: 5 }),
+        makeRacer({ instanceId: 'st', racerId: 'stunner', ownerId: 'p_2', space: stunnerSpace }),
+      ]);
+      s.promptQueue = [preRoll('p_1', 'a')];
+      return applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    }
+    expect(getRacer(rollFrom4(20), 'a')!.space).toBe(9);
+    const stunned = rollFrom4(5);
+    expect(stunned.lastDie?.value).toBe(1);
+    expect(getRacer(stunned, 'a')!.space).toBe(5);
+  });
+
+  it('the locked die is also what a player rolls for Curse Wands', () => {
+    const s = makeRacingSandbox([
+      plain('a', 'p_1', 2, { fixedDieRoll: 2 }),
+      plain('b', 'p_2', 20),
+      plain('c', 'p_3', 21),
+      plain('d', 'p_4', 22),
+      plain('e', 'p_5', 23),
+    ]);
+    s.activeTwists = ['curse_wands'];
+    s.promptQueue = [preRoll('p_1', 'a')];
+    const after = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(getRacer(after, 'a')!.space).toBe(4);
+    // After a's turn p_1 rolls their locked 2 for Curse Wands: b and c are skipped, d is up.
+    expect(after.turn?.activeRacerId).toBe('d');
+  });
+});
+
 describe('Deterministic Multi-AI Self-Play Tournaments', () => {
   it('completes 4P Original Base Game tournament cleanly', () => {
     const final = simulateFullMatch(4, 'original', 777);
@@ -432,5 +733,50 @@ describe('Deterministic Multi-AI Self-Play Tournaments', () => {
       expect(final.raceSummaries).toHaveLength(4);
       expect(final.winnerIds.length).toBeGreaterThanOrEqual(1);
     }
+  });
+});
+
+describe('Races stuck in a loop', () => {
+  // Locked dice of 2 on Whirly World: space 4 → 6 → whirled back to 4, forever.
+  const stuckRace = () => {
+    const s = makeRacingSandbox(
+      [
+        plain('r1', 'p_1', 4, { fixedDieRoll: 2 }),
+        plain('r2', 'p_2', 4, { fixedDieRoll: 2 }),
+        plain('r3', 'p_3', 30, { finishedPlace: 1 }),
+      ],
+      'whirly_world'
+    );
+    s.firstPlaceId = 'r3';
+    s.players[2].trophies = [{ race: s.raceNumber, place: 1, points: 3 }];
+    s.promptQueue = [preRoll('p_1', 'r1')];
+    return s;
+  };
+  const roll = (s: MagicalAthleteState) =>
+    applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: s.promptQueue[0].actorPlayerId });
+
+  it('warns on the first repeat, then ends the race: 1st keeps Gold, no one takes Silver', () => {
+    let s = stuckRace();
+    let rolls = 0;
+    while (s.phase === 'racing' && rolls < 50) {
+      s = roll(s);
+      rolls += 1;
+    }
+    expect(s.phase).toBe('race_summary');
+    expect(rolls).toBeLessThanOrEqual(6);
+    expect(s.log.some((l) => l.text.includes('repeating itself'))).toBe(true);
+    expect(s.lastRaceSummary).toMatchObject({ firstPlaceInstanceId: 'r3', secondPlaceInstanceId: null, secondPoints: 0 });
+    expect(s.lastRaceSummary?.note).toContain('stuck in a loop');
+    expect(s.players[2].trophies).toHaveLength(1);
+    expect(s.players[0].trophies.concat(s.players[1].trophies)).toHaveLength(0);
+  });
+
+  it('keeps racing when something changes after the warning', () => {
+    let s = stuckRace();
+    for (let i = 0; i < 20 && !s.loopGuard?.repeating; i += 1) s = roll(s);
+    expect(s.loopGuard?.repeating).toBe(true);
+    for (const r of s.activeRacers) r.fixedDieRoll = 5;
+    for (let i = 0; i < 3; i += 1) s = roll(s);
+    expect(s.phase).toBe('racing');
   });
 });

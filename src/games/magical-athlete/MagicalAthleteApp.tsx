@@ -68,13 +68,15 @@ import {
   getActiveActors,
   getPlayer,
   getStandings,
+  isSittingOutFinale,
 } from './engine';
 import { MagicalAthleteHelpCard } from './MagicalAthleteHelpCard';
-import { PhoneControllerView } from './PhoneControllerView';
+import { PhoneMoveCam } from './PhoneMoveCam';
+import { type PhoneTab, PhoneControllerView } from './PhoneControllerView';
 import { RacerArt } from './RacerArt';
 import { RacerCard } from './RacerCard';
-import { useRacerHops } from './racerHops';
-import { ROLL_TUMBLE_MS, RollSpotlight, useRollFxPreference, useRollSpotlight } from './RollSpotlight';
+import { ROLL_HOLD_MS, useRacerHops } from './racerHops';
+import { RollSpotlight, useRollFxPreference, useRollSpotlight } from './RollSpotlight';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
   ActiveRacer,
@@ -190,8 +192,13 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const { rollFx, toggleRollFx } = useRollFxPreference();
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const isPhone = useIsPhone();
-  const rollSpot = useRollSpotlight(state, rollFx);
-  const hops = useRacerHops(state, rollFx && !reducedMotion, ROLL_TUMBLE_MS);
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>('play');
+  const hops = useRacerHops(state, rollFx && !reducedMotion, ROLL_HOLD_MS);
+  // Phones show the move in a close-up under the roll, except on the Track tab (board already there).
+  const phoneCam = viewMode === 'phone' && phoneTab !== 'track' ? hops.frame : null;
+  const rollSpot = useRollSpotlight(state, rollFx, phoneCam !== null);
+  // The die is landing, pausing on its result, or racers are still hopping: nothing moves on yet.
+  const settling = rollSpot.holding || hops.busy;
   const spotSize = isPhone ? 'phone' : viewMode === 'screen' ? 'tv' : 'desk';
   const boardScrollRef = useRef<HTMLDivElement>(null);
 
@@ -232,10 +239,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     if (!state?.lastCutscene) return null;
     if (viewMode === 'phone') return null;
     if (showQrModal) return null;
+    if (settling) return null;
     if (state.lastCutscene.id <= dismissedCutsceneId) return null;
     if (!cutscenesEnabled && state.lastCutscene.kind !== 'victory') return null;
     return state.lastCutscene;
-  }, [state?.lastCutscene, viewMode, showQrModal, dismissedCutsceneId, cutscenesEnabled]);
+  }, [state?.lastCutscene, viewMode, showQrModal, settling, dismissedCutsceneId, cutscenesEnabled]);
 
   const closeCutscene = useCallback(() => {
     if (state?.lastCutscene) setDismissedCutsceneId(state.lastCutscene.id);
@@ -271,7 +279,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     if (activeCutscene) return;
     if (inLan && !isLanHost) return;
     // Let everyone see the die land and the racer hop before the next AI move.
-    if (rollSpot.holding || hops.busy) return;
+    if (settling) return;
 
     const actors = getActiveActors(state);
     const hasAi = actors.some((id) => getPlayer(state, id)?.isAi);
@@ -312,7 +320,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [state, activeCutscene, inLan, isLanHost, showAiToast, rollSpot.holding, hops.busy, rollFx]);
+  }, [state, activeCutscene, inLan, isLanHost, showAiToast, settling, rollFx]);
 
   // Keyboard-First Hotkeys (guarded with isTypingInInput)
   useEffect(() => {
@@ -373,6 +381,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         e.preventDefault();
         setZoom(1);
       } else if (e.key === 'Enter' && controlledPlayerId) {
+        if (settling) return;
         const top = state.promptQueue[0];
         if (top && top.actorPlayerId === controlledPlayerId) {
           if (top.kind === 'pre_roll') {
@@ -411,6 +420,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     viewMode,
     inLan,
     activeCutscene,
+    settling,
     showHotkeys,
     showHelp,
     showQrModal,
@@ -990,9 +1000,20 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           onInspectSpace={inspectSpace}
           onOpenRules={() => setShowHelp(true)}
           hops={hops.frame}
+          tab={phoneTab}
+          onTab={setPhoneTab}
+          settling={settling}
         />
-        {rollSpot.roll && (
-          <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} size="phone" reducedMotion={reducedMotion} />
+        {rollSpot.roll ? (
+          <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} size="phone" reducedMotion={reducedMotion}>
+            {phoneCam && <PhoneMoveCam state={state} hops={phoneCam} />}
+          </RollSpotlight>
+        ) : (
+          phoneCam && (
+            <div className="ma-roll-spot is-phone">
+              <PhoneMoveCam state={state} hops={phoneCam} />
+            </div>
+          )
         )}
         {showHelp && (
           <MagicalAthleteHelpCard
@@ -1261,7 +1282,9 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                   <div className="ma-card-grid">
                     {state.activeRacers.map((r) => {
                       const statusText = r.eliminated
-                        ? 'OUT'
+                        ? isSittingOutFinale(state, r)
+                          ? 'SITS OUT'
+                          : 'OUT'
                         : r.finishedPlace === 1
                         ? '1ST 🥇'
                         : r.finishedPlace === 2
@@ -1294,12 +1317,14 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 </button>
               </div>
               {!handTucked && (
-                <ActionPromptPanel
-                  state={state}
-                  viewerId={controlledPlayerId}
-                  onAction={dispatchAction}
-                  onInspectRacer={inspectRacer}
-                />
+                <fieldset className="ma-settle" disabled={settling}>
+                  <ActionPromptPanel
+                    state={state}
+                    viewerId={controlledPlayerId}
+                    onAction={dispatchAction}
+                    onInspectRacer={inspectRacer}
+                  />
+                </fieldset>
               )}
             </>
           )}

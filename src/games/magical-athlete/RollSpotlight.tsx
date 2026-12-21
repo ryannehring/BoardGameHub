@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { RollingDie, type DieValue } from '../../hub/RollingDie';
 import { getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
+import { ROLL_HOLD_MS, ROLL_TUMBLE_MS } from './racerHops';
 import type { LastDieInfo, MagicalAthleteState, RacerId } from './types';
 
 /** What the big roll pop-up shows for one roll. */
@@ -40,24 +41,22 @@ export function describeLatestRoll(state: MagicalAthleteState): SpotlightRoll | 
   };
 }
 
-/** How long the AI waits on a roll so everyone sees the die land (the tumble is 650ms). */
-export const ROLL_HOLD_MS = 1150;
-/** When the racer starts hopping after a roll that moved it in the same step. */
-export const ROLL_TUMBLE_MS = 650;
-const SHOW_MS = 1900;
+const SHOW_MS = ROLL_HOLD_MS + 250;
 const LEAVE_MS = 240;
 
 /**
  * Pops up every new roll. Returns the roll on show (null when none), whether it is on its way out,
- * and `holding` — true for the first ROLL_HOLD_MS, which the AI runner waits on.
+ * and `holding` — true for the first ROLL_HOLD_MS (tumble + pause), which the game waits on.
+ * `keepOpen` leaves the pop-up on show past its normal time (the phone keeps it until the hops end).
  * The roll that is already there when a game is opened or joined is not replayed.
  */
 export function useRollSpotlight(
   state: MagicalAthleteState | null,
-  enabled: boolean
+  enabled: boolean,
+  keepOpen = false
 ): { roll: SpotlightRoll | null; leaving: boolean; holding: boolean } {
   const [roll, setRoll] = useState<SpotlightRoll | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const [expired, setExpired] = useState(false);
   const [holding, setHolding] = useState(false);
   const seenRef = useRef<string | null | undefined>(undefined);
   const timersRef = useRef<number[]>([]);
@@ -66,12 +65,13 @@ export function useRollSpotlight(
   const key = state?.lastDie ? `${state.seed}:${state.lastDie.seq}` : null;
   const hasGame = Boolean(state);
 
-  useEffect(() => {
+  // Layout effect: `holding` must be on before the new state is painted.
+  useLayoutEffect(() => {
     const hide = () => {
       timersRef.current.forEach((t) => window.clearTimeout(t));
       timersRef.current = [];
       setRoll(null);
-      setLeaving(false);
+      setExpired(false);
       setHolding(false);
     };
     if (!hasGame) {
@@ -98,13 +98,19 @@ export function useRollSpotlight(
     setHolding(true);
     timersRef.current.push(
       window.setTimeout(() => setHolding(false), ROLL_HOLD_MS),
-      window.setTimeout(() => setLeaving(true), SHOW_MS),
-      window.setTimeout(() => {
-        setRoll(null);
-        setLeaving(false);
-      }, SHOW_MS + LEAVE_MS)
+      window.setTimeout(() => setExpired(true), SHOW_MS)
     );
   }, [key, enabled, hasGame]);
+
+  const leaving = expired && !keepOpen;
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => {
+      setRoll(null);
+      setExpired(false);
+    }, LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
 
   useEffect(
     () => () => {
@@ -147,6 +153,8 @@ interface RollSpotlightProps {
   reducedMotion: boolean;
   /** Element holding the stadium board: the pop-up sits in the board's infield when it fits. */
   boardRef?: React.RefObject<HTMLElement | null>;
+  /** Shown under the card (the phone's close-up of the move). */
+  children?: React.ReactNode;
 }
 
 /** Infield of the U-track: between the top and bottom straights, right of the podium arch. */
@@ -172,7 +180,7 @@ const SIZES = {
 } as const;
 
 /** Big, non-blocking roll pop-up (clicks pass through it). */
-export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, size, reducedMotion, boardRef }) => {
+export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, size, reducedMotion, boardRef, children }) => {
   const px = SIZES[size];
   const isFace = roll.value >= 1 && roll.value <= 6;
   const cardRef = useRef<HTMLDivElement>(null);
@@ -237,6 +245,7 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
           <span className="ma-roll-spot-label">{roll.label}</span>
         </div>
       </div>
+      {children}
     </div>
   );
 };

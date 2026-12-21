@@ -16,7 +16,7 @@ import {
 } from './data';
 import { getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
-import type { HopFrame } from './racerHops';
+import { ROLL_TUMBLE_MS, type HopFrame } from './racerHops';
 import type { ActiveRacer, MagicalAthleteState, TrackSpace } from './types';
 
 interface StadiumTrackBoardProps {
@@ -37,7 +37,7 @@ interface StadiumTrackBoardProps {
  * - 15..29: Bottom straight (right → left)
  * - 30: 1st/2nd Podium Finish arch (left-middle above space 29)
  */
-const SPACE_COORDS_PCT: ReadonlyArray<{ x: number; y: number }> = (() => {
+export const SPACE_COORDS_PCT: ReadonlyArray<{ x: number; y: number }> = (() => {
   const pts: Array<{ x: number; y: number }> = new Array(31);
   pts[0] = { x: 11.8, y: 17.95 };
   for (let i = 1; i <= 12; i++) {
@@ -96,6 +96,9 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
             {state.raceDirection === -1 && (
               <div className="ma-reverse-badge">↺ MIRROR WORLD REVERSED</div>
             )}
+            {state.seasonFinale?.stage === 'running' && (
+              <div className="ma-finale-badge">🏁 SEASON FINALE • ONE-ON-ONE</div>
+            )}
           </div>
 
           <div className="ma-trophy-stacks">
@@ -122,6 +125,7 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                   <RollingDie
                     value={state.lastDie.value as DieValue}
                     rollKey={state.lastDie.seq}
+                    durationMs={ROLL_TUMBLE_MS}
                     size={42}
                   />
                 )}

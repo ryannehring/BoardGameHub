@@ -340,6 +340,8 @@ export type PendingPrompt =
       reactionKind: 'suckerfish' | 'duelist' | 'nemesis' | 'switcharoo';
       sourceInstanceId: string;
       targetInstanceId?: string;
+      /** Switcharoo: every racer the player may swap with (within 1 space), furthest ahead first. */
+      targetOptions?: string[];
       moveDelta?: number;
       matchedRoll?: number;
       label: string;
@@ -406,6 +408,21 @@ export interface RaceSummaryRecord {
   secondPoints: number;
   bronzeDeltaByPlayer: Record<string, number>;
   note: string;
+  /**
+   * Season Finale twist: 'next' marks the results of the main race (1st and 2nd go on to the
+   * one-on-one finale; no trophies yet), 'done' marks the finale's own results.
+   */
+  seasonFinale?: 'next' | 'done';
+}
+
+/**
+ * Season Finale twist. pending: drawn, the main race is still running. next: 1st and 2nd are
+ * known and the one-on-one race is about to start. running: the one-on-one race.
+ */
+export interface SeasonFinaleState {
+  stage: 'pending' | 'next' | 'running';
+  firstId: string | null;
+  secondId: string | null;
 }
 
 export type CutsceneKind = 'podium' | 'elimination' | 'duel' | 'twist' | 'victory';
@@ -445,6 +462,18 @@ export interface LastDieInfo {
   rollerName: string;
   label: string;
   tone: 'normal' | 'good' | 'bad' | 'chaos';
+}
+
+/** Spots a race stuck in a loop (absent in saves from before it existed). */
+export interface LoopGuard {
+  /** Dice state the exact counts belong to: a new random roll means the race is not stuck. */
+  rngState: number;
+  /** Position hash → turns begun in it with no random roll in between. */
+  exact: Record<string, number>;
+  /** Position hash → turns begun in it this race, random rolls or not. */
+  total: Record<string, number>;
+  /** The current position has come up before: one more time round ends the race. */
+  repeating: boolean;
 }
 
 export interface MagicalAthleteState {
@@ -487,6 +516,9 @@ export interface MagicalAthleteState {
   pinataSpaces: number[];
   /** Global main-move modifier (e.g. +3 from Conveyor Belt) */
   globalMoveBonus: number;
+  /** Season Finale twist progress this race (absent in saves from before it existed) */
+  seasonFinale?: SeasonFinaleState | null;
+  loopGuard?: LoopGuard | null;
   /** Pre-race queue of racers needing before_race prompts */
   preRaceQueue: string[];
   turn: TurnContext | null;
@@ -541,7 +573,7 @@ export type MagicalAthleteAction =
   | { type: 'PICK_MR_DICE_VALUE'; playerId: string; value: number }
   | { type: 'CONFIRM_MAIN_MOVE'; playerId: string }
   | { type: 'CRITIC_DECIDE'; playerId: string; forceReroll: boolean }
-  | { type: 'REACTION_DECIDE'; playerId: string; accept: boolean }
+  | { type: 'REACTION_DECIDE'; playerId: string; accept: boolean; targetInstanceId?: string }
   | { type: 'SWAP_MEET_DECIDE'; playerId: string; accept: boolean }
   | { type: 'MAGICAL_ATHLETE_PICK_TARGET'; playerId: string; targetInstanceId: string }
   | { type: 'START_NEXT_RACE' };

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { BookOpen, Gamepad2, Map as MapIcon, Smartphone, Trophy, Wifi, WifiOff } from 'lucide-react';
 import { ActionPromptPanel } from './ActionPromptPanel';
 import { getGoldTokenAsset, getSilverTokenAsset } from './assets';
 import { getRacerDef, getTrackDef } from './data';
-import { getPlayer, getStandings } from './engine';
+import { getPlayer, getStandings, isSittingOutFinale } from './engine';
 import type { HopFrame } from './racerHops';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
@@ -29,7 +29,13 @@ interface PhoneControllerViewProps {
   onOpenRules: () => void;
   /** Racers mid-move, for the hop animation on the Track tab. */
   hops?: HopFrame | null;
+  tab: PhoneTab;
+  onTab: (tab: PhoneTab) => void;
+  /** A die is landing or a racer is hopping: action buttons wait. */
+  settling: boolean;
 }
+
+export type PhoneTab = 'play' | 'track' | 'scores';
 
 /**
  * Handheld Phone Controller (?game=magical-athlete&room=CODE&view=phone)
@@ -49,8 +55,10 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
   onInspectSpace,
   onOpenRules,
   hops = null,
+  tab,
+  onTab: setTab,
+  settling,
 }) => {
-  const [tab, setTab] = useState<'play' | 'track' | 'scores'>('play');
   const viewer = getPlayer(state, viewerId);
   const track = getTrackDef(state.trackId);
   const standings = getStandings(state);
@@ -154,13 +162,15 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
           </div>
 
           {tab === 'play' && (
-            <ActionPromptPanel
-              state={state}
-              viewerId={viewer.id}
-              onAction={onAction}
-              onInspectRacer={onInspectRacer}
-              compact
-            />
+            <fieldset className="ma-settle" disabled={settling}>
+              <ActionPromptPanel
+                state={state}
+                viewerId={viewer.id}
+                onAction={onAction}
+                onInspectRacer={onInspectRacer}
+                compact
+              />
+            </fieldset>
           )}
 
           {tab === 'track' && (
@@ -218,7 +228,13 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
                           <strong>{def.name}</strong>{' '}
                           <span style={{ color: '#94a3b8', fontSize: 11 }}>
                             ({getPlayer(state, r.ownerId)?.name}) • Sp {r.space}
-                            {r.eliminated ? ' • OUT' : r.tripped ? ' • TRIP' : ''}
+                            {r.eliminated
+                              ? isSittingOutFinale(state, r)
+                                ? ' • SITS OUT'
+                                : ' • OUT'
+                              : r.tripped
+                              ? ' • TRIP'
+                              : ''}
                           </span>
                           <div style={{ fontSize: 11, color: '#cbd5e1' }}>{def.shortText}</div>
                         </div>

@@ -193,9 +193,9 @@ export const TWIST_CARDS: readonly TwistDefinition[] = [
   {
     id: 'mirror_world',
     name: 'Mirror World Theory Confirmed!',
-    shortText: 'Reverse the direction of the entire race!',
+    shortText: 'Reverse the direction of the race!',
     fullText:
-      'Reverse the direction of the race! Start becomes the Finish line and everyone now races the opposite way around the oval.',
+      'Reverse the direction of the race! Start becomes the Finish line. Racers still on Start finish right away, in turn order starting with the player whose turn it is.',
     accentColor: '#06b6d4',
   },
   {
@@ -233,9 +233,9 @@ export const TWIST_CARDS: readonly TwistDefinition[] = [
   {
     id: 'randomness_ceased',
     name: 'Randomness Has Randomly Ceased!',
-    shortText: 'Everyone rolls once — locked as their fixed die!',
+    shortText: 'Every player rolls once: that’s their roll for anything, all race!',
     fullText:
-      'Each active racer immediately rolls 1d6. That exact number becomes their fixed main-move die roll for the rest of the race!',
+      'All players roll their die: that’s what they roll for anything for the rest of the race. Twists come before racer powers, so racers like Stunner still change it to a 1.',
     accentColor: '#6366f1',
   },
   {
@@ -248,9 +248,9 @@ export const TWIST_CARDS: readonly TwistDefinition[] = [
   {
     id: 'season_finale',
     name: 'Season Finale!',
-    shortText: 'Top 2 run a sudden 1v1 sprint from Corner 2!',
+    shortText: 'Whoever finishes 1st & 2nd race one-on-one for both trophies!',
     fullText:
-      'Eliminate all racers except the current 1st and 2nd place leaders. Warp both to the second corner, with the leader going first for Gold & Silver!',
+      'The racers who finish 1st and 2nd race one-on-one to win both trophies. They start on the second corner and 1st place goes first. It counts as a new race, so start-of-race powers trigger again; everyone else keeps the chips they earned.',
     accentColor: '#ef4444',
   },
   {

@@ -119,6 +119,12 @@ export function getFinishSpace(s: MagicalAthleteState): number {
   return s.raceDirection === 1 ? 30 : 0;
 }
 
+/** During the Season Finale every racer but the two finalists sits out (they are marked eliminated). */
+export function isSittingOutFinale(s: MagicalAthleteState, r: ActiveRacer): boolean {
+  const sf = s.seasonFinale;
+  return sf?.stage === 'running' && r.instanceId !== sf.firstId && r.instanceId !== sf.secondId;
+}
+
 export function getActiveUnfinishedRacers(s: MagicalAthleteState): ActiveRacer[] {
   return s.activeRacers.filter((r) => !r.eliminated && r.finishedPlace === null);
 }
@@ -234,9 +240,27 @@ function isStunned(s: MagicalAthleteState, racer: ActiveRacer): boolean {
   );
 }
 
+/** The number a racer's player locked in under "Randomness Has Randomly Ceased", if any. */
+function lockedDie(racer: ActiveRacer | undefined): number | null {
+  return typeof racer?.fixedDieRoll === 'number' ? racer.fixedDieRoll : null;
+}
+
+/**
+ * Every die a racer rolls. "Randomness Has Randomly Ceased" makes the locked number what the
+ * racer rolls for anything; Stunner is a racer power, which resolves after the twist (a track
+ * power), so a stunned racer still rolls a 1.
+ */
 function rollDieForRacer(s: MagicalAthleteState, racer: ActiveRacer): number {
   if (isStunned(s, racer)) return 1;
-  return rollDieRaw(s);
+  return lockedDie(racer) ?? rollDieRaw(s);
+}
+
+/**
+ * A die the player rolls after their racer's turn (Curse Wands, the escaped monster). Under
+ * "Randomness Has Randomly Ceased" that is the number they locked in too.
+ */
+function rollPlayerDie(s: MagicalAthleteState, racer: ActiveRacer | undefined): number {
+  return lockedDie(racer) ?? rollDieRaw(s);
 }
 
 function addBronze(s: MagicalAthleteState, playerId: string, amount: number, reason: string): void {
@@ -414,6 +438,7 @@ function resolveNextTwistCard(
     case 'mirror_world': {
       s.raceDirection = s.raceDirection === 1 ? -1 : 1;
       addLog(s, 'twist', `Race direction REVERSED! Finish is now space ${getFinishSpace(s)}.`);
+      finishRacersLeftOnStart(s);
       break;
     }
     case 'conveyor_belt': {
@@ -428,19 +453,28 @@ function resolveNextTwistCard(
     case 'pinata_leaking': {
       const occupied = new Set(getActiveUnfinishedRacers(s).map((r) => r.space));
       const chips: number[] = [];
-      const firstAfterCorner1 = getTrackDef(s.trackId).corner1 + 1;
-      for (let sp = firstAfterCorner1; sp <= 29; sp++) {
-        if (!occupied.has(sp)) chips.push(sp);
+      // "Past the first corner" in the direction the race runs (Mirror World may have flipped it).
+      const corner1 = getTrackDef(s.trackId).corner1;
+      for (let sp = 1; sp <= 29; sp++) {
+        if (getTrackProgress(s, sp) > corner1 && !occupied.has(sp)) chips.push(sp);
       }
       s.pinataSpaces = Array.from(new Set([...s.pinataSpaces, ...chips]));
       addLog(s, 'twist', `${plural(chips.length, 'Bronze chip')} spilled across the track!`);
       break;
     }
     case 'randomness_ceased': {
-      for (const r of getActiveUnfinishedRacers(s)) {
+      // "All players roll their die: that's what they roll for anything for the rest of the race."
+      for (const p of s.players) {
+        const mine = getActiveUnfinishedRacers(s).filter((r) => r.ownerId === p.id);
+        if (mine.length === 0) continue;
         const locked = rollDieRaw(s);
-        r.fixedDieRoll = locked;
-        addLog(s, 'twist', `${getRacerDisplayName(s, r)} locked die value at ${locked}!`);
+        for (const r of mine) r.fixedDieRoll = locked;
+        const names = mine.map((r) => getRacerDisplayName(s, r)).join(' & ');
+        addLog(
+          s,
+          'twist',
+          `${p.name} rolled a ${locked}: ${names} ${mine.length === 1 ? 'rolls' : 'roll'} a ${locked} for everything for the rest of the race.`
+        );
       }
       break;
     }
@@ -453,24 +487,20 @@ function resolveNextTwistCard(
       break;
     }
     case 'season_finale': {
-      const active = getActiveUnfinishedRacers(s).sort(
-        (a, b) => getTrackProgress(s, b.space) - getTrackProgress(s, a.space)
+      // The race carries on as normal. Whoever finishes 1st and 2nd then race one-on-one for both
+      // trophies (concludeRace announces it, START_NEXT_RACE runs it).
+      s.seasonFinale = { stage: 'pending', firstId: null, secondId: null };
+      addLog(
+        s,
+        'twist',
+        'Season Finale! Once 1st and 2nd are decided, those two race one-on-one from the second corner for Gold & Silver.'
       );
-      if (active.length >= 2) {
-        const topTwo = new Set([active[0].instanceId, active[1].instanceId]);
-        for (const r of active) {
-          if (!topTwo.has(r.instanceId)) {
-            r.eliminated = true;
-            addLog(s, 'hazard', `${getRacerDisplayName(s, r)} was cut for the Season Finale!`);
-          }
-        }
-        const c2 = getTrackDef(s.trackId).corner2;
-        const corner2 = s.raceDirection === 1 ? c2 : 30 - c2;
-        active[0].space = corner2;
-        active[1].space = corner2;
-        s.turnOrderIds = [active[0].instanceId, active[1].instanceId];
-        s.turnCursor = 0;
-        addLog(s, 'twist', `Season Finale! ${getRacerDisplayName(s, active[0])} vs ${getRacerDisplayName(s, active[1])} sprint from space ${corner2}!`);
+      // A Whirl can carry a racer past the twist gate, so 1st place may already be in. Its Gold
+      // waits for the finale like everyone else's.
+      const early = getRacer(s, s.firstPlaceId);
+      if (early) {
+        for (const p of s.players) p.trophies = p.trophies.filter((t) => t.race !== s.raceNumber);
+        addLog(s, 'twist', `${getRacerDisplayName(s, early)}'s Gold is on hold until the Season Finale.`);
       }
       break;
     }
@@ -500,8 +530,34 @@ function resolveNextTwistCard(
   }
 }
 
+/**
+ * Mirror World: racers still on the old Start are standing on the new Finish. They finish in turn
+ * order, starting from the player whose turn it is (rulebook: "the player closest in turn order
+ * would win").
+ */
+function finishRacersLeftOnStart(s: MagicalAthleteState): void {
+  const len = s.turnOrderIds.length;
+  if (len === 0) return;
+  const cursor = s.turnCursor % len;
+  const turnsAway = (r: ActiveRacer) => {
+    const slot = s.turnOrderIds.indexOf(r.instanceId);
+    return slot < 0 ? len : (slot - cursor + len) % len;
+  };
+  const finish = getFinishSpace(s);
+  const onFinish = getActiveUnfinishedRacers(s)
+    .filter((r) => r.space === finish)
+    .sort((a, b) => turnsAway(a) - turnsAway(b));
+  for (const r of onFinish) {
+    if (s.phase !== 'racing') break;
+    addLog(s, 'twist', `${getRacerDisplayName(s, r)} was still on the old Start, which is now the Finish!`);
+    awardFinishPlace(s, r);
+  }
+}
+
 function awardFinishPlace(s: MagicalAthleteState, finisher: ActiveRacer): void {
   if (finisher.eliminated || finisher.finishedPlace !== null) return;
+  // With a Season Finale coming, 1st and 2nd only earn their places in it: trophies wait.
+  const finaleNext = s.seasonFinale?.stage === 'pending';
 
   // Check Doppelgängster steal of 1st place!
   if (!s.firstPlaceId) {
@@ -531,13 +587,21 @@ function awardFinishPlace(s: MagicalAthleteState, finisher: ActiveRacer): void {
   if (!s.firstPlaceId) {
     finisher.finishedPlace = 1;
     s.firstPlaceId = finisher.instanceId;
-    const goldPts = getGoldPointsForRace(s.raceNumber);
-    owner?.trophies.push({ race: s.raceNumber, place: 1, points: goldPts });
-    addLog(
-      s,
-      'podium',
-      `🥇 1ST PLACE! ${getRacerDisplayName(s, finisher)} (${owner?.name ?? 'Player'}) wins Race ${s.raceNumber} for ${plural(goldPts, 'point')}!`
-    );
+    if (finaleNext) {
+      addLog(
+        s,
+        'podium',
+        `🏁 ${getRacerDisplayName(s, finisher)} (${owner?.name ?? 'Player'}) finishes 1st and goes through to the Season Finale!`
+      );
+    } else {
+      const goldPts = getGoldPointsForRace(s.raceNumber);
+      owner?.trophies.push({ race: s.raceNumber, place: 1, points: goldPts });
+      addLog(
+        s,
+        'podium',
+        `🥇 1ST PLACE! ${getRacerDisplayName(s, finisher)} (${owner?.name ?? 'Player'}) wins Race ${s.raceNumber} for ${plural(goldPts, 'point')}!`
+      );
+    }
 
     // Stepdad bonus if left neighbor finished 1st
     const finisherIdx = getPlayerIndex(s, finisher.ownerId);
@@ -561,12 +625,20 @@ function awardFinishPlace(s: MagicalAthleteState, finisher: ActiveRacer): void {
       s.secondPlaceId = mm.instanceId;
       const silverPts = getSilverPointsForRace(s.raceNumber);
       const mmOwner = getPlayer(s, mm.ownerId);
-      mmOwner?.trophies.push({ race: s.raceNumber, place: 2, points: silverPts });
-      addLog(
-        s,
-        'podium',
-        `🧠 MASTERMIND! ${getRacerDisplayName(s, mm)} (${mmOwner?.name ?? 'Player'}) predicted the winner and claims 2nd place (${plural(silverPts, 'point')})!`
-      );
+      if (finaleNext) {
+        addLog(
+          s,
+          'podium',
+          `🧠 MASTERMIND! ${getRacerDisplayName(s, mm)} (${mmOwner?.name ?? 'Player'}) predicted the winner and takes 2nd place, into the Season Finale!`
+        );
+      } else {
+        mmOwner?.trophies.push({ race: s.raceNumber, place: 2, points: silverPts });
+        addLog(
+          s,
+          'podium',
+          `🧠 MASTERMIND! ${getRacerDisplayName(s, mm)} (${mmOwner?.name ?? 'Player'}) predicted the winner and claims 2nd place (${plural(silverPts, 'point')})!`
+        );
+      }
       concludeRace(s, null);
       return;
     }
@@ -578,32 +650,185 @@ function awardFinishPlace(s: MagicalAthleteState, finisher: ActiveRacer): void {
   if (!s.secondPlaceId) {
     finisher.finishedPlace = 2;
     s.secondPlaceId = finisher.instanceId;
-    const silverPts = getSilverPointsForRace(s.raceNumber);
-    owner?.trophies.push({ race: s.raceNumber, place: 2, points: silverPts });
-    addLog(
-      s,
-      'podium',
-      `🥈 2ND PLACE! ${getRacerDisplayName(s, finisher)} (${owner?.name ?? 'Player'}) claims Silver for ${plural(silverPts, 'point')}!`
-    );
+    if (finaleNext) {
+      addLog(
+        s,
+        'podium',
+        `🏁 ${getRacerDisplayName(s, finisher)} (${owner?.name ?? 'Player'}) finishes 2nd and goes through to the Season Finale!`
+      );
+    } else {
+      const silverPts = getSilverPointsForRace(s.raceNumber);
+      owner?.trophies.push({ race: s.raceNumber, place: 2, points: silverPts });
+      addLog(
+        s,
+        'podium',
+        `🥈 2ND PLACE! ${getRacerDisplayName(s, finisher)} (${owner?.name ?? 'Player'}) claims Silver for ${plural(silverPts, 'point')}!`
+      );
+    }
     concludeRace(s, null);
   }
 }
 
-function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | null): void {
-  if (s.phase === 'race_summary' || s.phase === 'game_over') return;
-
-  // Gloth end-of-race bonus if race NOT cancelled
-  if (!cancelledBySpoilsportId) {
-    for (const r of s.activeRacers) {
-      if (r.eliminated || r.finishedPlace !== null) continue;
-      if (hasPower(s, r, 'gloth')) {
-        const prog = getTrackProgress(s, r.space);
-        if (prog <= getTrackDef(s.trackId).corner2) {
-          addBronze(s, r.ownerId, 3, 'Gloth stayed behind Corner 2');
-        }
+/** End-of-race powers of racers still running when the race ends. */
+function applyEndOfRacePowers(s: MagicalAthleteState): void {
+  for (const r of s.activeRacers) {
+    if (r.eliminated || r.finishedPlace !== null) continue;
+    if (hasPower(s, r, 'gloth')) {
+      const prog = getTrackProgress(s, r.space);
+      if (prog <= getTrackDef(s.trackId).corner2) {
+        addBronze(s, r.ownerId, 3, 'Gloth stayed behind Corner 2');
       }
     }
   }
+}
+
+function bronzeDeltaSinceRaceStart(s: MagicalAthleteState): Record<string, number> {
+  const delta: Record<string, number> = {};
+  for (const p of s.players) {
+    delta[p.id] = p.bronzePoints - (s.raceStartBronze[p.id] ?? p.bronzePoints);
+  }
+  return delta;
+}
+
+/**
+ * Season Finale: the main race is over and 1st and 2nd are known. Show the results with no
+ * trophies yet; START_NEXT_RACE then starts the one-on-one race (startSeasonFinale).
+ */
+function announceSeasonFinale(s: MagicalAthleteState, first: ActiveRacer, second: ActiveRacer): void {
+  applyEndOfRacePowers(s);
+  s.seasonFinale = { stage: 'next', firstId: first.instanceId, secondId: second.instanceId };
+  const goldPts = getGoldPointsForRace(s.raceNumber);
+  const silverPts = getSilverPointsForRace(s.raceNumber);
+  const firstName = getRacerDisplayName(s, first);
+  const secondName = getRacerDisplayName(s, second);
+  s.lastRaceSummary = {
+    raceNumber: s.raceNumber,
+    trackId: s.trackId,
+    cancelledBySpoilsportId: null,
+    firstPlaceInstanceId: first.instanceId,
+    firstPlaceRacerId: first.racerId,
+    firstPlaceOwnerId: first.ownerId,
+    firstPoints: goldPts,
+    secondPlaceInstanceId: second.instanceId,
+    secondPlaceRacerId: second.racerId,
+    secondPlaceOwnerId: second.ownerId,
+    secondPoints: silverPts,
+    bronzeDeltaByPlayer: bronzeDeltaSinceRaceStart(s),
+    note: `${firstName} and ${secondName} race one-on-one from the second corner for Gold (+${goldPts}) and Silver (+${silverPts}). ${firstName} goes first.`,
+    seasonFinale: 'next',
+  };
+  addLog(
+    s,
+    'twist',
+    `🏁 The main race is over! ${firstName} and ${secondName} go through to the Season Finale. Everyone else keeps the chips they earned.`
+  );
+  s.promptQueue = [];
+  s.turn = null;
+  s.phase = 'race_summary';
+  emitCutscene(s, {
+    kind: 'podium',
+    title: '🏁 Season Finale!',
+    subtitle: `${firstName} and ${secondName} finished 1st and 2nd. Now they race one-on-one from the second corner for both trophies!`,
+    accentColor: getTwistDef('season_finale').accentColor,
+    leftRacerId: first.racerId,
+    leftName: firstName,
+    leftLabel: `1st • ${getPlayer(s, first.ownerId)?.name ?? ''}`,
+    leftStat: 'GOES FIRST',
+    rightRacerId: second.racerId,
+    rightName: secondName,
+    rightLabel: `2nd • ${getPlayer(s, second.ownerId)?.name ?? ''}`,
+    rightStat: 'FINALIST',
+    badgeText: 'ONE-ON-ONE NEXT',
+  });
+}
+
+/**
+ * Season Finale: "The racers who finish 1st and 2nd race one-on-one to win both trophies. They
+ * start on the second corner and 1st place goes first." It counts as a new race, so start-of-race
+ * powers trigger again. Everyone else sits it out and keeps their chips.
+ */
+function startSeasonFinale(s: MagicalAthleteState): boolean {
+  const sf = s.seasonFinale;
+  const first = getRacer(s, sf?.firstId);
+  const second = getRacer(s, sf?.secondId);
+  if (!sf || !first || !second) return false;
+
+  const corner2 = getTrackDef(s.trackId).corner2;
+  const startSpace = s.raceDirection === 1 ? corner2 : 30 - corner2;
+  const sittingOut: string[] = [];
+  for (const r of s.activeRacers) {
+    if (r === first || r === second) continue;
+    if (!r.eliminated) sittingOut.push(getRacerDisplayName(s, r));
+    r.eliminated = true;
+    r.tripped = false;
+  }
+  for (const r of [first, second]) {
+    r.finishedPlace = null;
+    r.space = startSpace;
+    r.turnStartSpace = startSpace;
+    r.tripped = false;
+    r.bonusTurnCount = 0;
+    r.duelUsedThisTurn = false;
+    r.mastermindPickId = null;
+    r.copyCatTargetId = null;
+    r.krakenUsed = false;
+  }
+  s.firstPlaceId = null;
+  s.secondPlaceId = null;
+  s.hogHolderInstanceId = null;
+  s.turnOrderIds = [first.instanceId, second.instanceId];
+  s.turnCursor = 0;
+  s.turn = null;
+  s.promptQueue = [];
+  s.preRaceQueue = [];
+  s.seasonFinale = { ...sf, stage: 'running' };
+
+  addLog(
+    s,
+    'twist',
+    `🏁 SEASON FINALE! ${getRacerDisplayName(s, first)} and ${getRacerDisplayName(s, second)} line up on the second corner (space ${startSpace}). ${getRacerDisplayName(s, first)} goes first.`
+  );
+  if (sittingOut.length > 0) {
+    addLog(s, 'info', `${listNames(sittingOut)} ${sittingOut.length === 1 ? 'sits' : 'sit'} out the finale.`);
+  }
+
+  applyStartOfRacePowers(s, [first, second]);
+  s.phase = 'pre_race';
+  advancePreRaceQueue(s);
+  return true;
+}
+
+function listNames(names: string[]): string {
+  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | null, stuckInLoop = false): void {
+  if (s.phase === 'race_summary' || s.phase === 'game_over') return;
+
+  if (s.seasonFinale?.stage === 'pending' && !cancelledBySpoilsportId) {
+    const first = getRacer(s, s.firstPlaceId);
+    const second = getRacer(s, s.secondPlaceId);
+    if (first && second) {
+      announceSeasonFinale(s, first, second);
+      return;
+    }
+    // Nobody else made it to the line, so there is no one-on-one: the winner takes the Gold.
+    s.seasonFinale = null;
+    if (first) {
+      const goldPts = getGoldPointsForRace(s.raceNumber);
+      const owner = getPlayer(s, first.ownerId);
+      owner?.trophies.push({ race: s.raceNumber, place: 1, points: goldPts });
+      addLog(
+        s,
+        'podium',
+        `🥇 No one else is left for the Season Finale, so ${getRacerDisplayName(s, first)} (${owner?.name ?? 'Player'}) takes Gold for ${plural(goldPts, 'point')}!`
+      );
+    }
+  }
+  const wasSeasonFinale = s.seasonFinale?.stage === 'running';
+
+  // End-of-race powers (Gloth) if the race was NOT cancelled
+  if (!cancelledBySpoilsportId) applyEndOfRacePowers(s);
 
   // A Spoilsport cancellation awards no Gold or Silver: revoke any trophies
   // already banked for this race (1st place is pushed at the finish line).
@@ -632,10 +857,7 @@ function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | 
     }
   }
 
-  const bronzeDeltaByPlayer: Record<string, number> = {};
-  for (const p of s.players) {
-    bronzeDeltaByPlayer[p.id] = p.bronzePoints - (s.raceStartBronze[p.id] ?? p.bronzePoints);
-  }
+  const bronzeDeltaByPlayer = bronzeDeltaSinceRaceStart(s);
 
   const firstPoints = cancelledBySpoilsportId ? 0 : firstRacer ? getGoldPointsForRace(s.raceNumber) : 0;
   const secondPoints = cancelledBySpoilsportId ? 0 : secondRacer ? getSilverPointsForRace(s.raceNumber) : 0;
@@ -655,11 +877,18 @@ function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | 
     bronzeDeltaByPlayer,
     note: cancelledBySpoilsportId
       ? 'Race cancelled by Spoilsport (Cry Foul) — no Gold or Silver awarded!'
-      : firstRacer && secondRacer
-      ? `${getRacerDisplayName(s, firstRacer)} took Gold (+${firstPoints}) and ${getRacerDisplayName(s, secondRacer)} took Silver (+${secondPoints}).`
-      : firstRacer
-      ? `${getRacerDisplayName(s, firstRacer)} won Gold (+${firstPoints}) as last racer standing!`
-      : 'Race ended with no finishers.',
+      : `${wasSeasonFinale ? 'Season Finale: ' : ''}${
+          firstRacer && secondRacer
+            ? `${getRacerDisplayName(s, firstRacer)} took Gold (+${firstPoints}) and ${getRacerDisplayName(s, secondRacer)} took Silver (+${secondPoints}).`
+            : stuckInLoop
+            ? firstRacer
+              ? `${getRacerDisplayName(s, firstRacer)} won Gold (+${firstPoints}). The rest were stuck in a loop, so no one takes Silver.`
+              : 'The racers were stuck in a loop, so the race ended with no finishers.'
+            : firstRacer
+            ? `${getRacerDisplayName(s, firstRacer)} won Gold (+${firstPoints}) as last racer standing!`
+            : 'Race ended with no finishers.'
+        }`,
+    ...(wasSeasonFinale ? { seasonFinale: 'done' as const } : {}),
   };
 
   s.raceSummaries.push(summary);
@@ -693,7 +922,11 @@ function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | 
   } else {
     emitCutscene(s, {
       kind: 'podium',
-      title: cancelledBySpoilsportId ? 'Race Cancelled!' : `Race ${s.raceNumber} Podium!`,
+      title: cancelledBySpoilsportId
+        ? 'Race Cancelled!'
+        : wasSeasonFinale
+        ? `Race ${s.raceNumber} Season Finale Podium!`
+        : `Race ${s.raceNumber} Podium!`,
       subtitle: summary.note,
       accentColor: '#fbbf24',
       leftRacerId: firstRacer?.racerId,
@@ -1194,6 +1427,8 @@ export function createMagicalAthleteGame(options: {
     weremouthSpace: null,
     pinataSpaces: [],
     globalMoveBonus: 0,
+    seasonFinale: null,
+    loopGuard: null,
     preRaceQueue: [],
     turn: null,
     promptQueue: [],
@@ -1246,6 +1481,8 @@ function beginRaceLineup(s: MagicalAthleteState): void {
   s.weremouthSpace = null;
   s.pinataSpaces = [];
   s.globalMoveBonus = 0;
+  s.seasonFinale = null;
+  s.loopGuard = null;
   s.firstPlaceId = null;
   s.secondPlaceId = null;
   s.turn = null;
@@ -1322,15 +1559,22 @@ function beginRaceLineup(s: MagicalAthleteState): void {
     )} pts • Silver: ${getSilverPointsForRace(s.raceNumber)} pts.`
   );
 
-  // Automatic pre-race setups
-  for (const r of s.activeRacers) {
+  applyStartOfRacePowers(s, s.activeRacers);
+  s.phase = 'pre_race';
+  advancePreRaceQueue(s);
+}
+
+/** Start-of-race powers: at a normal race start, and again for the Season Finale's two racers. */
+function applyStartOfRacePowers(s: MagicalAthleteState, racers: ActiveRacer[]): void {
+  for (const r of racers) {
     if (r.racerId === 'sisyphus') {
       addBronze(s, r.ownerId, 4, 'Sisyphus starting chips');
     }
     if (r.racerId === 'nepo_baby') {
-      const c1 = getTrackDef(trackId).corner1;
-      r.space = c1;
-      addLog(s, 'power', `Nepo Baby starts on the First Corner (space ${c1})!`);
+      const c1 = getTrackDef(s.trackId).corner1;
+      r.space = s.raceDirection === 1 ? c1 : 30 - c1;
+      r.turnStartSpace = r.space;
+      addLog(s, 'power', `Nepo Baby starts on the First Corner (space ${r.space})!`);
     }
     if (r.racerId === 'hog_knight') {
       s.hogHolderInstanceId = r.instanceId;
@@ -1345,9 +1589,6 @@ function beginRaceLineup(s: MagicalAthleteState): void {
       s.preRaceQueue.push(r.instanceId);
     }
   }
-
-  s.phase = 'pre_race';
-  advancePreRaceQueue(s);
 }
 
 function advancePreRaceQueue(s: MagicalAthleteState): void {
@@ -1379,7 +1620,7 @@ function advancePreRaceQueue(s: MagicalAthleteState): void {
       return;
     } else if (r.racerId === 'soulmate') {
       const opps = s.activeRacers
-        .filter((o) => o.ownerId !== r.ownerId)
+        .filter((o) => o.ownerId !== r.ownerId && !o.eliminated)
         .map((o) => o.instanceId);
       if (opps.length > 0) {
         s.promptQueue.push({
@@ -1392,7 +1633,7 @@ function advancePreRaceQueue(s: MagicalAthleteState): void {
       }
     } else if (r.racerId === 'understudy') {
       const opps = s.activeRacers
-        .filter((o) => o.ownerId !== r.ownerId)
+        .filter((o) => o.ownerId !== r.ownerId && !o.eliminated)
         .map((o) => o.instanceId);
       if (opps.length > 0) {
         s.promptQueue.push({
@@ -1411,10 +1652,7 @@ function advancePreRaceQueue(s: MagicalAthleteState): void {
   beginCurrentTurn(s);
 }
 
-function beginCurrentTurn(s: MagicalAthleteState): void {
-  if (s.phase !== 'racing') return;
-  if (s.promptQueue.length > 0) return;
-
+function findCursorRacer(s: MagicalAthleteState): ActiveRacer | undefined {
   // Find next active unfinished racer
   let guard = 0;
   while (guard < s.turnOrderIds.length + 2) {
@@ -1423,18 +1661,91 @@ function beginCurrentTurn(s: MagicalAthleteState): void {
     const r = getRacer(s, cid);
     if (r && !r.eliminated && r.finishedPlace === null) break;
     s.turnCursor = (s.turnCursor + 1) % s.turnOrderIds.length;
-    if (guard > s.turnOrderIds.length) {
-      concludeRace(s, null);
-      return;
-    }
+    if (guard > s.turnOrderIds.length) return undefined;
   }
+  return getRacer(s, s.turnOrderIds[s.turnCursor % s.turnOrderIds.length]);
+}
 
-  const activeId = s.turnOrderIds[s.turnCursor % s.turnOrderIds.length];
-  const racer = getRacer(s, activeId);
+/** Same position with nothing random in between: warn the 2nd time, end the race the 3rd. */
+const LOOP_REPEATS_TO_END = 3;
+/** Backstop for loops where dice are still rolled but cannot change anything. */
+const LOOP_TOTAL_TO_END = 40;
+
+function hashPosition(s: MagicalAthleteState, racerId: string): string {
+  const text = JSON.stringify([
+    racerId,
+    s.turnCursor,
+    s.turnOrderIds,
+    // Where the racer's last turn began is bookkeeping, not part of the position.
+    s.activeRacers.map((r) => ({ ...r, turnStartSpace: 0 })),
+    s.hogHolderInstanceId,
+    s.weremouthSpace,
+    s.pinataSpaces,
+    s.activeTwists,
+    s.globalMoveBonus,
+    s.raceDirection,
+  ]);
+  // Two independent 32-bit hashes, so different positions never realistically collide.
+  let a = 0x811c9dc5;
+  let b = 5381;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = (Math.imul(b, 33) + c) >>> 0;
+  }
+  return `${a.toString(36)}-${b.toString(36)}`;
+}
+
+/**
+ * Rulebook: play a loop through once, then stop; if no one can finish, the race ends and no one
+ * gets the remaining points. Players may still have a way out (such as Rocket Scientist's double),
+ * so the first repeat only warns. Returns true when the race is over.
+ */
+function endRaceIfLooping(s: MagicalAthleteState, racerId: string): boolean {
+  let guard = s.loopGuard;
+  if (!guard) guard = s.loopGuard = { rngState: s.rngState, exact: {}, total: {}, repeating: false };
+  if (guard.rngState !== s.rngState) {
+    guard.rngState = s.rngState;
+    guard.exact = {};
+  }
+  const key = hashPosition(s, racerId);
+  const exact = (guard.exact[key] ?? 0) + 1;
+  const total = (guard.total[key] ?? 0) + 1;
+  guard.exact[key] = exact;
+  guard.total[key] = total;
+  if (exact >= LOOP_REPEATS_TO_END || total >= LOOP_TOTAL_TO_END) {
+    addLog(
+      s,
+      'podium',
+      '🔁 The race is stuck in a loop, so it ends here. Racers who already finished keep their points; no one gets the rest.'
+    );
+    concludeRace(s, null, true);
+    return true;
+  }
+  if (exact > 1 && !guard.repeating) {
+    addLog(s, 'hazard', '🔁 The race is repeating itself. If nothing changes, it ends after one more time round.');
+  }
+  guard.repeating = exact > 1;
+  return false;
+}
+
+/**
+ * Starts the turn of the racer at the turn cursor. `extraTurnRacerId` starts an extra turn
+ * for that racer instead, leaving the cursor where it is so clockwise order resumes from
+ * the same player afterwards.
+ */
+function beginCurrentTurn(s: MagicalAthleteState, extraTurnRacerId?: string): void {
+  if (s.phase !== 'racing') return;
+  if (s.promptQueue.length > 0) return;
+
+  const bonusRacer = getRacer(s, extraTurnRacerId);
+  const racer =
+    bonusRacer && !bonusRacer.eliminated && bonusRacer.finishedPlace === null ? bonusRacer : findCursorRacer(s);
   if (!racer) {
     concludeRace(s, null);
     return;
   }
+  if (endRaceIfLooping(s, racer.instanceId)) return;
 
   s.turn = {
     activeRacerId: racer.instanceId,
@@ -1698,7 +2009,7 @@ function executeMainMoveRoll(s: MagicalAthleteState, isReroll = false): void {
   }
 
   // Handle Mr. Dice Guy (rolls 6 dice, picks duplicate!)
-  if (hasPower(s, racer, 'mr_dice_guy') && racer.fixedDieRoll === null) {
+  if (hasPower(s, racer, 'mr_dice_guy') && lockedDie(racer) === null) {
     const dice = Array.from({ length: 6 }, () => rollDieForRacer(s, racer));
     const counts = new Map<number, number>();
     for (const d of dice) counts.set(d, (counts.get(d) ?? 0) + 1);
@@ -1730,10 +2041,11 @@ function executeMainMoveRoll(s: MagicalAthleteState, isReroll = false): void {
   }
 
   // Party Pooper forces all rolled 6s to be rerolled (+1 per rerolled 6!)
-  let roll = racer.fixedDieRoll ?? rollDieForRacer(s, racer);
+  let roll = rollDieForRacer(s, racer);
   let partyRerolls = 0;
   const partyPoopers = findActiveRacersWithPower(s, 'party_pooper', racer.instanceId);
-  if (racer.fixedDieRoll === null && partyPoopers.length > 0) {
+  // A locked die (Randomness Has Randomly Ceased) would just roll the same 6 again.
+  if (lockedDie(racer) === null && partyPoopers.length > 0) {
     while (roll === 6 && partyRerolls < MAX_PARTY_POOPER_REROLLS && !isStunned(s, racer)) {
       partyRerolls++;
       addLog(s, 'power', `Party Pooper cries "Noise Complaint!" — 6 must be rerolled!`);
@@ -1763,7 +2075,7 @@ function executeMainMoveRoll(s: MagicalAthleteState, isReroll = false): void {
   );
 
   // Check Critic interrupt (only once per turn, only if Critic is behind this racer!)
-  if (!s.turn.usedCriticReroll && !isReroll) {
+  if (!s.turn.usedCriticReroll && !isReroll && lockedDie(racer) === null) {
     const myProg = getTrackProgress(s, racer.space);
     const critic = getActiveUnfinishedRacers(s).find(
       (o) =>
@@ -1814,14 +2126,16 @@ function buildPostRollPrompt(
   mrDiceChoices?: number[],
   rawDice?: number[]
 ): Extract<PendingPrompt, { kind: 'post_roll' }> {
-  const maxMagician = hasPower(s, racer, 'magician') ? 2 : 0;
+  // A locked die (Randomness Has Randomly Ceased) rerolls to the same number, so no reroll offers.
+  const locked = lockedDie(racer) !== null;
+  const maxMagician = hasPower(s, racer, 'magician') && !locked ? 2 : 0;
   const rerollsUsed = s.turn?.rerollsUsed ?? 0;
   const rerollsLeft = Math.max(0, maxMagician - rerollsUsed);
   const dicemongers = findActiveRacersWithPower(s, 'dicemonger', racer.instanceId);
-  const dicemongerAvailable = dicemongers.length > 0 && !s.turn?.usedDicemongerReroll && racer.fixedDieRoll === null;
+  const dicemongerAvailable = dicemongers.length > 0 && !s.turn?.usedDicemongerReroll && !locked;
   const canAlchemist = hasPower(s, racer, 'alchemist') && (roll === 1 || roll === 2) && !s.turn?.alchemistUsed;
   const canRocketDouble = hasPower(s, racer, 'rocket_scientist') && !s.turn?.rocketDoubled;
-  const canShowOff = hasPower(s, racer, 'show_off') && Boolean(s.turn?.showOffActive) && racer.fixedDieRoll === null;
+  const canShowOff = hasPower(s, racer, 'show_off') && Boolean(s.turn?.showOffActive) && !locked;
 
   return {
     kind: 'post_roll',
@@ -2117,7 +2431,7 @@ function endCurrentTurn(s: MagicalAthleteState): void {
 
   // 3. Autonomous W.E.R.E.M.O.U.T.H. monster from Twist #1
   if (s.weremouthSpace !== null && s.phase === 'racing') {
-    const mRoll = rollDieRaw(s);
+    const mRoll = rollPlayerDie(s, racer);
     const startM = s.weremouthSpace;
     const endM = Math.max(0, Math.min(30, startM + mRoll * s.raceDirection));
     s.weremouthSpace = endM;
@@ -2145,19 +2459,27 @@ function endCurrentTurn(s: MagicalAthleteState): void {
     }
   }
 
-  // 5. Switcharoo: within 1 space of another racer → may swap racer ownership!
+  // 5. Switcharoo: within 1 space of another player's racer → may swap who controls which
+  //    racer. With several in range the Switcharoo player picks one (rulebook: "If there are
+  //    multiple racers within a space, I pick").
   if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'switcharoo')) {
-    const near = getActiveUnfinishedRacers(s).find(
-      (o) => o.instanceId !== racer.instanceId && o.ownerId !== racer.ownerId && Math.abs(o.space - racer.space) <= 1
-    );
-    if (near) {
+    const near = getActiveUnfinishedRacers(s)
+      .filter(
+        (o) => o.instanceId !== racer.instanceId && o.ownerId !== racer.ownerId && Math.abs(o.space - racer.space) <= 1
+      )
+      .sort((a, b) => getTrackProgress(s, b.space) - getTrackProgress(s, a.space));
+    if (near.length > 0) {
+      const names = near.map((o) => `${getRacerDisplayName(s, o)} (${getPlayer(s, o.ownerId)?.name ?? ''})`);
+      const nameList =
+        names.length <= 2 ? names.join(' or ') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
       s.promptQueue.push({
         kind: 'reaction_choice',
         actorPlayerId: racer.ownerId,
         reactionKind: 'switcharoo',
         sourceInstanceId: racer.instanceId,
-        targetInstanceId: near.instanceId,
-        label: `Swap control of ${getRacerDisplayName(s, racer)} with ${getRacerDisplayName(s, near)} (${getPlayer(s, near.ownerId)?.name ?? ''})?`,
+        targetInstanceId: near[0].instanceId,
+        targetOptions: near.map((o) => o.instanceId),
+        label: `Swap control of ${getRacerDisplayName(s, racer)} with ${nameList}?`,
       });
       return;
     }
@@ -2175,7 +2497,9 @@ function finishAdvanceTurnCursor(
 
   if (ctx.extraTurnGranted && racer && !racer.eliminated && racer.finishedPlace === null && racer.bonusTurnCount < 1) {
     racer.bonusTurnCount += 1;
-    beginCurrentTurn(s);
+    // The racer that earned the extra turn takes it, even if a Switcharoo swap has just
+    // moved it into another player's place in the turn order.
+    beginCurrentTurn(s, racer.instanceId);
     return;
   }
 
@@ -2192,7 +2516,7 @@ function finishAdvanceTurnCursor(
 
   let step = 1;
   if (s.activeTwists.includes('curse_wands')) {
-    const skip = rollDieRaw(s);
+    const skip = rollPlayerDie(s, racer);
     step = 1 + skip;
     addLog(s, 'twist', `Curse Wands skipped ${plural(skip, 'racer')} in turn order!`);
   }
@@ -2782,9 +3106,16 @@ export function applyAction(
     case 'REACTION_DECIDE': {
       const top = s.promptQueue[0];
       if (!top || top.kind !== 'reaction_choice' || top.actorPlayerId !== action.playerId) return prevState;
+      // Switcharoo can offer several racers within 1 space: the player names one of them.
+      let targetId = top.targetInstanceId;
+      if (top.reactionKind === 'switcharoo' && action.accept) {
+        targetId = action.targetInstanceId ?? top.targetInstanceId;
+        const allowed = top.targetOptions ?? (top.targetInstanceId ? [top.targetInstanceId] : []);
+        if (!targetId || !allowed.includes(targetId)) return prevState;
+      }
       s.promptQueue.shift();
       const src = getRacer(s, top.sourceInstanceId);
-      const tgt = getRacer(s, top.targetInstanceId);
+      const tgt = getRacer(s, targetId);
 
       if (action.accept && src) {
         if (top.reactionKind === 'suckerfish' && top.moveDelta) {
@@ -2824,6 +3155,14 @@ export function applyAction(
           const oldSrcOwner = src.ownerId;
           src.ownerId = tgt.ownerId;
           tgt.ownerId = oldSrcOwner;
+          // Turn order belongs to the players (clockwise), not to the racers: each racer takes
+          // over the other's place in the turn order, so every player keeps their own place.
+          const srcSlot = s.turnOrderIds.indexOf(src.instanceId);
+          const tgtSlot = s.turnOrderIds.indexOf(tgt.instanceId);
+          if (srcSlot >= 0 && tgtSlot >= 0) {
+            s.turnOrderIds[srcSlot] = tgt.instanceId;
+            s.turnOrderIds[tgtSlot] = src.instanceId;
+          }
           addLog(s, 'power', `Switcharoo swapped ownership! ${getPlayer(s, src.ownerId)?.name ?? ''} now controls ${getRacerDisplayName(s, src)}, and ${getPlayer(s, tgt.ownerId)?.name ?? ''} controls ${getRacerDisplayName(s, tgt)}!`);
         }
       }
@@ -2869,6 +3208,8 @@ export function applyAction(
 
     case 'START_NEXT_RACE': {
       if (s.phase !== 'race_summary') return prevState;
+      if (s.seasonFinale?.stage === 'next' && startSeasonFinale(s)) return s;
+      s.seasonFinale = null;
       if (s.raceNumber >= s.totalRaces) {
         finalizeTournamentWinners(s);
         s.phase = 'game_over';

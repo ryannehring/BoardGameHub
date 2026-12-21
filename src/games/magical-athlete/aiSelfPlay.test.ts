@@ -41,6 +41,7 @@ describe('Magical Athlete all-AI self-play', () => {
     ['combined', 5, 92, "a Scoocher hop off Diva's swap finished the race during start-of-turn"],
     ['combined', 4, 25, 'M.O.U.T.H. chomped the Cheerleader during Rah Rah, leaving a stale pre-roll prompt'],
     ['original', 3, 17, 'Flip Flop and Copy Cat traded places forever'],
+    ['second_wind', 5, 24, 'Switcharoo swaps kept pushing back Stunner’s turn, so racers stuck at the 4↔6 Whirl never escaped'],
   ] as const)('%s, %i players, seed %i finishes (%s)', (edition, players, seed, _cause) => {
     const out = playAllAi(edition, players, seed);
     expect(out.error).toBeNull();
@@ -57,9 +58,7 @@ describe('Magical Athlete all-AI self-play', () => {
           const tag = `${edition} ${players}p seed ${seed}`;
           if (out.error) problems.push(`${tag}: threw ${out.error}`);
           else if (out.stalled) problems.push(`${tag}: AI stalled`);
-          // Known printed-rules corner: under "Randomness Has Randomly Ceased" every die is fixed,
-          // and some racer mixes repeat the same moves forever. Anything else must finish.
-          else if (out.state.phase !== 'game_over' && !out.state.activeTwists.includes('randomness_ceased')) {
+          else if (out.state.phase !== 'game_over') {
             problems.push(`${tag}: never finished (race ${out.state.raceNumber})`);
           }
         }

@@ -253,6 +253,8 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [actionMode, setActionMode] = useState<ActionMode>('idle');
   const [selectedNetworkEdges, setSelectedNetworkEdges] = useState<string[]>([]);
+  const [preferredCoalKey, setPreferredCoalKey] = useState<string | null>(null);
+  const [preferredIronKey, setPreferredIronKey] = useState<string | null>(null);
   const [selectedDevelopIndustries, setSelectedDevelopIndustries] = useState<IndustryType[]>([]);
   const [selectedScoutCardIds, setSelectedScoutCardIds] = useState<string[]>([]);
   const [selectedSellKeys, setSelectedSellKeys] = useState<Set<string>>(new Set());
@@ -557,6 +559,21 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
     selectedCard,
   ]);
 
+  const parsedCoalPref = useMemo(
+    () =>
+      preferredCoalKey
+        ? [{ locationId: preferredCoalKey.split(':')[0], slotIndex: Number(preferredCoalKey.split(':')[1]) }]
+        : undefined,
+    [preferredCoalKey]
+  );
+  const parsedIronPref = useMemo(
+    () =>
+      preferredIronKey
+        ? [{ locationId: preferredIronKey.split(':')[0], slotIndex: Number(preferredIronKey.split(':')[1]) }]
+        : undefined,
+    [preferredIronKey]
+  );
+
   // Radial City Build options: checks selectedCard first, or auto-matches another legal card in hand!
   const radialCityOptions = useMemo(() => {
     if (!state || !radialBuildCityId || !activePlayer || !selectedCard) return [];
@@ -572,12 +589,13 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       tileDef: ReturnType<typeof getLowestTileDef>;
     }> = [];
 
+    const pref = { coalSources: parsedCoalPref, ironSources: parsedIronPref };
     for (const slot of loc.slots) {
       const existing = state.boardTiles[loc.id]?.[slot.slotIndex];
       const candidates: IndustryType[] = existing ? [existing.type] : slot.allowed;
       for (const ind of candidates) {
         let bestCard = selectedCard;
-        let bestCheck = checkBuildLegality(state, activePlayer.id, selectedCard, loc.id, slot.slotIndex, ind);
+        let bestCheck = checkBuildLegality(state, activePlayer.id, selectedCard, loc.id, slot.slotIndex, ind, pref);
         if (!bestCheck.ok) {
           // Prefer exact location -> exact industry -> wild cards in hand
           const orderedHand = [...activePlayer.hand].sort((a, b) => {
@@ -586,7 +604,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
             return rank(a) - rank(b);
           });
           for (const alt of orderedHand) {
-            const altCheck = checkBuildLegality(state, activePlayer.id, alt, loc.id, slot.slotIndex, ind);
+            const altCheck = checkBuildLegality(state, activePlayer.id, alt, loc.id, slot.slotIndex, ind, pref);
             if (altCheck.ok) {
               bestCard = alt;
               bestCheck = altCheck;
@@ -606,12 +624,14 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       }
     }
     return cards;
-  }, [state, radialBuildCityId, activePlayer, selectedCard]);
+  }, [state, radialBuildCityId, activePlayer, selectedCard, parsedCoalPref, parsedIronPref]);
 
   const handleClickCityForBuild = useCallback(
     (locationId: string) => {
       if (!state || !canActLocally || !activePlayer || !selectedCard) return;
       setRadialBuildCityId(locationId);
+      setPreferredCoalKey(null);
+      setPreferredIronKey(null);
       setChoicePeekBoard(false);
     },
     [state, canActLocally, activePlayer, selectedCard]
@@ -2188,6 +2208,73 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                         </div>
                       </div>
 
+                      {canBuild && (opt.check.coalPlan?.hasTie || opt.check.ironPlan?.hasChoice) && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%', fontSize: 11 }}>
+                          {opt.check.coalPlan?.hasTie && opt.check.coalPlan.candidates && (() => {
+                            const minDist = opt.check.coalPlan.candidates[0].dist;
+                            const tied = opt.check.coalPlan.candidates.filter((c) => c.dist === minDist);
+                            const activeKey = `${opt.check.coalPlan.mineSources[0]?.locationId}:${opt.check.coalPlan.mineSources[0]?.slotIndex}`;
+                            return (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                                <strong>Coal:</strong>
+                                {tied.map((c) => {
+                                  const k = `${c.locationId}:${c.slotIndex}`;
+                                  const picked = k === activeKey;
+                                  return (
+                                    <button
+                                      key={k}
+                                      type="button"
+                                      onClick={() => setPreferredCoalKey(k)}
+                                      style={{
+                                        padding: '2px 6px',
+                                        borderRadius: 6,
+                                        border: picked ? '1.5px solid #fbbf24' : '1px solid rgba(255,255,255,0.28)',
+                                        background: picked ? 'rgba(251,191,36,0.24)' : 'rgba(0,0,0,0.35)',
+                                        color: '#fef3c7',
+                                        cursor: 'pointer',
+                                        fontSize: 10.5,
+                                      }}
+                                    >
+                                      {LOCATION_BY_ID[c.locationId]?.name ?? c.locationId} ({c.available})
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
+                          {opt.check.ironPlan?.hasChoice && opt.check.ironPlan.candidates && (() => {
+                            const activeKey = `${opt.check.ironPlan.worksSources[0]?.locationId}:${opt.check.ironPlan.worksSources[0]?.slotIndex}`;
+                            return (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+                                <strong>Iron:</strong>
+                                {opt.check.ironPlan.candidates.map((c) => {
+                                  const k = `${c.locationId}:${c.slotIndex}`;
+                                  const picked = k === activeKey;
+                                  return (
+                                    <button
+                                      key={k}
+                                      type="button"
+                                      onClick={() => setPreferredIronKey(k)}
+                                      style={{
+                                        padding: '2px 6px',
+                                        borderRadius: 6,
+                                        border: picked ? '1.5px solid #fb923c' : '1px solid rgba(255,255,255,0.28)',
+                                        background: picked ? 'rgba(251,146,60,0.24)' : 'rgba(0,0,0,0.35)',
+                                        color: '#ffedd5',
+                                        cursor: 'pointer',
+                                        fontSize: 10.5,
+                                      }}
+                                    >
+                                      {LOCATION_BY_ID[c.locationId]?.name ?? c.locationId} ({c.available})
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      )}
+
                       {canBuild ? (
                         <button
                           type="button"
@@ -2200,6 +2287,8 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
                               locationId: radialBuildCityId,
                               slotIndex: opt.slotIndex,
                               industryType: opt.industry,
+                              ...(parsedCoalPref ? { coalSources: parsedCoalPref } : {}),
+                              ...(parsedIronPref ? { ironSources: parsedIronPref } : {}),
                             })
                           }
                         >

@@ -310,27 +310,37 @@ export function isConnectedToAnyMerchant(
   return false;
 }
 
+export interface ResourceSourceRef {
+  locationId: string;
+  slotIndex: number;
+}
+
 export interface CoalSourcePlan {
   ok: boolean;
   totalCost: number;
   mineSources: Array<{ locationId: string; slotIndex: number; count: number }>;
   marketCount: number;
+  candidates?: Array<{ locationId: string; slotIndex: number; dist: number; available: number }>;
+  hasTie?: boolean;
   reason?: string;
 }
 
 /**
  * Computes exact Coal consumption per official Brass: Birmingham rules:
  * Must take from closest connected Coal Mine(s) first (free).
+ * When multiple connected mines tie at the same shortest distance, `preferredSources`
+ * lets the active player choose which tied mine(s) to deplete first.
  * Any remainder must be bought from Coal Market ONLY if connected to an active Merchant.
  */
 export function planCoalSupply(
   state: BrassState,
   locationIds: string[],
   amountNeeded: number,
-  extraEdgeIds: string[] = []
+  extraEdgeIds: string[] = [],
+  preferredSources: ResourceSourceRef[] = []
 ): CoalSourcePlan {
   if (amountNeeded <= 0) {
-    return { ok: true, totalCost: 0, mineSources: [], marketCount: 0 };
+    return { ok: true, totalCost: 0, mineSources: [], marketCount: 0, candidates: [], hasTie: false };
   }
 
   // Shortest distance from ANY of the target locationIds (for Rail edges, either endpoint works!)
@@ -343,7 +353,8 @@ export function planCoalSupply(
     }
   }
 
-  // Collect connected coal mines sorted by shortest link distance
+  // Collect connected coal mines sorted by shortest link distance; preferred breaks ties within the same distance tier!
+  const prefIndex = new Map(preferredSources.map((s, i) => [`${s.locationId}:${s.slotIndex}`, i]));
   const mines: Array<{ locationId: string; slotIndex: number; dist: number; available: number }> = [];
   for (const [locId, slots] of Object.entries(state.boardTiles)) {
     const d = bestDist.get(locId);
@@ -354,19 +365,38 @@ export function planCoalSupply(
       }
     });
   }
-  mines.sort((a, b) => a.dist - b.dist || a.locationId.localeCompare(b.locationId) || a.slotIndex - b.slotIndex);
+  mines.sort((a, b) => {
+    if (a.dist !== b.dist) return a.dist - b.dist;
+    const pa = prefIndex.get(`${a.locationId}:${a.slotIndex}`) ?? Number.MAX_SAFE_INTEGER;
+    const pb = prefIndex.get(`${b.locationId}:${b.slotIndex}`) ?? Number.MAX_SAFE_INTEGER;
+    if (pa !== pb) return pa - pb;
+    return a.locationId.localeCompare(b.locationId) || a.slotIndex - b.slotIndex;
+  });
 
+  // Detect whether any consumed distance tier has a real choice among equidistant mines
   let remaining = amountNeeded;
+  let hasTie = false;
   const mineSources: CoalSourcePlan['mineSources'] = [];
-  for (const m of mines) {
-    if (remaining <= 0) break;
-    const take = Math.min(remaining, m.available);
-    mineSources.push({ locationId: m.locationId, slotIndex: m.slotIndex, count: take });
-    remaining -= take;
+  let idx = 0;
+  while (idx < mines.length && remaining > 0) {
+    const tierDist = mines[idx].dist;
+    const tier: typeof mines = [];
+    while (idx < mines.length && mines[idx].dist === tierDist) {
+      tier.push(mines[idx]);
+      idx++;
+    }
+    const tierAvail = tier.reduce((s, m) => s + m.available, 0);
+    if (tier.length > 1 && tierAvail > remaining) hasTie = true;
+    for (const m of tier) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, m.available);
+      mineSources.push({ locationId: m.locationId, slotIndex: m.slotIndex, count: take });
+      remaining -= take;
+    }
   }
 
   if (remaining <= 0) {
-    return { ok: true, totalCost: 0, mineSources, marketCount: 0 };
+    return { ok: true, totalCost: 0, mineSources, marketCount: 0, candidates: mines, hasTie };
   }
 
   // Need Coal Market access -> must connect to at least one active Merchant
@@ -379,6 +409,8 @@ export function planCoalSupply(
       totalCost: 0,
       mineSources,
       marketCount: remaining,
+      candidates: mines,
+      hasTie,
       reason: 'No connected Coal Mine or Merchant link for Coal Market.',
     };
   }
@@ -390,7 +422,7 @@ export function planCoalSupply(
     if (cubes > 0) cubes--;
   }
 
-  return { ok: true, totalCost, mineSources, marketCount: remaining };
+  return { ok: true, totalCost, mineSources, marketCount: remaining, candidates: mines, hasTie };
 }
 
 export interface IronSourcePlan {
@@ -398,18 +430,26 @@ export interface IronSourcePlan {
   totalCost: number;
   worksSources: Array<{ locationId: string; slotIndex: number; count: number }>;
   marketCount: number;
+  candidates?: Array<{ locationId: string; slotIndex: number; available: number }>;
+  hasChoice?: boolean;
 }
 
 /**
  * Computes exact Iron consumption per official rules:
  * Must take from any Iron Works on the board first (no connection needed, free).
+ * When multiple Iron Works hold cubes, `preferredSources` lets the active player choose which to deplete first.
  * Remainder bought from Iron Market.
  */
-export function planIronSupply(state: BrassState, amountNeeded: number): IronSourcePlan {
+export function planIronSupply(
+  state: BrassState,
+  amountNeeded: number,
+  preferredSources: ResourceSourceRef[] = []
+): IronSourcePlan {
   if (amountNeeded <= 0) {
-    return { ok: true, totalCost: 0, worksSources: [], marketCount: 0 };
+    return { ok: true, totalCost: 0, worksSources: [], marketCount: 0, candidates: [], hasChoice: false };
   }
 
+  const prefIndex = new Map(preferredSources.map((s, i) => [`${s.locationId}:${s.slotIndex}`, i]));
   const works: Array<{ locationId: string; slotIndex: number; available: number }> = [];
   for (const [locId, slots] of Object.entries(state.boardTiles)) {
     slots.forEach((tile, slotIndex) => {
@@ -418,8 +458,15 @@ export function planIronSupply(state: BrassState, amountNeeded: number): IronSou
       }
     });
   }
-  // Prefer lowest remaining cubes first so partially depleted works clear deterministically
-  works.sort((a, b) => a.available - b.available || a.locationId.localeCompare(b.locationId));
+  works.sort((a, b) => {
+    const pa = prefIndex.get(`${a.locationId}:${a.slotIndex}`) ?? Number.MAX_SAFE_INTEGER;
+    const pb = prefIndex.get(`${b.locationId}:${b.slotIndex}`) ?? Number.MAX_SAFE_INTEGER;
+    if (pa !== pb) return pa - pb;
+    return a.available - b.available || a.locationId.localeCompare(b.locationId);
+  });
+
+  const totalAvail = works.reduce((s, w) => s + w.available, 0);
+  const hasChoice = works.length > 1 && totalAvail > amountNeeded;
 
   let remaining = amountNeeded;
   const worksSources: IronSourcePlan['worksSources'] = [];
@@ -437,7 +484,7 @@ export function planIronSupply(state: BrassState, amountNeeded: number): IronSou
     if (cubes > 0) cubes--;
   }
 
-  return { ok: true, totalCost, worksSources, marketCount: remaining };
+  return { ok: true, totalCost, worksSources, marketCount: remaining, candidates: works, hasChoice };
 }
 
 export function cardMatchesBuild(
@@ -491,7 +538,8 @@ export function checkBuildLegality(
   card: CardDef,
   locationId: string,
   slotIndex: number,
-  industryType: IndustryType
+  industryType: IndustryType,
+  preferred?: { coalSources?: ResourceSourceRef[]; ironSources?: ResourceSourceRef[] }
 ): BuildCheckResult {
   const loc = LOCATION_BY_ID[locationId];
   if (!loc || loc.isMerchant) return { ok: false, totalCost: 0, reason: 'Cannot build in a Merchant town.' };
@@ -549,11 +597,11 @@ export function checkBuildLegality(
     }
   }
 
-  const coalPlan = planCoalSupply(state, [locationId], tileDef.coalCost);
+  const coalPlan = planCoalSupply(state, [locationId], tileDef.coalCost, [], preferred?.coalSources);
   if (!coalPlan.ok) {
     return { ok: false, totalCost: 0, reason: coalPlan.reason };
   }
-  const ironPlan = planIronSupply(state, tileDef.ironCost);
+  const ironPlan = planIronSupply(state, tileDef.ironCost, preferred?.ironSources);
   const totalCost = tileDef.cost + coalPlan.totalCost + ironPlan.totalCost;
 
   if (player.money < totalCost) {
@@ -1330,7 +1378,8 @@ export function applyAction(prevState: BrassState, action: BrassAction): BrassSt
         card,
         action.locationId,
         action.slotIndex,
-        action.industryType
+        action.industryType,
+        { coalSources: action.coalSources, ironSources: action.ironSources }
       );
       if (!check.ok || !check.tileDef || !check.coalPlan || !check.ironPlan) {
         throw new Error(check.reason ?? 'Illegal Build action.');

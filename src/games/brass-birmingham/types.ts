@@ -256,6 +256,10 @@ export type BrassAction =
       industryType: IndustryType;
       /** Optional explicit coal source overrides (closest connected mines or market) */
       useMarketCoal?: boolean;
+      /** Preferred equidistant connected coal mine(s) to consume from first */
+      coalSources?: Array<{ locationId: string; slotIndex: number }>;
+      /** Preferred iron works to consume from first (any on board) */
+      ironSources?: Array<{ locationId: string; slotIndex: number }>;
     }
   | {
       type: 'network';

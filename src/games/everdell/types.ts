@@ -108,9 +108,9 @@ export type PendingChoice =
   | { kind: 'fool-target'; playerId: string; cardSource: 'hand' | 'meadow'; cardIndex: number; reason: string }
   | { kind: 'ruins-target'; playerId: string; reason: string }
   | { kind: 'judge-swap'; playerId: string; reason: string }
-  | { kind: 'copy-green'; playerId: string; ownerId: string | 'any'; reason: string }
+  | { kind: 'copy-green'; playerId: string; ownerId: string | 'any'; excludeUid?: string; excludeDefId?: string; reason: string }
   | { kind: 'ranger-move'; playerId: string; reason: string }
-  | { kind: 'spend-for-vp'; playerId: string; resource: Resource; maxAmount: number; reason: string }
+  | { kind: 'spend-for-vp'; playerId: string; resource: Resource; maxAmount: number; vpPerUnit?: number; giveToOpponent?: boolean; reason: string }
   | { kind: 'discard-for-vp'; playerId: string; maxAmount: number; reason: string }
   | { kind: 'free-play-revealed'; playerId: string; cards: string[]; maxCost: number; source: 'postal' | 'cemetery'; reason: string };
 
@@ -175,6 +175,11 @@ export interface EverdellState {
   lastEvent: EverdellEvent | null;
 }
 
+export type RangerSpotRef =
+  | { zone: 'basic'; id: string }
+  | { zone: 'forest'; id: string }
+  | { zone: 'city'; ownerId: string; cardUid: string };
+
 export type EverdellAction =
   | { type: 'place-basic'; locationId: string }
   | { type: 'place-forest'; forestId: string }
@@ -182,14 +187,15 @@ export type EverdellAction =
   | { type: 'place-city-dest'; ownerId: string; cardUid: string }
   | { type: 'claim-basic-event'; eventId: BasicEventId }
   | { type: 'claim-special-event'; eventId: string }
-  | { type: 'play-card'; source: 'hand' | 'meadow'; index: number; payOccupied?: boolean; sacrificeUid?: string; targetOpponentId?: string }
+  | { type: 'play-card'; source: 'hand' | 'meadow'; index: number; payOccupied?: boolean; sacrificeUid?: string; targetOpponentId?: string; judgeSwap?: { give: Resource; for: Resource } }
   | { type: 'prepare-season' }
   | { type: 'resolve-summer-meadow'; meadowIndex: number }
   | { type: 'resolve-any-resource'; resource: Resource }
   | { type: 'resolve-discard-hand'; handIndex: number }
   | { type: 'resolve-select-city-card'; cardUid: string }
   | { type: 'resolve-free-revealed'; pickIndex: number | null }
-  | { type: 'resolve-amount'; amount: number }
+  | { type: 'resolve-amount'; amount: number; targetOpponentId?: string }
+  | { type: 'resolve-ranger-move'; from: RangerSpotRef; to: RangerSpotRef }
   | { type: 'resolve-skip' };
 
 export interface EverdellSeatConfig {

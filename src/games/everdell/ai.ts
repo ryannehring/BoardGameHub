@@ -7,6 +7,8 @@ import {
   citySpacesUsed,
   CITY_LIMIT,
   findFreeOccupationCard,
+  getLegalJudgeSwaps,
+  getPlacedWorkerSpots,
   hasCardInCity,
 } from './engine';
 import type { EverdellAction, EverdellState, Resource } from './types';
@@ -32,6 +34,51 @@ export function chooseEverdellAiAction(state: EverdellState): EverdellAction {
     }
     if (p.kind === 'haven-discard' || p.kind === 'journey-discard' || p.kind === 'discard-draw' || p.kind === 'discard-for-any' || p.kind === 'discard-for-vp') {
       if (owner.hand.length > 0) return { type: 'resolve-discard-hand', handIndex: owner.hand.length - 1 };
+      return { type: 'resolve-skip' };
+    }
+    if (p.kind === 'ranger-move') {
+      const fromSpots = getPlacedWorkerSpots(state, owner.id);
+      if (fromSpots.length > 0) {
+        const from = fromSpots[0];
+        const openBasic = BASIC_LOCATIONS.find((b) => {
+          if (from.zone === 'basic' && from.id === b.id) return false;
+          if (b.haven) return false;
+          const ws = state.basicWorkers[b.id] ?? [];
+          return b.shared || ws.length === 0;
+        });
+        if (openBasic) {
+          return {
+            type: 'resolve-ranger-move',
+            from,
+            to: { zone: 'basic', id: openBasic.id },
+          };
+        }
+      }
+      return { type: 'resolve-skip' };
+    }
+    if (p.kind === 'spend-for-vp') {
+      const cap = Math.min(p.maxAmount, owner.resources[p.resource]);
+      const amt = sharp ? cap : Math.min(1, cap);
+      const opp = p.giveToOpponent ? state.players.find((pl) => pl.id !== owner.id) : undefined;
+      return { type: 'resolve-amount', amount: amt, ...(opp ? { targetOpponentId: opp.id } : {}) };
+    }
+    if (p.kind === 'copy-green') {
+      const pools =
+        p.ownerId === 'any'
+          ? state.players.filter((pl) => pl.id !== owner.id).flatMap((pl) => pl.city)
+          : (state.players.find((pl) => pl.id === p.ownerId)?.city ?? []);
+      const legal = pools.filter(
+        (c) =>
+          c.uid !== p.excludeUid &&
+          c.defId !== p.excludeDefId &&
+          EVERDELL_CARD_MAP[c.defId]?.category === 'green'
+      );
+      if (legal.length > 0) {
+        const pick =
+          legal.find((c) => ['mine', 'twig-barge', 'resin-refinery', 'general-store', 'farm'].includes(c.defId)) ??
+          legal[0];
+        return { type: 'resolve-select-city-card', cardUid: pick.uid };
+      }
       return { type: 'resolve-skip' };
     }
     if (p.kind === 'ruins-target') {
@@ -91,13 +138,30 @@ export function chooseEverdellAiAction(state: EverdellState): EverdellAction {
         } else if (findFreeOccupationCard(player, def)) {
           bestCardAction = { type: 'play-card', source, index: idx, payOccupied: true };
         } else {
-          const judgeDisc = hasCardInCity(player, 'judge') ? 1 : 0;
+          const hasJudge = hasCardInCity(player, 'judge');
           let sacrificeUid: string | undefined;
-          if (!canAfford(player.resources, def.cost, judgeDisc, 0)) {
-            if (def.kind === 'construction') sacrificeUid = player.city.find((c) => c.defId === 'crane')?.uid;
-            if (def.kind === 'critter') sacrificeUid = player.city.find((c) => c.defId === 'innkeeper')?.uid;
+          let judgeSwap: { give: Resource; for: Resource } | undefined;
+          if (!canAfford(player.resources, def.cost, 0, 0)) {
+            if (hasJudge) {
+              judgeSwap = getLegalJudgeSwaps(player.resources, def.cost, 0, 0)[0];
+            }
+            if (!judgeSwap) {
+              if (def.kind === 'construction') sacrificeUid = player.city.find((c) => c.defId === 'crane')?.uid;
+              if (def.kind === 'critter') sacrificeUid = player.city.find((c) => c.defId === 'innkeeper')?.uid;
+              const discAny = sacrificeUid && def.kind === 'construction' ? 3 : 0;
+              const discBerry = sacrificeUid && def.kind === 'critter' ? 3 : 0;
+              if (hasJudge && !canAfford(player.resources, def.cost, discAny, discBerry)) {
+                judgeSwap = getLegalJudgeSwaps(player.resources, def.cost, discAny, discBerry)[0];
+              }
+            }
           }
-          bestCardAction = { type: 'play-card', source, index: idx, ...(sacrificeUid ? { sacrificeUid } : {}) };
+          bestCardAction = {
+            type: 'play-card',
+            source,
+            index: idx,
+            ...(sacrificeUid ? { sacrificeUid } : {}),
+            ...(judgeSwap ? { judgeSwap } : {}),
+          };
         }
       }
     });

@@ -12,7 +12,7 @@ import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPr
 import { useIsPhone } from '../../hub/useViewport';
 import { EV_ASSETS, EV_CLANS, RESOURCE_LABEL, RESOURCE_LIST } from './assets';
 import { chooseEverdellAiAction } from './ai';
-import { EVERDELL_CARD_MAP } from './data';
+import { BASIC_LOCATIONS, EVERDELL_CARD_MAP, FOREST_LOC_MAP } from './data';
 import {
   CITY_LIMIT,
   HAND_LIMIT,
@@ -22,13 +22,15 @@ import {
   citySpacesUsed,
   createEverdellGame,
   findFreeOccupationCard,
+  getLegalJudgeSwaps,
+  getPlacedWorkerSpots,
   hasCardInCity,
   scoreEverdellGame,
 } from './engine';
 import { EverdellBoard } from './EverdellBoard';
 import { EverdellHelpCard, type EverdellInspectTarget } from './EverdellHelpCard';
 import { EverdellPhone } from './EverdellPhone';
-import type { EverdellAction, EverdellSeatConfig, EverdellState } from './types';
+import type { EverdellAction, EverdellSeatConfig, EverdellState, RangerSpotRef, Resource } from './types';
 import './everdell.css';
 
 const EV_HOTKEYS: HotkeySpec[] = [
@@ -82,6 +84,7 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // Explicit payment/target choice for a play-card click (Occupied / Crane /
   // Innkeeper / Fool) — never silently auto-spent.
   const [playChoice, setPlayChoice] = useState<{ source: 'hand' | 'meadow'; index: number } | null>(null);
+  const [rangerFrom, setRangerFrom] = useState<RangerSpotRef | null>(null);
   const prevLogLen = useRef(0);
 
   const setupAnim = useSetupChoreography({
@@ -143,16 +146,18 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     (action: EverdellAction) => {
       if (
         action.type === 'play-card' && isMyTurn && state && me &&
-        action.payOccupied === undefined && !action.sacrificeUid && !action.targetOpponentId
+        action.payOccupied === undefined && !action.sacrificeUid && !action.targetOpponentId && !action.judgeSwap
       ) {
         const defId = action.source === 'hand' ? me.hand[action.index] : state.meadow[action.index];
         const def = defId ? EVERDELL_CARD_MAP[defId] : null;
         if (def) {
+          const hasNonZeroCost = def.cost.twig + def.cost.resin + def.cost.pebble + def.cost.berry > 0;
           const needsChoice =
             def.id === 'fool' ||
             Boolean(findFreeOccupationCard(me, def)) ||
             (def.kind === 'construction' && hasCardInCity(me, 'crane')) ||
-            (def.kind === 'critter' && hasCardInCity(me, 'innkeeper'));
+            (def.kind === 'critter' && hasCardInCity(me, 'innkeeper')) ||
+            (hasCardInCity(me, 'judge') && hasNonZeroCost);
           if (needsChoice) {
             setPlayChoice({ source: action.source, index: action.index });
             return;
@@ -579,11 +584,12 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         const freeCard = def.id === 'fool' ? null : findFreeOccupationCard(me, def);
         const craneCard = def.kind === 'construction' ? me.city.find((c) => c.defId === 'crane') : undefined;
         const innkeeperCard = def.kind === 'critter' ? me.city.find((c) => c.defId === 'innkeeper') : undefined;
-        const judgeDisc = hasCardInCity(me, 'judge') ? 1 : 0;
-        const normalOk = canAfford(me.resources, def.cost, judgeDisc, 0);
-        const craneOk = craneCard ? canAfford(me.resources, def.cost, judgeDisc + 3, 0) : false;
-        const innOk = innkeeperCard ? canAfford(me.resources, def.cost, judgeDisc, 3) : false;
-        const confirm = (extra: { payOccupied?: boolean; sacrificeUid?: string; targetOpponentId?: string }) => {
+        const hasJudge = hasCardInCity(me, 'judge');
+        const normalOk = canAfford(me.resources, def.cost, 0, 0);
+        const judgeSwaps = hasJudge ? getLegalJudgeSwaps(me.resources, def.cost, 0, 0) : [];
+        const craneOk = craneCard ? canAfford(me.resources, def.cost, 3, 0) : false;
+        const innOk = innkeeperCard ? canAfford(me.resources, def.cost, 0, 3) : false;
+        const confirm = (extra: { payOccupied?: boolean; sacrificeUid?: string; targetOpponentId?: string; judgeSwap?: { give: Resource; for: Resource } }) => {
           setPlayChoice(null);
           rawDispatch({ type: 'play-card', source: playChoice.source, index: playChoice.index, ...extra });
         };
@@ -655,6 +661,16 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       Discard Innkeeper (−3 Berries)
                     </button>
                   )}
+                  {judgeSwaps.map((sw) => (
+                    <button
+                      key={`${sw.give}-${sw.for}`}
+                      type="button"
+                      className="ev-btn is-choice"
+                      onClick={() => confirm({ judgeSwap: sw })}
+                    >
+                      Judge swap: pay 1 {sw.give} instead of 1 {sw.for}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
@@ -730,6 +746,139 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 })}
               </div>
             )}
+
+            {state.pending.kind === 'ranger-move' && (() => {
+              const spots = getPlacedWorkerSpots(state, me!.id);
+              const spotLabel = (s: RangerSpotRef): string => {
+                if (s.zone === 'basic') return BASIC_LOCATIONS.find((b) => b.id === s.id)?.label ?? s.id;
+                if (s.zone === 'forest') return FOREST_LOC_MAP[s.id]?.name ?? s.id;
+                const ow = state.players.find((pl) => pl.id === s.ownerId);
+                const c = ow?.city.find((x) => x.uid === s.cardUid);
+                return `${ow?.name ?? ''}: ${c ? EVERDELL_CARD_MAP[c.defId]?.name ?? c.defId : s.cardUid}`;
+              };
+              const isSame = (a: RangerSpotRef, b: RangerSpotRef) =>
+                a.zone === b.zone &&
+                ((a.zone === 'basic' && b.zone === 'basic' && a.id === b.id) ||
+                  (a.zone === 'forest' && b.zone === 'forest' && a.id === b.id) ||
+                  (a.zone === 'city' && b.zone === 'city' && a.ownerId === b.ownerId && a.cardUid === b.cardUid));
+              if (!rangerFrom) {
+                return (
+                  <div className="ev-choice-row">
+                    {spots.map((s, i) => (
+                      <button
+                        key={`${s.zone}-${i}`}
+                        type="button"
+                        className="ev-btn is-choice"
+                        onClick={() => setRangerFrom(s)}
+                      >
+                        Move worker from: {spotLabel(s)}
+                      </button>
+                    ))}
+                  </div>
+                );
+              }
+              const dests: RangerSpotRef[] = [
+                ...BASIC_LOCATIONS.filter(
+                  (b) => (b.shared || (state.basicWorkers[b.id] ?? []).length === 0) && !isSame(rangerFrom, { zone: 'basic', id: b.id })
+                ).map((b) => ({ zone: 'basic' as const, id: b.id })),
+                ...state.forestIds
+                  .filter((fid) => {
+                    const maxW = state.players.length === 4 ? 2 : 1;
+                    const ws = state.forestWorkers[fid] ?? [];
+                    return ws.length < maxW && !(state.players.length === 4 && ws.includes(me!.id)) && !isSame(rangerFrom, { zone: 'forest', id: fid });
+                  })
+                  .map((fid) => ({ zone: 'forest' as const, id: fid })),
+              ];
+              return (
+                <div className="ev-choice-row">
+                  <button type="button" className="ev-btn-xs" onClick={() => setRangerFrom(null)}>
+                    ← Pick different worker
+                  </button>
+                  {dests.map((d, i) => (
+                    <button
+                      key={`${d.zone}-${i}`}
+                      type="button"
+                      className="ev-btn is-choice"
+                      onClick={() => {
+                        const from = rangerFrom;
+                        setRangerFrom(null);
+                        dispatchAction({ type: 'resolve-ranger-move', from, to: d });
+                      }}
+                    >
+                      Move to: {spotLabel(d)}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+
+            {state.pending.kind === 'spend-for-vp' && (() => {
+              const sp = state.pending;
+              const vpPer = sp.vpPerUnit ?? 1;
+              const cap = Math.min(sp.maxAmount, me!.resources[sp.resource]);
+              const opps = state.players.filter((pl) => pl.id !== me!.id);
+              return (
+                <div className="ev-ph-res-grid">
+                  {Array.from({ length: cap + 1 }, (_, amt) => {
+                    const label =
+                      amt === 0
+                        ? `Skip (0 VP)`
+                        : `${sp.giveToOpponent ? 'Give' : 'Spend'} ${amt} ${sp.resource} → +${amt * vpPer} VP`;
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        className="ev-btn-gold"
+                        onClick={() =>
+                          dispatchAction({
+                            type: 'resolve-amount',
+                            amount: amt,
+                            ...(sp.giveToOpponent && opps[0] ? { targetOpponentId: opps[0].id } : {}),
+                          })
+                        }
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {state.pending.kind === 'copy-green' && (() => {
+              const cg = state.pending;
+              const owners =
+                cg.ownerId === 'any'
+                  ? state.players.filter((pl) => pl.id !== me!.id)
+                  : state.players.filter((pl) => pl.id === cg.ownerId);
+              return (
+                <div className="ev-ph-cards">
+                  {owners.flatMap((pl) =>
+                    pl.city
+                      .filter(
+                        (c) =>
+                          c.uid !== cg.excludeUid &&
+                          c.defId !== cg.excludeDefId &&
+                          EVERDELL_CARD_MAP[c.defId]?.category === 'green'
+                      )
+                      .map((c) => {
+                        const def = EVERDELL_CARD_MAP[c.defId]!;
+                        return (
+                          <button
+                            key={c.uid}
+                            type="button"
+                            className="ev-card-btn ev-pick-card"
+                            title={cg.ownerId === 'any' ? `${pl.name}: ${def.name}` : def.name}
+                            onClick={() => dispatchAction({ type: 'resolve-select-city-card', cardUid: c.uid })}
+                          >
+                            <img src={def.image} alt={def.name} />
+                          </button>
+                        );
+                      })
+                  )}
+                </div>
+              );
+            })()}
 
             {state.pending.kind === 'ruins-target' && (
               <div className="ev-ph-cards">

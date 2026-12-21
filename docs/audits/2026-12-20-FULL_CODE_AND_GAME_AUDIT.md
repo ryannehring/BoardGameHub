@@ -209,3 +209,55 @@ Verified together after all edits: `npx tsc --noEmit` pass · full `vitest` **69
 - **DrillerArt CSS (`src/games/drillers/drillers.css`):** added `.dr-mineral-sprite` and `.dr-credit-sprite`, bringing `undefinedCutoutCssClassesCount` from `2` to `0`.
 - **Brass action tests (`src/games/brass-birmingham/engine.test.ts`):** added `pass` + out-of-turn rejection + loan `-10` income floor, and Canal Era 1-link cap + valid £3 link placement via `LINK_EDGES` / `state.links`.
 
+## 17. Offline self-hosted fonts & WotR/OKC atlas slicing (2026-12-21)
+
+Committed §16 locally (not pushed): `9518441`.
+
+Verified together: `npx tsc --noEmit` pass · full `vitest` **69 files / 1154 tests pass** · `npm run build` (`tsc -b && vite build`) pass (entry chunk `index-Dv1ZDinw.js` 308.39 kB / 97.08 kB gzip) · `audit-assets.mjs` **28 games / 1094 referenced assets / 0 broken paths / 0 missing covers / 0 undefined cutout CSS classes**.
+
+- **Self-hosted offline fonts (`public/fonts/`):** downloaded and deduplicated latin variable `.woff2` files for all 7 font families (`Cinzel`, `Inter`, `Figtree`, `Fraunces`, `IBM Plex Mono`, `Literata`, `Nunito Sans` — ~300 KB total) into `public/fonts/fonts.css`. Replaced Google Fonts links in `index.html` and removed `@import url('https://fonts.googleapis.com/...')` from `wonderland.css`, `pamir.css`, `endeavorDeepSea.css`, and `rebirth.css`. Zero external font URLs remain anywhere in `index.html`, `src/`, or `public/`.
+- **WotR & OKC card atlas slicing (~13 MB of redundant full sheets removed):**
+  - Sliced all 5 WotR `3060×3074` (`9×5`) sheets into 110 individual WebP cards (`public/assets/wotr/cards/sliced/<deck>/<idx>.webp`, 96/96 event cards + 14/14 character sprites verified present and visually spot-checked) and updated `WotrCardArt.tsx` + `cardsData.ts`.
+  - Sliced all 8 OKC sheets (`nobility`, `uprising`, `clans`, `gathering`, `kingdom_cards`, `wild_kingdom_cards`, `tactics`, `hq_cards`) into 168 individual WebP cards (`public/assets/old-kings-crown/sliced/<sheet>/<idx>.webp`, visually spot-checked including edge cards) and updated `OldKingsCrownApp.tsx`, `oldKingsCrown.css`, and `data.ts`.
+  - Deleted the 13 giant full-sheet `.webp` files (~12.9 MB) so cards decode individually (~23–59 KB each) instead of decoding 1.1–1.5 MB atlases.
+- **Playmat optimization:** re-encoded `public/assets/pax-pamir/bg-tabletop.webp` (`1920×1080`, `622 KB → 491 KB`).
+
+## 18. Deep Everdell & Brass agency upgrades (2026-12-21)
+
+Verified: full `vitest` run **67/69 files / 1154/1156 tests passed** before fixing 2 test setup typos (`e-dudley-birmingham` and Chip Sweep cost `3` berries), then `npx vitest run src/games/everdell/engine.test.ts src/games/brass-birmingham/engine.test.ts` (**2 files / 24/24 passed**), `npx tsc --noEmit` (clean), and `npm run build` (`tsc -b && vite build`, clean, entry chunk `index-HJptzdV0.js` 308.39 kB / 97.04 kB gzip).
+
+- **Everdell explicit pending choices (`types.ts`, `engine.ts`, `ai.ts`, `EverdellApp.tsx`):**
+  - **Woodcarver** (`spend-for-vp`, up to 3 Twigs → 1 VP each), **Monk** (`spend-for-vp`, up to 2 Berries given to an opponent → 2 VP each), and **Doctor** (`spend-for-vp`, up to 3 Berries → 1 VP each) no longer silently spend 1 resource (and Monk now actually transfers the berries to the opponent).
+  - **Chip Sweep** (`copy-green`, own city) and **Miner Mole** (`copy-green`, opponent city) now prompt the player to pick the target Green Production card instead of picking the first match.
+  - Added `inWave` guard in `activateSingleGreen` so season-change multi-card production waves (`activateAllGreen`) never clobber `state.pending`.
+  - Updated `ai.ts` and `EverdellApp.tsx` UI controls for both prompt kinds; added regression tests covering all 5 cards.
+  - *Still remaining in Everdell:* Judge swap is still approximated as `-1 any`, and `ranger-move` still grants `+1 any` instead of moving a placed worker.
+- **Brass: Birmingham explicit Coal & Iron source choice (`types.ts`, `engine.ts`, `BrassApp.tsx`):**
+  - `planCoalSupply` now returns `candidates` and `hasTie` and accepts `preferredSources` to break ties strictly **within the same shortest-distance tier** (closer mines are still forced first per official rules).
+  - `planIronSupply` now returns `candidates` and `hasChoice` and accepts `preferredSources` so players can pick which Iron Works anywhere on the board to deplete first.
+  - Wired `coalSources` / `ironSources` through `checkBuildLegality` and `case 'build'`, added clickable Coal/Iron source-picker pills inside `BrassApp.tsx`'s radial build menu when a tie/choice exists, and added regression tests covering equidistant Coal tie-breaks, closer-mine enforcement, and Iron Works choice.
+
+## 19. Everdell Judge & Ranger completed (2026-12-21)
+
+Verified after edits: `npx vitest run src/games/everdell/engine.test.ts` (**9/9 passed**, including full 2–4P AI games across all 4 seasons), `npx tsc --noEmit` (clean), and `npm run build` (`tsc -b && vite build`, clean, entry chunk `index-CrdiRnFx.js` 308.39 kB / 97.05 kB gzip).
+
+- **Judge (`judgeSwap`):** removed the flat `-1 any` discount in `canPlayCard` / `applyEverdellAction` / `EverdellApp.tsx`. Added `getLegalJudgeSwaps` and explicit `judgeSwap: { give, for }` payment buttons so Judge now strictly replaces 1 resource in a card's cost with 1 of any other resource the player holds.
+- **Ranger (`ranger-move`):** replaced the `+1 any resource` stub with real worker relocation (`getPlacedWorkerSpots` + `resolve-ranger-move`). Moves 1 non-permanent deployed worker from a Basic, Forest, or City destination to a different legally open spot, applying its normal placement rules and rewards. Added AI support and a 2-step worker-then-destination picker in `EverdellApp.tsx`.
+- **Regression tests:** added tests verifying Judge rejects silent discounts and unswappable shortages, Judge swaps 1 Pebble for 1 Resin on Farm (leaving `+1 Berry` from Farm's green production), Ranger rejects moving to the same spot, and Ranger relocates a deployed worker and grants the new spot's reward.
+
+## 20. Live browser click-through (2026-12-21)
+
+Verified live against `http://localhost:5173/` in Chromium at `1280×800` via preview automation (`preview_evaluate`; note: `preview_snapshot` returned no screenshot frames because no desktop client displayed the tab, so checks verified DOM, computed CSS, focus state, HTTP status for images/assets, and interactive modal open/close). **Zero issues found.**
+
+| View / Game | Images / Sliced Cards | Nested Interactive | Horiz. Overflow | Specific Checks |
+| :--- | :---: | :---: | :---: | :--- |
+| Hub Home (`/`) | 28/28 HTTP 200 (lazy) | 0 | — | `externalFonts: []`, `Cinzel:500 800` & `Inter:400 700` loaded locally |
+| War of the Ring | 12 imgs + 2 sliced cards HTTP 200 | 0 | None (1280) | `.wotr-battle-peek-bar` computed `fixed; bottom: 18px` |
+| Old King's Crown | 8 imgs + 13 sliced cards HTTP 200 | 0 | None (1273) | Kingdom, tactics & faction sliced WebP cards verified |
+| Everdell | 32/32 HTTP 200 | 0 | None (1280) | `HotkeysGuideModal` opened with `role="dialog"`, trapped focus inside, closed cleanly |
+| Brass: Birmingham | 61/61 HTTP 200 | 0 | None (1280) | Zero error-boundary / console-banner errors on active board |
+| Hegemony | 58/58 HTTP 200 | 0 | None (1273) | 24 `<button aria-pressed>` worker meeples; pile modal `aria-label="Draw deck viewer"` & `aria-label="Close draw deck viewer"` |
+| Rebirth | — | 0 | None | `.rb-peek-bar` computed `fixed; bottom: 18px`; `externalFonts: []` |
+
+Temporary preview tab closed and dev server stopped after completion. Note: visual screenshot inspection and 2-browser LAN sync remain untested (no screenshot frames available in headless tab).
+

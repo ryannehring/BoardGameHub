@@ -252,6 +252,44 @@ describe('Brass: Birmingham core rules engine', () => {
     expect(p1.money).toBe(moneyBefore - 3);
     expect(s1.links[canalEdges[0].id]?.ownerId).toBe(active.id);
   });
+
+  it('supports explicit preferred sources for equidistant Coal Mines and multiple Iron Works', () => {
+    const s0 = createInitialState(makePlayers(2), 909);
+    // Two Coal Mines equidistant (dist 1) from Birmingham via Dudley and Coventry!
+    s0.links['e-dudley-birmingham'] = { edgeId: 'e-dudley-birmingham', ownerId: 'p1', era: 'canal' };
+    s0.links['e-birmingham-coventry'] = { edgeId: 'e-birmingham-coventry', ownerId: 'p1', era: 'canal' };
+    const makeCoalTile = (uid: string) => ({
+      uid, ownerId: 'p1', type: 'coal' as const, level: 1, tileDefId: 'coal-1',
+      flipped: false, resources: 2, linkVp: 2, vp: 1, incomeSteps: 4, beerToSell: 0, cost: 5,
+    });
+    const makeIronTile = (uid: string) => ({
+      uid, ownerId: 'p1', type: 'iron' as const, level: 1, tileDefId: 'iron-1',
+      flipped: false, resources: 3, linkVp: 1, vp: 3, incomeSteps: 3, beerToSell: 0, cost: 5,
+    });
+    s0.boardTiles.dudley[0] = makeCoalTile('c-dudley');
+    s0.boardTiles.coventry[0] = makeCoalTile('c-coventry');
+
+    const defaultCoal = planCoalSupply(s0, ['birmingham'], 1);
+    expect(defaultCoal.hasTie).toBe(true);
+    expect(defaultCoal.mineSources[0].locationId).toBe('coventry'); // alphabetical default
+
+    const pickedDudley = planCoalSupply(s0, ['birmingham'], 1, [], [{ locationId: 'dudley', slotIndex: 0 }]);
+    expect(pickedDudley.hasTie).toBe(true);
+    expect(pickedDudley.mineSources[0].locationId).toBe('dudley');
+
+    // A closer Coal Mine at Birmingham (dist 0) MUST still be consumed before dist-1 preferred Dudley!
+    s0.boardTiles.birmingham[0] = makeCoalTile('c-bham');
+    const closerWins = planCoalSupply(s0, ['birmingham'], 1, [], [{ locationId: 'dudley', slotIndex: 0 }]);
+    expect(closerWins.hasTie).toBe(false);
+    expect(closerWins.mineSources[0].locationId).toBe('birmingham');
+
+    // Two Iron Works anywhere on board -> active player can explicitly choose either
+    s0.boardTiles.stoke[0] = makeIronTile('i-stoke');
+    s0.boardTiles.derby[0] = makeIronTile('i-derby');
+    const pickedStoke = planIronSupply(s0, 1, [{ locationId: 'stoke', slotIndex: 0 }]);
+    expect(pickedStoke.hasChoice).toBe(true);
+    expect(pickedStoke.worksSources[0].locationId).toBe('stoke');
+  });
 });
 
 describe('Brass: Birmingham deterministic multi-AI self-play', () => {

@@ -20,6 +20,7 @@ import type {
   EverdellScoreBreakdown,
   EverdellSeatConfig,
   EverdellState,
+  RangerSpotRef,
   Resource,
   ResourceBag,
   Season,
@@ -79,6 +80,55 @@ export function canAfford(bag: ResourceBag, cost: ResourceBag, discountAny = 0, 
   return deficitTwig + deficitResin + deficitPebble + deficitBerry <= discountAny;
 }
 
+/** Exact Judge rule: replace 1 resource in a card's cost with 1 of any other type. */
+export function getLegalJudgeSwaps(
+  res: ResourceBag,
+  cost: ResourceBag,
+  discountAny = 0,
+  discountBerry = 0
+): Array<{ give: Resource; for: Resource }> {
+  const out: Array<{ give: Resource; for: Resource }> = [];
+  for (const forRes of RESOURCE_LIST) {
+    if (cost[forRes] <= 0) continue;
+    for (const giveRes of RESOURCE_LIST) {
+      if (giveRes === forRes || res[giveRes] <= 0) continue;
+      const adjusted: ResourceBag = {
+        ...cost,
+        [forRes]: cost[forRes] - 1,
+        [giveRes]: cost[giveRes] + 1,
+      };
+      if (canAfford(res, adjusted, discountAny, discountBerry)) {
+        out.push({ give: giveRes, for: forRes });
+      }
+    }
+  }
+  return out;
+}
+
+/** All non-permanent deployed workers belonging to `playerId` (legal sources for Ranger). */
+export function getPlacedWorkerSpots(state: EverdellState, playerId: string): RangerSpotRef[] {
+  const out: RangerSpotRef[] = [];
+  for (const loc of BASIC_LOCATIONS) {
+    if ((state.basicWorkers[loc.id] ?? []).includes(playerId)) {
+      out.push({ zone: 'basic', id: loc.id });
+    }
+  }
+  for (const fid of state.forestIds) {
+    if ((state.forestWorkers[fid] ?? []).includes(playerId)) {
+      out.push({ zone: 'forest', id: fid });
+    }
+  }
+  for (const pl of state.players) {
+    for (const c of pl.city) {
+      const def = EVERDELL_CARD_MAP[c.defId];
+      if (!def?.permanentWorker && c.workers.includes(playerId)) {
+        out.push({ zone: 'city', ownerId: pl.id, cardUid: c.uid });
+      }
+    }
+  }
+  return out;
+}
+
 export function canPlayCard(
   state: EverdellState,
   player: EverdellPlayer,
@@ -110,7 +160,12 @@ export function canPlayCard(
   const hasCrane = def.kind === 'construction' && hasCardInCity(player, 'crane');
   const hasInnkeeper = def.kind === 'critter' && hasCardInCity(player, 'innkeeper');
   const hasJudge = hasCardInCity(player, 'judge');
-  if (canAfford(player.resources, def.cost, (hasCrane ? 3 : 0) + (hasJudge ? 1 : 0), hasInnkeeper ? 3 : 0)) {
+  const discAny = hasCrane ? 3 : 0;
+  const discBerry = hasInnkeeper ? 3 : 0;
+  if (canAfford(player.resources, def.cost, discAny, discBerry)) {
+    return { ok: true };
+  }
+  if (hasJudge && getLegalJudgeSwaps(player.resources, def.cost, discAny, discBerry).length > 0) {
     return { ok: true };
   }
   return { ok: false, reason: 'Not enough resources' };
@@ -202,7 +257,12 @@ function payCost(player: EverdellPlayer, cost: ResourceBag, discountAny = 0, dis
   payRes('berry', discountBerries);
 }
 
-function activateSingleGreen(state: EverdellState, player: EverdellPlayer, card: CityCard): void {
+function activateSingleGreen(
+  state: EverdellState,
+  player: EverdellPlayer,
+  card: CityCard,
+  inWave = false
+): void {
   switch (card.defId) {
     case 'farm': player.resources.berry += 1; break;
     case 'twig-barge': player.resources.twig += 2; break;
@@ -226,26 +286,45 @@ function activateSingleGreen(state: EverdellState, player: EverdellPlayer, card:
       }
       break;
     case 'woodcarver': {
-      const n = Math.min(3, player.resources.twig);
-      if (n > 0) {
-        player.resources.twig -= Math.min(1, n);
-        player.vpTokens += Math.min(1, n);
+      const maxAmt = Math.min(3, player.resources.twig);
+      if (maxAmt > 0 && !inWave) {
+        state.pending = {
+          kind: 'spend-for-vp',
+          playerId: player.id,
+          resource: 'twig',
+          maxAmount: maxAmt,
+          vpPerUnit: 1,
+          reason: `Woodcarver: spend up to ${maxAmt} Twig${maxAmt === 1 ? '' : 's'} for 1 VP each`,
+        };
       }
       break;
     }
     case 'monk': {
-      const n = Math.min(2, player.resources.berry);
-      if (n > 0) {
-        player.resources.berry -= 1;
-        player.vpTokens += 2;
+      const maxAmt = Math.min(2, player.resources.berry);
+      if (maxAmt > 0 && !inWave) {
+        state.pending = {
+          kind: 'spend-for-vp',
+          playerId: player.id,
+          resource: 'berry',
+          maxAmount: maxAmt,
+          vpPerUnit: 2,
+          giveToOpponent: true,
+          reason: `Monk: give up to ${maxAmt} Berr${maxAmt === 1 ? 'y' : 'ies'} to an opponent for 2 VP each`,
+        };
       }
       break;
     }
     case 'doctor': {
-      const n = Math.min(3, player.resources.berry);
-      if (n > 0) {
-        player.resources.berry -= 1;
-        player.vpTokens += 1;
+      const maxAmt = Math.min(3, player.resources.berry);
+      if (maxAmt > 0 && !inWave) {
+        state.pending = {
+          kind: 'spend-for-vp',
+          playerId: player.id,
+          resource: 'berry',
+          maxAmount: maxAmt,
+          vpPerUnit: 1,
+          reason: `Doctor: spend up to ${maxAmt} Berr${maxAmt === 1 ? 'y' : 'ies'} for 1 VP each`,
+        };
       }
       break;
     }
@@ -256,18 +335,34 @@ function activateSingleGreen(state: EverdellState, player: EverdellPlayer, card:
       break;
     }
     case 'chip-sweep': {
-      const otherGreen = player.city.find(
+      const hasOtherGreen = player.city.some(
         (c) => c.uid !== card.uid && EVERDELL_CARD_MAP[c.defId]?.category === 'green' && c.defId !== 'chip-sweep'
       );
-      if (otherGreen) activateSingleGreen(state, player, otherGreen);
+      if (hasOtherGreen && !inWave) {
+        state.pending = {
+          kind: 'copy-green',
+          playerId: player.id,
+          ownerId: player.id,
+          excludeUid: card.uid,
+          excludeDefId: 'chip-sweep',
+          reason: 'Chip Sweep: choose one of your Green Production cards to activate',
+        };
+      }
       break;
     }
     case 'miner-mole': {
-      const oppGreen = state.players
+      const hasOppGreen = state.players
         .filter((p) => p.id !== player.id)
-        .flatMap((p) => p.city)
-        .find((c) => EVERDELL_CARD_MAP[c.defId]?.category === 'green' && c.defId !== 'miner-mole');
-      if (oppGreen) activateSingleGreen(state, player, oppGreen);
+        .some((p) => p.city.some((c) => EVERDELL_CARD_MAP[c.defId]?.category === 'green' && c.defId !== 'miner-mole'));
+      if (hasOppGreen && !inWave) {
+        state.pending = {
+          kind: 'copy-green',
+          playerId: player.id,
+          ownerId: 'any',
+          excludeDefId: 'miner-mole',
+          reason: 'Miner Mole: choose an opponent Green Production card to copy',
+        };
+      }
       break;
     }
     default: break;
@@ -285,7 +380,7 @@ function activateAllGreen(state: EverdellState, player: EverdellPlayer): void {
       player.resources.berry += 1;
       continue;
     }
-    activateSingleGreen(state, player, c);
+    activateSingleGreen(state, player, c, true);
   }
 }
 
@@ -471,6 +566,98 @@ export function applyEverdellAction(prev: EverdellState, action: EverdellAction)
       const [cid] = owner.hand.splice(action.handIndex, 1);
       if (cid) state.discard.push(cid);
       state.pending = { kind: 'choose-any-resource', playerId: owner.id, remaining: 1, reason: 'Forest Location: gain 1 resource for discarded card' };
+      return state;
+    }
+    if (p.kind === 'ranger-move' && action.type === 'resolve-ranger-move') {
+      const { from, to } = action;
+      const sameSpot =
+        from.zone === to.zone &&
+        ((from.zone === 'basic' && to.zone === 'basic' && from.id === to.id) ||
+          (from.zone === 'forest' && to.zone === 'forest' && from.id === to.id) ||
+          (from.zone === 'city' && to.zone === 'city' && from.ownerId === to.ownerId && from.cardUid === to.cardUid));
+      if (sameSpot) throw new Error('Move the worker to a different location.');
+
+      // Remove 1 non-permanent worker from `from`
+      if (from.zone === 'basic') {
+        const list = state.basicWorkers[from.id] ?? [];
+        const wi = list.indexOf(owner.id);
+        if (wi < 0) throw new Error('No worker at the chosen starting spot.');
+        list.splice(wi, 1);
+      } else if (from.zone === 'forest') {
+        const list = state.forestWorkers[from.id] ?? [];
+        const wi = list.indexOf(owner.id);
+        if (wi < 0) throw new Error('No worker at the chosen starting spot.');
+        list.splice(wi, 1);
+      } else {
+        const srcOwner = state.players.find((pl) => pl.id === from.ownerId);
+        const srcCard = srcOwner?.city.find((c) => c.uid === from.cardUid);
+        const srcDef = srcCard ? EVERDELL_CARD_MAP[srcCard.defId] : null;
+        if (!srcCard || srcDef?.permanentWorker) throw new Error('Cannot move a permanent worker.');
+        const wi = srcCard.workers.indexOf(owner.id);
+        if (wi < 0) throw new Error('No worker at the chosen starting spot.');
+        srcCard.workers.splice(wi, 1);
+      }
+
+      // Place at `to` using normal placement rules (temporarily refunding 1 worker)
+      owner.availableWorkers += 1;
+      state.pending = null;
+      const savedIdx = state.activePlayerIndex;
+      const ownerIdx = state.players.findIndex((pl) => pl.id === owner.id);
+      if (ownerIdx >= 0) state.activePlayerIndex = ownerIdx;
+      const placeAction: EverdellAction =
+        to.zone === 'basic'
+          ? { type: 'place-basic', locationId: to.id }
+          : to.zone === 'forest'
+          ? { type: 'place-forest', forestId: to.id }
+          : { type: 'place-city-dest', ownerId: to.ownerId, cardUid: to.cardUid };
+      const after = applyEverdellAction(state, placeAction);
+      if (!after.pending && ownerIdx >= 0 && savedIdx !== ownerIdx) {
+        after.activePlayerIndex = savedIdx;
+      }
+      return after;
+    }
+    if (p.kind === 'spend-for-vp' && action.type === 'resolve-amount') {
+      const amt = Math.floor(action.amount);
+      if (amt < 0 || amt > p.maxAmount || amt > owner.resources[p.resource]) {
+        throw new Error(`Choose an amount between 0 and ${Math.min(p.maxAmount, owner.resources[p.resource])}.`);
+      }
+      if (amt > 0) {
+        const vpGain = amt * (p.vpPerUnit ?? 1);
+        owner.resources[p.resource] -= amt;
+        owner.vpTokens += vpGain;
+        if (p.giveToOpponent) {
+          const opp =
+            state.players.find((pl) => pl.id === action.targetOpponentId && pl.id !== owner.id) ??
+            state.players.find((pl) => pl.id !== owner.id);
+          if (opp) opp.resources[p.resource] += amt;
+          pushLog(state, owner.id, owner.name, `gave ${amt} ${p.resource}${amt === 1 ? '' : 's'} to ${opp?.name ?? 'an opponent'} for +${vpGain} VP.`);
+        } else {
+          pushLog(state, owner.id, owner.name, `spent ${amt} ${p.resource}${amt === 1 ? '' : 's'} for +${vpGain} VP.`);
+        }
+      } else {
+        pushLog(state, owner.id, owner.name, `declined to spend ${p.resource}.`);
+      }
+      state.pending = null;
+      advanceActivePlayer(state);
+      return state;
+    }
+    if (p.kind === 'copy-green' && action.type === 'resolve-select-city-card') {
+      const pools =
+        p.ownerId === 'any'
+          ? state.players.filter((pl) => pl.id !== owner.id).flatMap((pl) => pl.city)
+          : (state.players.find((pl) => pl.id === p.ownerId)?.city ?? []);
+      const target = pools.find(
+        (c) =>
+          c.uid === action.cardUid &&
+          c.uid !== p.excludeUid &&
+          c.defId !== p.excludeDefId &&
+          EVERDELL_CARD_MAP[c.defId]?.category === 'green'
+      );
+      if (!target) throw new Error('Choose a legal Green Production card.');
+      state.pending = null;
+      pushLog(state, owner.id, owner.name, `activated ${EVERDELL_CARD_MAP[target.defId]?.name ?? target.defId}.`);
+      activateSingleGreen(state, owner, target);
+      if (!state.pending) advanceActivePlayer(state);
       return state;
     }
     if (p.kind === 'ruins-target' && action.type === 'resolve-select-city-card') {
@@ -685,7 +872,7 @@ export function applyEverdellAction(prev: EverdellState, action: EverdellAction)
       freeCard.occupied = true;
       usedFree = true;
     } else {
-      let discAny = hasCardInCity(player, 'judge') ? 1 : 0;
+      let discAny = 0;
       let discBerry = 0;
       if (action.sacrificeUid) {
         const si = player.city.findIndex((c) => c.uid === action.sacrificeUid);
@@ -698,10 +885,25 @@ export function applyEverdellAction(prev: EverdellState, action: EverdellAction)
           throw new Error('Choose your Crane (Construction) or Innkeeper (Critter) to discard for the discount.');
         }
       }
-      if (!canAfford(player.resources, def.cost, discAny, discBerry)) {
-        throw new Error('Not enough resources (choose Occupied, Crane, or Innkeeper if available).');
+      let effectiveCost: ResourceBag = def.cost;
+      if (action.judgeSwap) {
+        if (!hasCardInCity(player, 'judge')) {
+          throw new Error('You need the Judge in your city to swap a resource.');
+        }
+        const { give, for: forRes } = action.judgeSwap;
+        if (give === forRes || def.cost[forRes] <= 0 || player.resources[give] <= 0) {
+          throw new Error('Invalid Judge swap: choose a resource in the cost and a different resource you hold.');
+        }
+        effectiveCost = {
+          ...def.cost,
+          [forRes]: def.cost[forRes] - 1,
+          [give]: def.cost[give] + 1,
+        };
       }
-      payCost(player, def.cost, discAny, discBerry);
+      if (!canAfford(player.resources, effectiveCost, discAny, discBerry)) {
+        throw new Error('Not enough resources (choose Occupied, Crane, Innkeeper, or a Judge swap if available).');
+      }
+      payCost(player, effectiveCost, discAny, discBerry);
     }
 
     // Place card in city (Fool goes into the CHOSEN opponent's city!)
@@ -753,8 +955,14 @@ export function applyEverdellAction(prev: EverdellState, action: EverdellAction)
       refillMeadow(state);
       drawCards(state, player, 1);
     } else if (def.id === 'ranger') {
-      state.pending = { kind: 'choose-any-resource', playerId: player.id, remaining: 1, reason: 'Ranger: gain 1 resource' };
-      return state;
+      if (getPlacedWorkerSpots(state, player.id).length > 0) {
+        state.pending = {
+          kind: 'ranger-move',
+          playerId: player.id,
+          reason: 'Ranger: move 1 of your deployed workers to a new open location (or Skip)',
+        };
+        return state;
+      }
     } else if (def.id === 'postal-pigeon') {
       const rev = state.deck.splice(Math.max(0, state.deck.length - 2), 2);
       if (rev.length > 0) {

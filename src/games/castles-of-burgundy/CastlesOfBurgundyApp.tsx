@@ -121,92 +121,21 @@ import {
 import { EstateBoard } from './EstateBoard';
 import { CobExpansions, CobGameState, CobPlayerState, GoodsTile, HexTile } from './types';
 
-interface RoundAnimState {
-  key: string;
-  phaseLetter: string;
-  roundInPhase: number;
-  whiteDie: 1 | 2 | 3 | 4 | 5 | 6;
-  good: GoodsTile | null;
-  stage: 'rolling' | 'flying' | 'landed';
-  flight?: {
-    startX: number;
-    startY: number;
-    endX: number;
-    endY: number;
-    started: boolean;
-  };
-}
-
-interface PendingStorageWarn {
-  tile: HexTile;
-  actionSummary: string;
-  confirm: () => void;
-}
-
-const GAME_ID = 'castles-of-burgundy';
-
-const COB_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '2'], label: 'Select your first or second Action Die' },
-  { keys: ['E'], label: 'End Turn (when both dice are spent)' },
-  { keys: ['P'], label: 'Peek Board during Region / Sale cutscene' },
-  { keys: ['G'], label: 'Open Icon & Rules Guide' },
-  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals or inspectors' },
-];
-
-interface CobClashEvent {
-  id: number;
-  title: string;
-  subtitle: string;
-  playerName: string;
-  vpDelta: number;
-  vpAfter: number;
-  imgUrl: string;
-  badge: string;
-}
-
-const COB_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Unfolding Central Board & Estate Hex Grid…', delayMs: 0 },
-  { id: 'depots', label: 'Stocking Numbered Depots & Black Market…', delayMs: 360 },
-  { id: 'estates', label: 'Preparing Player Estates & Storage…', delayMs: 920 },
-  { id: 'dice', label: 'Setting Turn Order, Dice & Round Controls…', delayMs: 1500 },
-];
-
-/** Phone layout: the depots and the estate cannot share a phone screen, so the match is split into views. */
-type PhoneTab = 'market' | 'estate' | 'table';
-
-const PHONE_TABS: readonly { id: PhoneTab; label: string }[] = [
-  { id: 'market', label: 'Depots' },
-  { id: 'estate', label: 'Estate' },
-  { id: 'table', label: 'Players & Log' },
-];
-
-/**
- * Touch screens have no hover tooltip to say what a piece is before it is taken, so a tap on a
- * depot tile, Black Market tile or Goods stack opens the enlarged inspector with a confirm button.
- */
-type TouchPick =
-  | { kind: 'depot'; depot: 1 | 2 | 3 | 4 | 5 | 6; tileId: string }
-  | { kind: 'black'; tileId: string }
-  | { kind: 'goods'; colorIndex: 1 | 2 | 3 | 4 | 5 | 6 };
-
-/** A piece's take / buy / sell as the UI offers it: runnable with its cost label, or the reason it is unavailable. */
-type PieceAction =
-  | { cta: string; run: () => void; blocked?: undefined }
-  | { blocked: string; cta?: undefined; run?: undefined };
-
-
-/** Lobby settings travel as plain JSON, so only known switches are read back. */
-function readLobbyExpansions(settings: Record<string, unknown> | undefined): CobExpansions {
-  const raw = (settings?.expansions ?? {}) as Record<string, unknown>;
-  return {
-    bonusTiles: raw.bonusTiles === true,
-    whiteCastles: raw.whiteCastles === true,
-    inns: raw.inns === true,
-    shields: raw.shields === true,
-  };
-}
+import {
+  COB_HOTKEYS,
+  COB_SETUP_WAVES,
+  GAME_ID,
+  PHONE_TABS,
+  readLobbyExpansions,
+  type CobClashEvent,
+  type PendingStorageWarn,
+  type PhoneTab,
+  type PieceAction,
+  type RoundAnimState,
+  type TouchPick,
+} from './viewHelpers';
+import { CobLanLobby, CobSetup } from './components/CobSetup';
+import { CobModals } from './components/CobModals';
 
 export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   initialRoomCode,
@@ -721,552 +650,51 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
   // === LAN LOBBY SCREEN (DIGIDICED PARCHMENT STYLE) ===
   if (lan.roomId && lan.phase === 'lobby' && lan.lobby) {
-    const me = lan.lobby.members.find((m) => m.clientId === lan.clientId) ?? null;
-    const isHost = lan.lobby.hostClientId === lan.clientId;
-    const myEstate =
-      typeof me?.meta?.estateId === 'string' ? me.meta.estateId : 'estate_1';
-    const lobbyPhases = lan.lobby.settings?.totalPhases === 3 ? 3 : 5;
-    const canStart = lan.lobby.members.length >= 2;
-
     return (
-      <div className="cob-shell cob-setup" style={{ padding: '24px 16px' }}>
-        <div style={{ maxWidth: 880, width: '100%', margin: '0 auto' }}>
-          <div className="cob-burgundy-ribbon cob-setup-hero" style={{ padding: '16px 24px', textAlign: 'center', marginBottom: 16 }}>
-            <h1 className="font-display cob-setup-title" style={{ margin: '0 0 4px', fontSize: 30, color: '#fde9b2' }}>
-              The Castles of Burgundy — LAN Lobby
-            </h1>
-            <p style={{ margin: 0, fontSize: 13.5, opacity: 0.9 }}>
-              Choose your Estate map below. Each player controls only their own Estate.
-            </p>
-          </div>
-
-          <div
-            className="cob-parchment-panel"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 10,
-              padding: '12px 16px',
-              marginBottom: 14,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <span style={{ color: '#166534', fontWeight: 900, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Wifi size={15} /> ROOM: {lan.roomId}
-              </span>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#5c3d1e' }}>
-                {lan.lobby.members.length}/4 Players ({lan.clientsCount} online)
-              </span>
-            </div>
-            <div className="cob-setup-wrap" style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="cob-btn-brass" onClick={handleCopyLink}>
-                {linkCopyState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
-                {linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
-              </button>
-              <button type="button" className="cob-btn-parchment" onClick={handleExitToSetup}>
-                <LogOut size={13} /> Leave
-              </button>
-            </div>
-          </div>
-
-          {lan.error && (
-            <div
-              style={{
-                padding: '8px 12px',
-                marginBottom: 12,
-                borderRadius: 8,
-                background: '#7f1d1d',
-                color: '#fef2f2',
-                fontSize: 12.5,
-                fontWeight: 700,
-              }}
-            >
-              {lan.error}
-            </div>
-          )}
-
-          <div className="cob-parchment-panel" style={{ padding: 16, marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-              <span style={{ fontSize: 12, fontWeight: 900, color: '#5c1018', letterSpacing: '0.06em' }}>
-                PLAYERS IN LOBBY
-              </span>
-              {isHost ? (
-                <div className="cob-setup-wrap" style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className={lobbyPhases === 5 ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-                    onClick={() => lan.updateSettings({ totalPhases: 5 })}
-                  >
-                    Full Game (5 Phases A–E)
-                  </button>
-                  <button
-                    type="button"
-                    className={lobbyPhases === 3 ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-                    onClick={() => lan.updateSettings({ totalPhases: 3 })}
-                  >
-                    Quick Game (3 Phases A–C)
-                  </button>
-                </div>
-              ) : (
-                <span style={{ fontSize: 12, color: '#5c3d1e', fontWeight: 700 }}>
-                  Length: {lobbyPhases} Phases
-                </span>
-              )}
-            </div>
-
-            <ExpansionPicker
-              value={readLobbyExpansions(lan.lobby.settings)}
-              onChange={isHost ? (next) => lan.updateSettings({ expansions: next }) : undefined}
-            />
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-              {lan.lobby.members.map((m) => {
-                const isMe = m.clientId === lan.clientId;
-                const estId =
-                  typeof m.meta?.estateId === 'string' ? m.meta.estateId : 'estate_1';
-                return (
-                  <div
-                    key={m.clientId}
-                    className="cob-parchment-inset"
-                    style={{
-                      padding: 10,
-                      borderColor: isMe ? '#8c1b27' : '#ad844f',
-                      borderWidth: isMe ? 2 : 1.5,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 6 }}>
-                      {isMe ? (
-                        <input
-                          className="cob-input"
-                          style={{ padding: '4px 8px', fontSize: 13 }}
-                          value={m.name}
-                          onChange={(e) => lan.updateMember({ name: e.target.value })}
-                        />
-                      ) : (
-                        <strong>{m.name}</strong>
-                      )}
-                      {m.clientId === lan.lobby!.hostClientId && <Crown size={15} color="#b45309" />}
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                      <span style={{ color: '#5c1018', fontWeight: 700 }}>
-                        {ESTATE_MAPS[estId]?.name.split('—')[0].trim()}
-                      </span>
-                      <span style={{ color: m.ready ? '#15803d' : '#785a3a', fontWeight: 800 }}>
-                        {m.ready ? 'Ready ✓' : 'Choosing...'}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {me && (
-            <div className="cob-parchment-panel" style={{ padding: 16 }}>
-              <div className="cob-setup-wrap" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <span style={{ fontSize: 12.5, fontWeight: 900, color: '#5c1018' }}>
-                  CHOOSE A MAP
-                </span>
-                <button
-                  type="button"
-                  className={me.ready ? 'cob-btn-parchment' : 'cob-btn-brass'}
-                  onClick={() => lan.updateMember({ ready: !me.ready })}
-                >
-                  <CheckCircle2 size={14} /> {me.ready ? 'Cancel Ready' : 'Lock In Ready'}
-                </button>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-                {ESTATE_LIST.map((est) => {
-                  const picked = myEstate === est.id;
-                  return (
-                    <button
-                      key={est.id}
-                      type="button"
-                      className={picked ? 'cob-burgundy-ribbon' : 'cob-parchment-inset'}
-                      style={{ textAlign: 'left', cursor: 'pointer', padding: 12 }}
-                      onClick={() =>
-                        lan.updateMember({ meta: { estateId: est.id }, ready: false })
-                      }
-                    >
-                      <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 4 }}>
-                        {est.name}
-                      </div>
-                      <div style={{ fontSize: 12, opacity: 0.88, lineHeight: 1.4 }}>
-                        {est.subtitle}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div style={{ marginTop: 18, textAlign: 'center' }}>
-            {isHost ? (
-              <button
-                type="button"
-                className="cob-btn-burgundy"
-                style={{ padding: '12px 32px', fontSize: 15 }}
-                disabled={!canStart}
-                onClick={handleStartLanGame}
-              >
-                <Play size={16} />{' '}
-                {canStart
-                  ? `Start Match (${lan.lobby.members.length} Players)`
-                  : 'Waiting for at least 2 players...'}
-              </button>
-            ) : (
-              <div className="cob-parchment-panel" style={{ display: 'inline-block', padding: '10px 20px', fontSize: 13, fontWeight: 700 }}>
-                Waiting for the Host to start the match...
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      <CobLanLobby
+        lan={lan}
+        linkCopyState={linkCopyState}
+        handleCopyLink={handleCopyLink}
+        handleExitToSetup={handleExitToSetup}
+        handleStartLanGame={handleStartLanGame}
+      />
     );
   }
 
   // === SETUP SCREEN (DIGIDICED SCROLL & PARCHMENT STYLE) ===
   if (!gameState) {
     return (
-      <div className="cob-shell cob-setup" style={{ padding: '22px 16px' }}>
-        <div style={{ maxWidth: 900, width: '100%', margin: '0 auto' }}>
-          <div className="cob-setup-wrap" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <button type="button" className="cob-btn-parchment" onClick={onBackHome}>
-              <ArrowLeft size={14} /> Back to Game Hub
-            </button>
-            <button type="button" className="cob-btn-brass" onClick={() => setShowHelp(true)}>
-              <HelpCircle size={14} /> Piece &amp; Icon Guide
-            </button>
-          </div>
-
-          {/* DIGIDICED Burgundy Banner Hero */}
-          <div
-            className="cob-burgundy-ribbon cob-setup-hero"
-            style={{
-              padding: '24px 28px',
-              textAlign: 'center',
-              marginBottom: 18,
-              position: 'relative',
-            }}
-          >
-            <div style={{ fontSize: 12, letterSpacing: '0.16em', textTransform: 'uppercase', color: '#f3d68a', fontWeight: 800, marginBottom: 4 }}>
-              Stefan Feld Classic • Loire Valley Edition
-            </div>
-            <h1
-              className="font-display cob-setup-title"
-              style={{
-                margin: '0 0 8px',
-                fontSize: 40,
-                color: '#fde9b2',
-                textShadow: '0 3px 10px rgba(20, 4, 6, 0.7)',
-              }}
-            >
-              The Castles of Burgundy
-            </h1>
-            <p style={{ margin: 0, fontSize: 14, color: '#f6e7c8', maxWidth: 680, marginInline: 'auto' }}>
-              Compass-ring 37-hex estates, pipped die tiles, all 8 Buildings &amp; 26 Knowledge tiles, 5 official expansions, interactive Icon Guide, AI Bots &amp; LAN Multiplayer.
-            </p>
-          </div>
-
-          {/* Mode Tabs */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
-            <button
-              type="button"
-              className={setupMode === 'ai' ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-              onClick={() => setSetupMode('ai')}
-            >
-              <Bot size={15} /> Solo vs AI Bot
-            </button>
-            <button
-              type="button"
-              className={setupMode === 'local' ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-              onClick={() => setSetupMode('local')}
-            >
-              <Users size={15} /> Local Pass &amp; Play (2–4P)
-            </button>
-            <button
-              type="button"
-              className={setupMode === 'lan' ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-              onClick={() => setSetupMode('lan')}
-            >
-              <Wifi size={15} /> LAN Multiplayer
-            </button>
-          </div>
-
-          {setupMode === 'ai' && (
-            <div className="cob-parchment-panel" style={{ maxWidth: 680, margin: '0 auto', padding: 20 }}>
-              <div className="cob-setup-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 800, color: '#5c1018', marginBottom: 4 }}>
-                    YOUR NAME
-                  </label>
-                  <input
-                    className="cob-input"
-                    value={soloName}
-                    onChange={(e) => setSoloName(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 800, color: '#5c1018', marginBottom: 4 }}>
-                    CHOOSE YOUR ESTATE MAP
-                  </label>
-                  <select
-                    className="cob-input"
-                    value={soloEstate}
-                    onChange={(e) => setSoloEstate(e.target.value)}
-                  >
-                    {ESTATE_LIST.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
-                <div className="cob-setup-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: '#452b15' }}>AI Opponents:</span>
-                  {[1, 2, 3].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={aiOpponents === n ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-                      style={{ padding: '5px 10px', fontSize: 12.5 }}
-                      onClick={() => setAiOpponents(n)}
-                    >
-                      {n} AI
-                    </button>
-                  ))}
-                </div>
-                <div className="cob-setup-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <button
-                    type="button"
-                    className={totalPhases === 5 ? 'cob-btn-brass' : 'cob-btn-parchment'}
-                    style={{ padding: '5px 10px', fontSize: 12.5 }}
-                    onClick={() => setTotalPhases(5)}
-                  >
-                    Full (5 Phases A–E)
-                  </button>
-                  <button
-                    type="button"
-                    className={totalPhases === 3 ? 'cob-btn-brass' : 'cob-btn-parchment'}
-                    style={{ padding: '5px 10px', fontSize: 12.5 }}
-                    onClick={() => setTotalPhases(3)}
-                  >
-                    Quick (3 Phases A–C)
-                  </button>
-                </div>
-              </div>
-
-              <ExpansionPicker value={expansions} onChange={setExpansions} />
-              <div style={{ marginBottom: 14 }}>
-                <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
-              </div>
-
-              <button
-                type="button"
-                className="cob-btn-burgundy"
-                style={{ width: '100%', padding: '12px 24px', fontSize: 15.5 }}
-                onClick={handleStartSoloAi}
-              >
-                <Play size={16} /> Begin Castles of Burgundy
-              </button>
-            </div>
-          )}
-
-          {setupMode === 'local' && (
-            <div style={{ maxWidth: 780, margin: '0 auto' }}>
-              <div
-                className="cob-parchment-panel"
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: 10,
-                  padding: '12px 16px',
-                  marginBottom: 14,
-                }}
-              >
-                <div className="cob-setup-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: '#5c1018' }}>Players:</span>
-                  {[2, 3, 4].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={localCount === n ? 'cob-btn-burgundy' : 'cob-btn-parchment'}
-                      style={{ padding: '5px 10px', fontSize: 12.5 }}
-                      onClick={() => setLocalCount(n)}
-                    >
-                      {n} Players
-                    </button>
-                  ))}
-                </div>
-                <div className="cob-setup-wrap" style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className={totalPhases === 5 ? 'cob-btn-brass' : 'cob-btn-parchment'}
-                    style={{ padding: '5px 10px', fontSize: 12.5 }}
-                    onClick={() => setTotalPhases(5)}
-                  >
-                    5 Phases (Official)
-                  </button>
-                  <button
-                    type="button"
-                    className={totalPhases === 3 ? 'cob-btn-brass' : 'cob-btn-parchment'}
-                    style={{ padding: '5px 10px', fontSize: 12.5 }}
-                    onClick={() => setTotalPhases(3)}
-                  >
-                    3 Phases (Quick)
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12, marginBottom: 18 }}>
-                {localPlayers.slice(0, localCount).map((lp, idx) => (
-                  <div key={idx} className="cob-parchment-panel" style={{ padding: 14 }}>
-                    <input
-                      className="cob-input"
-                      style={{ marginBottom: 8 }}
-                      value={lp.name}
-                      onChange={(e) => {
-                        const copy = [...localPlayers];
-                        copy[idx] = { ...copy[idx], name: e.target.value };
-                        setLocalPlayers(copy);
-                      }}
-                    />
-                    <select
-                      className="cob-input"
-                      value={lp.estateId}
-                      onChange={(e) => {
-                        const copy = [...localPlayers];
-                        copy[idx] = { ...copy[idx], estateId: e.target.value };
-                        setLocalPlayers(copy);
-                      }}
-                    >
-                      {ESTATE_LIST.map((e) => (
-                        <option key={e.id} value={e.id}>
-                          {e.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-
-              <div className="cob-parchment-panel" style={{ padding: 14, marginBottom: 14 }}>
-                <ExpansionPicker value={expansions} onChange={setExpansions} />
-              </div>
-              <div style={{ maxWidth: 420, margin: '0 auto 14px', textAlign: 'left' }}>
-                <SeedInputRow value={seedInput} onChange={setSeedInput} lightTheme />
-              </div>
-              <div style={{ textAlign: 'center' }}>
-                <button
-                  type="button"
-                  className="cob-btn-burgundy"
-                  style={{ padding: '12px 32px', fontSize: 15.5 }}
-                  onClick={handleStartLocal}
-                >
-                  <Play size={16} /> Start Local Match
-                </button>
-              </div>
-            </div>
-          )}
-
-          {setupMode === 'lan' && (
-            <div style={{ maxWidth: 720, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div className="cob-parchment-panel" style={{ padding: 16 }}>
-                <div style={{ fontSize: 12, fontWeight: 900, color: '#166534', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Radio size={14} /> ACTIVE CASTLES OF BURGUNDY ROOMS
-                </div>
-                {activeRooms.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: '#6b4a2b' }}>
-                    No active LAN rooms yet. Create one below!
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {activeRooms.map((r) => (
-                      <div
-                        key={r.roomId}
-                        className="cob-parchment-inset cob-setup-wrap"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '10px 14px',
-                        }}
-                      >
-                        <div>
-                          <strong style={{ color: '#5c1018', marginRight: 8 }}>{r.roomId}</strong>
-                          <span style={{ fontSize: 12, color: '#452b15' }}>
-                            {r.phase === 'lobby' ? 'Lobby Open' : 'In Progress'} • {r.playersSummary.join(', ')}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="cob-btn-brass"
-                          onClick={() => lan.joinRoom(r.roomId, lanName)}
-                        >
-                          <Wifi size={13} /> Join
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="cob-parchment-panel" style={{ padding: 18 }}>
-                <h2 className="font-display" style={{ margin: '0 0 10px', fontSize: 19, color: '#5c1018' }}>
-                  Create LAN Lobby
-                </h2>
-                <div className="cob-setup-2col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: 11.5, fontWeight: 800, color: '#5c1018', marginBottom: 4 }}>
-                      YOUR DISPLAY NAME
-                    </label>
-                    <input
-                      className="cob-input"
-                      value={lanName}
-                      onChange={(e) => setLanName(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: 11.5, fontWeight: 800, color: '#5c1018', marginBottom: 4 }}>
-                      ROOM CODE
-                    </label>
-                    <input
-                      className="cob-input"
-                      style={{ textTransform: 'uppercase' }}
-                      value={roomCodeInput}
-                      onChange={(e) => setRoomCodeInput(e.target.value)}
-                    />
-                  </div>
-                </div>
-                {lan.error && (
-                  <p style={{ color: '#991b1b', fontSize: 12.5, fontWeight: 700, margin: '0 0 10px' }}>
-                    {lan.error}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="cob-btn-burgundy"
-                  onClick={() =>
-                    lan.createLobby(roomCodeInput, lanName, { totalPhases, expansions: { ...expansions } })
-                  }
-                >
-                  <Play size={15} /> Create Lobby ({sanitizeRoomCode(roomCodeInput)})
-                </button>
-              </div>
-            </div>
-          )}
-
-          <IconHelpModal open={showHelp} playerCount={2} onClose={() => setShowHelp(false)} />
-        </div>
-      </div>
+      <CobSetup
+        onBackHome={onBackHome}
+        showHelp={showHelp}
+        setShowHelp={setShowHelp}
+        setupMode={setupMode}
+        setSetupMode={setSetupMode}
+        soloName={soloName}
+        setSoloName={setSoloName}
+        soloEstate={soloEstate}
+        setSoloEstate={setSoloEstate}
+        aiOpponents={aiOpponents}
+        setAiOpponents={setAiOpponents}
+        totalPhases={totalPhases}
+        setTotalPhases={setTotalPhases}
+        expansions={expansions}
+        setExpansions={setExpansions}
+        seedInput={seedInput}
+        setSeedInput={setSeedInput}
+        handleStartSoloAi={handleStartSoloAi}
+        localCount={localCount}
+        setLocalCount={setLocalCount}
+        localPlayers={localPlayers}
+        setLocalPlayers={setLocalPlayers}
+        handleStartLocal={handleStartLocal}
+        activeRooms={activeRooms}
+        lan={lan}
+        lanName={lanName}
+        setLanName={setLanName}
+        roomCodeInput={roomCodeInput}
+        setRoomCodeInput={setRoomCodeInput}
+      />
     );
   }
 
@@ -2995,389 +2423,6 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       </div>
       </PhoneWrap>
 
-      {/* PRE-GRAB STORAGE FULL WARNING POPUP */}
-      {storageFullWarn && !isStorageReplace && (
-        <div
-          className="modal-backdrop"
-          style={{ zIndex: 112 }}
-          onClick={() => setStorageFullWarn(null)}
-        >
-          <div
-            className="cob-parchment-panel"
-            style={{ width: '92%', maxWidth: 520, padding: 20 }}
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cob-storage-warn-title"
-          >
-            <div className="cob-burgundy-ribbon" style={{ padding: '8px 14px', marginBottom: 12 }}>
-              <h2 id="cob-storage-warn-title" className="font-display" style={{ margin: 0, fontSize: 19 }}>
-                Storage Full (3/3) — Discard Warning
-              </h2>
-            </div>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: '#3b2412', lineHeight: 1.45 }}>
-              All 3 of your estate storage slots are already full. Grabbing{' '}
-              <strong style={{ color: '#6d141c' }}>{describeTile(storageFullWarn.tile)}</strong>{' '}
-              ({storageFullWarn.actionSummary}) will force you to <strong>discard 1 stored tile</strong>.
-              Are you sure you want to grab it?
-            </p>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 18,
-                flexWrap: 'wrap',
-                marginBottom: 16,
-              }}
-            >
-              <div
-                className="cob-parchment-inset"
-                style={{
-                  padding: '10px 14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#7a1520', textTransform: 'uppercase' }}>
-                  Incoming 4th Tile
-                </span>
-                <HexTileSvg tile={storageFullWarn.tile} size={68} selected />
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#3b2412', maxWidth: 130, textAlign: 'center' }}>
-                  {describeTile(storageFullWarn.tile)}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#6b4c2e', textTransform: 'uppercase' }}>
-                  Current Storage (3/3)
-                </span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {actingPlayer.storage.map((st, idx) => (
-                    <div
-                      key={idx}
-                      className="cob-parchment-inset"
-                      style={{
-                        padding: 6,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: 3,
-                      }}
-                    >
-                      {st && <HexTileSvg tile={st} size={50} />}
-                      <span style={{ fontSize: 10, fontWeight: 700, color: '#6b4c2e' }}>
-                        Slot {idx + 1}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="cob-btn-parchment"
-                onClick={() => setStorageFullWarn(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="cob-btn-burgundy"
-                onClick={() => {
-                  const run = storageFullWarn.confirm;
-                  setStorageFullWarn(null);
-                  run();
-                }}
-              >
-                Yes, Grab &amp; Choose Discard
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* STORAGE FULL REPLACEMENT MODAL */}
-      {isStorageReplace && gameState.pending?.type === 'storage_replace' && (
-        <div className="modal-backdrop" style={{ zIndex: 110 }}>
-          <div className="cob-parchment-panel" style={{ width: '92%', maxWidth: 500, padding: 20 }}>
-            <div className="cob-burgundy-ribbon" style={{ padding: '8px 14px', marginBottom: 12 }}>
-              <h2 className="font-display" style={{ margin: 0, fontSize: 19 }}>Storage Full (3/3)</h2>
-            </div>
-            <p style={{ margin: '0 0 12px', fontSize: 13.5, color: '#3b2412' }}>
-              Choose which stored tile to discard so you can keep{' '}
-              <strong style={{ color: '#6d141c' }}>
-                {describeTile(gameState.pending.incomingTile)}
-              </strong>
-              :
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
-              <HexTileSvg tile={gameState.pending.incomingTile} size={76} selected />
-            </div>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 14 }}>
-              {actingPlayer.storage.map((st, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className="cob-parchment-inset"
-                  style={{ padding: 10, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}
-                  onClick={() =>
-                    mutateShared((s) => resolveStorageReplace(s, actingPlayer.id, idx))
-                  }
-                >
-                  {st && <HexTileSvg tile={st} size={58} />}
-                  <span style={{ fontSize: 11, color: '#7a1520', fontWeight: 800 }}>
-                    Replace Slot {idx + 1}
-                  </span>
-                </button>
-              ))}
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <button
-                type="button"
-                className="cob-btn-parchment"
-                onClick={() =>
-                  mutateShared((s) => resolveStorageReplace(s, actingPlayer.id, 'discard_new'))
-                }
-              >
-                Discard Incoming Tile Instead
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* EXPANSION PROMPTS */}
-      {canControlNow && gameState.pending && !clashEvent && (
-        <ExpansionPrompt
-          state={gameState}
-          pending={gameState.pending}
-          onCrane={(b) => mutateShared((s) => resolveCrane(s, actingPlayer.id, b))}
-          onGeese={(a) => mutateShared((s) => resolveGeese(s, actingPlayer.id, a))}
-          onShipColor={(c) => mutateShared((s) => resolveShipChooseColor(s, actingPlayer.id, c))}
-          onShieldPlayer={(id) => mutateShared((s) => chooseShieldPlayer(s, actingPlayer.id, id))}
-          onTribute={(keep, workers) =>
-            mutateShared((s) => resolveShieldTribute(s, actingPlayer.id, keep, workers))
-          }
-          onTrim={(i) => mutateShared((s) => resolveStorageTrim(s, actingPlayer.id, i))}
-        />
-      )}
-      {choosingShieldPlayer && canControlNow && (
-        <ShieldPlayerDialog
-          state={gameState}
-          playerId={actingPlayer.id}
-          onLater={() => setChoosingShieldPlayer(false)}
-          onPick={(id) => {
-            setChoosingShieldPlayer(false);
-            mutateShared((s) => chooseShieldPlayer(s, actingPlayer.id, id));
-          }}
-        />
-      )}
-      {(() => {
-        const shield = shieldPick && gameState.depots[shieldPick.depot].shields?.find((s) => s.id === shieldPick.shieldId);
-        if (!shieldPick || !shield) return null;
-        return (
-          <ShieldTakeModal
-            shield={shield}
-            depot={shieldPick.depot}
-            player={activePlayer}
-            workerCost={canControlNow ? getShieldWorkerCost(gameState, activePlayer.id, shieldPick.depot) : null}
-            blockedReason={
-              !canControlNow
-                ? notYourTurnReason
-                : gameState.pending
-                ? 'Finish the bonus action first.'
-                : 'Taking a Shield needs both of your dice unspent.'
-            }
-            onTake={(hexId) => {
-              setShieldPick(null);
-              mutateShared((s) => takeShield(s, activePlayer.id, shieldPick.depot, shield.id, hexId));
-            }}
-            onClose={() => setShieldPick(null)}
-          />
-        );
-      })()}
-
-      {/* LAN SEAT CLAIM MODAL */}
-      {needsSeatClaim && (
-        <div className="modal-backdrop" style={{ zIndex: 115 }}>
-          <div className="cob-parchment-panel" style={{ width: '92%', maxWidth: 460, padding: 20 }}>
-            <div className="cob-burgundy-ribbon" style={{ padding: '8px 14px', marginBottom: 12 }}>
-              <h2 className="font-display" style={{ margin: 0, fontSize: 19 }}>Claim Your Estate Seat</h2>
-            </div>
-            <p style={{ margin: '0 0 12px', fontSize: 13 }}>
-              Select which player you control in room <strong>{lan.roomId}</strong>:
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {gameState.players.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="cob-btn-burgundy"
-                  onClick={() => lan.claimSeat(p.id, true)}
-                >
-                  Play as {p.name} ({p.vp} VP)
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ENDGAME SCORE BREAKDOWN MODAL */}
-      {gameState.gameOver && gameState.finalScores && (
-        <div className="modal-backdrop" style={{ zIndex: 118 }}>
-          <div className="cob-parchment-panel" style={{ width: '94%', maxWidth: 740, padding: 22 }}>
-            <div className="cob-burgundy-ribbon" style={{ padding: '14px 18px', textAlign: 'center', marginBottom: 16 }}>
-              <Trophy size={32} color="#fde047" style={{ marginBottom: 4 }} />
-              <h2 className="font-display" style={{ margin: '0 0 4px', fontSize: 26 }}>
-                Final Estate Scoring
-              </h2>
-              <p style={{ margin: 0, fontSize: 14, color: '#fef08a', fontWeight: 700 }}>
-                Winner:{' '}
-                {gameState.winnerIds
-                  .map((id) => getPlayer(gameState, id).name)
-                  .join(' & ')}
-                !
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
-              {gameState.finalScores.map((sc, idx) => (
-                <div
-                  key={sc.playerId}
-                  className="cob-parchment-inset"
-                  style={{
-                    padding: 12,
-                    borderColor: idx === 0 ? '#8c1b27' : '#ad844f',
-                    borderWidth: idx === 0 ? 2 : 1.5,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: 16 }}>
-                      <span>#{idx + 1}</span>
-                      <span style={{ width: 10, height: 10, borderRadius: '50%', background: sc.color }} />
-                      {sc.name}
-                    </span>
-                    <strong style={{ fontSize: 22, color: '#6d141c' }}>{sc.totalVp} VP</strong>
-                  </div>
-                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 12, color: '#452b15' }}>
-                    <span>In-Game: <strong>{sc.inGameVp}</strong></span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <SilverlingTokenIcon size={15} /> Silverlings: <strong>+{sc.silverVp}</strong>
-                    </span>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <WorkerTokenIcon size={16} /> Workers/2: <strong>+{sc.workerVp}</strong>
-                    </span>
-                    <span>Unsold Goods: <strong>+{sc.unsoldGoodsVp}</strong></span>
-                    <span>Knowledge: <strong>+{sc.knowledgeVp}</strong></span>
-                    {gameState.expansions?.shields && (
-                      <span>Shields: <strong>+{sc.shieldVp ?? 0}</strong></span>
-                    )}
-                    <span style={{ color: '#785a3a' }}>({sc.emptyEstateHexes} empty hexes)</span>
-                  </div>
-                  {sc.knowledgeDetails.length > 0 && (
-                    <div style={{ marginTop: 4, fontSize: 11.5, color: '#6d141c', fontWeight: 700 }}>
-                      {sc.knowledgeDetails.join(' • ')}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
-              <button type="button" className="cob-btn-burgundy" onClick={handleExitToSetup}>
-                Play Again
-              </button>
-              <button type="button" className="cob-btn-parchment" onClick={onBackHome}>
-                Back to Hub
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ROUND-START WHITE DIE ROLL & FLYING GOODS TO DEPOT ANIMATION */}
-      {roundAnim && (
-        <>
-          <div className="cob-round-stage">
-            <div
-              className="cob-parchment-panel"
-              style={{
-                padding: '10px 18px',
-                borderColor: '#8c1b27',
-                borderWidth: 2.5,
-                boxShadow: '0 14px 34px rgba(24, 10, 4, 0.55)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 14,
-              }}
-            >
-              <DieFaceSvg
-                value={roundAnim.whiteDie}
-                color="#fbf3dc"
-                size={54}
-                rollKey={roundAnim.key}
-                durationMs={800}
-              />
-              <div>
-                <div
-                  className="font-display"
-                  style={{ fontSize: 15, fontWeight: 900, color: '#5c1018', lineHeight: 1.2 }}
-                >
-                  Phase {roundAnim.phaseLetter} • Round {roundAnim.roundInPhase}/5
-                </div>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#3b2412', marginTop: 2 }}>
-                  {roundAnim.stage === 'rolling'
-                    ? 'Rolling White Die & Player Dice...'
-                    : roundAnim.good
-                    ? `Rolled [${roundAnim.whiteDie}] → Moving ${GOODS_META[roundAnim.good.colorIndex].name} to Depot ${roundAnim.whiteDie}!`
-                    : `White Die rolled [${roundAnim.whiteDie}]!`}
-                </div>
-              </div>
-              {roundAnim.good && (
-                <div
-                  ref={flightOriginRef}
-                  style={{
-                    width: 44,
-                    height: 44,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    opacity: roundAnim.stage === 'rolling' ? 1 : 0,
-                    transition: 'opacity 100ms ease',
-                  }}
-                >
-                  <GoodsCrateBadge colorIndex={roundAnim.good.colorIndex} size={42} />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {roundAnim.stage === 'flying' && roundAnim.good && roundAnim.flight && (
-            <div
-              style={{
-                position: 'fixed',
-                left: 0,
-                top: 0,
-                zIndex: 140,
-                pointerEvents: 'none',
-                transform: roundAnim.flight.started
-                  ? `translate3d(${roundAnim.flight.endX - 21}px, ${roundAnim.flight.endY - 21}px, 0) scale(0.62) rotate(360deg)`
-                  : `translate3d(${roundAnim.flight.startX - 21}px, ${roundAnim.flight.startY - 21}px, 0) scale(1.18) rotate(0deg)`,
-                transition: 'transform 640ms cubic-bezier(0.22, 0.85, 0.36, 1)',
-                filter: 'drop-shadow(0 10px 18px rgba(24, 12, 4, 0.65)) drop-shadow(0 0 12px rgba(250, 204, 21, 0.85))',
-              }}
-            >
-              <GoodsCrateBadge colorIndex={roundAnim.good.colorIndex} size={42} />
-            </div>
-          )}
-        </>
-      )}
-
       {(() => {
         cobHotkeyRef.current = (e: KeyboardEvent) => {
           if (isTypingInInput(e)) return;
@@ -3416,76 +2461,39 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         return null;
       })()}
 
-      {clashEvent && cutscenesEnabled && !gameState.gameOver && (
-        <CombatCutsceneModal
-          kicker={`CASTLES OF BURGUNDY · ${clashEvent.badge}`}
-          title={clashEvent.title}
-          subtitle={clashEvent.subtitle}
-          accentColor="#d97706"
-          peekBoard={clashPeek}
-          onTogglePeek={() => setClashPeek((v) => !v)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={() => {
-            setClashEvent(null);
-            setClashPeek(false);
-          }}
-          leftSide={{
-            roleLabel: 'DUCHY OF BURGUNDY',
-            name: clashEvent.playerName,
-            accentColor: '#f59e0b',
-            imageUrl: COB_CUTOUT_ASSETS.tokens.hexBackStandard,
-            imageFit: 'contain',
-            badgeText: `${clashEvent.vpAfter} VP Total`,
-          }}
-          rightSide={{
-            roleLabel: clashEvent.badge,
-            name: `+${clashEvent.vpDelta} Victory Points`,
-            accentColor: '#22c55e',
-            imageUrl: clashEvent.imgUrl,
-            imageFit: 'contain',
-            stamp: { text: `+${clashEvent.vpDelta} VP`, tone: 'gold' },
-          }}
-          centerBadge={{
-            primary: `+${clashEvent.vpDelta} VP`,
-            secondary: `Phase ${getPhaseLetter(gameState)}`,
-            tone: 'gold',
-          }}
-        />
-      )}
-
-      {showHotkeys && (
-        <HotkeysGuideModal
-          title="Castles of Burgundy — Keyboard Hotkeys"
-          subtitle="Select action dice, finish turns, open the Icon Guide, and toggle Cutscenes."
-          accentColor="#d97706"
-          shortcuts={COB_HOTKEYS}
-          onClose={() => setShowHotkeys(false)}
-        />
-      )}
-
-      {/* ICON GUIDE & ENLARGED RESOURCE/TILE INSPECTOR MODALS */}
-      <IconHelpModal
-        open={showHelp}
-        playerCount={gameState.players.length}
-        onClose={() => setShowHelp(false)}
-      />
-      <ResourceInspectorModal
-        target={inspectorTarget}
-        playerCount={gameState.players.length}
-        onClose={closeInspector}
-        action={
-          touchAction?.run
-            ? {
-                label: touchAction.cta,
-                onConfirm: () => {
-                  const run = touchAction.run;
-                  closeInspector();
-                  run();
-                },
-              }
-            : null
-        }
-        note={touchAction?.blocked ?? null}
+      <CobModals
+        gameState={gameState}
+        activePlayer={activePlayer}
+        actingPlayer={actingPlayer}
+        canControlNow={canControlNow}
+        notYourTurnReason={notYourTurnReason}
+        mutateShared={mutateShared}
+        storageFullWarn={storageFullWarn}
+        setStorageFullWarn={setStorageFullWarn}
+        isStorageReplace={isStorageReplace}
+        clashEvent={clashEvent}
+        setClashEvent={setClashEvent}
+        clashPeek={clashPeek}
+        setClashPeek={setClashPeek}
+        cutscenesEnabled={cutscenesEnabled}
+        setCutscenesEnabled={setCutscenesEnabled}
+        choosingShieldPlayer={choosingShieldPlayer}
+        setChoosingShieldPlayer={setChoosingShieldPlayer}
+        shieldPick={shieldPick}
+        setShieldPick={setShieldPick}
+        needsSeatClaim={needsSeatClaim}
+        lan={lan}
+        handleExitToSetup={handleExitToSetup}
+        onBackHome={onBackHome}
+        roundAnim={roundAnim}
+        flightOriginRef={flightOriginRef}
+        showHotkeys={showHotkeys}
+        setShowHotkeys={setShowHotkeys}
+        showHelp={showHelp}
+        setShowHelp={setShowHelp}
+        inspectorTarget={inspectorTarget}
+        closeInspector={closeInspector}
+        touchAction={touchAction}
       />
     </div>
   );

@@ -16,10 +16,13 @@ function roomApi(saveFile: string) {
     middlewares: { use(fn: Connect.NextHandleFunction) { handle = fn; } },
   } as ViteDevServer);
 
-  return async (method: string, route: string, body?: unknown) => {
+  return async (method: string, route: string, body?: unknown, headers?: Record<string, string>) => {
     const req = new IncomingMessage(new Socket());
     req.method = method;
     req.url = `/api/rooms${route}`;
+    if (headers) {
+      for (const [k, v] of Object.entries(headers)) req.headers[k.toLowerCase()] = v;
+    }
     if (body !== undefined) req.push(Buffer.from(JSON.stringify(body)));
     req.push(null);
     const res = Object.assign(new PassThrough(), {
@@ -317,5 +320,37 @@ describe('saved LAN rooms', () => {
       state: { round: 3, players: [{ name: 'Alice' }, { name: 'Bot' }] },
     });
     expect(outsider.status).toBe(403);
+  });
+
+  it('rejects cross-origin and non-JSON room mutations while allowing same-origin JSON', async () => {
+    const crossOrigin = await request('POST', lobby, create, {
+      host: 'localhost:5173',
+      origin: 'https://evil.example',
+      'content-type': 'application/json',
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    const wrongContentType = await request('POST', lobby, create, {
+      host: 'localhost:5173',
+      origin: 'http://localhost:5173',
+      'content-type': 'application/x-www-form-urlencoded',
+    });
+    expect(wrongContentType.status).toBe(415);
+
+    const sameOrigin = await request('POST', lobby, create, {
+      host: 'localhost:5173',
+      origin: 'http://localhost:5173',
+      'content-type': 'application/json; charset=utf-8',
+    });
+    expect(sameOrigin.status).toBe(200);
+    const created = sameOrigin.json();
+    expect(created.lobby.useBlightedIslandCard).toBe(true);
+
+    const crossDelete = await request('DELETE', room, revision(created), {
+      host: 'localhost:5173',
+      origin: 'https://evil.example',
+      'content-type': 'application/json',
+    });
+    expect(crossDelete.status).toBe(403);
   });
 });

@@ -191,17 +191,55 @@ export function useLanRoom<TState>({
     [clientId, gameType, enterRoom]
   );
 
+  const nameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingNameRef = useRef<string | null>(null);
+
+  const flushPendingName = useCallback(async () => {
+    if (nameTimerRef.current) {
+      clearTimeout(nameTimerRef.current);
+      nameTimerRef.current = null;
+    }
+    const name = pendingNameRef.current;
+    pendingNameRef.current = null;
+    if (name === null || !roomId) return;
+    const res = await updateLobbyMember<TState>(roomId, clientId, { name });
+    if (res.error) setError(res.error);
+    else if (res.data) applySnapshot(res.data);
+  }, [roomId, clientId, applySnapshot]);
+
+  useEffect(() => () => {
+    if (nameTimerRef.current) clearTimeout(nameTimerRef.current);
+  }, []);
+
   const updateMember = useCallback(
     async (patch: Parameters<typeof updateLobbyMember<TState>>[2]) => {
       if (!roomId) return;
+      const keys = Object.keys(patch) as Array<keyof typeof patch>;
+      if (keys.length === 1 && keys[0] === 'name' && typeof patch.name === 'string') {
+        pendingNameRef.current = patch.name;
+        if (nameTimerRef.current) clearTimeout(nameTimerRef.current);
+        nameTimerRef.current = setTimeout(() => {
+          void flushPendingName();
+        }, 250);
+        return;
+      }
+      if (nameTimerRef.current) {
+        clearTimeout(nameTimerRef.current);
+        nameTimerRef.current = null;
+      }
+      const merged =
+        pendingNameRef.current !== null && patch.name === undefined
+          ? { ...patch, name: pendingNameRef.current }
+          : patch;
+      pendingNameRef.current = null;
       setError(null);
-      const res = await updateLobbyMember<TState>(roomId, clientId, patch);
+      const res = await updateLobbyMember<TState>(roomId, clientId, merged);
       if (res.error) setError(res.error);
       else if (res.data) {
         applySnapshot(res.data);
       }
     },
-    [roomId, clientId, applySnapshot]
+    [roomId, clientId, applySnapshot, flushPendingName]
   );
 
   const updateSettings = useCallback(
@@ -213,7 +251,7 @@ export function useLanRoom<TState>({
       const res = await updateLobbySettings<TState>(
         roomId,
         clientId,
-        extra?.useBlightedIslandCard ?? true,
+        extra?.useBlightedIslandCard,
         extra?.terrainId,
         settings
       );
@@ -228,6 +266,7 @@ export function useLanRoom<TState>({
   const startGame = useCallback(
     async (initialState: TState, owners: Record<string, string>) => {
       if (!roomId) return false;
+      await flushPendingName();
       const res = await startLanLobbyGame(roomId, clientId, initialState, owners);
       if (res.error || !res.data) {
         setError(res.error || 'Could not start game');
@@ -236,7 +275,7 @@ export function useLanRoom<TState>({
       applySnapshot(res.data, true);
       return true;
     },
-    [roomId, clientId, applySnapshot]
+    [roomId, clientId, applySnapshot, flushPendingName]
   );
 
   const claimSeat = useCallback(
@@ -262,6 +301,11 @@ export function useLanRoom<TState>({
   );
 
   const leaveRoom = useCallback(async () => {
+    if (nameTimerRef.current) {
+      clearTimeout(nameTimerRef.current);
+      nameTimerRef.current = null;
+    }
+    pendingNameRef.current = null;
     if (roomId && phase === 'lobby') {
       await leaveLanLobby(roomId, clientId);
     }

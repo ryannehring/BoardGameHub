@@ -72,7 +72,7 @@
   grid-template-columns: 300px minmax(0, 1fr) 360px;
   gap: 12px;
   margin: 10px 12px 24px;
-  padding: 26px 28px 28px;
+  padding: 26px 28px 180px;
   border-radius: 12px;
   border: 2px solid rgba(196, 162, 92, 0.58);
   background: url('/assets/hegemony/economy-board-linen.webp') center / 100% 100% no-repeat;

@@ -197,4 +197,66 @@ describe('Rebirth (Scotland & Ireland) engine', () => {
     const ireRes2 = computeFinalScores(ire);
     expect(ireRes2.winners).toEqual([0]);
   });
+
+  it('rejects illegal placements onto occupied or nonexistent hexes', () => {
+    let g = createGame({
+      mapId: 'scotland',
+      seed: 909,
+      players: [
+        { name: 'P1', clan: 'orange', ai: false },
+        { name: 'P2', clan: 'blue', ai: false },
+      ],
+    });
+    g.players[0]!.hand = ['energy'];
+    const legal = legalHexesForTile(g, 'energy');
+    expect(legal.length).toBeGreaterThan(0);
+    expect(() => applyAction(g, { type: 'place-tile', hexId: '999,999' })).toThrow(/Cannot place/i);
+
+    const target = legal[0]!;
+    g = applyAction(g, { type: 'place-tile', hexId: target });
+    // Second player cannot overwrite the occupied hex
+    expect(() => applyAction(g, { type: 'place-tile', hexId: target })).toThrow(/Cannot place/i);
+  });
+
+  it('enforces settlement vs energy/food legalHexesForTile separation', () => {
+    const g = createGame({
+      mapId: 'ireland',
+      seed: 910,
+      players: [
+        { name: 'P1', clan: 'orange', ai: false },
+        { name: 'P2', clan: 'blue', ai: false },
+      ],
+    });
+    const energyHexes = new Set(legalHexesForTile(g, 'energy'));
+    const settlementHexes = new Set(legalHexesForTile(g, 's2'));
+    expect(energyHexes.size).toBeGreaterThan(0);
+    expect(settlementHexes.size).toBeGreaterThan(0);
+    // Terrain-restricted hexes should not overlap
+    for (const hexId of settlementHexes) {
+      expect(energyHexes.has(hexId)).toBe(false);
+    }
+  });
+
+  it('replays identical-seed Scotland AI games to identical final scores', () => {
+    const run = (seed: number) => {
+      let g = createGame({
+        mapId: 'scotland',
+        seed,
+        players: [
+          { name: 'Fox AI', clan: 'orange', ai: true },
+          { name: 'Whale AI', clan: 'blue', ai: true },
+        ],
+      });
+      let guard = 0;
+      while (g.phase !== 'game-over' && guard < 200) {
+        g = takeAiTurn(g);
+        guard++;
+      }
+      return { phase: g.phase, winners: g.winners, finalScores: g.finalScores, guard };
+    };
+    const a = run(2026);
+    const b = run(2026);
+    expect(a.phase).toBe('game-over');
+    expect(b).toEqual(a);
+  });
 });

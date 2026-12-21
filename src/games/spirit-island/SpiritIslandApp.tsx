@@ -71,23 +71,8 @@ import {
   togglePlayerReady,
   toggleShadowsReach,
 } from './engine/gameEngine';
-import {
-  claimSeatInGame,
-  createLanLobby,
-  fetchRoomState,
-  getClientId,
-  joinLanLobby,
-  leaveLanLobby,
-  LobbyState,
-  RoomSyncPayload,
-  sanitizeRoomCode,
-  setUrlParams,
-  startLanLobbyGame,
-  subscribeToRoom,
-  updateLobbyMember,
-  updateLobbySettings,
-} from '../../hub/lanSync';
-import { useRoomMoves } from '../../hub/useRoomMoves';
+import { sanitizeRoomCode } from '../../hub/lanSync';
+import { useLanRoom } from '../../hub/useLanRoom';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -165,56 +150,35 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const prevGameStateRef = useRef<GameState | null>(null);
   const clashSeqRef = useRef(0);
 
-  const clientIdRef = useRef<string>(getClientId());
-  const [lanRoomId, setLanRoomId] = useState<string | null>(null);
-  const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
-  const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
-  const [seatOwners, setSeatOwners] = useState<Record<string, string>>({});
-  const [lanConnected, setLanConnected] = useState<boolean>(false);
-  const [lanClientsCount, setLanClientsCount] = useState<number>(1);
-  const [lobbyError, setLobbyError] = useState<string | null>(null);
-
-  const clientId = clientIdRef.current;
-
-  const controlledPlayerId = useMemo<string | null>(() => {
-    if (!lanRoomId) return null;
-    for (const [pid, ownerCid] of Object.entries(seatOwners)) {
-      if (ownerCid === clientId) return pid;
-    }
-    return null;
-  }, [lanRoomId, seatOwners, clientId]);
-
-  const showRoomSnapshot = useCallback(
-    (payload: RoomSyncPayload<GameState>, jumpToOwnSeat = false) => {
-      setLanClientsCount(payload.connectedClients || 1);
-      setLanPhase(payload.phase);
-      setLobbyState(payload.lobby);
-      setSeatOwners(payload.seatOwners || {});
-
-      if (payload.phase === 'playing' && payload.state) {
-        const state = restoreBoardMap(payload.state);
+  const lan = useLanRoom<GameState>({
+    gameType: 'spirit-island',
+    initialRoomCode,
+    setLocalState: setGameState,
+    onStateSync: (nextState, payload, jumpToOwnSeat) => {
+      if (payload.phase === 'playing' && nextState) {
+        const restored = restoreBoardMap(nextState);
         const myPid =
           Object.entries(payload.seatOwners || {}).find(
-            ([, cid]) => cid === clientId
+            ([, cid]) => cid === lan.clientId
           )?.[0] ?? null;
         const myIdx = myPid
-          ? state.players.findIndex((p) => p.id === myPid)
+          ? restored.players.findIndex((p) => p.id === myPid)
           : -1;
 
         setGameState((prev) => {
           if (!prev || jumpToOwnSeat) {
             return {
-              ...state,
+              ...restored,
               activePlayerIndex: myIdx >= 0 ? myIdx : 0,
               selectedLandId: prev?.selectedLandId ?? null,
             };
           }
           const clampedIdx = Math.min(
             prev.activePlayerIndex,
-            Math.max(0, state.players.length - 1)
+            Math.max(0, restored.players.length - 1)
           );
           return {
-            ...state,
+            ...restored,
             activePlayerIndex: clampedIdx,
             selectedLandId: prev.selectedLandId,
           };
@@ -223,73 +187,25 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         setGameState(null);
       }
     },
-    [clientId]
-  );
+  });
+  const {
+    clientId,
+    roomId: lanRoomId,
+    phase: lanPhase,
+    lobby: lobbyState,
+    seatOwners,
+    controlledPlayerId,
+    connected: lanConnected,
+    clientsCount: lanClientsCount,
+    error: lobbyError,
+    mutateShared: commitMove,
+  } = lan;
 
-  const { applySnapshot: applyRoomSnapshot, enterRoom, mutateShared: commitMove, roomInstanceId } = useRoomMoves<GameState>(
-    lanRoomId, 'spirit-island', clientId, showRoomSnapshot, setLobbyError, setGameState
-  );
   const mutateShared: typeof commitMove = (move, canReplay) => commitMove(incoming => {
     const state = restoreBoardMap(incoming);
     const next = move(state);
     return next === state ? incoming : next;
   }, canReplay);
-
-  // Auto-join if launched with an initial room code
-  useEffect(() => {
-    if (!initialRoomCode) return;
-    let alive = true;
-    setLobbyError(null);
-    fetchRoomState<GameState>(initialRoomCode).then(async (existing) => {
-      if (!alive) return;
-      if (!existing) {
-        setLobbyError('Room not found. Check the room code and your connection.');
-        return;
-      }
-      if (existing.gameType !== 'spirit-island') {
-        setLobbyError('That room is for a different game. Choose a Spirit Island room.');
-        return;
-      }
-      if (existing.phase === 'lobby') {
-        const res = await joinLanLobby<GameState>(initialRoomCode, clientId);
-        if (!alive) return;
-        if (res.error || !res.data) {
-          setLobbyError(res.error || 'Could not join lobby');
-          return;
-        }
-        setLanRoomId(res.data.roomId);
-        setUrlParams('spirit-island', res.data.roomId);
-        enterRoom(res.data, true);
-      } else if (existing.phase === 'playing' && existing.state) {
-        setLanRoomId(existing.roomId);
-        setUrlParams('spirit-island', existing.roomId);
-        enterRoom(existing, true);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [initialRoomCode, clientId, enterRoom]);
-
-  // Subscribe to SSE updates
-  useEffect(() => {
-    if (!lanRoomId || !roomInstanceId) {
-      setLanConnected(false);
-      setLanClientsCount(1);
-      return;
-    }
-
-    const unsubscribe = subscribeToRoom<GameState>(lanRoomId, {
-      onSync: (payload) => {
-        setLanClientsCount(payload.connectedClients || 1);
-        applyRoomSnapshot(payload);
-      },
-      onPresence: (count) => setLanClientsCount(count || 1),
-      onStatusChange: (connected) => setLanConnected(connected),
-    }, roomInstanceId);
-
-    return unsubscribe;
-  }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
 
   const localGameState = lanRoomId === null && lanPhase === null ? gameState : null;
   useEffect(() => {
@@ -336,53 +252,12 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     useBlightedIslandCard: boolean,
     options: SpiritMatchOptions
   ) => {
-    setLobbyError(null);
     const code = sanitizeRoomCode(roomId);
-    const res = await createLanLobby<GameState>(
-      code,
-      clientId,
-      hostName,
-      useBlightedIslandCard,
-      'spirit-island',
-      undefined,
-      undefined,
-      { ...options }
-    );
-    if (res.error || !res.data) {
-      setLobbyError(res.error || 'Failed to create lobby');
-      return;
-    }
-    setLanRoomId(code);
-    setUrlParams('spirit-island', code);
-    enterRoom(res.data, true);
+    await lan.createLobby(code, hostName, { ...options }, { useBlightedIslandCard });
   };
 
   const handleJoinLanRoom = async (roomId: string, playerName: string) => {
-    setLobbyError(null);
-    const code = sanitizeRoomCode(roomId);
-    const existing = await fetchRoomState<GameState>(code);
-    if (!existing) {
-      setLobbyError('Room not found.');
-      return;
-    }
-    if (existing.gameType !== 'spirit-island') {
-      setLobbyError('That room is for a different game. Choose it from the hub.');
-      return;
-    }
-    if (existing.phase === 'lobby') {
-      const res = await joinLanLobby<GameState>(code, clientId, playerName);
-      if (res.error || !res.data) {
-        setLobbyError(res.error || 'Could not join lobby');
-        return;
-      }
-      setLanRoomId(code);
-      setUrlParams('spirit-island', code);
-      enterRoom(res.data, true);
-    } else {
-      setLanRoomId(code);
-      setUrlParams('spirit-island', code);
-      enterRoom(existing, true);
-    }
+    await lan.joinRoom(roomId, playerName);
   };
 
   const handleUpdateLobbyMe = async (patch: {
@@ -391,36 +266,22 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     boardId?: BoardId | null;
     ready?: boolean;
   }) => {
-    if (!lanRoomId) return;
-    setLobbyError(null);
-    const res = await updateLobbyMember<GameState>(lanRoomId, clientId, patch);
-    if (res.error) setLobbyError(res.error);
-    else if (res.data) {
-      applyRoomSnapshot(res.data);
-    }
+    await lan.updateMember(patch);
   };
 
   const handleToggleLobbyBlighted = async (enabled: boolean) => {
-    if (!lanRoomId) return;
-    const res = await updateLobbySettings<GameState>(lanRoomId, clientId, enabled);
-    if (res.error) setLobbyError(res.error);
-    if (res.data) {
-      applyRoomSnapshot(res.data);
-    }
+    await lan.updateSettings({}, { useBlightedIslandCard: enabled });
   };
 
   const handleMatchOptions = async (patch: Partial<SpiritMatchOptions>) => {
-    if (!lanRoomId) return;
-    const res = await updateLobbySettings<GameState>(lanRoomId, clientId, undefined, undefined, patch);
-    if (res.error) setLobbyError(res.error);
-    if (res.data) applyRoomSnapshot(res.data);
+    await lan.updateSettings(patch);
   };
 
   const handleStartLobbyGame = async () => {
     if (!lanRoomId || !lobbyState) return;
     const members = lobbyState.members;
     if (members.length === 0 || members.some((m) => !m.spiritId || !m.boardId)) {
-      setLobbyError('Every player must choose a Spirit and Board first.');
+      lan.setError('Every player must choose a Spirit and Board first.');
       return;
     }
 
@@ -430,7 +291,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         spiritId: m.spiritId as SpiritId,
         boardId: m.boardId as BoardId,
       })),
-      useBlightedIslandCard: lobbyState.useBlightedIslandCard,
+      useBlightedIslandCard: lobbyState.useBlightedIslandCard ?? true,
       ...readMatchOptions(lobbyState.settings),
     };
 
@@ -440,41 +301,21 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       owners[p.id] = members[idx].clientId;
     });
 
-    const res = await startLanLobbyGame(lanRoomId, clientId, fresh, owners);
-    if (res.error) setLobbyError(res.error);
-    else if (res.data) {
-      setSetupRunSeq((n) => n + 1);
-      applyRoomSnapshot(res.data, true);
-    }
+    const ok = await lan.startGame(fresh, owners);
+    if (ok) setSetupRunSeq((n) => n + 1);
   };
 
   const handleLeaveLobby = async () => {
-    if (lanRoomId && lanPhase === 'lobby') {
-      await leaveLanLobby(lanRoomId, clientId);
-    }
-    setLobbyError(null);
-    setLanRoomId(null);
-    setLanPhase(null);
-    setLobbyState(null);
-    setSeatOwners({});
+    await lan.leaveRoom();
     setGameState(null);
-    setUrlParams('spirit-island', null);
   };
 
   const handleClaimSeat = async (playerId: string, force = false) => {
-    if (!lanRoomId) return;
-    const res = await claimSeatInGame<GameState>(lanRoomId, clientId, playerId, force);
-    if (res.data) {
-      applyRoomSnapshot(res.data, true);
-    }
+    await lan.claimSeat(playerId, force);
   };
 
   const handleStartLocalGame = (config: GameConfig) => {
-    setLanRoomId(null);
-    setLanPhase(null);
-    setLobbyState(null);
-    setSeatOwners({});
-    setUrlParams('spirit-island', null);
+    void lan.leaveRoom();
     setSetupRunSeq((n) => n + 1);
     setGameState(createGame(config));
   };
@@ -482,11 +323,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const handleResumeGame = () => {
     const loaded = loadGameFromStorage();
     if (loaded) {
-      setLanRoomId(null);
-      setLanPhase(null);
-      setLobbyState(null);
-      setSeatOwners({});
-      setUrlParams('spirit-island', null);
+      void lan.leaveRoom();
       setGameState(loaded);
     }
   };

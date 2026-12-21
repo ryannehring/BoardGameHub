@@ -25,7 +25,8 @@ export interface LobbyState {
   /** When true, the host browser acts as a Jackbox TV board display without taking a player seat. */
   hostAsDisplay?: boolean;
   maxPlayers?: number;
-  useBlightedIslandCard: boolean;
+  /** @deprecated Legacy Spirit Island setting; store game-specific options in `settings`. */
+  useBlightedIslandCard?: boolean;
   terrainId?: string;
   // Generic extensible room settings for any new game
   settings?: Record<string, unknown>;
@@ -385,6 +386,35 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
       if (!urlStr.startsWith('/api/rooms')) {
         next();
         return;
+      }
+
+      // Guard mutating room endpoints against cross-origin browser requests and non-JSON posts.
+      if (req.method === 'POST' || req.method === 'DELETE') {
+        const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+        const host = typeof req.headers.host === 'string' ? req.headers.host : '';
+        if (origin && host) {
+          let originMatches = false;
+          try {
+            originMatches = new URL(origin).host.toLowerCase() === host.toLowerCase();
+          } catch {
+            originMatches = false;
+          }
+          if (!originMatches && options.publicUrl?.() === origin) {
+            originMatches = true;
+          }
+          if (!originMatches) {
+            sendJson(res, 403, { error: 'Cross-origin room mutations are not allowed.' });
+            return;
+          }
+        }
+        const contentType =
+          typeof req.headers['content-type'] === 'string'
+            ? req.headers['content-type'].trim().toLowerCase()
+            : '';
+        if (contentType && !contentType.startsWith('application/json')) {
+          sendJson(res, 415, { error: 'Content-Type must be application/json.' });
+          return;
+        }
       }
 
       const parsedUrl = new URL(urlStr, 'http://localhost');

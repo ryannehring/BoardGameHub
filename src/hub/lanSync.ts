@@ -20,7 +20,8 @@ export interface LobbyState {
   /** When true, the host browser acts as a Jackbox TV board display without occupying a player seat. */
   hostAsDisplay?: boolean;
   maxPlayers?: number;
-  useBlightedIslandCard: boolean;
+  /** @deprecated Legacy Spirit Island setting; store game-specific options in `settings`. */
+  useBlightedIslandCard?: boolean;
   terrainId?: string;
   /** Extensible game-specific lobby settings for any new game */
   settings?: Record<string, unknown>;

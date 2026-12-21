@@ -277,3 +277,263 @@ P2 upgrades completed and verified (`npx vitest run src/games/fate-of-the-fellow
 - **`audit-assets.mjs`:** added `index.html` + `public/assets/app/manifest.json`, dynamic template-prefix tracking (50 prefixes), and local `const BASE = '/assets/...'` resolution, cutting false-positive potential orphans from **1,853 → 901** (1,257 referenced assets verified).
 - **Fate of the Fellowship tests (`engine.test.ts`, +3 cases → 12 total):** Hope=0 defeat handling, illegal action / out-of-phase rejection, and deterministic identical-seed full solo match outcomes.
 
+## 22. 2-browser LAN sync QA, visual tweaks & refactor roadmap (2026-12-21)
+
+- **Live 2-browser LAN sync QA (`HEG963`, two isolated Chromium contexts over `localhost:5173`):**
+  - Tab A created room `HEG963` (`phase: lobby`); Tab B opened `?game=hegemony&room=HEG963` in a separate browser context and auto-joined as `"Player 2"` (`members: ["Citizen", "Player 2"]`, distinct `clientId`s).
+  - Stale-tab `instanceId` hijack attempt (`POST /api/rooms/HEG963/lobby` with mismatched `instanceId`) rejected live with **HTTP `409`**.
+  - Tab A launched the 2-player match; Tab B transitioned automatically via **SSE** to the live board (`Round 1/5 · Action Turn 1/5`).
+  - Tab A played `Grassroots Organizing` → server `version: 3 → 4`, `activeRoleIndex: 0 → 1`; Tab B immediately showed active Capitalist controls (`Quarterly Market Rally`, `L1/L2/L3`, `5₻ Bonus (Commit)`) while Tab A cleanly showed `"Waiting for Player 2 to take their turn..."` with zero leaked decision banners.
+  - Note: `DELETE /api/rooms/HEG963` without host payload returned `400` (flagged in Phase 3 of the long-term refactor plan); dev server stopped cleanly.
+  - Minor timing note: `tabB` auto-joined as `"Player 2"` before the script typed `"Guest Tab B"`, so Tab A saw `"Player 2"` accurately (UI auto-join works!).
+- **Screenshot visual tweaks (verified with fresh `1440×900` screenshots):**
+  - **Everdell (`everdell.css`):** moved `.ev-sp-wrap > .ev-mini-info` to `bottom: 2px; right: 2px` so the `i` inspect circles never overlap Special Event title banners.
+  - **Hegemony (`hegemonyTheme.css`):** increased `.heg-workspace` bottom padding (`28px → 180px`) so all bottom-row elements (Voting Bag, Public Services, State Events, Unemployed Workers, Assign queue) scroll cleanly above the open sticky hand dock.
+- **Long-term refactor plan written:** measured 74,320 lines across `*App.tsx`, 87,000 lines of game CSS, and 3,468 `.webp` files / 149 MB in `public/assets/`. Full 5-phase plan saved in session artifact `long-term-refactor-plan.md`.
+
+## 23. Long-term refactor Phase 1 — shared hub primitives (2026-12-21)
+
+- **Promoted `TableDialog` to `src/hub/TableDialog.tsx`** with `DialogPeekContext` and `TableDialogProps` (`maxWidth`, `onDismiss`, `peekButtonClassName`, `peekKbdClassName`, `peekLabel`), guarding `showModal()`/`close()` with feature/open checks for safe teardown.
+- **Preserved Spirit Island compatibility** via a thin wrapper at `src/games/spirit-island/components/TableDialog.tsx` re-exporting `DialogPeekContext` and supplying Spirit Island's default classes (`modal-card si-choice-dialog`, `si-ph-peek`, `si-kbd`) so all existing callers stay untouched.
+- **Added `src/hub/modalPrimitives.css`** providing `.bgh-dialog`, `.bgh-dialog::backdrop`, `:focus-visible`, `.bgh-dialog-peek`, `.bgh-dialog-kbd`, and `@media (prefers-reduced-motion: reduce)`.
+- **Deduplicated `src/hub/RollingDie.tsx`** by extracting `pickDifferentFace`, `PIP_FACES`, and `useRollingFace<F>` shared between `RollingDie` and `RollingCustomDie`; added `role="img"` and descriptive `aria-label` (including `outcomeLabel`) to `RollingCustomDie`.
+- **Added `src/hub/tableDialog.test.tsx`** (5 SSR tests covering hub `TableDialog`, `DialogPeekContext` Peek Board button, Spirit Island wrapper compatibility, `RollingDie`, and `RollingCustomDie`).
+- **Verification:** `npx tsc --noEmit` clean · `npx vitest run src/hub/ src/games/spirit-island/` **23/23 files, 420/420 tests pass** (`7.72s`) · `npm run build` clean (`9.10s`, entry chunk `308.39 kB` / `97.05 kB` gzip).
+- **Working-tree note:** §22 tweaks (`everdell.css`, `hegemonyTheme.css`) and Phase 1 files remain uncommitted locally; the 12 concurrent `src/games/magical-athlete/*` edits are untouched.
+
+## 24. Long-term refactor Phase 2 (batch 1) — Old King's Crown decomposition (2026-12-21)
+
+- **Split `src/games/old-kings-crown/OldKingsCrownApp.tsx` from `4,294 → 1,401` lines** (`-67.4%`) with zero behavior change, keeping all engine mutation + LAN sync orchestration in the shell and re-exporting `FactionCardArt`, `HqCardArt`, `KingdomCardArt`, and `TacticTileArt` for compatibility:
+  - `src/games/old-kings-crown/viewHelpers.ts` (100 lines) — `SetupMode`, `SeatDraft`, `PhoneTab`, `InspectTarget`, `OkcClashEvent`, `phaseLabel`, `possessiveName`, `OKC_HOTKEYS`, `OKC_SETUP_WAVES`.
+  - `src/games/old-kings-crown/components/OkcCardArt.tsx` (103 lines) — `FactionCardArt`, `HqCardArt`, `TacticTileArt`, `KingdomCardArt`.
+  - `src/games/old-kings-crown/components/OkcModals.tsx` (405 lines) — `CardInspectModal`, `CompendiumModal`, `HandPileModal`.
+  - `src/games/old-kings-crown/components/OkcSetup.tsx` (567 lines) — solo/local/LAN setup & lobby screen.
+  - `src/games/old-kings-crown/components/OkcRoadAndCouncils.tsx` (478 lines) — Great Road, revealed bids, steal targets, Three Councils & inline Chronicle log.
+  - `src/games/old-kings-crown/components/OkcMapPanel.tsx` (657 lines) — 3 Regions & 6 Locations map, deployed cards, clash tallies, Day/Autumn command buttons.
+  - `src/games/old-kings-crown/components/OkcFactionMat.tsx` (480 lines) — player board banner, occupied Kingdom cards, HQs, Tactic tiles & Site of Power shop.
+  - `src/games/old-kings-crown/components/OkcHandDock.tsx` (508 lines) — parchment live preview strip, flanking deck/discard/lost stacks & `CardHandFan`.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run` — **70/70 test files, 1,180/1,180 tests passed** (`25.06s`, including `oldKingsCrown.test.ts` **8/8**).
+  - `npm run build` — clean (`17.50s`); `OldKingsCrownApp` chunk `171.91 kB → 174.67 kB` (`+1.6%`, gzip `45.70 kB → 46.91 kB`, `+2.6%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`03-okc-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`), `regions: 3`, `handCards: 6`, `roadCards: 4`.
+- **Next Phase 2 candidate:** `tag-team/TagTeamApp.tsx` (3,945 lines).
+
+## 25. Long-term refactor Phase 2 (batch 2) — Tag Team decomposition (2026-12-21)
+
+- **Split `src/games/tag-team/TagTeamApp.tsx` from `3,945 → 2,502` lines** (`-36.6%`) with zero behavior change, keeping battle-step choreography, engine mutations, and LAN sync in the shell:
+  - `src/games/tag-team/viewHelpers.ts` (41 lines) — `TagTeamAppProps`, `OFFICIAL_FIRST_P1`, `OFFICIAL_FIRST_P2`, `TAG_TEAM_SETUP_WAVES`, `isFighterKnockedOut`, `TAG_TEAM_HOTKEYS`.
+  - `src/games/tag-team/components/TagTeamSetup.tsx` (926 lines) — `TagTeamLanLobby` (LAN fighter draft) + `TagTeamSetup` (12/18-fighter solo/local/LAN setup screen).
+  - `src/games/tag-team/components/TagTeamBuildDock.tsx` (262 lines) — `BUILD!` step (`CardHandFan`, Crow's Eye banner, pass-and-play privacy cover, Fight Deck insert track).
+  - `src/games/tag-team/components/TagTeamModals.tsx` (622 lines) — Combat Log drawer, Seat Claim modal, KO/Match Over modal, Merlin's Ancient Knowledge modal, popped-out Fight Arena popup, Hotkeys guide & Help card host.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/tag-team/` — **2/2 test files, 24/24 tests passed** (`1.64s`: `tagTeamEngine.test.ts` 8/8, `arthursLegacy.test.ts` 16/16).
+  - `npm run build` — clean (`9.40s`); `TagTeamApp` chunk `186.07 kB → 189.59 kB` (`+1.9%`, gzip `51.89 kB → 53.55 kB`, `+3.2%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium renders verified (`08-tag-team-phase2.png` setup + `08-tag-team-arena.png` live arena): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `fighters: 4`, `decks: 2`.
+- **Next Phase 2 candidate:** `war-of-the-ring/WarOfTheRingApp.tsx` (3,737 lines).
+
+## 26. Long-term refactor Phase 2 (batch 3) — War of the Ring decomposition (2026-12-21)
+
+- **Split `src/games/war-of-the-ring/WarOfTheRingApp.tsx` from `3,737 → 2,005` lines** (`-46.3%`) with zero behavior change, keeping map targeting, AI loop, battle modal orchestration, and LAN sync in the shell:
+  - `src/games/war-of-the-ring/viewHelpers.ts` (60 lines) — `SetupMode`, `ZoomModalTarget`, `MapActionMode`, `NO_PLAN`, `moverIcon`, `countWord`, `planLabel`, `summonName`, `WOTR_SETUP_WAVES`.
+  - `src/games/war-of-the-ring/components/WotrModals.tsx` (315 lines) — `WotrZoomModal`, `WotrReferenceModal`.
+  - `src/games/war-of-the-ring/components/WotrSetup.tsx` (493 lines) — `WotrLanLobby`, `WotrSetup` (solo/local/LAN setup + inline hotkeys/rules modals).
+  - `src/games/war-of-the-ring/components/WotrHandDock.tsx` (380 lines) — floating parchment card readout, crest bar, Character/Strategy deck stacks & `CardHandFan`.
+  - `src/games/war-of-the-ring/components/WotrCommandConsole.tsx` (861 lines) — collapsible top-right Command & Action Dice dock (Fellowship, Hunt Allocation, Action Resolution, Character-die mover planner, Summon picker, Action Dice & Elven Rings).
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/war-of-the-ring/` — **2/2 test files, 33/33 tests passed** (`3.21s`: `wotrEngine.test.ts` 18/18, `wotrMovers.test.ts` 15/15).
+  - `npm run build` — clean (`8.65s`); `WarOfTheRingApp` chunk `373.63 kB → 375.86 kB` (`+0.6%`, gzip `104.37 kB → 105.49 kB`, `+1.1%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`02-wotr-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `hasCommandDock: true`, `hasHandDock: true`, `handCards: 2`.
+- **Next Phase 2 candidate:** `star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx` (3,720 lines).
+
+## 27. Long-term refactor Phase 2 (batch 4) — Star Wars: The Deckbuilding Game decomposition (2026-12-21)
+
+- **Split `src/games/star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx` from `3,720 → 2,094` lines** (`-43.7%`) with zero behavior change, keeping combat/buy handlers, AI loop, cutscenes, and LAN sync in the shell:
+  - `src/games/star-wars-deckbuilding/viewHelpers.ts` (106 lines) — `SetupMode`, `PileViewKind`, `LogFilter`, `CombatFeedback`, `getPromptSummary`, `computeShipDamagePreview`, `computeBaseDamagePreview`, `SWDB_SETUP_WAVES`.
+  - `src/games/star-wars-deckbuilding/components/SwdbSetup.tsx` (572 lines) — `SwdbLanLobby`, `SwdbSetup` (OG/Clone Wars/Mandalorian setup & lobby screens).
+  - `src/games/star-wars-deckbuilding/components/SwdbPromptModal.tsx` (1,069 lines) — full choice prompt modal with Peek Board toggle.
+  - `src/games/star-wars-deckbuilding/components/SwdbPileInspectorModal.tsx` (87 lines) — deck/discard/galaxy-discard/exile pile viewer.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/star-wars-deckbuilding/` — **2/2 test files, 35/35 tests passed** (`4.43s`: `engine.test.ts` 17/17, `expansion.test.ts` 18/18).
+  - `npm run build` — clean (`8.90s`); `StarWarsDeckbuildingApp` chunk `286.34 kB → 287.31 kB` (`+0.3%`, gzip `70.37 kB → 70.55 kB`, `+0.3%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`09-swdb-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `handCards: 5`.
+- **Next Phase 2 candidate:** `pax-pamir/PaxPamirApp.tsx` (3,634 lines).
+
+## 28. Long-term refactor Phase 2 (batch 5) — Pax Pamir 2E decomposition (2026-12-21)
+
+- **Split `src/games/pax-pamir/PaxPamirApp.tsx` from `3,634 → 2,440` lines** (`-32.9%`) with zero behavior change, keeping turn/action orchestration, AI/Wakhan loop, cutscenes, and LAN sync in the shell:
+  - `src/games/pax-pamir/viewHelpers.ts` (293 lines) — `ACT_NAME`, `IMPACT_LABEL`, `SUIT_SYMBOL`, `HELP`, `REGION_GEO`, `BORDER_SEAMS`, `PRINTED_REGION_GEO`, `PRINTED_BORDER_SEAMS`, `mapGeometry`, `VP_TRACK_STOPS`, `vpTrackCoord`, `HERO_PREVIEW_CARDS`, `WAKHAN_SEAT`, `Draft`, `borderLabel`, `pickKey`, `randomRoomCode`, `seatCylinderSrc`, `ribbonOf`, `coalitionInk`, `PAMIR_HOTKEYS`, `PamirClashEvent`, `PAMIR_SETUP_WAVES`.
+  - `src/games/pax-pamir/components/PamirCardVisuals.tsx` (310 lines) — `InspectCardButton`, `RupeePill`, `CourtCardVisual`, `MarketBody`, `RegionChips`, `WakhanOption`.
+  - `src/games/pax-pamir/components/AfghanistanClothMap.tsx` (412 lines) — embroidered silk-linen cloth map, SVG region hit-areas, dotted border seams, Favored Suit tower, woven VP track, and 3D piece clusters.
+  - `src/games/pax-pamir/components/PamirSetup.tsx` (370 lines) — local/AI/Wakhan & LAN lobby setup screen.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/pax-pamir/` — **3/3 test files, 101/101 tests passed** (`2.59s`: `engine.test.ts` 54/54, `legacy/engine.test.ts` 13/13, `legacy/wakhan.test.ts` 34/34).
+  - `npm run build` — clean (`9.32s`); `PaxPamirApp` chunk `281.15 kB → 281.92 kB` (`+0.3%`, gzip `81.00 kB → 81.47 kB`, `+0.6%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`10-pax-pamir-board.png` after clicking through `Sit Down` on the pass-the-seat curtain): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`).
+- **Next Phase 2 candidate:** `castles-of-burgundy/CastlesOfBurgundyApp.tsx` (3,492 lines).
+
+## 29. Long-term refactor Phase 2 (batch 6) — Castles of Burgundy decomposition (2026-12-21)
+
+- **Split `src/games/castles-of-burgundy/CastlesOfBurgundyApp.tsx` from `3,492 → 2,500` lines** (`-28.4%`) with zero behavior change, keeping dice/depot/estate placement handlers, AI loop, hotkey dispatch, and LAN sync in the shell:
+  - `src/games/castles-of-burgundy/viewHelpers.ts` (89 lines) — `RoundAnimState`, `PendingStorageWarn`, `GAME_ID`, `COB_HOTKEYS`, `CobClashEvent`, `COB_SETUP_WAVES`, `PhoneTab`, `PHONE_TABS`, `TouchPick`, `PieceAction`, `readLobbyExpansions`.
+  - `src/games/castles-of-burgundy/components/CobSetup.tsx` (649 lines) — `CobLanLobby`, `CobSetup` (solo/local/LAN parchment setup & lobby screens).
+  - `src/games/castles-of-burgundy/components/CobModals.tsx` (568 lines) — storage full warning & replacement modals, expansion/shield prompts, LAN seat claim modal, endgame scoring modal, round-start White Die & flying goods animation, cutscenes, hotkeys guide & resource/icon inspectors.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/castles-of-burgundy/` — **2/2 test files, 20/20 tests passed** (`2.85s`: `cobEngine.test.ts` 6/6, `cobExpansions.test.ts` 14/14).
+  - `npm run build` — clean (`8.73s`); `CastlesOfBurgundyApp` chunk `177.56 kB → 179.80 kB` (`+1.3%`, gzip `49.52 kB → 50.33 kB`, `+1.6%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`11-cob-phase2.png`, capturing the live White Die `[6]` → Depot 6 flying Honey animation): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`).
+- **Next Phase 2 candidate:** `hegemony/HegemonyApp.tsx` (3,425 lines).
+
+## 30. Long-term refactor Phase 2 (batch 7) — Hegemony decomposition (2026-12-21)
+
+- **Split `src/games/hegemony/HegemonyApp.tsx` from `3,425 → 2,626` lines** (`-23.3%`) with zero behavior change, keeping economy/politics handlers, AI loop, cutscenes, and LAN sync in the shell:
+  - `src/games/hegemony/viewHelpers.ts` (114 lines) — `getWorkerCutoutSprite`, `GAME_ID`, `ROLES_FOR_COUNT`, `ALL_INDUSTRIES`, `MARKET_GOODS`, `plural`, `CONSOLE_LABEL`, `HEGEMONY_SETUP_WAVES`, `getCardEffectBadges`, `HEGEMONY_HOTKEYS`, `HegClashEvent`.
+  - `src/games/hegemony/components/HegSetup.tsx` (411 lines) — `HegLanLobby`, `HegSetup` (solo/pass-and-play/LAN setup & lobby screens).
+  - `src/games/hegemony/components/HegHandDock.tsx` (196 lines) — sticky bottom fanned action-card hand dock with flanking deck/discard stacks.
+  - `src/games/hegemony/components/HegModals.tsx` (390 lines) — Sell Company confirm modal (with Peek Board), Deck/Discard inspector, Parliamentary Election modal, and Game Over Victory modal.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/hegemony/` — **2/2 test files, 14/14 tests passed** (`5.09s`: `hegemonyEngine.test.ts` 11/11, `phoneActions.test.ts` 3/3).
+  - `npm run build` — clean (`8.59s`); `HegemonyApp` chunk `210.56 kB → 212.67 kB` (`+1.0%`, gzip `56.91 kB → 57.68 kB`, `+1.4%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`12-hegemony-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`), `handCards: 7`, `hasHandDock: true`.
+- **Next Phase 2 candidate:** `endeavor-deep-sea/EndeavorApp.tsx` (3,348 lines).
+
+## 31. Long-term refactor Phase 2 (batch 8) — Endeavor: Deep Sea decomposition (2026-12-21)
+
+- **Split `src/games/endeavor-deep-sea/EndeavorApp.tsx` from `3,348 → 2,533` lines** (`-24.3%`) with zero behavior change, keeping pending action handlers, AI loop, cutscenes, dock tabs, and LAN sync in the shell:
+  - `src/games/endeavor-deep-sea/viewHelpers.ts` (66 lines) — `SeatConfig`, `defaultSeats`, `randomRoomCode`, `depthSummaryBadges`, `PHASE_STEPS`, `ENDEAVOR_HOTKEYS`, `EndeavorClashEvent`, `ENDEAVOR_SETUP_WAVES`.
+  - `src/games/endeavor-deep-sea/components/EndeavorSetup.tsx` (660 lines) — `EndeavorLanLobby`, `EndeavorSetup` (visual scenario picker + expedition setup panel + LAN lobby).
+  - `src/games/endeavor-deep-sea/components/EndeavorOceanMap.tsx` (284 lines) — modular 5×5 bathymetric Ocean Map, phone tile zoom, and selected zone footer bar.
+  - `src/games/endeavor-deep-sea/components/EndeavorScoreboard.tsx` (80 lines) — `EndGameScoreboard` (competitive & co-op scoring breakdown).
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/endeavor-deep-sea/` — **2/2 test files, 72/72 tests passed** (`3.72s`: `engine.test.ts` 8/8, `missions.test.ts` 64/64).
+  - `npm run build` — clean (`8.59s`); `EndeavorApp` chunk `253.31 kB → 255.16 kB` (`+0.7%`, gzip `66.57 kB → 67.43 kB`, `+1.3%`, well within ±5%); entry chunk unchanged (`308.39 kB`).
+  - Live `1440×900` Chromium render verified (`13-endeavor-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`), `hasOceanGrid: true`, `zones: 4`.
+- **Next Phase 2 candidate:** `puerto-rico/PuertoRicoApp.tsx` (3,288 lines).
+
+## 32. Long-term refactor Phase 2 (batch 9) — Puerto Rico decomposition (2026-12-21)
+
+- **Split `src/games/puerto-rico/PuertoRicoApp.tsx` from `3,288 → 2,266` lines** (`-31.1%`) with zero behavior change, keeping phase/action orchestration, AI loop, cutscenes, hotkey dispatch, and LAN sync in the shell:
+  - `src/games/puerto-rico/viewHelpers.ts` (45 lines) — `PR_HOTKEYS`, `PrPhoneTab`, `PR_PHONE_TABS`, `PrClashEvent`, `PR_SETUP_WAVES` (using `React.createElement` for icons to keep the helper module pure `.ts`).
+  - `src/games/puerto-rico/components/PrEstateBoard.tsx` (420 lines) — shared San Juan City & Island estate renderer used both inline and inside the Rival Estate Inspector modal.
+  - `src/games/puerto-rico/components/PrSetup.tsx` (545 lines) — `PrLanLobby` and `PrSetup` (solo/local/LAN setup & lobby screens).
+  - `src/games/puerto-rico/components/PrModals.tsx` (205 lines) — `PrChronicleDrawer`, `PrSeatClaimModal`, and `PrGameOverModal`.
+  - `src/games/puerto-rico/components/PrRoleStrip.tsx` (122 lines) — Round Role Cards drafting strip with Doubloon bonuses and zoom inspection buttons.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/puerto-rico/` — **1/1 test file, 9/9 tests passed** (`717ms`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`10.38s`); `PuertoRicoApp` chunk `108.04 KiB → 109.95 KiB` (`+1.8%`, gzip `29.57 KiB → 30.43 KiB`, `+2.9%`, well within ±5%; Vite decimal display `112.59 kB` / `31.16 kB` gzip); entry chunk unchanged (`308.39 kB` decimal / `301.17 KiB`).
+  - Live `1440×900` Chromium render verified (`14-puerto-rico-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`), `roleCards: 6`, `cityGrid: true`, `islandGrid: true`.
+- **Next Phase 2 candidate:** `battle-of-hoth/HothApp.tsx` (3,258 lines).
+
+## 33. Long-term refactor Phase 2 (batch 10 — COMPLETE) — Battle of Hoth decomposition (2026-12-21)
+
+- **Split `src/games/battle-of-hoth/HothApp.tsx` from `3,258 → 2,236` lines** (`-31.4%`) with zero behavior change, keeping tactical map interactions, dice roll choreography, AI loop, hotkeys, and LAN sync in the shell:
+  - `src/games/battle-of-hoth/viewHelpers.ts` (254 lines) — `HothAppProps`, `HOTH_SETUP_WAVES`, `ALL_HOTH_DIE_FACES`, `EvaluatedHothDie`, `HothClashData`, `HothDockFanItem`, `evaluateHothRollDice`, `HOTH_HOTKEYS`, `isScenarioId`, `rollSnapshotSig`, `isReversibleTransition`, `campaignReady`.
+  - `src/games/battle-of-hoth/components/HothSetup.tsx` (532 lines) — `HothScenarioSelector` (2-pane 18-mission selector + commanders + campaign options + LAN join/create) and `HothLanLobby`.
+  - `src/games/battle-of-hoth/components/HothHandDock.tsx` (301 lines) — floating fanned Command Card hand dock with deck/discard stacks, pass-and-play privacy cover, and hover readout pill.
+  - `src/games/battle-of-hoth/components/HothModals.tsx` (353 lines) — Discard Pile inspector, Enlarged Card inspector, Battle Clash cutscene modal (with `RollingCustomDie`), Hotkeys guide, and Official Rules & Reference Charts modal.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - Full repo `npx vitest run` — **70/70 test files, 1,197/1,197 tests passed** (`29.16s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`19.64s`); `HothApp` chunk `214.55 KiB → 217.30 KiB` (`+1.3%`, gzip `56.57 KiB → 57.92 KiB`, `+2.4%`, well within ±5%; Vite decimal display `219.70 kB → 222.51 kB` / `59.31 kB` gzip); entry chunk steady (`308.40 kB` decimal / `301.17 KiB`, gzip `94.80 KiB`).
+  - Live `1440×900` Chromium render verified (`15-hoth-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `hasHandDock: true`, `handCards: 4`, `hexBoard: true`.
+- **Phase 2 complete (10/10 top monoliths decomposed):** **`36,141 → 22,603` shell lines (`-37.5%`)**, every chunk within ±5%, 10/10 rendered `1440×900` screenshots verified clean, and full repo test suite green (**70/70 files, 1,197/1,197 tests**).
+
+## 34. Long-term refactor Phase 3 (batch 1) — LAN hardening, name-write debounce & legacy type deprecation (2026-12-21)
+
+- **Origin/Host & Content-Type guards (`server/lanSyncPlugin.ts`):**
+  - Mutating `/api/rooms*` requests (`POST`, `DELETE`) now reject mismatched `Origin` vs `Host` headers (HTTP `403`, allowing `options.publicUrl()` origin match) and non-JSON `Content-Type` headers (HTTP `415`). No-header CLI/test requests remain accepted.
+  - Confirmed `DELETE /api/rooms/:id` intentionally enforces CAS `{ instanceId, baseVersion }` preconditions (`400` without payload, `409` while clients are connected, `200` when disconnected with current revision) — no server weakening needed.
+- **Debounced lobby-name writes (`src/hub/useLanRoom.ts`):**
+  - Name-only `updateMember({ name })` calls now debounce by `250ms` across all 23 games using `useLanRoom`, flushing automatically before non-name `updateMember` calls (merging latest pending name) and `startGame`, and clearing on `leaveRoom`/unmount.
+- **Legacy Spirit Island lobby field deprecation (`src/hub/lanSync.ts`, `server/lanSyncPlugin.ts`, Spirit Island callers):**
+  - Marked `LobbyState.useBlightedIslandCard?: boolean` optional and `@deprecated` (keeping runtime default `true` in `server/lanSyncPlugin.ts` and `?? true` guards in `SpiritIslandApp.tsx` and `LobbyScreen.tsx`).
+- **Tests & verification:**
+  - Added `server/lanSyncPlugin.test.ts` test covering cross-origin `POST` (`403`), non-JSON `Content-Type` (`415`), same-origin `application/json; charset=utf-8` (`200`, defaulting `useBlightedIslandCard: true`), and cross-origin `DELETE` (`403`).
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run server/ src/hub/ src/games/spirit-island/ src/games/fate-of-the-fellowship/lobby.test.ts` — **26/26 test files, 440/440 tests passed** (`5.21s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.14s`; entry chunk `308.40 kB`).
+  - Live dev-server + headless Chromium smoke check: `CROSS_ORIGIN=403`, `CONTENT_TYPE=415`, `STALE_INSTANCE=409`, `BROWSER={"joined":true,"memberCount":2,"members":["Host","Player 2"],"version":2}`, `DELETE_CAS=200`.
+- **Remaining Phase 3 candidate (batch 2):** migrate the 5 remaining bespoke LAN games onto `useLanRoom` (`toy-battle`, `battle-of-hoth`, `puerto-rico`, `tag-team`, `spirit-island`).
+
+## 35. Long-term refactor Phase 3 (batch 2 — COMPLETE) — Migrate remaining 5 bespoke LAN games onto `useLanRoom` (2026-12-21)
+
+- **Migrated all 5 remaining bespoke LAN games onto `src/hub/useLanRoom.ts`** (eliminating duplicated SSE subscriptions, auto-join effects, room state boilerplate, and direct child `lanSync` calls; **0 bespoke LAN games remain** across all 28 titles):
+  - `src/games/toy-battle/ToyBattleApp.tsx` (chunk `104.65 kB → 103.34 kB`).
+  - `src/games/battle-of-hoth/HothApp.tsx` (chunk `222.51 kB → 221.33 kB`).
+  - `src/games/puerto-rico/PuertoRicoApp.tsx`, `components/PrSetup.tsx`, `components/PrModals.tsx` (chunk `112.58 kB → 111.18 kB`).
+  - `src/games/tag-team/TagTeamApp.tsx`, `components/TagTeamModals.tsx` (chunk `189.58 kB → 188.02 kB`).
+  - `src/games/spirit-island/SpiritIslandApp.tsx` (preserving `restoreBoardMap` wrapper inside `mutateShared`; chunk `522.45 kB → 520.35 kB`).
+- **Hub fix (`src/hub/useLanRoom.ts`):** `updateSettings` now forwards `extra?.useBlightedIslandCard` without coercing `undefined` to `true`, so partial settings updates (e.g. Spirit Island `handleMatchOptions`) never silently reset `useBlightedIslandCard`.
+- **Verification:**
+  - Bespoke LAN audit confirmed **0 remaining bespoke LAN games** across `src/games/*`.
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/toy-battle/ src/games/battle-of-hoth/ src/games/puerto-rico/ src/games/tag-team/ src/games/spirit-island/ src/hub/ server/` — **31/31 test files, 509/509 tests passed** (`5.60s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.17s`; entry chunk `308.40 kB → 308.14 kB`).
+  - Live `toy-battle` `useLanRoom` smoke test: `{"joined":true,"errs":[],"memberCount":2,"members":["Blue","Player 2"],"version":2}`, `DELETE_CAS=200`.
+- **Phase 3 core complete** (optional AI-in-LAN & per-client hidden-info redaction deferred until needed). **Next:** **Phase 4** (asset helper-path tracking + BotC explicit `canReplay` predicates).
+
+## 36. Long-term refactor Phase 4 (batch 1) — Asset audit convergence, map re-encoding & BotC explicit `canReplay` (2026-12-21)
+
+- **Asset audit script convergence (`.agents/skills/boardgame-hub-assets/scripts/audit-assets.mjs`):**
+  - Excluded `*.test.ts` / `*.test.tsx` from asset path scans (removing 4 false-positive `/assets/test/*` broken paths from `src/hub/tableDialog.test.tsx`).
+  - Added tracking for `import.meta.env.BASE_URL + 'assets/...'` (`workshopArt.ts`), `BASE + 'dir/...'` string concatenation (`arnak/assets.ts`), and template literals with inline filenames before `${...}` (`pax-pamir/data.ts`, `endeavor-deep-sea/assets.ts`, `rebirth/assets.ts`).
+  - Result: **`brokenPathsCount: 0`**, **`missingCovers: []`**, **`undefinedCutoutCssClassesCount: 0`**, **`referencedAssets: 1,270`**, **`templatePrefixesTracked: 54`**, **`potentialOrphansCount: 901 → 18`**.
+  - Shortlist of 18 remaining orphan candidates (not deleted pending owner confirmation): `everdell/cards/c-{41700,41800,42700}.webp`, `hegemony/companies/pub_{1..10}.webp`, `hoth/die_infantry2.webp`, `old-kings-crown/councils.webp`, `spirit-island/portraits/{bringer,eyes,thunderspeaker}.webp`.
+- **Oversized asset audit & safe re-encoding (all 12 largest assets confirmed lossy `VP8`/`VP8X`):**
+  - Re-encoded the 3 primary boards with significant savings at `quality=86, method=6` and visually verified all 3 razor-sharp with preserved alpha coastlines:
+    - `public/assets/wotr/board-hd.webp`: `1,137.3 KB → 742.2 KB` (`-34.7%`).
+    - `public/assets/rebirth/boards/ireland-island.webp`: `828.9 KB → 716.4 KB` (`-13.6%`).
+    - `public/assets/rebirth/boards/scotland-island.webp`: `850.3 KB → 748.3 KB` (`-12.0%`).
+    - Total saved: **`609.6 KB` (`-21.6%`)**. Left already-tight boards (`arnak/board*.webp`, `rebirth/boards/{ireland,scotland}.webp`, `old-kings-crown/board.webp`, `wonderlands-war/board/main-board.webp`) untouched.
+  - Noted 4 legacy `760px` hub covers (`cover_cob.webp`, `cover_drillers.webp`, `cover_hoth.webp`, `cover_starwars.webp`) — kept intact rather than upscaling.
+- **BotC explicit `canReplay` predicates (`BloodOnTheClocktowerApp.tsx`, `BotcPhoneView.tsx`):**
+  - Removed blind `() => true` replay fallback in `mutateGame`; default is now strict CAS (`undefined`).
+  - Added explicit per-action replay predicates on concurrent actions across both desktop and phone views: `night_actions` + matching `day` (`submitNightAction`), `day_voting` + matching `day`/`nomination` (`castVote`), and `day_discussion` + matching `day` (`postPublicSpeech`).
+- **Verification:**
+  - `node .agents/skills/boardgame-hub-assets/scripts/audit-assets.mjs --orphans` — exit 0, `brokenPathsCount: 0`, `potentialOrphansCount: 18`.
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/blood-on-the-clocktower/` — **2/2 test files, 49/49 tests passed** (`3.21s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`8.82s`; entry chunk `308.14 kB`).
+- **Remaining Phase 4/5 items:** physical rulebook verification on the 5 priority titles (`everdell`, `forest-shuffle`, `dune-imperium-uprising`, `hegemony`, `war-of-the-ring`), optional deletion of confirmed unused orphan assets from the 18-file shortlist, and Phase 5 (thin-suite unit tests + checked-in headless CDP smoke script).
+
+## 37. Long-term refactor Phase 5 & orphan cleanup — ALL ZEROS asset audit, thin-suite tests & checked-in CDP smoke harness (2026-12-21)
+
+- **Confirmed all 18 remaining orphan candidates (`audit-assets.mjs --orphans`):**
+  - **Kept 3 live dynamic assets:** `public/assets/spirit-island/portraits/{bringer,eyes,thunderspeaker}.webp` (loaded via `import.meta.env.BASE_URL + 'assets/spirit-island/portraits/' + id + '.webp'` in `SpiritPortrait.tsx` and `SpiritCardArt.tsx`). Updated `audit-assets.mjs` to track inline `import.meta.env.BASE_URL + 'assets/.../'` expressions.
+  - **Deleted 15 confirmed unused orphan assets** (`0` refs across `src/`, `public/assets/app/`, `index.html`, `scripts/`, `.agents/`; **`~396 KB` removed**):
+    - `public/assets/everdell/cards/c-{41700,41800,42700}.webp` (old alternate cards, visually verified)
+    - `public/assets/hegemony/companies/pub_{1..10}.webp` (superseded by named company assets)
+    - `public/assets/hoth/die_infantry2.webp` (superseded by `die_infantry.webp`)
+    - `public/assets/old-kings-crown/councils.webp` (superseded by interactive `OkcRoadAndCouncils.tsx`)
+  - **Asset audit result:** **`gamesScanned: 28`**, **`referencedAssets: 1,270`**, **`brokenPathsCount: 0`**, **`missingCovers: []`**, **`undefinedCutoutCssClassesCount: 0`**, **`templatePrefixesTracked: 55`**, **`potentialOrphansCount: 0`**.
+- **Thin-suite engine tests (+9 cases across the 3 thinnest engines):**
+  - `src/games/feed-the-kraken/engine.test.ts` (+3): illegal team appointments/off-phase bids, mutiny gun-bid clamping to held guns & captain exclusion, deterministic seed setup replay.
+  - `src/games/drillers/engine.test.ts` (+3): illegal card plays/buys/out-of-fuel conversions, 1/turn emergency damage limit, deterministic solo AI seed replay.
+  - `src/games/rebirth/engine.test.ts` (+3): throwing on occupied/nonexistent hexes, terrain separation in `legalHexesForTile`, deterministic Scotland AI seed replay.
+- **Checked-in headless CDP & 2-browser LAN smoke harness (`scripts/smoke-cdp.mjs`, `npm run smoke:cdp`):**
+  - Spawns isolated `vite` + headless Chromium process groups (auto-cleaned via `process.kill(-pid)` on exit), verifies `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` at `1440×900` across `--games=...`, and verifies LAN security/sync (`403` cross-origin, `415` non-JSON `Content-Type`, `409` stale `instanceId`, live 2nd-browser auto-join, `200` CAS `DELETE`).
+- **Final verification:**
+  - `node .agents/skills/boardgame-hub-assets/scripts/audit-assets.mjs --orphans` — exit `0`, **all zeros** (`0` broken, `0` missing covers, `0` undefined cutout classes, `0` orphans).
+  - `npm run smoke:cdp -- --port=5196 --cdp-port=9396` — exit `0` (`hub`, `puerto-rico`, `battle-of-hoth`, plus LAN `SMK168`: `403`/`415`/`409`/`memberCount: 2`/`200`).
+  - `npx tsc --noEmit` — clean (exit `0`).
+  - Full repo `npx vitest run` — **70/70 test files, 1,241/1,241 tests passed** (`10.86s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`8.54s`; entry chunk `308.14 kB`).
+- **Long-term refactor roadmap complete (Phases 1–5):** only ongoing physical-rulebook verification on the 5 priority titles (`everdell`, `forest-shuffle`, `dune-imperium-uprising`, `hegemony`, `war-of-the-ring`) remains as future work. All changes remain uncommitted locally (nothing pushed); `src/games/magical-athlete/*` untouched.
+
+
+
+
+
+
+
+
+
+

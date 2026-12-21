@@ -30,7 +30,9 @@ function walk(dir) {
   return out;
 }
 
-const srcFiles = walk(path.join(root, 'src')).filter((f) => /\.(ts|tsx|css)$/.test(f));
+const srcFiles = walk(path.join(root, 'src')).filter(
+  (f) => /\.(ts|tsx|css)$/.test(f) && !/\.test\.tsx?$/.test(f)
+);
 const extraManifestFiles = [
   path.join(root, 'index.html'),
   path.join(root, 'public/assets/app/manifest.json'),
@@ -43,10 +45,20 @@ for (const file of [...srcFiles, ...extraManifestFiles]) {
   const relFile = path.relative(root, file);
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split('\n');
-  // Resolve local base-path constants like `const BASE = '/assets/cob'` and `${BASE}/foo/...`
+  // Resolve local base-path constants like `const BASE = '/assets/cob'`,
+  // `import.meta.env.BASE_URL + 'assets/...'`, and `${BASE}/foo/...` or `BASE + 'foo/...'`
   const localBases = new Map();
-  for (const m of text.matchAll(/(?:const|let|var)\s+([A-Z_][A-Z0-9_]*)\s*=\s*['"`](\/assets\/[A-Za-z0-9_.\-/]+)['"`]/g)) {
+  for (const m of text.matchAll(/(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*['"`](\/assets\/[A-Za-z0-9_.\-/]+)['"`]/g)) {
     localBases.set(m[1], m[2].replace(/\/$/, ''));
+  }
+  for (const m of text.matchAll(/(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*import\.meta\.env\.BASE_URL\s*\+\s*['"`](assets\/[A-Za-z0-9_.\-/]+)['"`]/g)) {
+    const resolvedBase = ('/' + m[2]).replace(/\/$/, '');
+    localBases.set(m[1], resolvedBase);
+    templatePrefixes.add(resolvedBase + '/');
+  }
+  // Track inline `import.meta.env.BASE_URL + 'assets/.../'` expressions (e.g., SpiritPortrait.tsx)
+  for (const m of text.matchAll(/import\.meta\.env\.BASE_URL\s*\+\s*['"`](assets\/[A-Za-z0-9_.\-/]+\/)['"`]/g)) {
+    templatePrefixes.add('/' + m[1]);
   }
   for (const [name, base] of localBases.entries()) {
     for (const m of text.matchAll(new RegExp(`\\$\\{${name}\\}(\\/[A-Za-z0-9_./-]*)`, 'g'))) {
@@ -54,7 +66,18 @@ for (const file of [...srcFiles, ...extraManifestFiles]) {
       if (/\.(?:webp|png|jpg|jpeg|svg)$/.test(resolved)) {
         allReferenced.add(resolved);
       } else {
-        templatePrefixes.add(resolved.endsWith('/') ? resolved : resolved + '/');
+        const dir = resolved.includes('/') ? resolved.slice(0, resolved.lastIndexOf('/') + 1) : resolved + '/';
+        templatePrefixes.add(dir);
+      }
+    }
+    for (const m of text.matchAll(new RegExp(`\\b${name}\\s*\\+\\s*['"\`](\\/?[A-Za-z0-9_./-]+)`, 'g'))) {
+      const suffix = m[1].startsWith('/') ? m[1] : '/' + m[1];
+      const resolved = base + suffix;
+      if (/\.(?:webp|png|jpg|jpeg|svg)$/.test(resolved)) {
+        allReferenced.add(resolved);
+      } else {
+        const dir = resolved.endsWith('/') ? resolved : resolved.slice(0, resolved.lastIndexOf('/') + 1);
+        templatePrefixes.add(dir);
       }
     }
   }
@@ -67,8 +90,11 @@ for (const file of [...srcFiles, ...extraManifestFiles]) {
         brokenPaths.push({ file: relFile, line: idx + 1, ref });
       }
     }
-    // Track dynamic template prefixes (e.g. `/assets/wotr/cards/sliced/${...}` or `/assets/arnak/artifacts/`)
-    for (const m of line.matchAll(/\/assets\/[A-Za-z0-9_.\-/]+\/(?=\$\{|['"`])/g)) {
+    // Track dynamic template prefixes (e.g. `/assets/wotr/cards/sliced/${...}` or `/assets/pax-pamir/printed/card-${num}.webp`)
+    for (const m of line.matchAll(/(\/assets\/[A-Za-z0-9_.\-/]+\/)[^'"`\n]*\$\{/g)) {
+      templatePrefixes.add(m[1]);
+    }
+    for (const m of line.matchAll(/\/assets\/[A-Za-z0-9_.\-/]+\/(?=['"`])/g)) {
       templatePrefixes.add(m[0]);
     }
   });

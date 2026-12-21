@@ -191,7 +191,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               >
                 <input
                   type="checkbox"
-                  checked={lobby.useBlightedIslandCard}
+                  checked={lobby.useBlightedIslandCard ?? true}
                   onChange={(e) => onToggleBlightedCard(e.target.checked)}
                 />
                 <Shield size={13} color="#f59e0b" />
@@ -199,7 +199,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </label>
             ) : (
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                Blighted Island Card: {lobby.useBlightedIslandCard ? 'Enabled' : 'Disabled'}
+                Blighted Island Card: {(lobby.useBlightedIslandCard ?? true) ? 'Enabled' : 'Disabled'}
               </span>
             )}
           </div>

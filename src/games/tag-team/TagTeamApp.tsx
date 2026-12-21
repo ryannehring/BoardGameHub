@@ -35,23 +35,10 @@ import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
-  claimSeatInGame,
-  createLanLobby,
   fetchActiveRooms,
-  fetchRoomState,
-  getClientId,
-  joinLanLobby,
-  leaveLanLobby,
-  LobbyState,
-  RoomSyncPayload,
   sanitizeRoomCode,
-  setUrlParams,
-  startLanLobbyGame,
-  subscribeToRoom,
-  updateLobbyMember,
-  updateLobbySettings,
 } from '../../hub/lanSync';
-import { useRoomMoves } from '../../hub/useRoomMoves';
+import { useLanRoom } from '../../hub/useLanRoom';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   HotkeysGuideModal,
@@ -113,60 +100,48 @@ import {
 } from './types';
 import './tagTeamTheme.css';
 
-interface TagTeamAppProps {
-  initialRoomCode: string | null;
-  onBackHome: () => void;
-}
-
-const OFFICIAL_FIRST_P1: [FighterId, FighterId] = ['joan', 'ching-shih'];
-const OFFICIAL_FIRST_P2: [FighterId, FighterId] = ['bodvar', 'wong-fei-hung'];
-
-const TAG_TEAM_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Preparing Fighting Ring Arena…', delayMs: 0 },
-  { id: 'fighters', label: 'Entering Tag Team Fighters…', delayMs: 320 },
-  { id: 'decks', label: 'Dealing Starting Fight Decks…', delayMs: 920 },
-  { id: 'stage', label: 'Ready for Round 1 Clash!', delayMs: 1480 },
-];
-
-function isFighterKnockedOut(f: FighterRuntimeState, shownHp: number): boolean {
-  if (f.aflameTokens >= 5) return true;
-  // Excalibur is never KO'd: it Breaks instead (Arthur's Legacy).
-  if (f.fighterId === 'excalibur') return false;
-  if (f.fighterId === 'the-fey-folk' && f.feySprites) {
-    return f.feySprites[0] <= 0 && f.feySprites[1] <= 0 && f.feySprites[2] <= 0;
-  }
-  return shownHp <= 0;
-}
-
-const TAG_TEAM_HOTKEYS: HotkeySpec[] = [
-  { keys: ['Space', 'Enter'], label: 'Resolve next Fighter Clash / Enter Build Step' },
-  { keys: ['1', '–', '3'], label: 'Select Build card option (during Build Step)' },
-  { keys: ['1', '–', '3'], label: 'Choose where Merlin’s Tree marker moves (Arthur’s Legacy)' },
-  { keys: ['A'], label: 'Toggle Auto-Fight playback' },
-  { keys: ['P'], label: 'Peek Board during Fighter Clash cutscene' },
-  { keys: ['L'], label: 'Toggle Combat Log drawer' },
-  { keys: ['G'], label: 'Open Rules & Icon Legend' },
-  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals, drawers, or clear Build selection' },
-];
+import {
+  isFighterKnockedOut,
+  OFFICIAL_FIRST_P1,
+  OFFICIAL_FIRST_P2,
+  TAG_TEAM_SETUP_WAVES,
+  type TagTeamAppProps,
+} from './viewHelpers';
+import { TagTeamBuildDock } from './components/TagTeamBuildDock';
+import { TagTeamModals } from './components/TagTeamModals';
+import { TagTeamLanLobby, TagTeamSetup } from './components/TagTeamSetup';
 
 export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   initialRoomCode,
   onBackHome,
 }) => {
-  const clientIdRef = useRef<string>(getClientId());
-  const clientId = clientIdRef.current;
-
   const [state, setState] = useState<TagTeamState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
-  const [lanRoomId, setLanRoomId] = useState<string | null>(null);
-  const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
-  const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
-  const [seatOwners, setSeatOwners] = useState<Record<string, string>>({});
-  const [lanConnected, setLanConnected] = useState<boolean>(false);
-  const [lanClientsCount, setLanClientsCount] = useState<number>(1);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lan = useLanRoom<TagTeamState>({
+    gameType: 'tag-team',
+    initialRoomCode,
+    maxPlayers: 2,
+    setLocalState: setState,
+    onStateSync: (nextState, payload) => {
+      if (payload.phase === 'playing' && nextState) {
+        setState(nextState);
+      } else if (payload.phase === 'lobby') {
+        setState(null);
+      }
+    },
+  });
+  const {
+    clientId,
+    roomId: lanRoomId,
+    phase: lanPhase,
+    lobby: lobbyState,
+    seatOwners,
+    connected: lanConnected,
+    clientsCount: lanClientsCount,
+    error: errorMsg,
+    setError: setErrorMsg,
+    mutateShared,
+  } = lan;
   const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Setup state — defaults to Official First Game (Joan & Ching Shih vs Bodvar & Wong Fei-Hung)
@@ -216,35 +191,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     return null;
   }, [lanRoomId, state, seatOwners, clientId]);
 
-  const showRoomSnapshot = useCallback(
-    (payload: RoomSyncPayload<TagTeamState>) => {
-      setLanClientsCount(payload.connectedClients || 1);
-      setLanPhase(payload.phase);
-      setLobbyState(payload.lobby);
-      setSeatOwners(payload.seatOwners || {});
-      if (payload.phase === 'playing' && payload.state) {
-        setState(payload.state);
-      } else if (payload.phase === 'lobby') {
-        setState(null);
-      }
-    },
-    []
-  );
-
-  const {
-    applySnapshot: applyRoomSnapshot,
-    enterRoom,
-    mutateShared,
-    roomInstanceId,
-  } = useRoomMoves<TagTeamState>(
-    lanRoomId,
-    'tag-team',
-    clientId,
-    showRoomSnapshot,
-    setErrorMsg,
-    setState
-  );
-
   useEffect(() => {
     if (state || lanRoomId) return;
     let alive = true;
@@ -259,49 +205,6 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       clearInterval(timer);
     };
   }, [state, lanRoomId]);
-
-  useEffect(() => {
-    if (!initialRoomCode) return;
-    let alive = true;
-    fetchRoomState<TagTeamState>(initialRoomCode).then(async (existing) => {
-      if (!alive || !existing || existing.gameType !== 'tag-team') return;
-      if (existing.phase === 'lobby') {
-        const res = await joinLanLobby<TagTeamState>(initialRoomCode, clientId);
-        if (alive && res.data) {
-          setLanRoomId(res.data.roomId);
-          setUrlParams('tag-team', res.data.roomId);
-          enterRoom(res.data);
-        }
-      } else if (existing.phase === 'playing' && existing.state) {
-        setLanRoomId(existing.roomId);
-        setUrlParams('tag-team', existing.roomId);
-        enterRoom(existing);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [initialRoomCode, clientId, enterRoom]);
-
-  useEffect(() => {
-    if (!lanRoomId || !roomInstanceId) {
-      setLanConnected(false);
-      setLanClientsCount(1);
-      return;
-    }
-    return subscribeToRoom<TagTeamState>(
-      lanRoomId,
-      {
-        onSync: (payload) => {
-          setLanClientsCount(payload.connectedClients || 1);
-          applyRoomSnapshot(payload);
-        },
-        onPresence: (cnt) => setLanClientsCount(cnt || 1),
-        onStatusChange: (ok) => setLanConnected(ok),
-      },
-      roomInstanceId
-    );
-  }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
 
   useEffect(() => {
     setSelectedBuildOptIdx(null);
@@ -684,66 +587,23 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
   // === LOBBY & SETUP HANDLERS ===
   const handleCreateLobby = async () => {
-    setErrorMsg(null);
     const code = sanitizeRoomCode(roomCodeInput);
-    const res = await createLanLobby<TagTeamState>(
+    await lan.createLobby(
       code,
-      clientId,
       myName.trim() || 'Player 1',
-      false,
-      'tag-team',
-      undefined,
-      undefined,
-      { seed: resolveGameSeed(seedInput) }
+      { seed: resolveGameSeed(seedInput) },
+      { useBlightedIslandCard: false }
     );
-    if (res.error || !res.data) {
-      setErrorMsg(res.error || 'Could not create Tag Team lobby');
-      return;
-    }
-
-    setLanRoomId(code);
-    setUrlParams('tag-team', code);
-    enterRoom(res.data);
   };
 
   const handleJoinRoom = async (roomId: string) => {
-    setErrorMsg(null);
-    const code = sanitizeRoomCode(roomId);
-    const existing = await fetchRoomState<TagTeamState>(code);
-    if (!existing) {
-      setErrorMsg('Room not found.');
-      return;
-    }
-    if (existing.gameType !== 'tag-team') {
-      setErrorMsg('That room is for a different game. Choose it from the hub.');
-      return;
-    }
-    if (existing.phase === 'lobby') {
-      const res = await joinLanLobby<TagTeamState>(
-        code,
-        clientId,
-        myName.trim() || undefined
-      );
-      if (res.error || !res.data) {
-        setErrorMsg(res.error || 'Could not join lobby');
-        return;
-      }
-
-      setLanRoomId(code);
-      setUrlParams('tag-team', code);
-      enterRoom(res.data);
-    } else {
-      setLanRoomId(code);
-      setUrlParams('tag-team', code);
-      enterRoom(existing);
-    }
+    await lan.joinRoom(roomId, myName.trim() || '');
   };
 
   const handleToggleLobbyFighter = async (fid: FighterId) => {
     if (!lanRoomId || !lobbyState) return;
     const me = lobbyState.members.find((m) => m.clientId === clientId);
     if (!me) return;
-    setErrorMsg(null);
 
     let nextFighters: string[];
     if (me.fighterIds.includes(fid)) {
@@ -754,39 +614,24 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       nextFighters = [...me.fighterIds, fid];
     }
 
-    const res = await updateLobbyMember<TagTeamState>(lanRoomId, clientId, {
+    await lan.updateMember({
       fighterIds: nextFighters,
       ready: false,
     });
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) {
-      applyRoomSnapshot(res.data);
-    }
   };
 
   const handleSwapLobbyOrder = async () => {
     if (!lanRoomId || !lobbyState) return;
     const me = lobbyState.members.find((m) => m.clientId === clientId);
     if (!me || me.fighterIds.length !== 2) return;
-    setErrorMsg(null);
-    const res = await updateLobbyMember<TagTeamState>(lanRoomId, clientId, {
+    await lan.updateMember({
       fighterIds: [me.fighterIds[1], me.fighterIds[0]],
       ready: false,
     });
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) {
-      applyRoomSnapshot(res.data);
-    }
   };
 
   const handleUpdateLobbyMe = async (patch: { name?: string; ready?: boolean }) => {
-    if (!lanRoomId) return;
-    setErrorMsg(null);
-    const res = await updateLobbyMember<TagTeamState>(lanRoomId, clientId, patch);
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) {
-      applyRoomSnapshot(res.data);
-    }
+    await lan.updateMember(patch);
   };
 
   const lobbyAl = lobbyState?.settings?.arthursLegacy === true;
@@ -794,11 +639,9 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const handleToggleLobbyAl = async () => {
     if (!lanRoomId || !lobbyState || lobbyState.hostClientId !== clientId) return;
     setErrorMsg(null);
-    const res = await updateLobbySettings<TagTeamState>(lanRoomId, clientId, undefined, undefined, {
+    await lan.updateSettings({
       arthursLegacy: !lobbyAl,
     });
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) applyRoomSnapshot(res.data);
   };
 
   const handleStartLobbyMatch = async () => {
@@ -848,27 +691,16 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       p_2: m1.clientId,
     };
 
-    const res = await startLanLobbyGame(lanRoomId, clientId, fresh, owners);
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) {
-      setSetupRunSeq((n) => n + 1);
-      applyRoomSnapshot(res.data);
-    }
+    const ok = await lan.startGame(fresh, owners);
+    if (ok) setSetupRunSeq((n) => n + 1);
   };
 
   const handleLeaveOrReset = async () => {
     setPopupDismissedRound(null);
     setClashPeek(false);
     setShowLogDrawer(false);
-    if (lanRoomId && lanPhase === 'lobby') {
-      await leaveLanLobby(lanRoomId, clientId);
-    }
-    setLanRoomId(null);
-    setLanPhase(null);
-    setLobbyState(null);
-    setSeatOwners({});
+    await lan.leaveRoom();
     setState(null);
-    setUrlParams('tag-team', null);
   };
 
   const handleRematch = () => {
@@ -956,805 +788,71 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
       seed: resolveGameSeed(seedInput),
       ...(alEnabled ? { arthursLegacy: true } : {}),
     };
-    setLanRoomId(null);
-    setLanPhase(null);
+    void lan.leaveRoom();
     setSetupRunSeq((n) => n + 1);
     setState(createTagTeamGame(cfg));
   };
 
   // === VIEW 1: LAN FIGHTER SELECT LOBBY ===
   if (lanRoomId && lanPhase === 'lobby' && lobbyState) {
-    const me = lobbyState.members.find((m) => m.clientId === clientId) ?? null;
-    const isHost = lobbyState.hostClientId === clientId;
-    const bothReadyToStart =
-      lobbyState.members.length === 2 &&
-      lobbyState.members.every((m) => m.fighterIds.length === 2);
-
     return (
-      <div className="tt-setup-shell">
-        <div className="tt-setup-inner">
-          <div className="tt-setup-hero">
-            <div>
-              <h1 className="font-display">TAG TEAM — LAN FIGHTER DRAFT</h1>
-              <p>
-                Draft <strong>2 unique Fighters</strong> from the {lobbyAl ? '18' : '12'}-fighter roster. Build! Step selections remain secret on each screen.
-              </p>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="tt-round-chip">
-                <Wifi size={13} color="#34d399" /> ROOM {lanRoomId} ({lobbyState.members.length}/2 • {lanClientsCount} online)
-              </span>
-              <button
-                type="button"
-                className="btn btn-accent btn-sm"
-                onClick={handleCopyLink}
-              >
-                {linkCopyState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
-                {linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setInspectTarget({ kind: 'guide', initialTab: 'rules' })}
-              >
-                <BookOpen size={13} /> Rules
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={handleLeaveOrReset}
-              >
-                <LogOut size={13} /> Leave
-              </button>
-            </div>
-          </div>
-
-          {errorMsg && (
-            <div
-              role="alert"
-              style={{
-                padding: '9px 12px',
-                borderRadius: 9,
-                background: 'rgba(220,38,38,0.22)',
-                border: '1px solid #f87171',
-                color: '#fecaca',
-                fontSize: 12.5,
-              }}
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          {/* 2 Player Lobby Slots */}
-          <div className="tt-matchup-bar">
-            {[0, 1].map((slot) => {
-              const m = lobbyState.members[slot];
-              const node = !m ? (
-                <div
-                  key={slot}
-                  className="tt-matchup-side"
-                  style={{ borderStyle: 'dashed', textAlign: 'center', cursor: 'default', justifyContent: 'center' }}
-                >
-                  <span style={{ fontSize: 13, color: 'var(--tt-text-muted)' }}>
-                    Waiting for Player {slot + 1} to join Room <strong>{lanRoomId}</strong>...
-                  </span>
-                </div>
-              ) : (
-                (() => {
-                  const isMe = m.clientId === clientId;
-                  return (
-                    <div
-                      key={m.clientId}
-                      className={`tt-matchup-side${isMe ? ' is-drafting' : ''}`}
-                      style={{ cursor: 'default' }}
-                    >
-                      <div className="tt-matchup-side-head">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flex: 1 }}>
-                          {isMe ? (
-                            <input
-                              className="setup-input"
-                              style={{ padding: '4px 8px', fontWeight: 700, maxWidth: 190 }}
-                              value={m.name}
-                              onChange={(e) => handleUpdateLobbyMe({ name: e.target.value })}
-                            />
-                          ) : (
-                            <strong style={{ fontSize: 14 }}>{m.name}</strong>
-                          )}
-                          {m.clientId === lobbyState.hostClientId && (
-                            <Crown size={14} color="#facc15" />
-                          )}
-                        </div>
-                        {isMe ? (
-                          <button
-                            type="button"
-                            className={`btn btn-sm ${m.ready ? 'btn-ghost' : 'btn-success'}`}
-                            disabled={m.fighterIds.length !== 2}
-                            onClick={() => handleUpdateLobbyMe({ ready: !m.ready })}
-                          >
-                            <CheckCircle2 size={13} /> {m.ready ? 'Unready' : 'Ready'}
-                          </button>
-                        ) : (
-                          <span
-                            className={`tt-build-status ${m.ready ? 'is-done' : 'is-drafting'}`}
-                          >
-                            {m.ready ? 'Ready ✓' : `${m.fighterIds.length}/2`}
-                          </span>
-                        )}
-                      </div>
-                      <div className="tt-matchup-slots">
-                        {m.fighterIds.length === 0 ? (
-                          <span style={{ fontSize: 12, color: 'var(--tt-text-muted)' }}>
-                            Select 2 Fighters below...
-                          </span>
-                        ) : (
-                          m.fighterIds.map((fid, fIdx) => {
-                            const f = FIGHTERS[fid as FighterId];
-                            if (!f) return null;
-                            return (
-                              <React.Fragment key={fid}>
-                                {fIdx === 1 && isMe && (
-                                  <button
-                                    type="button"
-                                    className="tt-swap-order-btn"
-                                    title="Swap Lead (#1) and Partner (#2) starting order"
-                                    aria-label="Swap fighter order"
-                                    onClick={handleSwapLobbyOrder}
-                                  >
-                                    <ArrowLeftRight size={13} />
-                                    <span>Swap</span>
-                                  </button>
-                                )}
-                                <span
-                                  className={`tt-picked-chip${fIdx === 0 ? ' is-lead' : ''}`}
-                                  style={{ '--tt-fighter-color': f.color } as React.CSSProperties}
-                                  title={
-                                    fIdx === 0
-                                      ? 'Starting Card #1 (opens Turn 1)'
-                                      : 'Starting Card #2 (opens Turn 2)'
-                                  }
-                                >
-                                  <span className="tt-slot-order-badge">
-                                    {fIdx === 0 ? '1st' : '2nd'}
-                                  </span>
-                                  <img src={f.portraitUrl} alt={f.name} />
-                                  {f.name}
-                                </span>
-                              </React.Fragment>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()
-              );
-
-              if (slot === 0) {
-                return (
-                  <React.Fragment key={slot}>
-                    {node}
-                    <div className="font-display" style={{ fontSize: 16, fontWeight: 900, color: 'var(--tt-accent)', textAlign: 'center' }}>
-                      VS
-                    </div>
-                  </React.Fragment>
-                );
-              }
-              return node;
-            })}
-          </div>
-
-          <div className="tt-expansion-row">
-            <button
-              type="button"
-              className={`tt-expansion-toggle${lobbyAl ? ' is-on' : ''}`}
-              aria-pressed={lobbyAl}
-              disabled={!isHost}
-              title={isHost ? 'Add or remove the 6 Arthur’s Legacy Fighters' : 'Only the host can change the expansion'}
-              onClick={handleToggleLobbyAl}
-            >
-              <span className="tt-expansion-switch" aria-hidden="true" />
-              Arthur’s Legacy expansion: <strong>{lobbyAl ? 'ON' : 'OFF'}</strong>
-            </button>
-            <span className="tt-expansion-hint">
-              {isHost
-                ? 'Adds Excalibur, Merlin, Morgan, Perceval, the Dragon and the Green Knight (mix freely with the base box).'
-                : 'Only the host can change this.'}
-            </span>
-          </div>
-
-          {/* Visual Fighter Roster (12 base + 6 Arthur's Legacy when enabled) */}
-          <div className="tt-roster-grid">
-            {getRosterList(lobbyAl).map((f) => {
-              const owner = lobbyState.members.find((m) => m.fighterIds.includes(f.id));
-              const isMine = owner?.clientId === clientId;
-              const takenByOther = Boolean(owner && !isMine);
-
-              return (
-                <div
-                  key={f.id}
-                  className={`tt-roster-card${isMine ? ' is-picked-p1' : ''}${
-                    takenByOther ? ' is-taken' : ''
-                  }`}
-                  style={{ '--tt-fighter-color': f.color } as React.CSSProperties}
-                >
-                  <button
-                    type="button"
-                    className="tt-roster-inspect-icon"
-                    title={`Inspect ${f.name}’s Board & Deck`}
-                    aria-label={`Inspect ${f.name}`}
-                    onClick={() => setInspectTarget({ kind: 'fighter', fighter: f })}
-                  >
-                    <Info size={14} />
-                  </button>
-
-                  <div className="tt-roster-head">
-                    <button
-                      type="button"
-                      className="tt-roster-portrait-btn"
-                      title={`Inspect ${f.name}’s Fighter Board`}
-                      onClick={() => setInspectTarget({ kind: 'fighter', fighter: f })}
-                    >
-                      <img src={f.portraitUrl} alt={f.name} className="tt-roster-portrait" />
-                    </button>
-                    <div className="tt-roster-info">
-                      <div className="font-display tt-roster-name">{f.name}</div>
-                      <div className="tt-roster-nick">{f.nickname}</div>
-                      <div className="tt-roster-stats">
-                        <span style={{ color: '#4ade80' }}>
-                          {f.id === 'the-fey-folk' ? '3/4/5 HP' : `${f.maxHp} HP`}
-                        </span>
-                        <span style={{ color: '#c084fc' }}>{f.startingPower} PWR</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="tt-roster-tags">
-                    {f.roleTags.map((tag) => (
-                      <span key={tag} className="tt-archetype-pill">
-                        {tag}
-                      </span>
-                    ))}
-                    <span className="tt-complexity-pill" title={`Complexity ${f.complexity}/5`}>
-                      {'★'.repeat(f.complexity)}
-                    </span>
-                    {f.box === 'arthurs-legacy' && (
-                      <span className="tt-box-pill" title="Tag Team: Arthur’s Legacy expansion">AL</span>
-                    )}
-                  </div>
-
-                  <div className="tt-roster-summary">{f.specialSummary}</div>
-
-                  <div className="tt-roster-actions">
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${
-                        isMine ? 'btn-success' : takenByOther ? 'btn-ghost' : 'btn-primary'
-                      }`}
-                      style={{ width: '100%' }}
-                      disabled={takenByOther || !me}
-                      onClick={() => handleToggleLobbyFighter(f.id)}
-                    >
-                      {isMine
-                        ? `✓ ${me?.fighterIds[0] === f.id ? '1st Lead' : '2nd Tag'}`
-                        : takenByOther && owner
-                        ? `Drafted by ${owner.name}`
-                        : `Draft ${f.name}`}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div style={{ textAlign: 'center', marginTop: 6 }}>
-            {isHost ? (
-              <button
-                type="button"
-                className="btn btn-primary tt-start-cta"
-                style={{ padding: '12px 34px', fontSize: 15 }}
-                disabled={!bothReadyToStart}
-                onClick={handleStartLobbyMatch}
-              >
-                <Swords size={16} />{' '}
-                {bothReadyToStart
-                  ? 'START TAG TEAM FIGHT!'
-                  : 'Waiting for Both Players to Pick 2 Fighters...'}
-              </button>
-            ) : (
-              <div className="tt-round-chip" style={{ padding: '9px 18px', fontSize: 13 }}>
-                Waiting for the Host to start the Fight...
-              </div>
-            )}
-          </div>
-        </div>
-
-        <TagTeamHelpCard
-          target={inspectTarget}
-          onSelectTarget={setInspectTarget}
-          onClose={() => setInspectTarget(null)}
-        />
-      </div>
+      <TagTeamLanLobby
+        lanRoomId={lanRoomId}
+        lobbyState={lobbyState}
+        lobbyAl={lobbyAl}
+        lanClientsCount={lanClientsCount}
+        clientId={clientId}
+        errorMsg={errorMsg}
+        linkCopyState={linkCopyState}
+        handleCopyLink={handleCopyLink}
+        handleLeaveOrReset={handleLeaveOrReset}
+        handleUpdateLobbyMe={handleUpdateLobbyMe}
+        handleSwapLobbyOrder={handleSwapLobbyOrder}
+        handleToggleLobbyAl={handleToggleLobbyAl}
+        handleToggleLobbyFighter={handleToggleLobbyFighter}
+        handleStartLobbyMatch={handleStartLobbyMatch}
+        inspectTarget={inspectTarget}
+        setInspectTarget={setInspectTarget}
+      />
     );
   }
 
   // === VIEW 2: VISUAL 12-FIGHTER SETUP SCREEN ===
   if (!state) {
     return (
-      <div className="tt-setup-shell">
-        <div className="tt-setup-inner">
-          <div className="tt-setup-topbar">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onBackHome}
-            >
-              <ArrowLeft size={14} /> Back to Game Hub
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setInspectTarget({ kind: 'guide', initialTab: 'rules' })}
-            >
-              <BookOpen size={14} /> Rules &amp; Icon Guide
-            </button>
-          </div>
-
-          <div className="tt-setup-hero">
-            <div>
-              <h1 className="font-display">TAG TEAM</h1>
-              <p>
-                12 Official Fighters (+6 with Arthur’s Legacy) • Secret Deck-Programming Auto-Battler
-              </p>
-            </div>
-
-            <div className="tt-mode-tabs" role="tablist" aria-label="Game Mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'lan'}
-                className={`tt-mode-tab${setupMode === 'lan' ? ' is-active' : ''}`}
-                onClick={() => setSetupMode('lan')}
-              >
-                <Wifi size={14} /> LAN 2P
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'ai'}
-                className={`tt-mode-tab${setupMode === 'ai' ? ' is-active' : ''}`}
-                onClick={() => setSetupMode('ai')}
-              >
-                <Bot size={14} /> vs AI Bot
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'local'}
-                className={`tt-mode-tab${setupMode === 'local' ? ' is-active' : ''}`}
-                onClick={() => setSetupMode('local')}
-              >
-                <Users size={14} /> Local 2P
-              </button>
-            </div>
-          </div>
-
-          {setupMode === 'lan' ? (
-            <div style={{ maxWidth: 740, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div
-                className="tt-team-panel"
-                style={{
-                  padding: '14px 18px',
-                  borderColor:
-                    activeRooms.length > 0
-                      ? 'rgba(52,211,153,0.52)'
-                      : 'var(--tt-border)',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    fontSize: 12,
-                    fontWeight: 800,
-                    color: activeRooms.length > 0 ? '#6ee7b7' : 'var(--tt-accent-bright)',
-                    marginBottom: 8,
-                    letterSpacing: '0.05em',
-                  }}
-                >
-                  <Radio size={14} /> ACTIVE TAG TEAM LAN ROOMS
-                </div>
-                {activeRooms.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--tt-text-muted)' }}>
-                    No active Tag Team lobbies on your network yet. Create one below!
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                    {activeRooms.map((r) => (
-                      <div
-                        key={r.roomId}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          padding: '9px 12px',
-                          borderRadius: 9,
-                          background: 'rgba(9,13,24,0.78)',
-                          border: '1px solid rgba(52,211,153,0.32)',
-                        }}
-                      >
-                        <div>
-                          <strong style={{ color: 'var(--tt-gold-soft)', marginRight: 8 }}>
-                            {r.roomId}
-                          </strong>
-                          <span style={{ fontSize: 12, color: 'var(--tt-text-soft)' }}>
-                            {r.phase === 'lobby'
-                              ? 'Fighter Select Open'
-                              : `Round ${r.turn}`}{' '}
-                            • {r.playersSummary.join(' vs ')}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-success btn-sm"
-                          onClick={() => handleJoinRoom(r.roomId)}
-                        >
-                          <Wifi size={13} />{' '}
-                          {r.phase === 'lobby' ? 'Join Lobby' : 'Join Match'}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="tt-team-panel" style={{ padding: '18px 20px' }}>
-                <h2
-                  className="font-display"
-                  style={{ margin: '0 0 6px', fontSize: 19, color: 'var(--tt-gold-soft)' }}
-                >
-                  Host a Secret-Draft LAN Lobby
-                </h2>
-                <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--tt-text-soft)' }}>
-                  Each player connects on their own device, drafts 2 Fighters (12 base, +6 if the host turns on Arthur’s Legacy), and secretly slides cards into their Fight Deck every round.
-                </p>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: 11.5,
-                        color: 'var(--tt-text-muted)',
-                        marginBottom: 4,
-                      }}
-                    >
-                      Your Name
-                    </label>
-                    <input
-                      className="setup-input"
-                      value={myName}
-                      onChange={(e) => setMyName(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: 11.5,
-                        color: 'var(--tt-text-muted)',
-                        marginBottom: 4,
-                      }}
-                    >
-                      Room Code
-                    </label>
-                    <input
-                      className="setup-input"
-                      style={{ textTransform: 'uppercase', fontWeight: 700 }}
-                      value={roomCodeInput}
-                      onChange={(e) => setRoomCodeInput(e.target.value)}
-                    />
-                  </div>
-                </div>
-                {errorMsg && (
-                  <div style={{ color: '#fca5a5', fontSize: 12, marginBottom: 10 }}>
-                    {errorMsg}
-                  </div>
-                )}
-                <SeedInputRow
-                  value={seedInput}
-                  onChange={setSeedInput}
-                  style={{ marginBottom: 14 }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleCreateLobby}
-                >
-                  <Play size={15} /> Create Fighter Select Lobby ({sanitizeRoomCode(roomCodeInput)})
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Matchup Summary Bar — Click Either Team to Set Active Draft Target */}
-              <div className="tt-matchup-bar">
-                {([0, 1] as const).map((side) => {
-                  const isP1 = side === 0;
-                  const team = isP1 ? p1Team : p2Team;
-                  const isDrafting = draftingSide === side;
-                  const panel = (
-                    <div
-                      key={side}
-                      className={`tt-matchup-side${isDrafting ? ' is-drafting' : ''}`}
-                      onClick={() => setDraftingSide(side)}
-                    >
-                      <div className="tt-matchup-side-head">
-                        {isP1 ? (
-                          <input
-                            className="setup-input"
-                            style={{ maxWidth: 175, fontWeight: 800, padding: '4px 8px' }}
-                            value={p1Name}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => setP1Name(e.target.value)}
-                          />
-                        ) : setupMode === 'ai' ? (
-                          <strong style={{ color: '#38bdf8', fontSize: 14 }}>
-                            <Bot size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-                            Arena Bot (AI)
-                          </strong>
-                        ) : (
-                          <input
-                            className="setup-input"
-                            style={{ maxWidth: 175, fontWeight: 800, padding: '4px 8px' }}
-                            value={p2Name}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => setP2Name(e.target.value)}
-                          />
-                        )}
-                        <span
-                          className={`tt-build-status ${isDrafting ? 'is-done' : 'is-drafting'}`}
-                        >
-                          {isDrafting ? 'Picking Fighters' : `Team ${side + 1}`}
-                        </span>
-                      </div>
-
-                      <div className="tt-matchup-slots">
-                        {team.map((fid, fIdx) => {
-                          const f = FIGHTERS[fid];
-                          return (
-                            <React.Fragment key={fid}>
-                              {fIdx === 1 && (
-                                <button
-                                  type="button"
-                                  className="tt-swap-order-btn"
-                                  title="Swap 1st (Lead) and 2nd (Partner) fighter order"
-                                  aria-label={`Swap Team ${side + 1} fighter order`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setDraftingSide(side);
-                                    swapLocalTeamOrder(side);
-                                  }}
-                                >
-                                  <ArrowLeftRight size={13} />
-                                  <span>Swap</span>
-                                </button>
-                              )}
-                              <span
-                                className={`tt-picked-chip${fIdx === 0 ? ' is-lead' : ''}`}
-                                style={{ '--tt-fighter-color': f.color } as React.CSSProperties}
-                                title={
-                                  fIdx === 0
-                                    ? '1st Fighter — starting card plays Turn 1'
-                                    : '2nd Fighter — starting card plays Turn 2'
-                                }
-                              >
-                                <span className="tt-slot-order-badge">
-                                  {fIdx === 0 ? '1st' : '2nd'}
-                                </span>
-                                <img src={f.portraitUrl} alt={f.name} />
-                                {f.name}
-                              </span>
-                            </React.Fragment>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-
-                  if (side === 0) {
-                    return (
-                      <React.Fragment key={side}>
-                        {panel}
-                        <div className="font-display" style={{ fontSize: 18, fontWeight: 900, color: 'var(--tt-accent)', textAlign: 'center' }}>
-                          VS
-                        </div>
-                      </React.Fragment>
-                    );
-                  }
-                  return panel;
-                })}
-              </div>
-
-              {/* Quick Presets & Drafting Hint */}
-              <div className="tt-presets-row">
-                <div className="tt-presets-group">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={applyOfficialFirstGame}
-                  >
-                    <Sparkles size={13} /> Official First Game
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={applyRandomizeTeams}
-                  >
-                    <Shuffle size={13} /> Randomize Teams
-                  </button>
-                </div>
-                <div className="tt-presets-hint" style={{ fontSize: 12, color: 'var(--tt-text-muted)' }}>
-                  {isTouch ? (
-                    <>
-                      Tap a Fighter’s portrait to inspect full board art &amp; 10-card deck. Your <strong>1st</strong> Fighter’s starting card plays Turn 1, your <strong>2nd</strong> plays Turn 2.
-                    </>
-                  ) : (
-                    <>
-                      Click a Fighter’s portrait or <strong>i</strong> icon to inspect full board art &amp; 10-card deck.
-                    </>
-                  )}
-                </div>
-              </div>
-
-              <div className="tt-expansion-row">
-                <button
-                  type="button"
-                  className={`tt-expansion-toggle${alEnabled ? ' is-on' : ''}`}
-                  aria-pressed={alEnabled}
-                  onClick={toggleLocalAl}
-                >
-                  <span className="tt-expansion-switch" aria-hidden="true" />
-                  Arthur’s Legacy expansion: <strong>{alEnabled ? 'ON' : 'OFF'}</strong>
-                </button>
-                <span className="tt-expansion-hint">
-                  Adds Excalibur, Merlin, Morgan, Perceval, the Dragon and the Green Knight (mix freely with the base box).
-                </span>
-              </div>
-
-              {/* Visual Fighter Roster Grid (12 base + 6 Arthur's Legacy when enabled) */}
-              <div className="tt-roster-grid">
-                {getRosterList(alEnabled).map((f) => {
-                  const onP1 = p1Team.includes(f.id);
-                  const onP2 = p2Team.includes(f.id);
-
-                  return (
-                    <div
-                      key={f.id}
-                      className={`tt-roster-card${
-                        onP1 ? ' is-picked-p1' : onP2 ? ' is-picked-p2' : ''
-                      }`}
-                      style={{ '--tt-fighter-color': f.color } as React.CSSProperties}
-                    >
-                      <button
-                        type="button"
-                        className="tt-roster-inspect-icon"
-                        title={`Inspect ${f.name}’s Board & Deck`}
-                        aria-label={`Inspect ${f.name}`}
-                        onClick={() => setInspectTarget({ kind: 'fighter', fighter: f })}
-                      >
-                        <Info size={14} />
-                      </button>
-
-                      <div className="tt-roster-head">
-                        <button
-                          type="button"
-                          className="tt-roster-portrait-btn"
-                          title={`Inspect ${f.name}’s Fighter Board`}
-                          onClick={() => setInspectTarget({ kind: 'fighter', fighter: f })}
-                        >
-                          <img src={f.portraitUrl} alt={f.name} className="tt-roster-portrait" />
-                        </button>
-                        <div className="tt-roster-info">
-                          <div className="font-display tt-roster-name">{f.name}</div>
-                          <div className="tt-roster-nick">{f.nickname}</div>
-                          <div className="tt-roster-stats">
-                            <span style={{ color: '#4ade80' }}>
-                              {f.id === 'the-fey-folk' ? '3/4/5 HP' : `${f.maxHp} HP`}
-                            </span>
-                            <span style={{ color: '#c084fc' }}>{f.startingPower} PWR</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="tt-roster-tags">
-                        {f.roleTags.map((tag) => (
-                          <span key={tag} className="tt-archetype-pill">
-                            {tag}
-                          </span>
-                        ))}
-                        <span
-                          className="tt-complexity-pill"
-                          title={`Complexity ${f.complexity}/5`}
-                        >
-                          {'★'.repeat(f.complexity)}
-                        </span>
-                        {f.box === 'arthurs-legacy' && (
-                          <span className="tt-box-pill" title="Tag Team: Arthur’s Legacy expansion">AL</span>
-                        )}
-                      </div>
-
-                      <div className="tt-roster-summary">{f.specialSummary}</div>
-
-                      <div className="tt-roster-actions">
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            onP1 ? 'btn-primary' : 'btn-ghost'
-                          }`}
-                          style={{ flex: 1 }}
-                          disabled={onP2}
-                          onClick={() => {
-                            setDraftingSide(0);
-                            toggleLocalTeamPick(0, f.id);
-                          }}
-                        >
-                          {onP1
-                            ? `✓ Team 1 (${p1Team[0] === f.id ? '1st' : '2nd'})`
-                            : '+ Team 1'}
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            onP2 ? 'btn-accent' : 'btn-ghost'
-                          }`}
-                          style={{ flex: 1 }}
-                          disabled={onP1}
-                          onClick={() => {
-                            setDraftingSide(1);
-                            toggleLocalTeamPick(1, f.id);
-                          }}
-                        >
-                          {onP2
-                            ? setupMode === 'ai'
-                              ? `✓ AI (${p2Team[0] === f.id ? '1st' : '2nd'})`
-                              : `✓ Team 2 (${p2Team[0] === f.id ? '1st' : '2nd'})`
-                            : setupMode === 'ai'
-                            ? '+ AI Bot'
-                            : '+ Team 2'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Footer: Seed + Start Match CTA */}
-              <div className="tt-setup-footer">
-                <SeedInputRow
-                  value={seedInput}
-                  onChange={setSeedInput}
-                  style={{ marginTop: 0, flex: '1 1 320px' }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-primary tt-start-cta"
-                  style={{ padding: '12px 32px', fontSize: 15 }}
-                  onClick={startLocalOrAiMatch}
-                >
-                  <Swords size={16} /> Start Tag Team Match!
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-
-        <TagTeamHelpCard
-          target={inspectTarget}
-          onSelectTarget={setInspectTarget}
-          onClose={() => setInspectTarget(null)}
-        />
-      </div>
+      <TagTeamSetup
+        onBackHome={onBackHome}
+        setupMode={setupMode}
+        setSetupMode={setSetupMode}
+        activeRooms={activeRooms}
+        handleJoinRoom={handleJoinRoom}
+        myName={myName}
+        setMyName={setMyName}
+        roomCodeInput={roomCodeInput}
+        setRoomCodeInput={setRoomCodeInput}
+        errorMsg={errorMsg}
+        seedInput={seedInput}
+        setSeedInput={setSeedInput}
+        handleCreateLobby={handleCreateLobby}
+        p1Name={p1Name}
+        setP1Name={setP1Name}
+        p2Name={p2Name}
+        setP2Name={setP2Name}
+        p1Team={p1Team}
+        p2Team={p2Team}
+        draftingSide={draftingSide}
+        setDraftingSide={setDraftingSide}
+        swapLocalTeamOrder={swapLocalTeamOrder}
+        applyOfficialFirstGame={applyOfficialFirstGame}
+        applyRandomizeTeams={applyRandomizeTeams}
+        isTouch={isTouch}
+        alEnabled={alEnabled}
+        toggleLocalAl={toggleLocalAl}
+        toggleLocalTeamPick={toggleLocalTeamPick}
+        startLocalOrAiMatch={startLocalOrAiMatch}
+        inspectTarget={inspectTarget}
+        setInspectTarget={setInspectTarget}
+      />
     );
   }
 
@@ -3193,225 +2291,21 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
 
         {/* Center Ring Stage: BUILD! Step with Shared CardHandFan + Glowing Insert Slots */}
         {state.phase === 'build' && (
-          <section className="tt-ring-stage is-build" aria-label="Build Step">
-            {activeBuildPlayerIndex === null ? (
-              <div className="tt-build-locked-box">
-                <CheckCircle2 size={40} color="#34d399" />
-                <div
-                  className="font-display"
-                  style={{ fontSize: 21, color: '#6ee7b7' }}
-                >
-                  {myCrowWaiting ? 'CROW’S EYE — WAIT FOR YOUR OPPONENT' : 'YOUR FIGHT DECK IS LOCKED IN ✓'}
-                </div>
-                <p
-                  style={{
-                    margin: 0,
-                    color: 'var(--tt-text-soft)',
-                    fontSize: 13.5,
-                    maxWidth: 480,
-                  }}
-                >
-                  {myCrowWaiting
-                    ? 'Morgan’s Crow’s Eye: your opponent picks their Build! card first and shows it to you. Then you draw your 3 cards.'
-                    : 'Waiting for your opponent to secretly draft 1 of 3 cards and slide it into their Fight Deck...'}
-                </p>
-              </div>
-            ) : needsPrivacyCover && activeBuilder ? (
-              <div className="tt-privacy-cover">
-                <EyeOff size={38} color="#38bdf8" />
-                <div
-                  className="font-display"
-                  style={{ fontSize: 22, color: 'var(--tt-gold-soft)' }}
-                >
-                  PASS DEVICE TO {activeBuilder.name.toUpperCase()}
-                </div>
-                <p
-                  style={{
-                    margin: 0,
-                    color: 'var(--tt-text-soft)',
-                    fontSize: 13,
-                  }}
-                >
-                  Keep your 3 drafted cards and placement slot secret!
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setHotSeatRevealedIndex(activeBuildPlayerIndex)}
-                >
-                  <Eye size={15} /> Reveal {activeBuilder.name}’s 3 Build Cards
-                </button>
-              </div>
-            ) : activeBuilder ? (
-              <div className="tt-build-layout">
-                <div className="tt-build-fan-wrap">
-                  <div
-                    className="tt-section-kicker"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    <span>Step 1 — Draft 1 of 3 Cards (Other 2 go to bottom of Build Deck)</span>
-                  </div>
-
-                  {activeBuilder.crowSeenCardId && ALL_FIGHT_CARDS[activeBuilder.crowSeenCardId] && (
-                    <div className="tt-crow-reveal" role="status">
-                      <img
-                        src={TT_CUTOUT_ASSETS.tokens.crow}
-                        alt=""
-                        aria-hidden="true"
-                        className="tt-crow-reveal-icon"
-                      />
-                      <span>
-                        <strong>Crow’s Eye:</strong> {state.players[activeBuildPlayerIndex === 0 ? 1 : 0].name} added{' '}
-                      </span>
-                      <button
-                        type="button"
-                        className="tt-crow-reveal-card"
-                        onClick={() =>
-                          setInspectTarget({
-                            kind: 'card',
-                            card: ALL_FIGHT_CARDS[activeBuilder.crowSeenCardId!],
-                          })
-                        }
-                      >
-                        {ALL_FIGHT_CARDS[activeBuilder.crowSeenCardId].name} ⓘ
-                      </button>
-                      <span>to their Fight Deck (slot kept secret).</span>
-                    </div>
-                  )}
-
-                  <CardHandFan<string>
-                    items={activeBuilder.buildOptions}
-                    getKey={(cid, optIdx) => `${cid}_${optIdx}`}
-                    className="tt-build-fan"
-                    maxStepDeg={4.5}
-                    maxHalfSpreadDeg={10}
-                    arcDepth={2.6}
-                    overlapPx={12}
-                    ariaLabel="Build Step Draft Options"
-                    isSelected={(_, optIdx) => selectedBuildOptIdx === optIdx}
-                    isPlayable={() => true}
-                    renderItem={(cid, optIdx) => (
-                      <FightCardView
-                        card={ALL_FIGHT_CARDS[cid]}
-                        selected={selectedBuildOptIdx === optIdx}
-                        onClick={() => setSelectedBuildOptIdx(optIdx)}
-                        onZoom={() =>
-                          setInspectTarget({
-                            kind: 'card',
-                            card: ALL_FIGHT_CARDS[cid],
-                          })
-                        }
-                      />
-                    )}
-                  />
-
-                  {/* Phones: three cards share one row, so the picked card's rules text is spelled out here. */}
-                  {isPhone && (
-                    <div className="tt-build-detail" aria-live="polite">
-                      {chosenBuildCard ? (
-                        <>
-                          <strong
-                            style={{ color: FIGHTERS[chosenBuildCard.fighterId].color }}
-                          >
-                            {chosenBuildCard.name}
-                          </strong>
-                          <span>{chosenBuildCard.description}</span>
-                          {chosenBuildCard.instantBonus && (
-                            <span className="tt-build-detail-bonus">
-                              Instant Bonus: {chosenBuildCard.instantBonus.label}
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="tt-build-detail-hint">
-                          Tap a card to read its effect here.
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="tt-section-kicker">
-                  <span>
-                    Step 2 — Slide Into Your Fight Deck (Existing Order Never Changes)
-                  </span>
-                  {isPhone ? (
-                    // Phones name the drafted card in the read-out above; from 3 cards on, the track scrolls sideways.
-                    activeBuilder.fightDeck.length >= 3 && (
-                      <span className="tt-swipe-hint">
-                        Swipe ↔ for all {activeBuilder.fightDeck.length + 1} slots
-                      </span>
-                    )
-                  ) : (
-                    chosenBuildCard && (
-                      <span style={{ color: '#7dd3fc' }}>
-                        Drafting: {chosenBuildCard.name}
-                      </span>
-                    )
-                  )}
-                </div>
-
-                <div className="tt-insert-track">
-                  {Array.from({
-                    length: activeBuilder.fightDeck.length + 1,
-                  }).map((_, insertPos) => {
-                    const isPickedPos = selectedInsertIndex === insertPos;
-                    const existingSlot = activeBuilder.fightDeck[insertPos];
-
-                    return (
-                      <React.Fragment key={insertPos}>
-                        <button
-                          type="button"
-                          className={`tt-insert-slot${
-                            isPickedPos
-                              ? ' is-picked'
-                              : chosenBuildCard !== null
-                              ? ' is-ready'
-                              : ''
-                          }`}
-                          onClick={() => setSelectedInsertIndex(insertPos)}
-                        >
-                          <Plus size={16} />
-                          <span>
-                            {insertPos === 0
-                              ? 'Top (#1)'
-                              : insertPos === activeBuilder.fightDeck.length
-                              ? `End (#${insertPos + 1})`
-                              : `Slot #${insertPos + 1}`}
-                          </span>
-                          <span style={{ fontSize: 9.5, opacity: 0.85 }}>
-                            {isPickedPos ? '✓ Insert Here' : 'Insert Here'}
-                          </span>
-                          {isPickedPos && chosenBuildCard && (
-                            <span className="tt-insert-ghost">
-                              {chosenBuildCard.name}
-                            </span>
-                          )}
-                        </button>
-
-                        {existingSlot && (
-                          <FightCardView
-                            card={ALL_FIGHT_CARDS[existingSlot.cardId]}
-                            compact
-                            width={122}
-                            flipped={existingSlot.flipped}
-                            badgeText={`Now #${insertPos + 1}`}
-                            onZoom={() =>
-                              setInspectTarget({
-                                kind: 'card',
-                                card: ALL_FIGHT_CARDS[existingSlot.cardId],
-                                flipped: existingSlot.flipped,
-                              })
-                            }
-                          />
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-          </section>
+          <TagTeamBuildDock
+            state={state}
+            activeBuildPlayerIndex={activeBuildPlayerIndex}
+            activeBuilder={activeBuilder}
+            myCrowWaiting={myCrowWaiting}
+            needsPrivacyCover={needsPrivacyCover}
+            setHotSeatRevealedIndex={setHotSeatRevealedIndex}
+            selectedBuildOptIdx={selectedBuildOptIdx}
+            setSelectedBuildOptIdx={setSelectedBuildOptIdx}
+            selectedInsertIndex={selectedInsertIndex}
+            setSelectedInsertIndex={setSelectedInsertIndex}
+            chosenBuildCard={chosenBuildCard}
+            isPhone={isPhone}
+            setInspectTarget={setInspectTarget}
+          />
         )}
 
         {/* Bottom Fight Decks Dock (Full Viewport Width — Log lives in Drawer!) */}
@@ -3421,524 +2315,45 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
         </section>
       </main>
 
-      {/* Collapsible Battle Log Drawer */}
-      {showLogDrawer && (
-        <>
-          <div
-            className="tt-drawer-backdrop"
-            onClick={() => setShowLogDrawer(false)}
-          />
-          <aside
-            className="tt-log-drawer"
-            aria-label="Combat Log Drawer"
-          >
-            <div className="tt-log-drawer-head">
-              <div className="tt-log-drawer-title">
-                <ScrollText size={16} />
-                <span>Combat Chronicle</span>
-                <span className="tt-count-badge">{state.log.length}</span>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setShowLogDrawer(false)}
-                aria-label="Close Combat Log"
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <div className="tt-log-drawer-body">
-              {state.log.length === 0 ? (
-                <div style={{ fontSize: 12.5, color: 'var(--tt-text-muted)', padding: 12 }}>
-                  No combat events recorded yet. Reveal Turn #1 to begin!
-                </div>
-              ) : (
-                state.log.map((entry) => (
-                  <div
-                    key={entry.id}
-                    className={`tt-log-entry cat-${entry.category}`}
-                  >
-                    {entry.message}
-                  </div>
-                ))
-              )}
-            </div>
-          </aside>
-        </>
-      )}
-
-      {/* Seat Claim Modal */}
-      {needsSeatClaim && (
-        <div className="tt-modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: 460 }}>
-            <h2 className="modal-title">Choose Your Seat</h2>
-            <p className="modal-subtitle">
-              Select which player you are controlling in Tag Team room{' '}
-              <strong>{lanRoomId}</strong>.
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {state.players.map((p) => {
-                const taken = Boolean(
-                  seatOwners[p.id] && seatOwners[p.id] !== clientId
-                );
-                return (
-                  <div
-                    key={p.id}
-                    className="dash-card-panel"
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '10px 14px',
-                    }}
-                  >
-                    <div>
-                      <strong>{p.name}</strong>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        {FIGHTERS[p.fighters[0].fighterId].name} &amp;{' '}
-                        {FIGHTERS[p.fighters[1].fighterId].name}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${
-                        taken ? 'btn-ghost' : 'btn-primary'
-                      }`}
-                      onClick={async () => {
-                        if (!lanRoomId) return;
-                        const res = await claimSeatInGame<TagTeamState>(
-                          lanRoomId,
-                          clientId,
-                          p.id,
-                          taken
-                        );
-                        if (res.data) {
-                          applyRoomSnapshot(res.data);
-                        }
-                      }}
-                    >
-                      {taken ? 'Reclaim Seat' : `Play as ${p.name}`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* KO / Match Over Modal (waits until final clash animation finishes playing!) */}
-      {state.winnerIndex !== null && !clashPlayer.isPlaying && (
-        <div className="tt-modal-backdrop">
-          <div
-            className="modal-card"
-            style={{
-              maxWidth: 480,
-              textAlign: 'center',
-              borderColor: '#facc15',
-            }}
-          >
-            <div style={{ marginBottom: 10 }}>
-              {state.winnerIndex === 'draw' ? (
-                <Skull size={48} color="#facc15" />
-              ) : (
-                <Award size={48} color="#34d399" />
-              )}
-            </div>
-            <h2 className="modal-title" style={{ fontSize: 28 }}>
-              {state.winnerIndex === 'draw'
-                ? 'DRAW!'
-                : `${state.players[state.winnerIndex].name.toUpperCase()} WINS!`}
-            </h2>
-            <p className="modal-subtitle">{state.winReason}</p>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                gap: 10,
-                flexWrap: 'wrap',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleRematch}
-              >
-                <RotateCcw size={15} /> Rematch
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={handleLeaveOrReset}
-              >
-                Change Fighters
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={onBackHome}
-              >
-                Game Hub
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MERLIN — GAIN ANCIENT KNOWLEDGE: choose where the Special marker advances (Arthur's Legacy) */}
-      {pendingKnowledge && knowledgeOpen &&
-        typeof document !== 'undefined' &&
-        (() => {
-          const side = pendingKnowledge.side;
-          const merlin = state.players[side].fighters[pendingKnowledge.fighterIdx];
-          const markers = merlin.treeMarkers ?? [];
-          const activeIdx = merlin.treeActive ?? null;
-          const cur = activeIdx !== null ? TREE_NODES[markers[activeIdx]] : null;
-          const children = cur ? MERLIN_TREE.filter((n) => n.parent === cur.id) : [];
-          const optionLabel = (id: string) => {
-            const n = TREE_NODES[id];
-            if (n.branch) return TREE_BRANCH_LABEL[n.branch];
-            return id === 'up' ? 'Up the trunk (Heal or Block Branch next)' : 'Down the roots (Attack or Direct Damage Branch next)';
-          };
-          const disabledReason = (id: string) => {
-            if (knowledgeOptions.includes(id)) return null;
-            const n = TREE_NODES[id];
-            return n.branch
-              ? `Another Special marker is already on the ${TREE_BRANCH_LABEL[n.branch]}`
-              : 'Every Branch beyond this space is already taken';
-          };
-          return createPortal(
-            knowledgePeek ? (
-              <div
-                className="bgh-cs-peek-bar"
-                role="status"
-                aria-live="polite"
-                style={{ ['--cs-accent' as string]: '#a78bfa' }}
-              >
-                <span className="bgh-cs-peek-label">
-                  <Sparkles size={14} color="#a78bfa" />
-                  <strong>Merlin: choose where Ancient Knowledge leads</strong>
-                </span>
-                <button
-                  type="button"
-                  className="bgh-cs-btn is-primary"
-                  onClick={() => setKnowledgePeek(false)}
-                >
-                  <Eye size={13} /> Return to Choice <kbd className="bgh-cs-kbd">P</kbd>
-                </button>
-              </div>
-            ) : (
-              <div
-                className="bgh-cs-backdrop"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Merlin gains Ancient Knowledge"
-                style={{ ['--cs-accent' as string]: '#a78bfa' }}
-              >
-                <div className="bgh-cs-modal tt-knowledge-modal">
-                  <div className="bgh-cs-head">
-                    <div>
-                      <div className="bgh-cs-kicker">
-                        <Sparkles size={12} /> {state.players[side].name.toUpperCase()} · MERLIN’S TREE
-                        {pendingKnowledge.remaining > 1 ? ` · ${pendingKnowledge.remaining} MOVES LEFT` : ''}
-                      </div>
-                      <h2 className="bgh-cs-title">Gain Ancient Knowledge</h2>
-                    </div>
-                  </div>
-                  <div className="tt-knowledge-body">
-                    <div className="tt-knowledge-tree">
-                      <img src={FIGHTERS.merlin.boardBackUrl} alt="Merlin’s Tree board" />
-                      {markers.map((nid, mi) => {
-                        const n = TREE_NODES[nid];
-                        if (!n) return null;
-                        return (
-                          <span
-                            key={`m-${nid}-${mi}`}
-                            className={`tt-tree-marker${mi === activeIdx ? ' is-active' : ''}`}
-                            style={{ left: `${n.x}%`, top: `${n.y}%` }}
-                          />
-                        );
-                      })}
-                      {knowledgeOptions.map((id, oi) => {
-                        const n = TREE_NODES[id];
-                        return (
-                          <span
-                            key={`o-${id}`}
-                            className="tt-tree-option-dot"
-                            style={{ left: `${n.x}%`, top: `${n.y}%` }}
-                            aria-hidden="true"
-                          >
-                            {oi + 1}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div className="tt-knowledge-options">
-                      <p className="tt-knowledge-hint">
-                        Move Merlin’s active Special marker 1 space. Each Branch holds only one marker; reaching a ringed Branch end gives Merlin 1 Power and starts the next marker from the Pool.
-                      </p>
-                      {children.map((n) => {
-                        const reason = disabledReason(n.id);
-                        const num = knowledgeOptions.indexOf(n.id) + 1;
-                        return (
-                          <button
-                            key={n.id}
-                            type="button"
-                            className="tt-knowledge-option"
-                            disabled={Boolean(reason)}
-                            title={reason ?? undefined}
-                            onClick={() => pickKnowledge(n.id)}
-                          >
-                            <span className="tt-knowledge-num">{reason ? '–' : num}</span>
-                            <span className="tt-knowledge-text">
-                              <strong>{optionLabel(n.id)}</strong>
-                              <span>
-                                {n.actions.length ? `Adds: ${describeTreeActions(n.actions)}` : 'No Action on this space'}
-                                {n.end ? ' · Branch end: +1 Power' : ''}
-                              </span>
-                              {reason && <em>{reason}</em>}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="bgh-cs-foot">
-                    <button
-                      type="button"
-                      className="bgh-cs-btn is-accent"
-                      onClick={() => setKnowledgePeek(true)}
-                      title="Peek at the arena behind this choice (P)"
-                    >
-                      <Eye size={13} /> Peek Board <kbd className="bgh-cs-kbd">P</kbd>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ),
-            document.body
-          );
-        })()}
-
-      {pendingKnowledge && knowledgeChooser === null && (
-        <div className="tt-knowledge-wait" role="status" aria-live="polite">
-          <Sparkles size={13} /> Waiting for {state.players[pendingKnowledge.side].name} to choose Merlin’s Tree Branch…
-        </div>
-      )}
-
-      {/* POPPED-OUT ANIMATED FIGHT ARENA POPUP (portaled to document.body; full step-by-step animation + Reveal Turn + Multiplayer Auto-Fight inside!) */}
-      {showFightPopup &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          clashPeek ? (
-            <div
-              className="bgh-cs-peek-bar"
-              role="status"
-              aria-live="polite"
-              style={{ ['--cs-accent' as string]: '#f97316' }}
-            >
-              <span className="bgh-cs-peek-label">
-                <Swords size={14} color="#f97316" />
-                <strong>
-                  Round {state.round} · Turn{' '}
-                  {Math.min(state.fightTurnIndex, totalTurnsThisRound)}/{totalTurnsThisRound}
-                </strong>
-              </span>
-              <button
-                type="button"
-                className="bgh-cs-btn is-primary"
-                onClick={() => setClashPeek(false)}
-              >
-                <Eye size={13} /> Return to Fight <kbd className="bgh-cs-kbd">P</kbd>
-              </button>
-              <button
-                type="button"
-                className="bgh-cs-btn"
-                onClick={() => {
-                  setPopupDismissedRound(state.round);
-                  setClashPeek(false);
-                }}
-              >
-                Minimize <kbd className="bgh-cs-kbd">Esc</kbd>
-              </button>
-            </div>
-          ) : (
-            <div
-              className="bgh-cs-backdrop tt-fight-popup-backdrop"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Round ${state.round} Fight Arena`}
-              style={{ ['--cs-accent' as string]: '#f97316' }}
-            >
-              <div className="bgh-cs-modal tt-fight-popup">
-                {/* Popup Header */}
-                <div className="bgh-cs-head">
-                  <div>
-                    <div className="bgh-cs-kicker">
-                      <Swords size={12} /> TAG TEAM · ROUND {state.round} · TURN{' '}
-                      {Math.min(state.fightTurnIndex, totalTurnsThisRound)} OF{' '}
-                      {totalTurnsThisRound}
-                      {autoFightAgreed && (
-                        <span className="tt-popup-auto-pill">AUTO-FIGHT ACTIVE</span>
-                      )}
-                    </div>
-                    <h2 className="bgh-cs-title">
-                      {activeClash
-                        ? `${FIGHTERS[activeClash.p1FighterId].name} vs ${
-                            FIGHTERS[activeClash.p2FighterId].name
-                          }`
-                        : `Round ${state.round} Fight Arena`}
-                    </h2>
-                  </div>
-                  <div className="bgh-cs-head-actions">
-                    <button
-                      type="button"
-                      className="bgh-cs-btn is-accent"
-                      onClick={() => setClashPeek(true)}
-                      title="Peek at the full arena & Fight Decks behind the popup (P)"
-                    >
-                      <Eye size={13} /> Peek Board <kbd className="bgh-cs-kbd">P</kbd>
-                    </button>
-                    <button
-                      type="button"
-                      className="bgh-cs-close"
-                      onClick={() => {
-                        setPopupDismissedRound(state.round);
-                        setClashPeek(false);
-                      }}
-                      aria-label="Minimize fight popup"
-                      title="Minimize fight popup to inline ring (Esc)"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live Animated Fighter HP & Power Strip (updates step-by-step with visualStats!) */}
-                <div className="tt-popup-vitality-strip">
-                  {([0, 1] as const).map((side) => {
-                    const p = state.players[side];
-                    return (
-                      <div key={p.id} className="tt-popup-team-vitals">
-                        <span className="tt-popup-team-label">{p.name}</span>
-                        <div className="tt-popup-fighters-mini">
-                          {p.fighters.map((f, fi) => {
-                            const def = FIGHTERS[f.fighterId];
-                            const liveHp = visualStats ? visualStats.hp[side][fi] : f.hp;
-                            const livePow = visualStats
-                              ? visualStats.power[side][fi]
-                              : f.power;
-                            const pct = Math.max(
-                              0,
-                              Math.min(100, (liveHp / Math.max(1, f.maxHp)) * 100)
-                            );
-                            const isActive = p.activeFighterIndex === fi;
-                            return (
-                              <div
-                                key={f.fighterId}
-                                className={`tt-popup-fighter-pill${
-                                  isActive ? ' is-active' : ''
-                                }${liveHp <= 0 ? ' is-ko' : ''}`}
-                                style={{ ['--tt-fcol' as string]: def.color }}
-                              >
-                                <img
-                                  src={def.portraitUrl}
-                                  alt={def.name}
-                                  className="tt-popup-fighter-thumb"
-                                />
-                                <div className="tt-popup-fighter-info">
-                                  <div className="tt-popup-fighter-top">
-                                    <strong>{def.name}</strong>
-                                    <span>
-                                      {liveHp}/{f.maxHp} HP · ⚡{livePow}
-                                    </span>
-                                  </div>
-                                  <div className="tt-popup-hp-bar">
-                                    <div
-                                      className="tt-popup-hp-fill"
-                                      style={{ width: `${pct}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Full Live Animated Fight Stage (AnimatedActionCard + BattleProjectileLane + BattleStepBanner!) */}
-                <div className="tt-popup-stage-host">{renderAnimatedClashArena()}</div>
-
-                {/* Interactive Fight Controls Right Inside the Popup */}
-                <div className="bgh-cs-foot tt-popup-foot">
-                  <button
-                    type="button"
-                    className="bgh-cs-link"
-                    onClick={() => {
-                      setCutscenesEnabled(false);
-                      setClashPeek(false);
-                    }}
-                  >
-                    Prefer inline board? Turn Combat Cutscenes Off
-                  </button>
-
-                  <div className="tt-popup-controls">
-                    {renderAutoFightControl()}
-                    {state.phase === 'fight' && !fightFinished ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={needsSeatClaim || setupAnim.isAnimating}
-                        onClick={() => {
-                          if (clashPlayer.isPlaying) clashPlayer.skipToEnd();
-                          mutateShared((s) => resolveNextClash(s));
-                        }}
-                      >
-                        <Swords size={15} /> Reveal Turn #{state.fightTurnIndex + 1}
-                        <span className="tt-kbd-hint">Space</span>
-                      </button>
-                    ) : state.phase === 'fight' && fightFinished ? (
-                      <button
-                        type="button"
-                        className="btn btn-success"
-                        disabled={needsSeatClaim || clashPlayer.isPlaying}
-                        onClick={() => mutateShared((s) => enterBuildPhase(s))}
-                      >
-                        <Sparkles size={15} />{' '}
-                        {clashPlayer.isPlaying
-                          ? 'Resolving Final Clash...'
-                          : 'Enter BUILD! Step'}
-                        {!clashPlayer.isPlaying && (
-                          <span className="tt-kbd-hint">Space</span>
-                        )}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ),
-          document.body
-        )}
-
-      {showHotkeys && (
-        <HotkeysGuideModal
-          title="Tag Team — Keyboard Hotkeys"
-          subtitle="Step through clashes, toggle Auto-Fight, and manage Cutscenes from your keyboard."
-          accentColor="#f97316"
-          shortcuts={TAG_TEAM_HOTKEYS}
-          onClose={() => setShowHotkeys(false)}
-        />
-      )}
-
-      {/* Contextual Fighter, Card, and Rules/Icon Legend Inspector */}
-      <TagTeamHelpCard
-        target={inspectTarget}
-        onSelectTarget={setInspectTarget}
-        onClose={() => setInspectTarget(null)}
+      <TagTeamModals
+        state={state}
+        lanRoomId={lanRoomId}
+        clientId={clientId}
+        seatOwners={seatOwners}
+        onClaimSeat={(playerId, force) => void lan.claimSeat(playerId, force)}
+        showLogDrawer={showLogDrawer}
+        setShowLogDrawer={setShowLogDrawer}
+        needsSeatClaim={needsSeatClaim}
+        clashIsPlaying={clashPlayer.isPlaying}
+        skipClashToEnd={clashPlayer.skipToEnd}
+        handleRematch={handleRematch}
+        handleLeaveOrReset={handleLeaveOrReset}
+        onBackHome={onBackHome}
+        pendingKnowledge={pendingKnowledge}
+        knowledgeOpen={knowledgeOpen}
+        knowledgeChooser={knowledgeChooser}
+        knowledgePeek={knowledgePeek}
+        setKnowledgePeek={setKnowledgePeek}
+        knowledgeOptions={knowledgeOptions}
+        pickKnowledge={pickKnowledge}
+        showFightPopup={showFightPopup}
+        clashPeek={clashPeek}
+        setClashPeek={setClashPeek}
+        setPopupDismissedRound={setPopupDismissedRound}
+        totalTurnsThisRound={totalTurnsThisRound}
+        autoFightAgreed={autoFightAgreed}
+        activeClash={activeClash}
+        visualStats={visualStats}
+        renderAnimatedClashArena={renderAnimatedClashArena}
+        setCutscenesEnabled={setCutscenesEnabled}
+        renderAutoFightControl={renderAutoFightControl}
+        fightFinished={fightFinished}
+        setupIsAnimating={setupAnim.isAnimating}
+        mutateShared={mutateShared}
+        showHotkeys={showHotkeys}
+        setShowHotkeys={setShowHotkeys}
+        inspectTarget={inspectTarget}
+        setInspectTarget={setInspectTarget}
       />
     </div>
   );

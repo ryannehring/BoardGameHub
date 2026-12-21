@@ -24,25 +24,14 @@ import {
 } from 'lucide-react';
 import {
   ActiveRoomSummary,
-  createLanLobby,
   fetchActiveRooms,
-  fetchRoomState,
-  getClientId,
-  joinLanLobby,
-  leaveLanLobby,
-  LobbyState,
-  RoomSyncPayload,
   sanitizeRoomCode,
-  setUrlParams,
-  startLanLobbyGame,
-  subscribeToRoom,
-  updateLobbySettings,
 } from '../../hub/lanSync';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { GameMenu } from '../../hub/GameMenu';
 import { CardHandFan } from '../../hub/CardHandFan';
 import { resolveGameSeed } from '../../hub/random';
-import { useRoomMoves } from '../../hub/useRoomMoves';
+import { useLanRoom } from '../../hub/useLanRoom';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -140,241 +129,49 @@ import {
 } from './hothEngine';
 import './hothTheme.css';
 
-interface HothAppProps {
-  initialRoomCode: string | null;
-  onBackHome: () => void;
-}
-
-const HOTH_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Preparing Hoth Hex Battlefield…', delayMs: 0 },
-  { id: 'units', label: 'Deploying Scenario Forces & Structures…', delayMs: 320 },
-  { id: 'hud', label: 'Setting Flow Bar, Medals & Campaign Support…', delayMs: 920 },
-  { id: 'hand', label: 'Dealing Opening Command Hand…', delayMs: 1520 },
-];
-
-const ALL_HOTH_DIE_FACES: readonly DieFace[] = [
-  'infantry',
-  'vehicle',
-  'blast',
-  'retreat',
-  'miss',
-];
-
-interface EvaluatedHothDie {
-  face: DieFace;
-  outcome: CustomDieOutcome;
-  badge: string;
-  faceTitle: string;
-  explanation: string;
-}
-
-function evaluateHothRollDice(roll: RollRecord): EvaluatedHothDie[] {
-  const lowerTarget = roll.targetName.toLowerCase();
-  const isAtAt = lowerTarget.includes('at-at');
-  const isStructure = lowerTarget.includes('ion') || lowerTarget.includes('shield');
-  const isArtillery = lowerTarget.includes('artillery');
-  const isInfantry =
-    lowerTarget.includes('snowtrooper') || lowerTarget.includes('echo');
-  const isVehicle =
-    isAtAt || lowerTarget.includes('speeder') || lowerTarget.includes('probe');
-  const ignoresRetreat = isAtAt || isStructure || isArtillery;
-
-  const naturalHits = roll.faces.filter((f) => {
-    if (f === 'blast') return true;
-    if (f === 'infantry' && isInfantry) return true;
-    if (f === 'vehicle' && isVehicle) return true;
-    return false;
-  }).length;
-
-  const retreatsConvertedToHits =
-    !ignoresRetreat && roll.retreats === 0 && roll.hits > naturalHits;
-  const walkerDeflected = isAtAt && roll.hits === 0;
-
-  return roll.faces.map((face) => {
-    if (face === 'blast') {
-      if (walkerDeflected) {
-        return {
-          face,
-          outcome: 'miss',
-          badge: 'ARMOR',
-          faceTitle: 'Blast',
-          explanation: `Blast bounced off ${roll.targetName}’s heavy armor!`,
-        };
-      }
-      return {
-        face,
-        outcome: 'hit',
-        badge: '💥 HIT!',
-        faceTitle: 'Blast',
-        explanation: `Blast scores 1 direct hit on ${roll.targetName}!`,
-      };
-    }
-
-    if (face === 'infantry') {
-      if (isInfantry) {
-        return {
-          face,
-          outcome: 'hit',
-          badge: '💥 HIT!',
-          faceTitle: 'Infantry',
-          explanation: `Infantry symbol matches ${roll.targetName} — 1 hit!`,
-        };
-      }
-      return {
-        face,
-        outcome: 'miss',
-        badge: 'NO MATCH',
-        faceTitle: 'Infantry',
-        explanation: `Infantry symbol does not damage ${roll.targetName}.`,
-      };
-    }
-
-    if (face === 'vehicle') {
-      if (isVehicle) {
-        if (walkerDeflected) {
-          return {
-            face,
-            outcome: 'miss',
-            badge: 'NO BLAST',
-            faceTitle: 'Armor',
-            explanation: `Armor match needs a Blast confirmation to destroy ${roll.targetName}.`,
-          };
-        }
-        return {
-          face,
-          outcome: 'hit',
-          badge: '💥 HIT!',
-          faceTitle: 'Armor',
-          explanation: `Armor symbol matches ${roll.targetName} — 1 hit!`,
-        };
-      }
-      return {
-        face,
-        outcome: 'miss',
-        badge: 'NO MATCH',
-        faceTitle: 'Armor',
-        explanation: `Armor symbol does not damage ${roll.targetName}.`,
-      };
-    }
-
-    if (face === 'retreat') {
-      if (ignoresRetreat) {
-        return {
-          face,
-          outcome: 'miss',
-          badge: 'IGNORED',
-          faceTitle: 'Retreat',
-          explanation: `${roll.targetName} ignores Retreat flags!`,
-        };
-      }
-      if (retreatsConvertedToHits) {
-        return {
-          face,
-          outcome: 'hit',
-          badge: '💥 HIT!',
-          faceTitle: 'Retreat → Hit',
-          explanation: `Card effect converts Retreat into 1 hit on ${roll.targetName}!`,
-        };
-      }
-      return {
-        face,
-        outcome: 'retreat',
-        badge: '↩ RETREAT',
-        faceTitle: 'Retreat',
-        explanation: `Forces ${roll.targetName} back 1 hex (or -1 figure if blocked)!`,
-      };
-    }
-
-    return {
-      face,
-      outcome: 'miss',
-      badge: '✕ MISS',
-      faceTitle: 'Miss',
-      explanation: `Shot missed wide of ${roll.targetName}.`,
-    };
-  });
-}
-
-const HOTH_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '–', '9'], label: 'Play / select Command Card from hand' },
-  { keys: ['H'], label: 'Raise or tuck Command Card Hand' },
-  { keys: ['E', 'Enter'], label: 'Lock Orders · Proceed to Attacks · End Turn' },
-  { keys: ['P'], label: 'Peek Board during Battle Clash cutscene' },
-  { keys: ['L'], label: 'Toggle Mission Overview & Battle Log' },
-  { keys: ['G'], label: 'Toggle Unit & Terrain Help Card' },
-  { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
-  { keys: ['Ctrl+Z'], label: 'Undo last non-rolling tactical step' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals, popovers, or clear selection' },
-];
-
-function isScenarioId(value: unknown): value is ScenarioId {
-  return typeof value === 'string' && SCENARIOS.some((scenario) => scenario.id === value);
-}
-
-function rollSnapshotSig(s: HothState): string {
-  const r = s.lastRoll;
-  const rPart = r
-    ? `${r.rollId ?? ''}|${r.attackerId}|${r.targetId}|${r.faces.join(',')}|${r.hits}|${r.retreats}`
-    : '';
-  return `${rPart}#${s.attacked.length}#${s.strike?.struck.length ?? 0}`;
-}
-
-/**
- * Returns true if transitioning from `prev` to `next` involved no dice rolls,
- * no RNG / card draws, no turn handoff, and no game ending — safe to undo!
- */
-function isReversibleTransition(prev: HothState, next: HothState): boolean {
-  if (next.winner !== null) return false;
-  if (next.turn !== prev.turn || next.active !== prev.active) return false;
-  if (prev.phase === 'ridge-discard' || next.phase === 'ridge-discard') return false;
-  if (next.rngSeed !== prev.rngSeed) return false;
-  if (next.diceQueue.length !== prev.diceQueue.length) return false;
-  if (
-    next.players[0].deck.length !== prev.players[0].deck.length ||
-    next.players[1].deck.length !== prev.players[1].deck.length
-  ) {
-    return false;
-  }
-  if (rollSnapshotSig(next) !== rollSnapshotSig(prev)) return false;
-  return true;
-}
-
-function campaignReady(state: HothState, uid: string): boolean {
-  const kind = cardDef(uid).campaign;
-  if (!kind || state.aim) return false;
-  if (kind === 'special-orders') {
-    return state.phase === 'play' && state.players[state.active].discard.length > 0;
-  }
-  if (kind === 'reserve') return state.phase === 'play';
-  if (kind === 'air-support') {
-    return state.phase === 'play' || state.phase === 'move' || state.phase === 'battle';
-  }
-  if (kind === 'desperate') {
-    return state.phase === 'play' || state.phase === 'move' || state.phase === 'battle';
-  }
-  if (kind === 'combat-experience' || kind === 'reroll') {
-    return state.phase === 'move' || state.phase === 'battle';
-  }
-  if (kind === 'scout') return state.phase === 'order';
-  if (kind === 'incursion' || kind === 'rout') return state.phase === 'battle';
-  if (state.phase !== 'battle' || !state.lastRoll || state.lastRoll.retreats <= 0) return false;
-  return state.units.some((unit) => unit.id === state.lastRoll?.targetId && unit.figures > 0);
-}
+import {
+  ALL_HOTH_DIE_FACES,
+  campaignReady,
+  evaluateHothRollDice,
+  HOTH_HOTKEYS,
+  HOTH_SETUP_WAVES,
+  isReversibleTransition,
+  isScenarioId,
+  rollSnapshotSig,
+  type EvaluatedHothDie,
+  type HothAppProps,
+  type HothClashData,
+  type HothDockFanItem,
+} from './viewHelpers';
+import { HothLanLobby, HothScenarioSelector } from './components/HothSetup';
+import { HothHandDock } from './components/HothHandDock';
+import { HothModals } from './components/HothModals';
 
 export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome }) => {
-  const clientIdRef = useRef<string>(getClientId());
-  const clientId = clientIdRef.current;
-
   const [state, setState] = useState<HothState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
-  const [lanRoomId, setLanRoomId] = useState<string | null>(null);
-  const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
-  const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
-  const [seatOwners, setSeatOwners] = useState<Record<string, string>>({});
-  const [lanConnected, setLanConnected] = useState(false);
-  const [lanClientsCount, setLanClientsCount] = useState(1);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lan = useLanRoom<HothState>({
+    gameType: 'battle-of-hoth',
+    initialRoomCode,
+    maxPlayers: 2,
+    setLocalState: setState,
+    onStateSync: (nextState, payload) => {
+      if (payload.phase === 'playing' && nextState) setState(nextState);
+      else if (payload.phase === 'lobby') setState(null);
+    },
+  });
+  const {
+    clientId,
+    roomId: lanRoomId,
+    phase: lanPhase,
+    lobby: lobbyState,
+    seatOwners,
+    connected: lanConnected,
+    clientsCount: lanClientsCount,
+    error: errorMsg,
+    setError: setErrorMsg,
+    mutateShared,
+  } = lan;
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [setupMode, setSetupMode] = useState<'local' | 'ai' | 'lan'>('ai');
   const [scenarioId, setScenarioId] = useState<ScenarioId>('scout-mission');
@@ -528,24 +325,6 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     return () => window.removeEventListener('keydown', onKey, true);
   }, [zoomCard, showHelp, showDiscardModal, showOverviewLog, showHelpPopover, showSupportPopover]);
 
-  const showRoomSnapshot = useCallback((payload: RoomSyncPayload<HothState>) => {
-    setLanClientsCount(payload.connectedClients || 1);
-    setLanPhase(payload.phase);
-    setLobbyState(payload.lobby);
-    setSeatOwners(payload.seatOwners || {});
-    if (payload.phase === 'playing' && payload.state) setState(payload.state);
-    else if (payload.phase === 'lobby') setState(null);
-  }, []);
-
-  const { applySnapshot: applyRoomSnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves<HothState>(
-    lanRoomId,
-    'battle-of-hoth',
-    clientId,
-    showRoomSnapshot,
-    setErrorMsg,
-    setState
-  );
-
   useEffect(() => {
     if (state || lanRoomId) return;
     let alive = true;
@@ -560,48 +339,6 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       clearInterval(timer);
     };
   }, [state, lanRoomId]);
-
-  useEffect(() => {
-    if (!initialRoomCode) return;
-    let alive = true;
-    fetchRoomState<HothState>(initialRoomCode).then(async (existing) => {
-      if (!alive || !existing || existing.gameType !== 'battle-of-hoth') return;
-      if (existing.phase === 'lobby') {
-        const res = await joinLanLobby<HothState>(initialRoomCode, clientId);
-        if (alive && res.data) {
-          setLanRoomId(res.data.roomId);
-          setUrlParams('battle-of-hoth', res.data.roomId);
-          enterRoom(res.data);
-        }
-      } else if (existing.phase === 'playing' && existing.state) {
-        setLanRoomId(existing.roomId);
-        setUrlParams('battle-of-hoth', existing.roomId);
-        enterRoom(existing);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [initialRoomCode, clientId, enterRoom]);
-
-  useEffect(() => {
-    if (!lanRoomId || !roomInstanceId) {
-      setLanConnected(false);
-      return;
-    }
-    return subscribeToRoom<HothState>(
-      lanRoomId,
-      {
-        onSync: (payload) => {
-          setLanClientsCount(payload.connectedClients || 1);
-          applyRoomSnapshot(payload);
-        },
-        onPresence: (count) => setLanClientsCount(count || 1),
-        onStatusChange: (ok) => setLanConnected(ok),
-      },
-      roomInstanceId
-    );
-  }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
 
   // Staged tabletop setup animation: board -> units -> hud -> hand
   const setupAnim = useSetupChoreography({
@@ -755,9 +492,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   }, [state, lanRoomId, controlled, undoStack.length, handleUndo]);
 
   const startLocal = () => {
+    void lan.leaveRoom();
     setErrorMsg(null);
-    setLanRoomId(null);
-    setLanPhase(null);
     setRevealedKey('');
     setPinnedHexKey(null);
     setPreviewUnitKind(null);
@@ -781,16 +517,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   };
 
   const handleCreateLobby = async () => {
-    setErrorMsg(null);
     const code = sanitizeRoomCode(roomCodeInput);
-    const res = await createLanLobby<HothState>(
+    await lan.createLobby(
       code,
-      clientId,
       myName.trim() || 'Commander 1',
-      false,
-      'battle-of-hoth',
-      undefined,
-      2,
       {
         scenarioId,
         rebelLeader,
@@ -798,39 +528,13 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         campaignEnabled,
         rebelCampaignIds,
         empireCampaignIds,
-      }
+      },
+      { useBlightedIslandCard: false }
     );
-    if (res.error || !res.data) {
-      setErrorMsg(res.error || 'Could not open the room');
-      return;
-    }
-    setLanRoomId(code);
-    setUrlParams('battle-of-hoth', code);
-    enterRoom(res.data);
   };
 
   const handleJoinRoom = async (roomId: string) => {
-    setErrorMsg(null);
-    const code = sanitizeRoomCode(roomId);
-    const existing = await fetchRoomState<HothState>(code);
-    if (!existing || existing.gameType !== 'battle-of-hoth') {
-      setErrorMsg('Room not found.');
-      return;
-    }
-    if (existing.phase === 'lobby') {
-      const res = await joinLanLobby<HothState>(code, clientId, myName.trim() || undefined);
-      if (res.error || !res.data) {
-        setErrorMsg(res.error || 'Could not join');
-        return;
-      }
-      setLanRoomId(code);
-      setUrlParams('battle-of-hoth', code);
-      enterRoom(res.data);
-      return;
-    }
-    setLanRoomId(code);
-    setUrlParams('battle-of-hoth', code);
-    enterRoom(existing);
+    await lan.joinRoom(roomId, myName.trim() || '');
   };
 
   const handleStartLobby = async () => {
@@ -865,26 +569,17 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       aiSide: 'none',
       seed: resolveGameSeed(seedInput),
     });
-    const res = await startLanLobbyGame<HothState>(lanRoomId, clientId, fresh, {
+    const ok = await lan.startGame(fresh, {
       p_1: first.clientId,
       p_2: second.clientId,
     });
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) {
-      setSetupRunSeq((n) => n + 1);
-      applyRoomSnapshot(res.data);
-    }
+    if (ok) setSetupRunSeq((n) => n + 1);
   };
 
   const handleLeave = async () => {
-    if (lanRoomId && lanPhase === 'lobby') await leaveLanLobby(lanRoomId, clientId);
-    setLanRoomId(null);
-    setLanPhase(null);
-    setLobbyState(null);
-    setSeatOwners({});
+    await lan.leaveRoom();
     setState(null);
     setUndoStack([]);
-    setUrlParams('battle-of-hoth', null);
   };
 
   const panelStyle: React.CSSProperties = {
@@ -903,14 +598,14 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     setRebelCampaignIds(nextRebel);
     setEmpireCampaignIds(nextEmpire);
     if (lanRoomId && lanPhase === 'lobby') {
-      void updateLobbySettings(lanRoomId, clientId, false, undefined, {
+      void lan.updateSettings({
         scenarioId,
         rebelLeader,
         empireLeader,
         campaignEnabled: nextEnabled,
         rebelCampaignIds: nextRebel,
         empireCampaignIds: nextEmpire,
-      });
+      }, { useBlightedIslandCard: false });
     }
   };
 
@@ -924,14 +619,14 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       setRebelCampaignIds((prev) => {
         const updated = computeNext(prev);
         if (lanRoomId && lanPhase === 'lobby') {
-          void updateLobbySettings(lanRoomId, clientId, false, undefined, {
+          void lan.updateSettings({
             scenarioId,
             rebelLeader,
             empireLeader,
             campaignEnabled,
             rebelCampaignIds: updated,
             empireCampaignIds,
-          });
+          }, { useBlightedIslandCard: false });
         }
         return updated;
       });
@@ -939,14 +634,14 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       setEmpireCampaignIds((prev) => {
         const updated = computeNext(prev);
         if (lanRoomId && lanPhase === 'lobby') {
-          void updateLobbySettings(lanRoomId, clientId, false, undefined, {
+          void lan.updateSettings({
             scenarioId,
             rebelLeader,
             empireLeader,
             campaignEnabled,
             rebelCampaignIds,
             empireCampaignIds: updated,
-          });
+          }, { useBlightedIslandCard: false });
         }
         return updated;
       });
@@ -1077,423 +772,59 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
   // === VIEW 1: VISUAL 2-PANE SCENARIO SELECTOR ===
   if (!state && lanPhase !== 'lobby') {
-    const selectedScenario = SCENARIO_BY_ID[scenarioId];
-    const rebCount = selectedScenario.units.filter((u) => u.side === 'rebel').length;
-    const impCount = selectedScenario.units.filter((u) => u.side === 'empire').length;
-    const rebAtat = selectedScenario.units.filter((u) => u.kind === 'atat').length;
-
     return (
-      <div
-        className="hoth-shell"
-        style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
-      >
-        <div className={`hoth-setup-container${isPhone && setupMode !== 'lan' ? ' has-launch-bar' : ''}`}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onBackHome}>
-              <ArrowLeft size={14} /> Back to Game Hub
-            </button>
-            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-              {(
-                [
-                  ['ai', 'Solo vs AI'],
-                  ['local', 'Local 2P'],
-                  ['lan', 'LAN 2P Room'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`btn btn-sm ${setupMode === id ? 'btn-primary' : 'btn-ghost'}`}
-                  onClick={() => setSetupMode(id)}
-                >
-                  {id === 'ai' ? <Bot size={14} /> : id === 'lan' ? <Wifi size={14} /> : <Users size={14} />}
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div
-            className="hoth-board-card hoth-setup-hero"
-            style={{
-              marginBottom: 16,
-              padding: '14px 18px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 14,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <img src={HOTH_EMBLEM_IMG.rebel} alt="Rebel" style={{ width: 34, height: 34, borderRadius: '50%' }} />
-              <div>
-                <div style={{ color: '#7dd3fc', fontSize: 11, fontWeight: 800, letterSpacing: '0.12em' }}>
-                  <Snowflake size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                  STAR WARS: BATTLE OF HOTH • 18 WORKSHOP MISSIONS
-                </div>
-                <h1 className="font-display" style={{ fontSize: 28, margin: '2px 0 0', color: '#f0f9ff' }}>
-                  Mission Briefing &amp; Deployment
-                </h1>
-              </div>
-            </div>
-            <img src={HOTH_EMBLEM_IMG.empire} alt="Empire" style={{ width: 34, height: 34, borderRadius: '50%' }} />
-          </div>
-
-          {errorMsg && <p style={{ color: '#fca5a5', marginBottom: 12 }}>{errorMsg}</p>}
-
-          <div className="hoth-setup-grid">
-            {/* LEFT PANE: CLEAN COMPACT MISSION LIST (18 MISSIONS) */}
-            <div className="hoth-board-card hoth-mission-pane" style={{ padding: 12 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#7dd3fc', letterSpacing: '0.08em', marginBottom: 8 }}>
-                SELECT MISSION ({SCENARIOS.length})
-              </div>
-              <div className="hoth-mission-list">
-                {SCENARIOS.map((sc, idx) => {
-                  const isSel = sc.id === scenarioId;
-                  const isEpic = sc.maxCol - sc.minCol > 10;
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      className={`hoth-mission-item${isSel ? ' is-selected' : ''}`}
-                      onClick={() => setScenarioId(sc.id)}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <span
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 6,
-                            background: isSel ? '#38bdf8' : 'rgba(148,179,209,0.14)',
-                            color: isSel ? '#082f49' : '#94a3b8',
-                            fontSize: 11,
-                            fontWeight: 900,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {idx + 1}
-                        </span>
-                        <span style={{ fontWeight: 700, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {sc.name}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-                        {isEpic && (
-                          <span style={{ fontSize: 9.5, fontWeight: 800, padding: '1px 5px', borderRadius: 4, background: 'rgba(250,204,21,0.22)', color: '#fde047' }}>
-                            EPIC
-                          </span>
-                        )}
-                        <span style={{ fontSize: 11, fontWeight: 800, color: '#fde68a' }}>
-                          ★{sc.rebelGoal}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* RIGHT PANE: VISUAL MAP PREVIEW + COMMANDERS + DEPLOY CTA */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div className="hoth-board-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                  <div>
-                    <h2 className="font-display" style={{ margin: 0, fontSize: 22, color: '#f0f9ff' }}>
-                      {selectedScenario.name}
-                    </h2>
-                    <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                      First Turn: <strong style={{ color: selectedScenario.first === 'rebel' ? '#fdba74' : '#7dd3fc' }}>
-                        {selectedScenario.first === 'rebel' ? 'Rebellion' : 'Empire'}
-                      </strong>{' '}
-                      • Goal: <strong style={{ color: '#fde68a' }}>{selectedScenario.rebelGoal} / {selectedScenario.empireGoal} Medals</strong>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <span className="hoth-legend-chip is-rebel">
-                      Rebels: {rebCount} units ({selectedScenario.rebelHand} cards)
-                    </span>
-                    <span className="hoth-legend-chip is-empire">
-                      Empire: {impCount} units{rebAtat > 0 ? ` (${rebAtat} AT-AT)` : ''} ({selectedScenario.empireHand} cards)
-                    </span>
-                  </div>
-                </div>
-
-                <ScenarioMiniMap scenario={selectedScenario} />
-
-                <p style={{ margin: '10px 0 0', fontSize: 13, color: '#cbd5e1', lineHeight: 1.48 }}>
-                  {selectedScenario.briefing}
-                </p>
-              </div>
-
-              {/* COMMANDERS + MODE CONTROLS */}
-              {setupMode !== 'lan' ? (
-                <div className="hoth-board-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                    <div>
-                      <div style={{ fontSize: 11, fontWeight: 800, color: '#fdba74', marginBottom: 6 }}>
-                        REBEL COMMANDER
-                      </div>
-                      <div className="hoth-leader-grid">
-                        {LEADERS.filter((l) => l.side === 'rebel').map((l) => (
-                          <button
-                            key={l.id}
-                            type="button"
-                            className={`hoth-leader-card${rebelLeader === l.id ? ' is-picked-rebel' : ''}`}
-                            onClick={() => setRebelLeader(l.id)}
-                            title={l.blurb}
-                          >
-                            <img src={HOTH_LEADER_IMG[l.id]} alt={l.name} style={{ width: '100%', height: 56, objectFit: 'cover', display: 'block' }} />
-                            <div style={{ padding: '4px 5px', fontSize: 10.5, fontWeight: 800, color: '#fff7ed', textAlign: 'center' }}>
-                              {l.name.replace('Princess ', '').replace(' Skywalker', '')}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div style={{ fontSize: 11, fontWeight: 800, color: '#7dd3fc', marginBottom: 6 }}>
-                        IMPERIAL COMMANDER
-                      </div>
-                      <div className="hoth-leader-grid">
-                        {LEADERS.filter((l) => l.side === 'empire').map((l) => (
-                          <button
-                            key={l.id}
-                            type="button"
-                            className={`hoth-leader-card${empireLeader === l.id ? ' is-picked-empire' : ''}`}
-                            onClick={() => setEmpireLeader(l.id)}
-                            title={l.blurb}
-                          >
-                            <img src={HOTH_LEADER_IMG[l.id]} alt={l.name} style={{ width: '100%', height: 56, objectFit: 'cover', display: 'block' }} />
-                            <div style={{ padding: '4px 5px', fontSize: 10.5, fontWeight: 800, color: '#f0f9ff', textAlign: 'center' }}>
-                              {l.name.replace('General ', '').replace('Admiral ', '').replace('Lord ', '')}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {renderCampaignSelector(false)}
-
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                    {setupMode === 'ai' ? isPhone ? null : (
-                      <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
-                        <span style={{ fontSize: 12, color: '#94a3b8' }}>Your Side:</span>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${humanSide === 'rebel' ? 'btn-accent' : 'btn-ghost'}`}
-                          onClick={() => setHumanSide('rebel')}
-                        >
-                          Rebellion
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${humanSide === 'empire' ? 'btn-primary' : 'btn-ghost'}`}
-                          onClick={() => setHumanSide('empire')}
-                        >
-                          Empire
-                        </button>
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', gap: 8, flex: 1, flexWrap: 'wrap' }}>
-                        <input
-                          className="setup-input"
-                          style={{ maxWidth: 170 }}
-                          value={rebelName}
-                          onChange={(e) => setRebelName(e.target.value)}
-                          placeholder="Rebel Name"
-                        />
-                        <input
-                          className="setup-input"
-                          style={{ maxWidth: 170 }}
-                          value={empireName}
-                          onChange={(e) => setEmpireName(e.target.value)}
-                          placeholder="Empire Name"
-                        />
-                      </div>
-                    )}
-
-                    {!isPhone && (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ padding: '11px 28px', fontSize: 14.5 }}
-                        onClick={startLocal}
-                      >
-                        <Swords size={15} /> Deploy &amp; Begin Battle!
-                      </button>
-                    )}
-                  </div>
-                  <SeedInputRow value={seedInput} onChange={setSeedInput} />
-                </div>
-              ) : (
-                <div className="hoth-board-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                    <label style={{ fontSize: 12, color: '#94a3b8' }}>
-                      Commander Name
-                      <input
-                        className="setup-input"
-                        value={myName}
-                        onChange={(e) => setMyName(e.target.value)}
-                        style={{ display: 'block', width: 180, marginTop: 4 }}
-                      />
-                    </label>
-                    <label style={{ fontSize: 12, color: '#94a3b8' }}>
-                      Room Code
-                      <input
-                        className="setup-input"
-                        value={roomCodeInput}
-                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                        style={{ display: 'block', width: 130, marginTop: 4, fontWeight: 700 }}
-                      />
-                    </label>
-                    <button type="button" className="btn btn-primary" onClick={handleCreateLobby}>
-                      Open LAN Room
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={() => handleJoinRoom(roomCodeInput)}>
-                      Join Code
-                    </button>
-                  </div>
-                  {activeRooms.length > 0 && (
-                    <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
-                      {activeRooms.map((room) => (
-                        <button
-                          key={room.roomId}
-                          type="button"
-                          className="btn btn-success btn-sm"
-                          onClick={() => handleJoinRoom(room.roomId)}
-                        >
-                          <Radio size={12} /> {room.roomId} · {room.phase}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-        {isPhone && setupMode !== 'lan' && (
-          <div className="hoth-ph-launch">
-            {setupMode === 'ai' &&
-              (['rebel', 'empire'] as const).map((side) => (
-                <button
-                  key={side}
-                  type="button"
-                  aria-pressed={humanSide === side}
-                  className={`hoth-ph-side is-${side}${humanSide === side ? ' is-on' : ''}`}
-                  onClick={() => setHumanSide(side)}
-                >
-                  <img src={HOTH_EMBLEM_IMG[side]} alt="" />
-                  <span>{side === 'rebel' ? 'Rebels' : 'Empire'}</span>
-                </button>
-              ))}
-            <button type="button" className="hoth-ph-btn is-primary" onClick={startLocal}>
-              <span className="hoth-ph-launch-long">Deploy &amp; Begin Battle</span>
-              <span className="hoth-ph-launch-short" aria-hidden="true">Deploy</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <HothScenarioSelector
+        setupMode={setupMode}
+        scenarioId={scenarioId}
+        rebelLeader={rebelLeader}
+        empireLeader={empireLeader}
+        humanSide={humanSide}
+        rebelName={rebelName}
+        empireName={empireName}
+        myName={myName}
+        roomCodeInput={roomCodeInput}
+        seedInput={seedInput}
+        activeRooms={activeRooms}
+        errorMsg={errorMsg}
+        isPhone={isPhone}
+        renderCampaignSelector={renderCampaignSelector}
+        onBackHome={onBackHome}
+        onSetSetupMode={setSetupMode}
+        onSetScenarioId={setScenarioId}
+        onSetRebelLeader={setRebelLeader}
+        onSetEmpireLeader={setEmpireLeader}
+        onSetHumanSide={setHumanSide}
+        onSetRebelName={setRebelName}
+        onSetEmpireName={setEmpireName}
+        onSetMyName={setMyName}
+        onSetRoomCodeInput={setRoomCodeInput}
+        onSetSeedInput={setSeedInput}
+        onStartLocal={startLocal}
+        onCreateLobby={handleCreateLobby}
+        onJoinRoom={handleJoinRoom}
+      />
     );
   }
 
   // === VIEW 2: LAN LOBBY ===
   if (!state && lanPhase === 'lobby' && lobbyState) {
-    const isHost = lobbyState.hostClientId === clientId;
     return (
-      <div
-        className="hoth-shell"
-        style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
-      >
-        <div className="hoth-setup-container" style={{ maxWidth: 820 }}>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={handleLeave} style={{ marginBottom: 12 }}>
-            <ArrowLeft size={14} /> Leave Room
-          </button>
-          <div className="hoth-board-card">
-            <h1 className="font-display" style={{ fontSize: 28, margin: '0 0 6px' }}>
-              Battle of Hoth — Room {lanRoomId}
-            </h1>
-            <p style={{ color: '#94a3b8', margin: '0 0 12px', fontSize: 13 }}>
-              Seat 1 commands the Rebellion • Seat 2 commands the Empire • {lanConnected ? 'Connected' : 'Connecting…'}
-            </p>
-            {errorMsg && <p style={{ color: '#fca5a5' }}>{errorMsg}</p>}
-            <ul style={{ margin: '0 0 14px', paddingLeft: 18 }}>
-              {lobbyState.members.map((member, index) => (
-                <li key={member.clientId} style={{ marginBottom: 4 }}>
-                  <strong>{member.name}</strong> — {index === 0 ? 'Rebellion' : 'Empire'}
-                </li>
-              ))}
-            </ul>
-            {isHost && (
-              <>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-                  {SCENARIOS.map((sc, i) => (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      className={`btn btn-sm ${scenarioId === sc.id ? 'btn-primary' : 'btn-ghost'}`}
-                      onClick={() => {
-                        if (!lanRoomId) return;
-                        void updateLobbySettings(lanRoomId, clientId, false, undefined, {
-                          scenarioId: sc.id,
-                          rebelLeader,
-                          empireLeader,
-                          campaignEnabled,
-                          rebelCampaignIds,
-                          empireCampaignIds,
-                        });
-                      }}
-                    >
-                      #{i + 1} {sc.name}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
-                  {LEADERS.map((leader) => (
-                    <button
-                      key={leader.id}
-                      type="button"
-                      className={`btn btn-sm ${
-                        (leader.side === 'rebel' ? rebelLeader : empireLeader) === leader.id
-                          ? 'btn-accent'
-                          : 'btn-ghost'
-                      }`}
-                      onClick={() => {
-                        if (!lanRoomId) return;
-                        const nextRebel = leader.side === 'rebel' ? leader.id : rebelLeader;
-                        const nextEmpire = leader.side === 'empire' ? leader.id : empireLeader;
-                        void updateLobbySettings(lanRoomId, clientId, false, undefined, {
-                          scenarioId,
-                          rebelLeader: nextRebel,
-                          empireLeader: nextEmpire,
-                          campaignEnabled,
-                          rebelCampaignIds,
-                          empireCampaignIds,
-                        });
-                      }}
-                    >
-                      {leader.name}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ marginBottom: 14 }}>{renderCampaignSelector(false)}</div>
-                <button type="button" className="btn btn-primary" onClick={handleStartLobby}>
-                  <Swords size={14} /> Start Battle
-                </button>
-              </>
-            )}
-            {!isHost && (
-              <div style={{ marginTop: 12 }}>{renderCampaignSelector(true)}</div>
-            )}
-          </div>
-        </div>
-      </div>
+      <HothLanLobby
+        lanRoomId={lanRoomId}
+        lobbyState={lobbyState}
+        clientId={clientId}
+        lanConnected={lanConnected}
+        errorMsg={errorMsg}
+        scenarioId={scenarioId}
+        rebelLeader={rebelLeader}
+        empireLeader={empireLeader}
+        campaignEnabled={campaignEnabled}
+        rebelCampaignIds={rebelCampaignIds}
+        empireCampaignIds={empireCampaignIds}
+        renderCampaignSelector={renderCampaignSelector}
+        onLeave={handleLeave}
+        onStartLobby={handleStartLobby}
+      />
     );
   }
 
@@ -2738,521 +2069,67 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         )}
 
         {/* FLOATING FANNED COMMAND CARD HAND OVER THE FULL-SCREEN BOARD */}
-        <section
-          className={`hoth-floating-hand ${dockSide === 'rebel' ? 'is-rebel' : 'is-empire'}${
-            isHandExpanded ? ' is-open' : ' is-tucked'
-          }`}
-          aria-label="Command Card Hand"
-        >
-          {/* Floating Hovered Card Readout Pill */}
-          {hoveredCard && (
-            <div className="hoth-floating-tooltip" role="status">
-              <strong style={{ color: '#fde68a', marginRight: 6 }}>
-                {cardLabel(hoveredCard.uid).name}:
-              </strong>
-              <span>{cardLabel(hoveredCard.uid).text}</span>
-            </div>
-          )}
-
-          {/* Compact Floating Control Pill */}
-          <div className={`hoth-floating-bar ${setupAnim.waveClass('hand', 'slide')}`}>
-            <div className="hoth-dock-title">
-              <img src={HOTH_EMBLEM_IMG[dockSide]} alt={dockSide} />
-              <span>
-                {dockOwner.name.toUpperCase()} ·{' '}
-                {isPickDiscardMode
-                  ? `${dockCards.length} DISCARDED`
-                  : `${dockOwner.hand.length} ${dockOwner.hand.length === 1 ? 'CARD' : 'CARDS'}`}
-              </span>
-            </div>
-            <span className={`hoth-dock-status${dockStatusTone}`}>{dockStatusLabel}</span>
-            {!covered && (
-              <button
-                type="button"
-                className="hoth-hand-toggle-btn"
-                onClick={() => setHandOpenOverride(!isHandExpanded)}
-                title={isHandExpanded ? 'Tuck cards to clear lower hexes' : 'Raise command hand'}
-              >
-                {isHandExpanded ? (
-                  <>
-                    <ChevronDown size={12} /> Tuck
-                  </>
-                ) : (
-                  <>
-                    <ChevronUp size={12} /> Hand
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          {/* Transparent Floating Stage: Deck + Fanned Hand + Discard */}
-          <div className="hoth-floating-stage">
-            {/* Adjacent Draw Deck Pile */}
-            <div
-              className={`hoth-pile-stack is-deck${dockDeckCount > 1 ? ' has-depth' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
-              style={setupAnim.itemStyle('hand', 0, 70)}
-              title={`${dockOwner.name}'s Command Deck (${dockDeckCount} remaining)`}
-            >
-              <div
-                className={`hoth-pile-surface ${dockDeckCount > 0 ? 'is-card-back' : 'is-empty'}`}
-              >
-                {dockDeckCount > 0 ? (
-                  <img
-                    src={HOTH_DELUXE_ASSETS.commandCardBack}
-                    alt="Command deck"
-                    className="hoth-pile-art hoth-card-back-img"
-                    draggable={false}
-                  />
-                ) : (
-                  <span>Empty</span>
-                )}
-              </div>
-              <span className="hoth-pile-label">DECK · {dockDeckCount}</span>
-            </div>
-
-            {/* Center Fanned Command Card Hand */}
-            <CardHandFan
-              className="hoth-hand-fan"
-              items={dockFanItems}
-              getKey={(card) => card.uid}
-              maxStepDeg={0}
-              maxHalfSpreadDeg={0}
-              arcDepth={0}
-              maxDropPx={0}
-              isSelected={(card) => card.selected}
-              isPlayable={(card) => card.playable}
-              isDim={(card) => !card.playable}
-              getSlotClassName={(card) =>
-                [
-                  card.blocked ? 'hoth-fan-slot is-blocked' : 'hoth-fan-slot',
-                  setupAnim.waveClass('hand', 'deal'),
-                ]
-                  .filter(Boolean)
-                  .join(' ')
-              }
-              getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 70)}
-              empty={
-                covered ? (
-                  <div className="hoth-covered-wrap">
-                    <div className="hoth-covered-backs-host" aria-hidden="true">
-                      <CardHandFan
-                        className="hoth-covered-backs"
-                        items={Array.from(
-                          { length: Math.max(1, Math.min(7, acting.hand.length)) },
-                          (_, idx) => idx
-                        )}
-                        getKey={(idx) => idx}
-                        overlapPx={-14}
-                        maxStepDeg={4.0}
-                        maxHalfSpreadDeg={12}
-                        arcDepth={2.2}
-                        getSlotClassName={() =>
-                          ['hoth-covered-slot', setupAnim.waveClass('hand', 'deal')]
-                            .filter(Boolean)
-                            .join(' ')
-                        }
-                        getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 70)}
-                        renderItem={() => (
-                          <div className="hoth-covered-back">
-                            <div className="hoth-pile-surface is-card-back">
-                              <img
-                                src={HOTH_DELUXE_ASSETS.commandCardBack}
-                                alt=""
-                                className="hoth-pile-art hoth-card-back-img"
-                                draggable={false}
-                              />
-                            </div>
-                          </div>
-                        )}
-                      />
-                    </div>
-                    <div className="hoth-covered-cta">
-                      <span style={{ fontSize: 11.5, color: '#cbd5e1', fontWeight: 700 }}>
-                        Pass &amp; Play · {acting.hand.length} Command Cards Hidden
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => setRevealedKey(revealKey)}
-                      >
-                        Reveal {acting.name}’s Hand
-                      </button>
-                    </div>
-                  </div>
-                ) : !viewerPlayer ? (
-                  <div className="hoth-hand-empty">
-                    {acting.name}’s Command Hand ({acting.hand.length} cards hidden) — Waiting for{' '}
-                    {acting.name}…
-                  </div>
-                ) : (
-                  <div className="hoth-hand-empty">
-                    {isPickDiscardMode
-                      ? 'No cards in discard pile.'
-                      : 'No Command Cards remaining in hand.'}
-                  </div>
-                )
-              }
-              renderItem={(card) => {
-                const def = cardDef(card.uid);
-                const label = cardLabel(card.uid);
-                const imgUrl = getHothCardImage(dockSide, def.id);
-                const isInteractive = card.playable && Boolean(card.onClick);
-                const tagToneClass =
-                  card.tagTone === 'warn' ? ' is-warn' : card.tagTone === 'ice' ? ' is-ice' : '';
-
-                return (
-                  <div
-                    className="hoth-fan-card-inner"
-                    onMouseEnter={() => setHoveredCard({ side: dockSide, uid: card.uid })}
-                    onMouseLeave={() =>
-                      setHoveredCard((cur) => (cur?.uid === card.uid ? null : cur))
-                    }
-                  >
-                    <button
-                      type="button"
-                      className="hoth-fan-card-btn"
-                      aria-disabled={!isInteractive || undefined}
-                      aria-label={`${card.tag ? `${card.tag}: ` : ''}${label.name} — ${label.text}`}
-                      onClick={() => {
-                        if (isInteractive && card.onClick) card.onClick();
-                      }}
-                      title={`${label.name}: ${label.text}`}
-                    >
-                      <img
-                        src={imgUrl}
-                        alt={label.name}
-                        loading="lazy"
-                        decoding="async"
-                        draggable={false}
-                      />
-                      {card.tag && (
-                        <span className={`hoth-card-tag${tagToneClass}`}>{card.tag}</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="hoth-card-zoom"
-                      title={`Enlarge ${label.name}`}
-                      aria-label={`Enlarge ${label.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setZoomCard({ side: dockSide, uid: card.uid });
-                      }}
-                    >
-                      <ZoomIn size={11} />
-                    </button>
-                  </div>
-                );
-              }}
-            />
-
-            {/* Adjacent Discard Pile */}
-            <button
-              type="button"
-              className={`hoth-pile-stack is-discard${dockDiscard.length > 1 ? ' has-depth' : ''}${
-                dockDiscard.length > 0 && !covered ? ' is-clickable' : ''
-              } ${setupAnim.waveClass('hand', 'slide')}`}
-              style={setupAnim.itemStyle('hand', 1, 70)}
-              disabled={dockDiscard.length === 0 || covered}
-              onClick={() => {
-                if (dockDiscard.length > 0 && !covered) setShowDiscardModal(true);
-              }}
-              title={
-                dockDiscard.length > 0
-                  ? `${dockOwner.name}'s Discard Pile (${dockDiscard.length}) — click to inspect`
-                  : `${dockOwner.name}'s Discard Pile (empty)`
-              }
-            >
-              <div className={`hoth-pile-surface${topDiscardUid ? '' : ' is-empty'}`}>
-                {topDiscardUid ? (
-                  <img
-                    className="hoth-pile-art"
-                    src={getHothCardImage(dockSide, cardDef(topDiscardUid).id)}
-                    alt={cardLabel(topDiscardUid).name}
-                    draggable={false}
-                  />
-                ) : (
-                  <span>Empty</span>
-                )}
-              </div>
-              <span className="hoth-pile-label">DISCARD · {dockDiscard.length}</span>
-            </button>
-          </div>
-        </section>
+        <HothHandDock
+          dockSide={dockSide}
+          dockOwner={dockOwner}
+          acting={acting}
+          viewerPlayer={viewerPlayer}
+          isHandExpanded={isHandExpanded}
+          isPickDiscardMode={isPickDiscardMode}
+          dockCards={dockCards}
+          dockDeckCount={dockDeckCount}
+          dockDiscard={dockDiscard}
+          topDiscardUid={topDiscardUid}
+          dockStatusLabel={dockStatusLabel}
+          dockStatusTone={dockStatusTone}
+          covered={covered}
+          revealKey={revealKey}
+          dockFanItems={dockFanItems}
+          hoveredCard={hoveredCard}
+          setupAnim={setupAnim}
+          onSetHandOpenOverride={setHandOpenOverride}
+          onSetRevealedKey={setRevealedKey}
+          onSetHoveredCard={setHoveredCard}
+          onSetZoomCard={setZoomCard}
+          onOpenDiscardModal={() => setShowDiscardModal(true)}
+        />
       </main>
       </>
       )}
 
-      {/* DISCARD PILE INSPECTOR MODAL */}
-      {showDiscardModal && !covered && dockDiscard.length > 0 && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Discard Pile"
-          onClick={() => setShowDiscardModal(false)}
-        >
-          <div
-            className="modal-card"
-            style={{ maxWidth: 660, maxHeight: '85dvh', overflowY: 'auto' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong style={{ color: '#e0f2fe', fontSize: 16 }}>
-                {dockOwner.name} — Discard Pile ({dockDiscard.length})
-              </strong>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-label="Close discard pile"
-                onClick={() => setShowDiscardModal(false)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <div className="hoth-hand-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))' }}>
-              {[...dockDiscard].reverse().map((uid) =>
-                renderCommandCardTile(dockSide, uid, {
-                  onClick: () => setZoomCard({ side: dockSide, uid }),
-                })
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ENLARGED CARD INSPECTOR MODAL */}
-      {zoomCard && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Inspect ${cardLabel(zoomCard.uid).name}`}
-          onClick={() => setZoomCard(null)}
-        >
-          <div className="modal-card hoth-zoom-modal" style={{ maxWidth: 380, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <strong style={{ color: '#fde68a', fontSize: 17 }}>{cardLabel(zoomCard.uid).name}</strong>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-label="Close card inspector"
-                onClick={() => setZoomCard(null)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <img
-              src={getHothCardImage(zoomCard.side, cardDef(zoomCard.uid).id)}
-              alt={cardLabel(zoomCard.uid).name}
-              style={{ width: '100%', borderRadius: 10, border: '2px solid rgba(250,204,21,0.55)', marginBottom: 10 }}
-            />
-            <p style={{ margin: 0, fontSize: 13, color: '#cbd5e1', lineHeight: 1.45 }}>
-              {cardLabel(zoomCard.uid).text}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* BATTLE CLASH CUTSCENE POP-UP (with RollingCustomDie + Peek Board + Cutscenes Toggle) */}
-      {showBattleClashCutscene && state.lastRoll && hothClashData && (
-        <CombatCutsceneModal
-          kicker={`BATTLE OF HOTH · ${state.lastRoll.faces.length} COMBAT ${state.lastRoll.faces.length === 1 ? 'DIE' : 'DICE'}`}
-          title={`${state.lastRoll.attackerName} ${state.lastRoll.attackerName.endsWith('s') ? 'fire' : 'fires'} on ${state.lastRoll.targetName}`}
-          subtitle={
-            state.lastRoll.eliminated
-              ? `${state.lastRoll.targetName} eliminated from the Hoth snowfield!`
-              : `${state.lastRoll.hits} Hit${state.lastRoll.hits === 1 ? '' : 's'}${
-                  state.lastRoll.retreats > 0
-                    ? ` · ${state.lastRoll.retreats} Retreat${state.lastRoll.retreats === 1 ? '' : 's'}`
-                    : ''
-                }`
-          }
-          accentColor={hothClashData.atkSide === 'rebel' ? '#f97316' : '#38bdf8'}
-          peekBoard={clashPeekBoard}
-          onTogglePeek={() => setClashPeekBoard((v) => !v)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={() => {
-            setClashDismissedSig(currentRollSig);
-            setClashPeekBoard(false);
-            setRollStage('done');
-            setActiveDieIdx(evaluatedDice.length - 1);
-          }}
-          leftSide={{
-            roleLabel: hothClashData.atkSide === 'rebel' ? 'REBEL ATTACKER' : 'IMPERIAL ATTACKER',
-            name: state.lastRoll.attackerName,
-            accentColor: hothClashData.atkSide === 'rebel' ? '#fb923c' : '#38bdf8',
-            imageUrl: hothClashData.atkImg,
-            imageFit: 'contain',
-            badgeText: `${state.lastRoll.faces.length} ${state.lastRoll.faces.length === 1 ? 'Die' : 'Dice'}`,
-            stats: [
-              { label: 'Hits', value: `${state.lastRoll.hits}`, tone: state.lastRoll.hits > 0 ? 'gold' : 'neutral' },
-              ...(state.lastRoll.retreats > 0
-                ? [{ label: 'Retreats', value: `${state.lastRoll.retreats}`, tone: 'good' as const }]
-                : []),
-            ],
-          }}
-          rightSide={{
-            roleLabel: hothClashData.defSide === 'rebel' ? 'REBEL DEFENDER' : 'IMPERIAL DEFENDER',
-            name: state.lastRoll.targetName,
-            accentColor: hothClashData.defSide === 'rebel' ? '#fb923c' : '#38bdf8',
-            imageUrl: hothClashData.defImg,
-            imageFit: 'contain',
-            hpBar:
-              hothClashData.defMax > 0
-                ? {
-                    before: hothClashData.defBefore,
-                    after: hothClashData.defAfter,
-                    max: hothClashData.defMax,
-                    label: 'Figures Remaining',
-                  }
-                : undefined,
-            stamp: state.lastRoll.eliminated
-              ? { text: 'ELIMINATED', tone: 'destroyed' }
-              : state.lastRoll.hits === 0 && state.lastRoll.retreats === 0
-              ? { text: 'UNSCATHED', tone: 'shield' }
-              : undefined,
-          }}
-          centerBadge={{
-            primary: state.lastRoll.eliminated
-              ? 'UNIT DESTROYED'
-              : state.lastRoll.hits > 0
-              ? `${state.lastRoll.hits} HIT${state.lastRoll.hits === 1 ? '' : 'S'}`
-              : 'NO HITS',
-            secondary:
-              state.lastRoll.retreats > 0
-                ? `${state.lastRoll.retreats} Retreat${state.lastRoll.retreats === 1 ? '' : 's'}`
-                : undefined,
-            tone: state.lastRoll.hits > 0 || state.lastRoll.eliminated ? 'danger' : 'info',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', padding: '4px 0' }}>
-            {evaluatedDice.map((die, index) => {
-              const isEvaluated =
-                rollStage === 'done' || (rollStage === 'highlighting' && index <= activeDieIdx);
-              const isSpotlight = rollStage === 'highlighting' && index === activeDieIdx;
-              const isDimmed =
-                (rollStage === 'highlighting' && index > activeDieIdx) ||
-                (rollStage === 'done' && die.outcome === 'miss');
-              return (
-                <RollingCustomDie<DieFace>
-                  key={`modal_${fullRollAnimKey}_${index}`}
-                  value={die.face}
-                  allFaces={ALL_HOTH_DIE_FACES}
-                  faceImages={HOTH_DIE_FACE_IMG}
-                  rollKey={fullRollAnimKey ?? ''}
-                  durationMs={620}
-                  delayMs={index * 75}
-                  size={48}
-                  outcome={isEvaluated ? die.outcome : 'pending'}
-                  outcomeLabel={isEvaluated ? die.badge : null}
-                  spotlight={isSpotlight}
-                  dimmed={isDimmed}
-                  title={`${die.faceTitle}: ${die.explanation}`}
-                />
-              );
-            })}
-          </div>
-        </CombatCutsceneModal>
-      )}
-
-      {showHotkeys && (
-        <HotkeysGuideModal
-          title="Battle of Hoth — Keyboard Hotkeys"
-          subtitle="Command units, trigger attacks, and toggle Battle Cutscenes straight from the keyboard."
-          accentColor="#38bdf8"
-          shortcuts={HOTH_HOTKEYS}
-          onClose={() => setShowHotkeys(false)}
-        />
-      )}
-
-      {/* OFFICIAL RULES & REFERENCE CHARTS MODAL */}
-      {showHelp && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Battle of Hoth Tactical Reference"
-          onClick={() => setShowHelp(false)}
-        >
-          <div
-            className="modal-card hoth-ref-modal"
-            style={{ maxWidth: 760, maxHeight: '88dvh', overflowY: 'auto' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h2 className="modal-title" style={{ margin: 0 }}>
-                <Shield size={16} style={{ display: 'inline', marginRight: 6 }} />
-                Battle of Hoth — Tactical Reference
-              </h2>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                aria-label="Close tactical reference"
-                onClick={() => setShowHelp(false)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', gap: 7, marginBottom: 12 }}>
-              <button
-                type="button"
-                className={`btn btn-sm ${helpTab === 'summary' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => setHelpTab('summary')}
-              >
-                Turn &amp; Mission Briefing
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${helpTab === 'terrain' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => setHelpTab('terrain')}
-              >
-                Official Terrain Chart
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${helpTab === 'units' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => setHelpTab('units')}
-              >
-                Official Unit Chart
-              </button>
-            </div>
-
-            {helpTab === 'summary' && (
-              <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.5 }}>
-                <div style={{ padding: 10, borderRadius: 8, background: 'rgba(14,116,144,0.2)', border: '1px solid rgba(125,211,252,0.4)', marginBottom: 10 }}>
-                  <strong style={{ color: '#fde68a' }}>{state.scenarioName}:</strong> {state.briefing}
-                </div>
-                {RULE_LINES.map((line) => (
-                  <p key={line} style={{ margin: '0 0 7px' }}>
-                    • {line}
-                  </p>
-                ))}
-              </div>
-            )}
-
-            {helpTab === 'terrain' && (
-              <img
-                className="hoth-ref-chart"
-                src={HOTH_REF_TERRAIN_IMG}
-                alt="Official Battle of Hoth Terrain Reference"
-                style={{ width: '100%', borderRadius: 10, border: '1px solid rgba(125,211,252,0.4)' }}
-              />
-            )}
-
-            {helpTab === 'units' && (
-              <img
-                className="hoth-ref-chart"
-                src={HOTH_REF_UNITS_IMG}
-                alt="Official Battle of Hoth Units Reference"
-                style={{ width: '100%', borderRadius: 10, border: '1px solid rgba(125,211,252,0.4)' }}
-              />
-            )}
-          </div>
-        </div>
-      )}
+      <HothModals
+        state={state}
+        dockOwnerName={dockOwner.name}
+        dockSide={dockSide}
+        dockDiscard={dockDiscard}
+        covered={covered}
+        showDiscardModal={showDiscardModal}
+        zoomCard={zoomCard}
+        showBattleClashCutscene={showBattleClashCutscene}
+        hothClashData={hothClashData}
+        clashPeekBoard={clashPeekBoard}
+        evaluatedDice={evaluatedDice}
+        rollStage={rollStage}
+        activeDieIdx={activeDieIdx}
+        fullRollAnimKey={fullRollAnimKey}
+        showHotkeys={showHotkeys}
+        showHelp={showHelp}
+        helpTab={helpTab}
+        renderCommandCardTile={renderCommandCardTile}
+        onCloseDiscardModal={() => setShowDiscardModal(false)}
+        onSetZoomCard={setZoomCard}
+        onToggleClashPeek={() => setClashPeekBoard((v) => !v)}
+        onDisableCutscenes={() => setCutscenesEnabled(false)}
+        onCloseBattleClash={() => {
+          setClashDismissedSig(currentRollSig);
+          setClashPeekBoard(false);
+          setRollStage('done');
+          setActiveDieIdx(evaluatedDice.length - 1);
+        }}
+        onCloseHotkeys={() => setShowHotkeys(false)}
+        onCloseHelp={() => setShowHelp(false)}
+        onSetHelpTab={setHelpTab}
+      />
     </div>
   );
 };

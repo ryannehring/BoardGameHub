@@ -199,16 +199,34 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
   }, [lastCutsceneId]);
 
   const mutateGame = useCallback(
-    (updater: (prev: BotcGameState) => BotcGameState) => {
+    (
+      updater: (prev: BotcGameState) => BotcGameState,
+      canReplay?: (before: BotcGameState, current: BotcGameState) => boolean
+    ) => {
       if (lan.roomId) {
-        // Concurrent phone votes & night submissions replay cleanly against the latest server snapshot
-        lan.mutateShared(updater, () => true);
+        // Explicit per-action predicates only; default strict CAS prevents stale overwrites
+        lan.mutateShared(updater, canReplay);
       } else {
         setState((prev) => (prev ? updater(prev) : prev));
       }
     },
     [lan]
   );
+
+  const canReplayNight = (before: BotcGameState, cur: BotcGameState) =>
+    before.phase === 'night_actions' &&
+    cur.phase === 'night_actions' &&
+    cur.day === before.day;
+  const canReplayVote = (before: BotcGameState, cur: BotcGameState) =>
+    before.phase === 'day_voting' &&
+    cur.phase === 'day_voting' &&
+    cur.day === before.day &&
+    cur.nomination?.nomineeId === before.nomination?.nomineeId &&
+    cur.nomination?.nominatorId === before.nomination?.nominatorId;
+  const canReplaySpeech = (before: BotcGameState, cur: BotcGameState) =>
+    before.phase === 'day_discussion' &&
+    cur.phase === 'day_discussion' &&
+    cur.day === before.day;
 
   // Guarded AI Runner: only runs locally (no room) OR on the LAN Host / TV Screen
   const aiTimerRef = useRef<number | null>(null);
@@ -1527,7 +1545,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                           className="botc-primary-cta is-full"
                           disabled={!canSubmitLocalNight}
                           onClick={() =>
-                            mutateGame((s) => submitNightAction(s, localHuman.id, selectedTargets))
+                            mutateGame((s) => submitNightAction(s, localHuman.id, selectedTargets), canReplayNight)
                           }
                         >
                           <Sparkles size={15} /> Confirm Night Choice
@@ -1537,7 +1555,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       <button
                         type="button"
                         className="botc-primary-cta is-full"
-                        onClick={() => mutateGame((s) => submitNightAction(s, localHuman.id, []))}
+                        onClick={() => mutateGame((s) => submitNightAction(s, localHuman.id, []), canReplayNight)}
                       >
                         <Moon size={15} /> Sleep Through Night {state.day}
                       </button>
@@ -1560,14 +1578,14 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                       type="button"
                       disabled={!myVoteCheck.allowed}
                       className={`botc-vote-chip is-yes${myCurrentVote === 'yes' ? ' is-active' : ''}`}
-                      onClick={() => mutateGame((s) => castVote(s, localHuman.id, 'yes'))}
+                      onClick={() => mutateGame((s) => castVote(s, localHuman.id, 'yes'), canReplayVote)}
                     >
                       <Hand size={15} /> Raise Hand (YES)
                     </button>
                     <button
                       type="button"
                       className={`botc-vote-chip is-no${myCurrentVote === 'no' ? ' is-active' : ''}`}
-                      onClick={() => mutateGame((s) => castVote(s, localHuman.id, 'no'))}
+                      onClick={() => mutateGame((s) => castVote(s, localHuman.id, 'no'), canReplayVote)}
                     >
                       Pass (NO)
                     </button>
@@ -1633,8 +1651,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                           speechDraft.trim() ||
                           (claimRole ? `I am claiming ${CHARACTERS[claimRole].name}.` : '');
                         if (!txt) return;
-                        mutateGame((s) =>
-                          postPublicSpeech(s, localHuman.id, txt, claimRole || undefined)
+                        mutateGame(
+                          (s) => postPublicSpeech(s, localHuman.id, txt, claimRole || undefined),
+                          canReplaySpeech
                         );
                         setSpeechDraft('');
                       }}

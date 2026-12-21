@@ -250,4 +250,40 @@ describe('Feed the Kraken — official rules engine', () => {
       expect(replay.round).toBe(state.round);
     }
   });
+
+  it('rejects illegal appointments (self-appointment, duplicate LT/NAV, off-phase bid)', () => {
+    const st = beginVoyageNow(createFeedTheKrakenGame({ players: makeCrew(6), seed: 77 }));
+    const others = st.players.filter((p) => p.id !== st.captainId);
+
+    // Captain cannot appoint self or same player twice
+    expect(appointNavigationTeam(st, st.captainId, others[0].id)).toBe(st);
+    expect(appointNavigationTeam(st, others[0].id, others[0].id)).toBe(st);
+    // Cannot submit mutiny bid during team selection phase
+    expect(submitMutinyBid(st, others[0].id, 1)).toBe(st);
+  });
+
+  it('clamps/rejects mutiny bids above available guns or from non-eligible players', () => {
+    let st = beginVoyageNow(createFeedTheKrakenGame({ players: makeCrew(6), seed: 88 }));
+    const others = st.players.filter((p) => p.id !== st.captainId);
+    st = appointNavigationTeam(st, others[0].id, others[1].id);
+    expect(st.phase).toBe('mutiny');
+
+    // Captain cannot bid in mutiny
+    expect(submitMutinyBid(st, st.captainId, 1)).toBe(st);
+    // Out-of-range bid (more guns than player holds) is clamped to held guns
+    const before = getPlayer(st, others[0].id)!.guns;
+    const afterClamped = submitMutinyBid(st, others[0].id, before + 5);
+    expect(getPlayer(afterClamped, others[0].id)!.guns).toBe(before);
+    expect(afterClamped.mutinyBids[others[0].id]).toBe(before);
+  });
+
+  it('produces identical initial setups and role assignments for identical seeds', () => {
+    const a = createFeedTheKrakenGame({ players: makeCrew(8), journey: 'long', seed: 12345 });
+    const b = createFeedTheKrakenGame({ players: makeCrew(8), journey: 'long', seed: 12345 });
+    expect(a.players.map((p) => ({ id: p.id, role: p.role, characterId: p.characterId }))).toEqual(
+      b.players.map((p) => ({ id: p.id, role: p.role, characterId: p.characterId }))
+    );
+    expect(a.navDeck.map((c) => c.id)).toEqual(b.navDeck.map((c) => c.id));
+    expect(a.ritualDeck.map((r) => r.id)).toEqual(b.ritualDeck.map((r) => r.id));
+  });
 });

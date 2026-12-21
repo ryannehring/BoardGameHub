@@ -387,4 +387,54 @@ describe('Drillers (Official CGE Rules) Engine', () => {
     expect(state.scores).toHaveLength(3);
     expect(state.winnerId).toBe(state.scores[0].playerId);
   });
+
+  it('rejects illegal card plays, invalid buys, and out-of-fuel conversions without mutating state', () => {
+    const state = createDrillersGame({
+      players: [{ id: 'p1', name: 'Solo', mechId: 'titan' }],
+      seed: 901,
+    });
+    expect(playCardForFuel(state, 'missing-uid')).toBe(state);
+    expect(playCardForEffect(state, 'missing-uid')).toBe(state);
+    expect(buyShopCard(state, 'basic', 'missing-card-uid', false)).toBe(state);
+    expect(buyShopCard(state, 'advanced', state.advancedShop[0].uid, false)).toBe(state);
+
+    const dry = { ...state, players: state.players.map((p, i) => (i === 0 ? { ...p, fuel: 0 } : p)) };
+    expect(convertFuelToMove(dry)).toBe(dry);
+    expect(convertFuelToDrill(dry)).toBe(dry);
+  });
+
+  it('rejects taking emergency damage more than once per turn', () => {
+    let state = createDrillersGame({
+      players: [
+        { id: 'p1', name: 'P1', mechId: 'titan' },
+        { id: 'p2', name: 'P2', mechId: 'strider' },
+      ],
+      seed: 902,
+    });
+    state = takeEmergencyDamage(state);
+    const dmgAfterFirst = state.damageSupply;
+    const second = takeEmergencyDamage(state);
+    expect(second).toBe(state);
+    expect(second.damageSupply).toBe(dmgAfterFirst);
+  });
+
+  it('replays identical-seed solo AI matches deterministically', () => {
+    const run = (seed: number) => {
+      let s = createDrillersGame({
+        players: [{ id: 'p1', name: 'Pilot AI', mechId: 'titan', isAI: true }],
+        settings: { soloDifficulty: 1 },
+        seed,
+      });
+      let steps = 0;
+      while (!s.finished && steps < 2500) {
+        s = takeAiDrillerStep(s);
+        steps++;
+      }
+      return { steps, finished: s.finished, winnerId: s.winnerId, scores: s.scores };
+    };
+    const r1 = run(31415);
+    const r2 = run(31415);
+    expect(r1.finished).toBe(true);
+    expect(r2).toEqual(r1);
+  });
 });

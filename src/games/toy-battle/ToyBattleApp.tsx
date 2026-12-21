@@ -42,25 +42,12 @@ import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPr
 import { useIsTouch } from '../../hub/useViewport';
 import {
   ActiveRoomSummary,
-  claimSeatInGame,
-  createLanLobby,
   fetchActiveRooms,
-  fetchRoomState,
-  getClientId,
-  joinLanLobby,
-  leaveLanLobby,
-  LobbyState,
-  RoomSyncPayload,
   sanitizeRoomCode,
-  setUrlParams,
-  startLanLobbyGame,
-  subscribeToRoom,
-  updateLobbyMember,
-  updateLobbySettings,
 } from '../../hub/lanSync';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
-import { useRoomMoves } from '../../hub/useRoomMoves';
+import { useLanRoom } from '../../hub/useLanRoom';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -178,9 +165,6 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   onBackHome,
 }) => {
   // === ALL HOOKS AT TOP ===
-  const clientIdRef = useRef<string>(getClientId());
-  const clientId = clientIdRef.current;
-
   // Game & LAN state
   const [state, setState] = useState<ToyBattleState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
@@ -192,13 +176,31 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   const [clashEvent, setClashEvent] = useState<ToyClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
   const clashSeqRef = useRef(0);
-  const [lanRoomId, setLanRoomId] = useState<string | null>(null);
-  const [lanPhase, setLanPhase] = useState<'lobby' | 'playing' | null>(null);
-  const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
-  const [seatOwners, setSeatOwners] = useState<Record<string, string>>({});
-  const [lanConnected, setLanConnected] = useState<boolean>(false);
-  const [lanClientsCount, setLanClientsCount] = useState<number>(1);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const lan = useLanRoom<ToyBattleState>({
+    gameType: 'toy-battle',
+    initialRoomCode,
+    maxPlayers: 2,
+    setLocalState: setState,
+    onStateSync: (nextState, payload) => {
+      if (payload.phase === 'playing' && nextState) {
+        setState(nextState);
+      } else if (payload.phase === 'lobby') {
+        setState(null);
+      }
+    },
+  });
+  const {
+    clientId,
+    roomId: lanRoomId,
+    phase: lanPhase,
+    lobby: lobbyState,
+    seatOwners,
+    connected: lanConnected,
+    clientsCount: lanClientsCount,
+    error: errorMsg,
+    setError: setErrorMsg,
+    mutateShared,
+  } = lan;
   const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Help card, drawers & overlays
@@ -249,35 +251,6 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     }
     return null;
   }, [lanRoomId, state, seatOwners, clientId]);
-
-  const showRoomSnapshot = useCallback(
-    (payload: RoomSyncPayload<ToyBattleState>) => {
-      setLanClientsCount(payload.connectedClients || 1);
-      setLanPhase(payload.phase);
-      setLobbyState(payload.lobby);
-      setSeatOwners(payload.seatOwners || {});
-      if (payload.phase === 'playing' && payload.state) {
-        setState(payload.state);
-      } else if (payload.phase === 'lobby') {
-        setState(null);
-      }
-    },
-    []
-  );
-
-  const {
-    applySnapshot: applyRoomSnapshot,
-    enterRoom,
-    mutateShared,
-    roomInstanceId,
-  } = useRoomMoves<ToyBattleState>(
-    lanRoomId,
-    'toy-battle',
-    clientId,
-    showRoomSnapshot,
-    setErrorMsg,
-    setState
-  );
 
   // Staged tabletop setup animation: board -> hud -> bases -> rack
   const setupAnim = useSetupChoreography({
@@ -449,54 +422,6 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     };
   }, [state, lanRoomId]);
 
-  // Auto-join if opened via shared link
-  useEffect(() => {
-    if (!initialRoomCode) return;
-    let alive = true;
-    fetchRoomState<ToyBattleState>(initialRoomCode).then(async (existing) => {
-      if (!alive || !existing || existing.gameType !== 'toy-battle') return;
-      if (existing.phase === 'lobby') {
-        const res = await joinLanLobby<ToyBattleState>(
-          initialRoomCode,
-          clientId
-        );
-        if (alive && res.data) {
-          setLanRoomId(res.data.roomId);
-          setUrlParams('toy-battle', res.data.roomId);
-          enterRoom(res.data);
-        }
-      } else if (existing.phase === 'playing' && existing.state) {
-        setLanRoomId(existing.roomId);
-        setUrlParams('toy-battle', existing.roomId);
-        enterRoom(existing);
-      }
-    });
-    return () => {
-      alive = false;
-    };
-  }, [initialRoomCode, clientId, enterRoom]);
-
-  // SSE subscription
-  useEffect(() => {
-    if (!lanRoomId || !roomInstanceId) {
-      setLanConnected(false);
-      setLanClientsCount(1);
-      return;
-    }
-    return subscribeToRoom<ToyBattleState>(
-      lanRoomId,
-      {
-        onSync: (payload) => {
-          setLanClientsCount(payload.connectedClients || 1);
-          applyRoomSnapshot(payload);
-        },
-        onPresence: (cnt) => setLanClientsCount(cnt || 1),
-        onStatusChange: (ok) => setLanConnected(ok),
-      },
-      roomInstanceId
-    );
-  }, [lanRoomId, roomInstanceId, applyRoomSnapshot]);
-
   // Clear selected tile on turn or pending change
   useEffect(() => {
     setSelectedTileId(null);
@@ -633,70 +558,32 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
   // === LOBBY & SETUP ACTIONS ===
   const handleCreateLobby = async () => {
-    setErrorMsg(null);
     const code = sanitizeRoomCode(roomCodeInput || 'TOYS');
     if (code.length < 2) {
       setErrorMsg('Enter a room code (2+ characters).');
       return;
     }
-    const res = await createLanLobby<ToyBattleState>(
+    await lan.createLobby(
       code,
-      clientId,
       myName.trim() || 'Player 1',
-      false,
-      'toy-battle',
-      selectedTerrain,
-      2,
       {
         terrainId: selectedTerrain,
         specialBasesEnabled,
         seed: resolveGameSeed(seedInput),
-      }
+      },
+      { useBlightedIslandCard: false, terrainId: selectedTerrain }
     );
-    if (res.error || !res.data) {
-      setErrorMsg(res.error || 'Could not create LAN lobby.');
-      return;
-    }
-    setLanRoomId(res.data.roomId);
-    setUrlParams('toy-battle', res.data.roomId);
-    enterRoom(res.data);
   };
 
   const handleJoinRoom = async (roomId: string) => {
-    setErrorMsg(null);
-    const code = sanitizeRoomCode(roomId);
-    const existing = await fetchRoomState<ToyBattleState>(code);
-    if (existing && existing.phase === 'playing' && existing.state) {
-      setLanRoomId(existing.roomId);
-      setUrlParams('toy-battle', existing.roomId);
-      enterRoom(existing);
-      return;
-    }
-    const res = await joinLanLobby<ToyBattleState>(
-      code,
-      clientId,
-      myName.trim() || 'Player 2'
-    );
-    if (res.error || !res.data) {
-      setErrorMsg(res.error || 'Could not join room.');
-      return;
-    }
-    setLanRoomId(res.data.roomId);
-    setUrlParams('toy-battle', res.data.roomId);
-    enterRoom(res.data);
+    await lan.joinRoom(roomId, myName.trim() || 'Player 2');
   };
 
   const handleUpdateLobbyMe = async (patch: {
     name?: string;
     ready?: boolean;
   }) => {
-    if (!lanRoomId) return;
-    const res = await updateLobbyMember<ToyBattleState>(
-      lanRoomId,
-      clientId,
-      patch
-    );
-    if (res.data) applyRoomSnapshot(res.data);
+    await lan.updateMember(patch);
   };
 
   const handleChangeLobbySettings = async (patch: {
@@ -714,14 +601,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     const nextSpecial =
       patch.specialBasesEnabled ??
       lobbyState?.settings?.specialBasesEnabled !== false;
-    const res = await updateLobbySettings<ToyBattleState>(
-      lanRoomId,
-      clientId,
-      false,
-      nextTerrain,
-      { terrainId: nextTerrain, specialBasesEnabled: nextSpecial }
+    await lan.updateSettings(
+      { terrainId: nextTerrain, specialBasesEnabled: nextSpecial },
+      { useBlightedIslandCard: false, terrainId: nextTerrain }
     );
-    if (res.data) applyRoomSnapshot(res.data);
   };
 
   const handleStartLobbyMatch = async () => {
@@ -750,32 +633,16 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       p_1: m0.clientId,
       p_2: m1.clientId,
     };
-    const res = await startLanLobbyGame<ToyBattleState>(
-      lanRoomId,
-      clientId,
-      initial,
-      owners
-    );
-    if (res.error) setErrorMsg(res.error);
-    else if (res.data) {
-      setSetupRunSeq((n) => n + 1);
-      applyRoomSnapshot(res.data);
-    }
+    const ok = await lan.startGame(initial, owners);
+    if (ok) setSetupRunSeq((n) => n + 1);
   };
 
   const handleLeaveOrReset = async () => {
-    if (lanRoomId) {
-      await leaveLanLobby(lanRoomId, clientId);
-    }
-    setLanRoomId(null);
-    setLanPhase(null);
-    setLobbyState(null);
-    setSeatOwners({});
+    await lan.leaveRoom();
     setState(null);
     setHelpContext(null);
     setShowLogDrawer(false);
     setDiscardViewerPlayer(null);
-    setUrlParams('toy-battle', null);
   };
 
   const handleRematch = () => {
@@ -1174,7 +1041,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 type="button"
                 className="tb-btn tb-btn-gold tb-btn-full"
                 onClick={() => {
-                  setUrlParams('toy-battle', null);
+                  void lan.leaveRoom();
                   setSetupRunSeq((n) => n + 1);
                   setState(
                     createToyBattleGame({
@@ -1235,7 +1102,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 type="button"
                 className="tb-btn tb-btn-gold tb-btn-full"
                 onClick={() => {
-                  setUrlParams('toy-battle', null);
+                  void lan.leaveRoom();
                   setSetupRunSeq((n) => n + 1);
                   setState(
                     createToyBattleGame({
@@ -2390,15 +2257,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                   key={p.id}
                   type="button"
                   className="tb-btn tb-btn-gold tb-btn-full"
-                  onClick={async () => {
-                    if (!lanRoomId) return;
-                    const res = await claimSeatInGame<ToyBattleState>(
-                      lanRoomId,
-                      clientId,
-                      p.id,
-                      true
-                    );
-                    if (res.data) applyRoomSnapshot(res.data);
+                  onClick={() => {
+                    void lan.claimSeat(p.id, true);
                   }}
                 >
                   Command {p.name} ({p.medals}/{state.medalGoal} Medals)

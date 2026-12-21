@@ -82,6 +82,7 @@
 
 .ev-special-events-bar { position: absolute; top: 2%; left: 25%; right: 25%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.8%; z-index: 4; }
 .ev-sp-wrap { position: relative; border-radius: 6px; border: 2px solid transparent; }
+.ev-sp-wrap > .ev-mini-info { top: auto; bottom: 2px; right: 2px; }
 .ev-sp-wrap.is-legal { border-color: #fde047; box-shadow: 0 0 12px rgba(253,224,71,0.75); }
 .ev-sp-wrap.is-claimed { opacity: 0.55; }
 .ev-sp-btn { width: 100%; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: transparent; cursor: pointer; display: block; opacity: 1; }

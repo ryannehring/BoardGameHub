@@ -74,35 +74,57 @@ function isLightDieColor(hex: string): boolean {
   );
 }
 
-function nextDifferentFace(prev: DieValue): DieValue {
-  const candidates: DieValue[] = [1, 2, 3, 4, 5, 6].filter((v) => v !== prev) as DieValue[];
-  return candidates[Math.floor(Math.random() * candidates.length)];
+function pickDifferentFace<F>(prev: F, faces: readonly F[]): F {
+  const others = faces.filter((f) => f !== prev);
+  const pool = others.length > 0 ? others : faces;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const PIP_FACES: readonly DieValue[] = [1, 2, 3, 4, 5, 6];
+
+interface UseRollingFaceOptions<F> {
+  value: F;
+  allFaces: readonly F[];
+  rollKey?: string | number | null;
+  forceRolling?: boolean;
+  durationMs: number;
+  delayMs: number;
+  endLeadMs: number;
+  baseIntervalMs: number;
+  intervalSpreadMs: number;
+  landHoldMs: number;
+  onRollEnd?: () => void;
 }
 
 /**
- * Reusable animated 6-sided pipped die for any game in Board Game Hub.
- * Pass a changing `rollKey` (e.g. `${phase}-${round}`) to trigger a smooth
- * tumbling roll with cycling faces and a tactile golden landing bounce.
+ * Shared tumble/face-cycle/landing timer choreography for both `RollingDie`
+ * and `RollingCustomDie`. Safely handles React StrictMode remounts.
  */
-export const RollingDie: React.FC<RollingDieProps> = ({
+function useRollingFace<F>({
   value,
+  allFaces,
   rollKey,
   forceRolling = false,
-  durationMs = 780,
-  delayMs = 0,
-  color = '#fbf3dc',
-  pipColor,
-  size = 38,
-  used = false,
-  selected = false,
+  durationMs,
+  delayMs,
+  endLeadMs,
+  baseIntervalMs,
+  intervalSpreadMs,
+  landHoldMs,
   onRollEnd,
-}) => {
+}: UseRollingFaceOptions<F>): {
+  phase: 'idle' | 'rolling' | 'landed';
+  displayFace: F;
+  rollAnimId: number;
+} {
   const [phase, setPhase] = useState<'idle' | 'rolling' | 'landed'>('idle');
-  const [displayValue, setDisplayValue] = useState<DieValue>(value);
+  const [displayFace, setDisplayFace] = useState<F>(value);
   const [rollAnimId, setRollAnimId] = useState(0);
   const lastRollKeyRef = useRef<string | number | null | undefined>(undefined);
   const valueRef = useRef(value);
   valueRef.current = value;
+  const allFacesRef = useRef(allFaces);
+  allFacesRef.current = allFaces;
   const durationMsRef = useRef(durationMs);
   durationMsRef.current = durationMs;
   const delayMsRef = useRef(delayMs);
@@ -110,14 +132,12 @@ export const RollingDie: React.FC<RollingDieProps> = ({
   const onRollEndRef = useRef(onRollEnd);
   onRollEndRef.current = onRollEnd;
 
-  // Keep synced when not rolling
   useEffect(() => {
     if (phase !== 'rolling' && !forceRolling) {
-      setDisplayValue(value);
+      setDisplayFace(value);
     }
   }, [value, phase, forceRolling]);
 
-  // Trigger roll whenever rollKey changes (including initial mount if rollKey is provided!)
   useEffect(() => {
     if (rollKey === undefined || rollKey === null) return;
     if (lastRollKeyRef.current === rollKey) return;
@@ -141,15 +161,13 @@ export const RollingDie: React.FC<RollingDieProps> = ({
       const stepFace = () => {
         if (cancelled) return;
         const elapsed = Date.now() - startTime;
-        if (elapsed >= dur - 90) {
-          setDisplayValue(valueRef.current);
+        if (elapsed >= dur - endLeadMs) {
+          setDisplayFace(valueRef.current);
           return;
         }
-        setDisplayValue((prev) => nextDifferentFace(prev));
-        // Decelerate face flips as the die slows down
+        setDisplayFace((prev) => pickDifferentFace(prev, allFacesRef.current));
         const progress = elapsed / dur;
-        const interval = Math.round(58 + progress * 85);
-        faceTimer = setTimeout(stepFace, interval);
+        faceTimer = setTimeout(stepFace, Math.round(baseIntervalMs + progress * intervalSpreadMs));
       };
 
       stepFace();
@@ -157,12 +175,12 @@ export const RollingDie: React.FC<RollingDieProps> = ({
       endTimer = setTimeout(() => {
         if (cancelled) return;
         finished = true;
-        setDisplayValue(valueRef.current);
+        setDisplayFace(valueRef.current);
         setPhase('landed');
         onRollEndRef.current?.();
         landTimer = setTimeout(() => {
           if (!cancelled) setPhase('idle');
-        }, 440);
+        }, landHoldMs);
       }, dur);
     };
 
@@ -172,7 +190,6 @@ export const RollingDie: React.FC<RollingDieProps> = ({
     return () => {
       cancelled = true;
       if (!finished) {
-        // Allow React StrictMode remounts or interrupted rolls to run cleanly
         lastRollKeyRef.current = undefined;
         setPhase('idle');
       }
@@ -181,16 +198,50 @@ export const RollingDie: React.FC<RollingDieProps> = ({
       if (endTimer) clearTimeout(endTimer);
       if (landTimer) clearTimeout(landTimer);
     };
-  }, [rollKey]);
+  }, [rollKey, endLeadMs, baseIntervalMs, intervalSpreadMs, landHoldMs]);
 
-  // Manual forceRolling loop
   useEffect(() => {
     if (!forceRolling) return;
     const t = setInterval(() => {
-      setDisplayValue((prev) => nextDifferentFace(prev));
+      setDisplayFace((prev) => pickDifferentFace(prev, allFacesRef.current));
     }, 75);
     return () => clearInterval(t);
   }, [forceRolling]);
+
+  return { phase, displayFace, rollAnimId };
+}
+
+/**
+ * Reusable animated 6-sided pipped die for any game in Board Game Hub.
+ * Pass a changing `rollKey` (e.g. `${phase}-${round}`) to trigger a smooth
+ * tumbling roll with cycling faces and a tactile golden landing bounce.
+ */
+export const RollingDie: React.FC<RollingDieProps> = ({
+  value,
+  rollKey,
+  forceRolling = false,
+  durationMs = 780,
+  delayMs = 0,
+  color = '#fbf3dc',
+  pipColor,
+  size = 38,
+  used = false,
+  selected = false,
+  onRollEnd,
+}) => {
+  const { phase, displayFace: displayValue, rollAnimId } = useRollingFace<DieValue>({
+    value,
+    allFaces: PIP_FACES,
+    rollKey,
+    forceRolling,
+    durationMs,
+    delayMs,
+    endLeadMs: 90,
+    baseIntervalMs: 58,
+    intervalSpreadMs: 85,
+    landHoldMs: 440,
+    onRollEnd,
+  });
 
   const resolvedPipColor = pipColor ?? (isLightDieColor(color) ? '#1c1209' : '#ffffff');
   const isRollingNow = forceRolling || phase === 'rolling';
@@ -305,95 +356,18 @@ export function RollingCustomDie<F extends string = string>({
   title,
   onRollEnd,
 }: RollingCustomDieProps<F>): React.ReactElement {
-  const [phase, setPhase] = useState<'idle' | 'rolling' | 'landed'>('idle');
-  const [displayFace, setDisplayFace] = useState<F>(value);
-  const [rollAnimId, setRollAnimId] = useState(0);
-  const lastRollKeyRef = useRef<string | number | null | undefined>(undefined);
-  const valueRef = useRef(value);
-  valueRef.current = value;
-  const allFacesRef = useRef(allFaces);
-  allFacesRef.current = allFaces;
-  const durationMsRef = useRef(durationMs);
-  durationMsRef.current = durationMs;
-  const delayMsRef = useRef(delayMs);
-  delayMsRef.current = delayMs;
-  const onRollEndRef = useRef(onRollEnd);
-  onRollEndRef.current = onRollEnd;
-
-  useEffect(() => {
-    if (phase !== 'rolling') {
-      setDisplayFace(value);
-    }
-  }, [value, phase]);
-
-  useEffect(() => {
-    if (rollKey === undefined || rollKey === null) return;
-    if (lastRollKeyRef.current === rollKey) return;
-    lastRollKeyRef.current = rollKey;
-
-    let cancelled = false;
-    let finished = false;
-    let faceTimer: ReturnType<typeof setTimeout> | null = null;
-    let endTimer: ReturnType<typeof setTimeout> | null = null;
-    let landTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const dur = durationMsRef.current;
-    const delay = delayMsRef.current;
-
-    const pickNextFace = (prev: F): F => {
-      const faces = allFacesRef.current;
-      const others = faces.filter((f) => f !== prev);
-      const pool = others.length > 0 ? others : faces;
-      return pool[Math.floor(Math.random() * pool.length)];
-    };
-
-    const startRoll = () => {
-      if (cancelled) return;
-      setRollAnimId((n) => n + 1);
-      setPhase('rolling');
-      const startTime = Date.now();
-
-      const stepFace = () => {
-        if (cancelled) return;
-        const elapsed = Date.now() - startTime;
-        if (elapsed >= dur - 85) {
-          setDisplayFace(valueRef.current);
-          return;
-        }
-        setDisplayFace((prev) => pickNextFace(prev));
-        const progress = elapsed / dur;
-        faceTimer = setTimeout(stepFace, Math.round(52 + progress * 82));
-      };
-
-      stepFace();
-
-      endTimer = setTimeout(() => {
-        if (cancelled) return;
-        finished = true;
-        setDisplayFace(valueRef.current);
-        setPhase('landed');
-        onRollEndRef.current?.();
-        landTimer = setTimeout(() => {
-          if (!cancelled) setPhase('idle');
-        }, 360);
-      }, dur);
-    };
-
-    const delayTimer = delay > 0 ? setTimeout(startRoll, delay) : null;
-    if (delay <= 0) startRoll();
-
-    return () => {
-      cancelled = true;
-      if (!finished) {
-        lastRollKeyRef.current = undefined;
-        setPhase('idle');
-      }
-      if (delayTimer) clearTimeout(delayTimer);
-      if (faceTimer) clearTimeout(faceTimer);
-      if (endTimer) clearTimeout(endTimer);
-      if (landTimer) clearTimeout(landTimer);
-    };
-  }, [rollKey]);
+  const { phase, displayFace, rollAnimId } = useRollingFace<F>({
+    value,
+    allFaces,
+    rollKey,
+    durationMs,
+    delayMs,
+    endLeadMs: 85,
+    baseIntervalMs: 52,
+    intervalSpreadMs: 82,
+    landHoldMs: 360,
+    onRollEnd,
+  });
 
   const isRollingNow = phase === 'rolling';
   const isLandedNow = phase === 'landed';
@@ -416,6 +390,8 @@ export function RollingCustomDie<F extends string = string>({
       className={`hub-custom-die-wrap${spotlight ? ' is-spotlight' : ''}${
         dimmed && !isRollingNow ? ' is-dimmed' : ''
       }`}
+      role="img"
+      aria-label={`${outcomeLabel ? `${displayFace} (${outcomeLabel})` : displayFace}`}
       title={title}
     >
       <span

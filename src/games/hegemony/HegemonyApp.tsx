@@ -121,113 +121,21 @@ import type {
 } from './types';
 import './hegemonyTheme.css';
 
-function getWorkerCutoutSprite(owner: 'working' | 'middle', skill: WorkerSkill): string {
-  if (owner === 'working') {
-    return skill === 'unskilled'
-      ? HEGEMONY_CUTOUT_ASSETS.workers.workingUnskilled
-      : HEGEMONY_CUTOUT_ASSETS.workers.workingSkilled;
-  }
-  return skill === 'unskilled'
-    ? HEGEMONY_CUTOUT_ASSETS.workers.middleUnskilled
-    : HEGEMONY_CUTOUT_ASSETS.workers.middleSkilled;
-}
-
-const GAME_ID = 'hegemony';
-
-const ROLES_FOR_COUNT: Record<2 | 3 | 4, RoleId[]> = {
-  2: ['working', 'capitalist'],
-  3: ['working', 'middle', 'capitalist'],
-  4: ['working', 'middle', 'capitalist', 'state'],
-};
-
-const ALL_INDUSTRIES: Industry[] = ['agriculture', 'luxury', 'healthcare', 'education', 'media'];
-const MARKET_GOODS: MarketGoodType[] = ['food', 'luxury', 'health', 'education'];
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-/** Small uppercase label over a group of desktop console buttons. */
-const CONSOLE_LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 800, color: '#cbd5e1', marginBottom: 4 };
-
-const HEGEMONY_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Preparing Nation Board & Politics Table…', delayMs: 0 },
-  { id: 'policies', label: 'Setting Starting Policies & Class Boards…', delayMs: 360 },
-  { id: 'economy', label: 'Opening Companies, Public Services & Markets…', delayMs: 920 },
-  { id: 'hand', label: 'Dealing Action Cards & Opening Hand…', delayMs: 1520 },
-];
-
-function getCardEffectBadges(card: HegemonyCard): string[] {
-  const badges: string[] = [];
-  for (const eff of card.effects) {
-    switch (eff.kind) {
-      case 'gain_money':
-        badges.push(`+${eff.amount ?? 0}₻`);
-        break;
-      case 'tax_subsidy':
-        badges.push(`+${eff.amount ?? 0}₻ Cap`);
-        break;
-      case 'gain_influence':
-        badges.push(`+${eff.amount ?? 1}🟣`);
-        break;
-      case 'gain_vp':
-        badges.push(`+${eff.amount ?? 1} VP`);
-        break;
-      case 'gain_good': {
-        const g = eff.good ?? 'food';
-        badges.push(`+${eff.amount ?? 1} ${GOOD_META[g].short}`);
-        break;
-      }
-      case 'gain_prosperity':
-        badges.push(`+${eff.amount ?? 1} Prosp`);
-        break;
-      case 'gain_legitimacy':
-        badges.push(
-          eff.targetRole && eff.targetRole !== 'state'
-            ? `+${eff.amount ?? 1} ${ROLE_META[eff.targetRole].shortName}`
-            : `+${eff.amount ?? 1} All Legit`
-        );
-        break;
-      case 'add_voting_cubes':
-        badges.push(`+${eff.amount ?? 3} Cubes`);
-        break;
-      case 'spawn_worker':
-        badges.push(`+${eff.amount ?? 1} Worker`);
-        break;
-      case 'install_machinery':
-        badges.push('Machinery');
-        break;
-      case 'build_coop_farm':
-        badges.push('Co-op Farm');
-        break;
-      case 'strike_wave':
-        badges.push('Strike');
-        break;
-      case 'public_investment':
-        badges.push(`+${eff.amount ?? 3} Public`);
-        break;
-      default:
-        break;
-    }
-  }
-  return badges;
-}
-
-const HEGEMONY_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '–', '7'], label: 'Select Action Card in your Hand' },
-  { keys: ['P'], label: 'Peek Board during cutscene or Sell confirmation' },
-  { keys: ['H'], label: 'Hide / Show Action Card Hand dock' },
-  { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
-  { keys: ['G'], label: 'Open Rules & Official Player Aids' },
-  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals or zoomed reference sheets' },
-];
-
-interface HegClashEvent {
-  id: number;
-  title: string;
-  subtitle: string;
-  role: RoleId;
-  badge: string;
-  round: number;
-}
+import {
+  ALL_INDUSTRIES,
+  CONSOLE_LABEL,
+  GAME_ID,
+  getWorkerCutoutSprite,
+  HEGEMONY_HOTKEYS,
+  HEGEMONY_SETUP_WAVES,
+  MARKET_GOODS,
+  plural,
+  ROLES_FOR_COUNT,
+  type HegClashEvent,
+} from './viewHelpers';
+import { HegLanLobby, HegSetup } from './components/HegSetup';
+import { HegHandDock } from './components/HegHandDock';
+import { HegModals } from './components/HegModals';
 
 export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [gameState, setGameState] = useState<HegemonyState | null>(null);
@@ -518,78 +426,14 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // LAN LOBBY SCREEN
   // ============================================================================
   if (lan.roomId && lan.phase === 'lobby' && lan.lobby) {
-    const isHost = lan.lobby.hostClientId === lan.clientId;
-    const canStart = lan.lobby.members.length >= 2 && lan.lobby.members.length <= 4;
-    const lobbyCount = Math.min(4, Math.max(2, lan.lobby.members.length)) as 2 | 3 | 4;
-    const assignedRoles = ROLES_FOR_COUNT[lobbyCount];
-
     return (
-      <div className="heg-shell heg-setup" style={{ padding: '24px 16px' }}>
-        <div style={{ maxWidth: 820, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="heg-setup-hero" style={{ backgroundImage: `url(${HEGEMONY_ASSETS.cover})` }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#fde68a', letterSpacing: '0.12em' }}>
-              LAN MULTIPLAYER LOBBY · ROOM {lan.roomId}
-            </div>
-            <h1 className="font-display" style={{ margin: '4px 0 4px', fontSize: 28 }}>
-              Hegemony: Lead Your Class to Victory
-            </h1>
-            <p style={{ margin: 0, fontSize: 13, color: '#cbd5e1' }}>
-              2–4 Players. Roles assign automatically by seat order (Working → Middle → Capitalist → State).
-            </p>
-          </div>
-
-          <div className="heg-panel" style={{ padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#86efac', fontWeight: 800 }}>
-              <Wifi size={15} /> {lan.lobby.members.length}/4 Players ({lan.clientsCount} online)
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="heg-btn heg-btn-gold" onClick={handleCopyInvite}>
-                {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
-                {linkCopyState === 'copied' ? 'Invite Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
-              </button>
-              <button type="button" className="heg-btn" onClick={handleResetToSetup}>
-                Leave Lobby
-              </button>
-            </div>
-          </div>
-
-          <div className="heg-panel" style={{ padding: 16 }}>
-            <div className="heg-section-title" style={{ marginBottom: 10 }}>
-              SEATED CITIZENS
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-              {lan.lobby.members.map((m, i) => {
-                const role = assignedRoles[i] ?? 'state';
-                const rm = ROLE_META[role];
-                return (
-                  <div
-                    key={m.clientId}
-                    style={{
-                      padding: 10,
-                      borderRadius: 8,
-                      background: rm.bg,
-                      border: `1.5px solid ${rm.color}`,
-                    }}
-                  >
-                    <div style={{ fontSize: 11, fontWeight: 800, color: rm.accent }}>{rm.name}</div>
-                    <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2 }}>{m.name}</div>
-                  </div>
-                );
-              })}
-            </div>
-            {lan.error && <p style={{ color: '#fca5a5', marginTop: 10, fontSize: 12.5 }}>{lan.error}</p>}
-            <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-              {isHost ? (
-                <button type="button" className="heg-btn heg-btn-gold" disabled={!canStart} onClick={handleStartLan}>
-                  <Play size={14} /> Launch {lobbyCount}-Player Match
-                </button>
-              ) : (
-                <span style={{ fontSize: 12.5, color: '#94a3b8' }}>Waiting for host to launch...</span>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      <HegLanLobby
+        lan={lan}
+        linkCopyState={linkCopyState}
+        handleCopyInvite={handleCopyInvite}
+        handleResetToSetup={handleResetToSetup}
+        handleStartLan={handleStartLan}
+      />
     );
   }
 
@@ -597,242 +441,37 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   // SETUP SCREEN
   // ============================================================================
   if (!gameState) {
-    const activeRoles = ROLES_FOR_COUNT[playerCount];
     return (
-      <div className="heg-shell heg-setup" style={{ padding: '22px 16px 36px' }}>
-        <div style={{ maxWidth: 960, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" className="heg-btn" onClick={onBackHome}>
-              <ArrowLeft size={14} /> Back to Board Game Hub
-            </button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="heg-btn"
-                onClick={() => {
-                  setGuideTab('rules');
-                  setShowGuide(true);
-                }}
-              >
-                <BookOpen size={14} /> Official Player Aids
-              </button>
-              <button
-                type="button"
-                className="heg-btn"
-                onClick={() => setZoomAsset({ title: 'Official Hegemony Main Board', url: HEGEMONY_ASSETS.board })}
-              >
-                <MapIcon size={14} /> Preview Board
-              </button>
-            </div>
-          </div>
-
-          <div className="heg-setup-hero" style={{ backgroundImage: `url(${HEGEMONY_ASSETS.cover})` }}>
-            <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: '0.14em', color: '#fde68a', textTransform: 'uppercase' }}>
-              Asymmetric Politico-Economic Simulation • 2–4 Players • 5 Rounds
-            </div>
-            <h1 className="font-display" style={{ margin: '6px 0 8px', fontSize: 34, color: '#fff' }}>
-              Hegemony: Lead Your Class to Victory
-            </h1>
-            <p style={{ margin: 0, maxWidth: 650, fontSize: 13.5, color: '#dbe7f4', lineHeight: 1.5 }}>
-              Command the Working Class, Middle Class, Capitalist Class, or the State across 7 interlocking national
-              policies, photographic private &amp; public companies, parliamentary voting bag elections, taxation,
-              strikes, exports, and IMF debt crises.
-            </p>
-          </div>
-
-          {/* Mode Selector Tabs */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-            {[
-              { id: 'solo' as const, icon: <Bot size={16} />, title: 'Play vs AI', sub: 'Pick any Class vs smart asymmetric AI' },
-              { id: 'local' as const, icon: <Users size={16} />, title: 'Pass & Play', sub: '2–4 Humans on one tabletop screen' },
-              { id: 'lan' as const, icon: <Wifi size={16} />, title: 'LAN Multiplayer', sub: 'Host or join a live room across devices' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className="heg-panel"
-                onClick={() => setSetupMode(tab.id)}
-                style={{
-                  padding: '12px 14px',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  borderColor: setupMode === tab.id ? '#fde047' : 'rgba(148,179,209,0.22)',
-                  background: setupMode === tab.id ? 'rgba(42, 60, 88, 0.92)' : undefined,
-                  color: '#eef4fa',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 14, color: setupMode === tab.id ? '#fde68a' : '#eef4fa' }}>
-                  {tab.icon} {tab.title}
-                </div>
-                <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 3 }}>{tab.sub}</div>
-              </button>
-            ))}
-          </div>
-
-          {setupMode !== 'lan' ? (
-            <div className="heg-panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Player count */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                <div>
-                  <div className="heg-section-title">TABLE SIZE &amp; ACTIVE CLASSES</div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>
-                    2P: Working vs Capitalist · 3P: +Middle Class · 4P: Full Experience (+The State)
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {([2, 3, 4] as const).map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      className={`heg-btn${playerCount === cnt ? ' heg-btn-gold' : ''}`}
-                      onClick={() => setPlayerCount(cnt)}
-                    >
-                      {cnt} Players
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* 4 Asymmetric Class Cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-                {activeRoles.map((role) => {
-                  const rm = ROLE_META[role];
-                  const isPicked = setupMode === 'solo' && soloRole === role;
-                  return (
-                    <div
-                      key={role}
-                      className="heg-setup-role"
-                      onClick={() => setupMode === 'solo' && setSoloRole(role)}
-                      style={{
-                        padding: 12,
-                        borderRadius: 10,
-                        background: rm.bg,
-                        border: `2px solid ${isPicked ? '#fde047' : rm.color}`,
-                        cursor: setupMode === 'solo' ? 'pointer' : 'default',
-                        boxShadow: isPicked ? '0 0 18px rgba(250, 204, 21, 0.35)' : undefined,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                        <strong style={{ color: rm.accent, fontSize: 14 }}>{rm.name}</strong>
-                        {setupMode === 'solo' && (
-                          <span style={{ fontSize: 10, fontWeight: 800, padding: '2px 6px', borderRadius: 99, background: isPicked ? '#fde047' : 'rgba(0,0,0,0.4)', color: isPicked ? '#1c1205' : '#cbd5e1' }}>
-                            {isPicked ? 'YOU' : 'AI'}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f8fafc', marginBottom: 4 }}>{rm.tagline}</div>
-                      <div style={{ fontSize: 11, color: '#cbd5e1', lineHeight: 1.35 }}>{rm.goal}</div>
-                      {setupMode === 'local' && (
-                        <input
-                          value={localNames[role]}
-                          onChange={(e) => setLocalNames((prev) => ({ ...prev, [role]: e.target.value }))}
-                          style={{
-                            marginTop: 8,
-                            width: '100%',
-                            padding: '5px 8px',
-                            borderRadius: 6,
-                            border: '1px solid rgba(255,255,255,0.22)',
-                            background: 'rgba(8,14,24,0.75)',
-                            color: '#fff',
-                            fontSize: 12,
-                          }}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {setupMode === 'solo' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <label style={{ fontSize: 12, fontWeight: 800, color: '#cbd5e1' }}>YOUR NAME:</label>
-                  <input
-                    value={soloName}
-                    onChange={(e) => setSoloName(e.target.value)}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: 7,
-                      border: '1px solid rgba(148,179,209,0.35)',
-                      background: 'rgba(8,14,24,0.8)',
-                      color: '#fff',
-                      fontSize: 13,
-                      width: 220,
-                    }}
-                  />
-                </div>
-              )}
-
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="heg-btn heg-btn-gold"
-                  style={{ padding: '10px 22px', fontSize: 14 }}
-                  onClick={setupMode === 'solo' ? handleStartSolo : handleStartLocal}
-                >
-                  <Play size={16} /> Start {playerCount}-Player Hegemony
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="heg-panel" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="heg-section-title">HOST OR JOIN A LAN ROOM</div>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                <input
-                  value={lanPlayerName}
-                  onChange={(e) => setLanPlayerName(e.target.value)}
-                  placeholder="Your display name"
-                  style={{ padding: '7px 10px', borderRadius: 7, border: '1px solid rgba(148,179,209,0.35)', background: 'rgba(8,14,24,0.8)', color: '#fff', fontSize: 13 }}
-                />
-                <button
-                  type="button"
-                  className="heg-btn heg-btn-gold"
-                  onClick={() => {
-                    const code = sanitizeRoomCode(joinCodeInput || generateNumericRoomCode('HEG', 100, 900));
-                    void lan.createLobby(code, lanPlayerName.trim() || 'Host');
-                  }}
-                >
-                  <Radio size={14} /> Host New Room
-                </button>
-                <input
-                  value={joinCodeInput}
-                  onChange={(e) => setJoinCodeInput(sanitizeRoomCode(e.target.value))}
-                  placeholder="ROOM CODE"
-                  style={{ padding: '7px 10px', borderRadius: 7, border: '1px solid rgba(148,179,209,0.35)', background: 'rgba(8,14,24,0.8)', color: '#fff', fontSize: 13, width: 130, textTransform: 'uppercase' }}
-                />
-                <button
-                  type="button"
-                  className="heg-btn"
-                  disabled={!joinCodeInput}
-                  onClick={() => void lan.joinRoom(joinCodeInput, lanPlayerName.trim() || 'Player')}
-                >
-                  Join Room
-                </button>
-              </div>
-              {activeRooms.length > 0 && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {activeRooms.map((r) => (
-                    <button
-                      key={r.roomId}
-                      type="button"
-                      className="heg-btn"
-                      onClick={() => void lan.joinRoom(r.roomId, lanPlayerName.trim() || 'Player')}
-                    >
-                      Join {r.roomId} ({r.memberCount}/4)
-                    </button>
-                  ))}
-                </div>
-              )}
-              {lan.error && <p style={{ color: '#fca5a5', margin: 0, fontSize: 12.5 }}>{lan.error}</p>}
-            </div>
-          )}
-        </div>
-
-        {/* Modals available from Setup too */}
-        {showGuide && renderGuideModal()}
-        {zoomAsset && renderZoomModal()}
-      </div>
+      <HegSetup
+        onBackHome={onBackHome}
+        setGuideTab={setGuideTab}
+        setShowGuide={setShowGuide}
+        setZoomAsset={setZoomAsset}
+        setupMode={setupMode}
+        setSetupMode={setSetupMode}
+        playerCount={playerCount}
+        setPlayerCount={setPlayerCount}
+        soloRole={soloRole}
+        setSoloRole={setSoloRole}
+        soloName={soloName}
+        setSoloName={setSoloName}
+        localNames={localNames}
+        setLocalNames={setLocalNames}
+        seedInput={seedInput}
+        setSeedInput={setSeedInput}
+        handleStartSolo={handleStartSolo}
+        handleStartLocal={handleStartLocal}
+        lan={lan}
+        lanPlayerName={lanPlayerName}
+        setLanPlayerName={setLanPlayerName}
+        joinCodeInput={joinCodeInput}
+        setJoinCodeInput={setJoinCodeInput}
+        activeRooms={activeRooms}
+        showGuide={showGuide}
+        renderGuideModal={renderGuideModal}
+        zoomAsset={zoomAsset}
+        renderZoomModal={renderZoomModal}
+      />
     );
   }
 
@@ -2940,482 +2579,44 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
         </aside>
       )}
 
-      {/* BOTTOM TACTILE FANNED ACTION CARD HAND DOCK */}
-      {gameState.phase !== 'game_over' && (() => {
-        const hand = viewedPlayer.hand;
-        const topDiscard = viewedPlayer.discard[viewedPlayer.discard.length - 1] ?? null;
-        const statusText = canControlActive
-          ? 'Your Turn · Select a card to Play or Discard'
-          : gameState.phase !== 'action'
-          ? `${gameState.phase.toUpperCase()} Phase · Hover cards to inspect`
-          : activePlayer.isAi
-          ? `${activePlayer.name} thinking…`
-          : `Waiting for ${activePlayer.name}…`;
+      <HegHandDock
+        gameState={gameState}
+        activeRole={activeRole}
+        activePlayer={activePlayer}
+        viewedRole={viewedRole}
+        viewedPlayer={viewedPlayer}
+        canControlActive={canControlActive}
+        selectedCard={selectedCard}
+        setSelectedCardId={setSelectedCardId}
+        handTucked={handTucked}
+        setHandTucked={setHandTucked}
+        setPileModal={setPileModal}
+        setupAnim={setupAnim}
+        mutateShared={mutateShared}
+      />
 
-        return (
-          <section className={`heg-hand-dock-wrap${handTucked ? ' is-tucked' : ''}`} data-role={viewedRole} aria-label="Action Card Hand">
-            <div className="heg-hand-dock-tray">
-              <div className="heg-hand-dock-header">
-                <div className="heg-hand-dock-ident">
-                  <span className="heg-hand-role-dot" />
-                  <strong style={{ fontSize: 11.5, letterSpacing: '0.07em', textTransform: 'uppercase', color: viewedRoleMeta.accent }}>
-                    {viewedPlayer.name} — Hand ({hand.length})
-                  </strong>
-                  <span className={`heg-hand-dock-status${canControlActive ? ' is-turn' : ''}`}>
-                    {statusText}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 10.5, fontWeight: 700, color: '#94a3b8' }}>
-                    Bills: <strong style={{ color: '#e2e8f0' }}>{viewedPlayer.billMarkers}/3</strong>
-                  </span>
-                  {canControlActive && selectedCard && (
-                    <button
-                      type="button"
-                      className="heg-btn heg-btn-gold"
-                      style={{ padding: '4px 10px', fontSize: 11 }}
-                      onClick={() =>
-                        mutateShared((s) => playActionCardEffect(s, activeRole, selectedCard.id))
-                      }
-                    >
-                      <Sparkles size={12} /> Play: {selectedCard.title}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="heg-btn"
-                    style={{ padding: '3px 8px', fontSize: 10.5 }}
-                    onClick={() => setHandTucked((v) => !v)}
-                    title="Toggle Action Card Hand dock (H)"
-                  >
-                    {handTucked ? 'Show Hand ▲ (H)' : 'Hide Hand ▼ (H)'}
-                  </button>
-                </div>
-              </div>
-
-              {!handTucked && (
-                <div className="heg-hand-dock">
-                {/* Left Flanking Pile: Class Draw Deck */}
-                <button
-                  type="button"
-                  className={`heg-pile-stack${viewedPlayer.deck.length > 0 ? ' has-depth' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
-                  style={setupAnim.itemStyle('hand', 0, 70)}
-                  onClick={() => setPileModal('deck')}
-                  title={`${viewedPlayer.name}'s Draw Deck (${viewedPlayer.deck.length} cards)`}
-                >
-                  <div className="heg-pile-crest">
-                    <Layers size={18} color={viewedRoleMeta.accent} />
-                    <span style={{ fontSize: 9, fontWeight: 900, letterSpacing: '0.08em', textTransform: 'uppercase', color: viewedRoleMeta.accent }}>
-                      {viewedRoleMeta.shortName}
-                    </span>
-                    <span style={{ fontSize: 8.5, color: '#94a3b8', fontWeight: 700 }}>
-                      {viewedPlayer.deck.length > 0 ? 'Action Deck' : 'Reshuffles'}
-                    </span>
-                  </div>
-                  <span className="heg-pile-label">Deck {viewedPlayer.deck.length}</span>
-                </button>
-
-                {/* Center: Tactile Symmetrical Fanned Hand */}
-                <CardHandFan
-                  className="heg-hand-fan"
-                  items={hand}
-                  getKey={(card) => card.id}
-                  isSelected={(card) => canControlActive && selectedCard?.id === card.id}
-                  isPlayable={() => canControlActive}
-                  isDim={() => !canControlActive}
-                  getSlotClassName={() => setupAnim.waveClass('hand', 'deal')}
-                  getSlotStyle={(_, idx) => setupAnim.itemStyle('hand', idx, 65)}
-                  empty={<div className="heg-hand-empty">No action cards remaining in hand this round.</div>}
-                  renderItem={(card, idx) => {
-                    const isPlayable = canControlActive;
-                    const isSel = canControlActive && selectedCard?.id === card.id;
-                    const badges = getCardEffectBadges(card);
-                    return (
-                      <button
-                        type="button"
-                        data-role={card.role}
-                        className={`heg-fan-card ${isPlayable ? 'is-playable' : 'is-dim'}${isSel ? ' is-selected' : ''}`}
-                        aria-pressed={isSel}
-                        onClick={() => {
-                          if (isPlayable) setSelectedCardId(card.id);
-                        }}
-                        title={`${card.title} — ${card.effectText}`}
-                      >
-                        <div className="heg-fan-card-band">
-                          <span>{ROLE_META[card.role].shortName}</span>
-                          {isSel ? (
-                            <span className="heg-fan-card-selected-pill">ACTIVE</span>
-                          ) : (
-                            <span style={{ opacity: 0.72 }}>#{idx + 1}</span>
-                          )}
-                        </div>
-                        <div className="heg-fan-card-content">
-                          <div className="heg-fan-card-title">{card.title}</div>
-                          <div className="heg-fan-card-sub">{card.subtitle}</div>
-                          <div className="heg-fan-card-body">{card.effectText}</div>
-                          {badges.length > 0 && (
-                            <div className="heg-fan-card-chips">
-                              {badges.map((b, bi) => (
-                                <span key={bi} className="heg-fan-card-chip">
-                                  {b}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  }}
-                />
-
-                {/* Right Flanking Pile: Discard Pile */}
-                <button
-                  type="button"
-                  className={`heg-pile-stack${viewedPlayer.discard.length > 1 ? ' has-depth' : ''} ${setupAnim.waveClass('hand', 'slide')}`}
-                  style={setupAnim.itemStyle('hand', 1, 70)}
-                  onClick={() => setPileModal('discard')}
-                  title={`${viewedPlayer.name}'s Discard Pile (${viewedPlayer.discard.length} cards) — click to inspect`}
-                >
-                  <div className="heg-pile-crest">
-                    {topDiscard ? (
-                      <>
-                        <span style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.07em', color: viewedRoleMeta.accent }}>
-                          Last Played
-                        </span>
-                        <span className="heg-pile-top-title">{topDiscard.title}</span>
-                      </>
-                    ) : (
-                      <span style={{ fontSize: 9.5, color: '#64748b', fontWeight: 700 }}>Empty</span>
-                    )}
-                  </div>
-                  <span className="heg-pile-label">Discard {viewedPlayer.discard.length}</span>
-                </button>
-              </div>
-              )}
-            </div>
-          </section>
-        );
-      })()}
-
-      {/* SELL A COMPANY: confirm before the sale (a basic action that puts workers out of work) */}
-      {sellTarget && selectedCard && (() => {
-        const co = sellTarget;
-        const card = selectedCard;
-        const jobs = co.workers.length + (co.bonusWorker ? 1 : 0);
-        const jobsText = co.automated
-          ? 'It runs without workers, so nobody loses a job.'
-          : jobs === 0
-          ? 'Nobody works there yet, so nobody loses a job.'
-          : jobs === 1
-          ? '1 worker loses their job and becomes unemployed.'
-          : `${jobs} workers lose their jobs and become unemployed.`;
-        const close = () => {
-          setSellPeek(false);
-          setSellUid(null);
-        };
-        const node = sellPeek ? (
-          <div className="heg-peek-bar">
-            <span>Sell {co.name}?</span>
-            <button type="button" className="heg-btn heg-btn-gold" autoFocus onClick={() => setSellPeek(false)}>
-              Return to Choice (P)
-            </button>
-          </div>
-        ) : (
-          <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Sell ${co.name}?`} onClick={close}>
-            <div className="heg-modal-card heg-sell-card" onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
-                <div>
-                  <div style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: '0.1em', color: '#e8c170' }}>
-                    SELL A COMPANY · BASIC ACTION
-                  </div>
-                  <strong className="font-display" style={{ fontSize: 19, color: '#fde68a' }}>
-                    Sell {co.name}?
-                  </strong>
-                </div>
-                <button type="button" className="heg-btn" aria-label="Close sell confirmation" onClick={close}>
-                  <X size={15} />
-                </button>
-              </div>
-              <div className="heg-sell-body">
-                <img src={co.image} alt="" />
-                <ul>
-                  <li>
-                    You get <strong>{co.cost}₻</strong>
-                    {activeRole === 'capitalist' ? ' in Capital' : ''}.
-                  </li>
-                  <li>{jobsText}</li>
-                  <li>
-                    You discard <strong>{card.title}</strong> from your hand.
-                  </li>
-                </ul>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 14 }}>
-                <button type="button" className="heg-btn" onClick={() => setSellPeek(true)}>
-                  Peek Board (P)
-                </button>
-                <span style={{ display: 'inline-flex', gap: 8 }}>
-                <button type="button" className="heg-btn" autoFocus onClick={close}>
-                  Keep {co.name}
-                </button>
-                <button
-                  type="button"
-                  className="heg-btn heg-btn-gold"
-                  onClick={() => {
-                    mutateShared((s) =>
-                      performBasicAction(s, activeRole, card.id, { kind: 'sell_company', companyUid: co.uid })
-                    );
-                    close();
-                  }}
-                >
-                  Sell for {co.cost}₻
-                </button>
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-        return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
-      })()}
-
-      {/* DECK / DISCARD INSPECTOR MODAL */}
-      {pileModal && (
-        <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={pileModal === 'deck' ? 'Draw deck viewer' : 'Discard pile viewer'} onClick={() => setPileModal(null)}>
-          <div className="heg-modal-card" style={{ width: 'min(620px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <strong className="font-display" style={{ fontSize: 18, color: viewedRoleMeta.accent }}>
-                {viewedPlayer.name} — {pileModal === 'deck' ? `Draw Deck (${viewedPlayer.deck.length})` : `Discard Pile (${viewedPlayer.discard.length})`}
-              </strong>
-              <button type="button" className="heg-btn" aria-label={pileModal === 'deck' ? 'Close draw deck viewer' : 'Close discard pile viewer'} onClick={() => setPileModal(null)}>
-                <X size={15} />
-              </button>
-            </div>
-            {pileModal === 'deck' ? (
-              <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.55 }}>
-                <p style={{ margin: '0 0 8px' }}>
-                  <strong>{viewedPlayer.deck.length}</strong> face-down Action Cards remain in {viewedPlayer.name}&apos;s
-                  class deck. At the start of each new round, you draw up to <strong>7 cards</strong>.
-                </p>
-                <p style={{ margin: 0, color: '#94a3b8', fontSize: 12 }}>
-                  When the draw deck runs empty, your Discard Pile ({viewedPlayer.discard.length} cards) is automatically
-                  shuffled into a fresh draw deck.
-                </p>
-              </div>
-            ) : viewedPlayer.discard.length === 0 ? (
-              <div style={{ fontSize: 13, color: '#94a3b8' }}>No cards have been played or discarded yet.</div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
-                {[...viewedPlayer.discard].reverse().map((c, idx) => (
-                  <div
-                    key={`${c.id}_${idx}`}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      background: 'rgba(12, 20, 34, 0.9)',
-                      border: `1px solid ${viewedRoleMeta.color}`,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                      <strong style={{ fontSize: 12, color: '#f8fafc' }}>{c.title}</strong>
-                      <span style={{ fontSize: 9.5, color: viewedRoleMeta.accent, fontWeight: 700 }}>{c.subtitle}</span>
-                    </div>
-                    <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 3, lineHeight: 1.35 }}>
-                      {c.effectText}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* INTERACTIVE PARLIAMENTARY ELECTION MODAL */}
-      {gameState.activeElection && (() => {
-        const el = gameState.activeElection;
-        const pDef = POLICY_DEFS[el.policyId];
-        const tally = getElectionTally(gameState, el);
-        const pendingHumanRole =
-          (myLanRole && !el.confirmedRoles.includes(myLanRole) ? myLanRole : null) ??
-          (!lan.roomId
-            ? gameState.turnOrder.find((r) => !gameState.players[r].isAi && !el.confirmedRoles.includes(r)) ?? null
-            : null);
-
-        return (
-          <div className="heg-modal-backdrop">
-            <div className="heg-modal-card" style={{ width: 'min(580px, 100%)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#fde68a', marginBottom: 6 }}>
-                <Vote size={20} />
-                <strong className="font-display" style={{ fontSize: 20 }}>
-                  {el.immediate ? 'IMMEDIATE PARLIAMENTARY VOTE' : 'ELECTIONS PHASE VOTE'}
-                </strong>
-              </div>
-              <div style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>
-                {pDef.number}. {pDef.name}:{' '}
-                <span style={{ color: '#94a3b8' }}>{el.fromSection}</span> →{' '}
-                <span style={{ color: '#fde047' }}>{el.targetSection}</span> ({pDef.sections[el.targetSection].title})
-              </div>
-              <div style={{ fontSize: 12, color: '#cbd5e1', marginBottom: 14 }}>
-                Proposed by <strong style={{ color: ROLE_META[el.proposer].accent }}>{gameState.players[el.proposer].name}</strong> ·{' '}
-                {pDef.sections[el.targetSection].summary}
-              </div>
-
-              {/* 5 Drawn Cubes from Voting Bag */}
-              <div style={{ padding: 12, borderRadius: 9, background: 'rgba(8,14,24,0.75)', border: '1px solid rgba(148,179,209,0.22)', marginBottom: 14 }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#94a3b8', marginBottom: 8 }}>
-                  5 CUBES DRAWN FROM VOTING BAG
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-                  {el.drawnCubes.map((cube, i) => (
-                    <span
-                      key={i}
-                      className="heg-vote-cube"
-                      style={{
-                        background: ROLE_META[cube].color,
-                        opacity: cube === 'middle' && gameState.playerCount === 2 ? 0.35 : 1,
-                      }}
-                      title={`${ROLE_META[cube].name} (${
-                        cube === 'middle' && gameState.playerCount === 2
-                          ? 'Neutral in 2P'
-                          : el.stances[cube].toUpperCase()
-                      })`}
-                    >
-                      {ROLE_META[cube].shortName[0]}
-                    </span>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, fontWeight: 900 }}>
-                  <span style={{ color: '#4ade80' }}>IN FAVOR: {tally.favor}</span>
-                  <span style={{ color: '#f87171' }}>AGAINST: {tally.against}</span>
-                </div>
-                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 6 }}>
-                  Tiebreaker: On a tie, the proposer spends 1{' '}
-                  <img src={HEGEMONY_CUTOUT_ASSETS.resources.influence} alt="Influence" className="heg-token-icon" />{' '}
-                  Influence to pass; otherwise the Bill is rejected.
-                </div>
-              </div>
-
-              {pendingHumanRole ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: ROLE_META[pendingHumanRole].accent }}>
-                    {gameState.players[pendingHumanRole].name} — Cast Stance &amp; Influence Bid (You have {gameState.players[pendingHumanRole].goods.influence}🟣)
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className={`heg-btn${voteStance === 'favor' ? ' heg-btn-gold' : ''}`}
-                      onClick={() => setVoteStance('favor')}
-                    >
-                      👍 In Favor
-                    </button>
-                    <button
-                      type="button"
-                      className={`heg-btn${voteStance === 'against' ? ' heg-btn-gold' : ''}`}
-                      disabled={pendingHumanRole === el.proposer}
-                      onClick={() => setVoteStance('against')}
-                    >
-                      👎 Against
-                    </button>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 12 }}>Spend Influence (+1 vote each):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={gameState.players[pendingHumanRole].goods.influence}
-                      value={voteInfBid}
-                      onChange={(e) =>
-                        setVoteInfBid(
-                          Math.max(
-                            0,
-                            Math.min(gameState.players[pendingHumanRole].goods.influence, Number(e.target.value) || 0)
-                          )
-                        )
-                      }
-                      style={{ width: 64, padding: '5px 8px', borderRadius: 6, background: '#0f172a', color: '#fff', border: '1px solid #64748b' }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="heg-btn heg-btn-gold"
-                    style={{ padding: '9px 14px', fontSize: 13 }}
-                    onClick={() =>
-                      mutateShared((s) => submitElectionVote(s, pendingHumanRole, voteStance, voteInfBid))
-                    }
-                  >
-                    Confirm Vote ({voteStance === 'favor' ? 'In Favor' : 'Against'} +{voteInfBid}🟣)
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 12.5, color: '#94a3b8' }}>Waiting for other voters to confirm...</span>
-                  <button type="button" className="heg-btn heg-btn-gold" onClick={() => mutateShared(forceResolveElection)}>
-                    Resolve Vote Now
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* GAME OVER VICTORY MODAL */}
-      {gameState.phase === 'game_over' && gameState.finalBreakdown && gameState.winnerRole && (
-        <div className="heg-modal-backdrop">
-          <div className="heg-modal-card">
-            <div style={{ textAlign: 'center', marginBottom: 14 }}>
-              <Trophy size={38} color="#fde047" />
-              <h2 className="font-display" style={{ margin: '6px 0 4px', fontSize: 28, color: '#fde68a' }}>
-                {gameState.players[gameState.winnerRole].name} Achieves Hegemony!
-              </h2>
-              <p style={{ margin: 0, fontSize: 13, color: '#cbd5e1' }}>
-                Final Victory Points after 5 Rounds, Policy Alignment, Assets &amp; Loan Settlements
-              </p>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-              {[...gameState.turnOrder]
-                .sort((a, b) => gameState.players[b].vp - gameState.players[a].vp)
-                .map((r, rank) => {
-                  const bd = gameState.finalBreakdown![r];
-                  return (
-                    <div
-                      key={r}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        background: ROLE_META[r].bg,
-                        border: `1.5px solid ${rank === 0 ? '#fde047' : ROLE_META[r].color}`,
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: 8,
-                      }}
-                    >
-                      <div>
-                        <strong style={{ color: ROLE_META[r].accent, fontSize: 15 }}>
-                          #{rank + 1} {gameState.players[r].name}
-                        </strong>
-                        <div style={{ fontSize: 11.5, color: '#cbd5e1' }}>
-                          Base {bd.baseVp} + Policies {bd.policyVp} + Assets {bd.assetVp}
-                          {bd.loanPenalty > 0 ? ` − Loans ${bd.loanPenalty}` : ''}
-                        </div>
-                      </div>
-                      <strong style={{ fontSize: 20, color: '#fde047' }}>★ {bd.total} VP</strong>
-                    </div>
-                  );
-                })}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
-              <button type="button" className="heg-btn heg-btn-gold" onClick={handleResetToSetup}>
-                Play Again
-              </button>
-              <button type="button" className="heg-btn" onClick={onBackHome}>
-                Back to Board Game Hub
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <HegModals
+        gameState={gameState}
+        activeRole={activeRole}
+        viewedRole={viewedRole}
+        viewedPlayer={viewedPlayer}
+        selectedCard={selectedCard}
+        sellTarget={sellTarget}
+        setSellUid={setSellUid}
+        sellPeek={sellPeek}
+        setSellPeek={setSellPeek}
+        pileModal={pileModal}
+        setPileModal={setPileModal}
+        myLanRole={myLanRole}
+        lanRoomId={lan.roomId}
+        voteStance={voteStance}
+        setVoteStance={setVoteStance}
+        voteInfBid={voteInfBid}
+        setVoteInfBid={setVoteInfBid}
+        mutateShared={mutateShared}
+        handleResetToSetup={handleResetToSetup}
+        onBackHome={onBackHome}
+      />
 
       {sharedModals}
     </div>

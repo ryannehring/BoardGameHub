@@ -63,7 +63,10 @@ export interface BotcPhoneViewProps {
   error: string | null;
   onUpdateMember: (patch: { name?: string; ready?: boolean; meta?: Record<string, unknown> }) => Promise<void>;
   onClaimSeat: (playerId: string, force?: boolean) => Promise<void>;
-  onMutateState: (updater: (prev: BotcGameState) => BotcGameState) => void;
+  onMutateState: (
+    updater: (prev: BotcGameState) => BotcGameState,
+    canReplay?: (before: BotcGameState, current: BotcGameState) => boolean
+  ) => void;
   onSwitchToTv: () => void;
   onLeaveRoom: () => void;
 }
@@ -589,7 +592,13 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                       className="botc-phone-primary-btn"
                       disabled={!canSubmitNight}
                       onClick={() =>
-                        onMutateState((s) => submitNightAction(s, me.id, selectedTargets))
+                        onMutateState(
+                          (s) => submitNightAction(s, me.id, selectedTargets),
+                          (before, cur) =>
+                            before.phase === 'night_actions' &&
+                            cur.phase === 'night_actions' &&
+                            cur.day === before.day
+                        )
                       }
                     >
                       <Sparkles size={16} /> Confirm Night Choice
@@ -605,7 +614,15 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                     <button
                       type="button"
                       className="botc-phone-primary-btn"
-                      onClick={() => onMutateState((s) => submitNightAction(s, me.id, []))}
+                      onClick={() =>
+                      onMutateState(
+                        (s) => submitNightAction(s, me.id, []),
+                        (before, cur) =>
+                          before.phase === 'night_actions' &&
+                          cur.phase === 'night_actions' &&
+                          cur.day === before.day
+                      )
+                    }
                     >
                       <Check size={16} /> Tap Ready (Blend In)
                     </button>
@@ -657,7 +674,15 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                   <button
                     type="button"
                     className="botc-phone-primary-btn"
-                    onClick={() => onMutateState((s) => submitNightAction(s, me.id, []))}
+                    onClick={() =>
+                      onMutateState(
+                        (s) => submitNightAction(s, me.id, []),
+                        (before, cur) =>
+                          before.phase === 'night_actions' &&
+                          cur.phase === 'night_actions' &&
+                          cur.day === before.day
+                      )
+                    }
                   >
                     <Sun size={16} /> Ready for Dawn
                   </button>
@@ -701,7 +726,17 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                     type="button"
                     disabled={!voteCheck.allowed}
                     className={`botc-vote-big-btn is-yes${myCurrentVote === 'yes' ? ' is-active' : ''}`}
-                    onClick={() => onMutateState((s) => castVote(s, me.id, 'yes'))}
+                    onClick={() =>
+                      onMutateState(
+                        (s) => castVote(s, me.id, 'yes'),
+                        (before, cur) =>
+                          before.phase === 'day_voting' &&
+                          cur.phase === 'day_voting' &&
+                          cur.day === before.day &&
+                          cur.nomination?.nomineeId === before.nomination?.nomineeId &&
+                          cur.nomination?.nominatorId === before.nomination?.nominatorId
+                      )
+                    }
                   >
                     <Hand size={24} />
                     <strong>RAISE HAND</strong>
@@ -710,7 +745,17 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                   <button
                     type="button"
                     className={`botc-vote-big-btn is-no${myCurrentVote === 'no' ? ' is-active' : ''}`}
-                    onClick={() => onMutateState((s) => castVote(s, me.id, 'no'))}
+                    onClick={() =>
+                      onMutateState(
+                        (s) => castVote(s, me.id, 'no'),
+                        (before, cur) =>
+                          before.phase === 'day_voting' &&
+                          cur.phase === 'day_voting' &&
+                          cur.day === before.day &&
+                          cur.nomination?.nomineeId === before.nomination?.nomineeId &&
+                          cur.nomination?.nominatorId === before.nomination?.nominatorId
+                      )
+                    }
                   >
                     <Check size={24} />
                     <strong>LOWER HAND</strong>
@@ -837,8 +882,12 @@ export const BotcPhoneView: React.FC<BotcPhoneViewProps> = ({
                           speechText.trim() ||
                           (claimRoleId ? `Claiming ${CHARACTERS[claimRoleId].name}.` : '');
                         if (!msg) return;
-                        onMutateState((s) =>
-                          postPublicSpeech(s, me.id, msg, claimRoleId || undefined)
+                        onMutateState(
+                          (s) => postPublicSpeech(s, me.id, msg, claimRoleId || undefined),
+                          (before, cur) =>
+                            before.phase === 'day_discussion' &&
+                            cur.phase === 'day_discussion' &&
+                            cur.day === before.day
                         );
                         setSpeechText('');
                       }}

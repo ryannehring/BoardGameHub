@@ -1304,14 +1304,36 @@ export function actionSeparateCompanion(
   return next;
 }
 
-export function actionMoveMapCompanionOrNazgul(
-  state: WotrState,
-  dieId: string,
-  fromRegionId: string,
-  toRegionId: string,
-  characterKind: CompanionId | 'nazgul' | MinionId
-): WotrState {
-  if (state.phase !== 'action_resolution') return state;
+/** One character moved with a Character die: a companion, a minion, or one Nazgûl figure. */
+export interface CharacterMove {
+  who: CompanionId | 'nazgul' | MinionId;
+  from: string;
+  to: string;
+}
+
+/** How far a companion travels on its own: its Level (Gandalf the White rides Shadowfax, 4 regions). */
+export function companionMoveLimit(cid: CompanionId): number {
+  return cid === 'gandalf_white' ? 4 : COMPANIONS[cid]?.level ?? 0;
+}
+
+/** Nazgûl in a region, alone or with a Shadow army: the ones a Character die can fly from there. */
+export function nazgulInRegion(state: WotrState, regionId: string): number {
+  const reg = state.regions[regionId];
+  if (!reg) return 0;
+  return reg.loneNazgul + (reg.army?.side === 'shadow' ? reg.army.nazgul : 0);
+}
+
+/**
+ * Character die (a Will of the West die can stand in for one): move one, some or all of your characters on the
+ * map, each once, as a single action.
+ * - Free Peoples: Companions outside the Fellowship, each up to its Level. Companions leaving the same region for
+ *   the same destination travel as a group, as far as the highest Level among them. Level 0 never moves.
+ * - Shadow: every Nazgûl figure (the Witch-king too) flies anywhere except into an unbesieged Free Peoples
+ *   Stronghold; the Mouth of Sauron moves up to 3 regions; Saruman never leaves Orthanc.
+ * If any move is illegal, nothing moves and the state comes back unchanged.
+ */
+export function actionMoveCharacters(state: WotrState, dieId: string, moves: readonly CharacterMove[]): WotrState {
+  if (state.phase !== 'action_resolution' || moves.length === 0) return state;
   const side = state.activeSide;
   const die = state.dice.find(
     (d) =>
@@ -1320,25 +1342,81 @@ export function actionMoveMapCompanionOrNazgul(
       !d.used &&
       (d.face === 'character' || d.face === 'will_of_the_west')
   );
-  if (!die || fromRegionId === toRegionId) return state;
+  if (!die) return state;
+
+  // Each character moves once: a named character appears once, and no more Nazgûl leave a region than stood there.
+  const named = new Set<string>();
+  const nazgulOut = new Map<string, number>();
+  for (const m of moves) {
+    if (m.from === m.to || !REGION_BY_ID[m.from] || !REGION_BY_ID[m.to]) return state;
+    if (m.who === 'nazgul') {
+      if (side !== 'shadow') return state;
+      const n = (nazgulOut.get(m.from) ?? 0) + 1;
+      if (n > nazgulInRegion(state, m.from)) return state;
+      nazgulOut.set(m.from, n);
+    } else {
+      if (named.has(m.who)) return state;
+      named.add(m.who);
+    }
+  }
 
   const next = cloneWotr(state);
-  const src = next.regions[fromRegionId];
-  const dst = next.regions[toRegionId];
-  const dstDef = REGION_BY_ID[toRegionId];
-  if (!src || !dst || !dstDef) return state;
+  for (const m of moves) {
+    // A group (same start, same destination) travels as far as its best walker.
+    const reach =
+      side === 'fp'
+        ? Math.max(
+            ...moves
+              .filter((o) => o.from === m.from && o.to === m.to)
+              .map((o) => companionMoveLimit(o.who as CompanionId))
+          )
+        : 0;
+    if (!moveOneCharacter(next, side, m, reach)) return state;
+  }
+  if (moves.length > 1) {
+    // One line for the whole action, after the single moves, so the Chronicle and the opponent see it at once.
+    addLog(
+      next,
+      side,
+      side === 'fp' ? 'fellowship' : 'military',
+      `One ${die.face === 'will_of_the_west' ? 'Will of the West' : 'Character'} die moves ${describeCharacterMoves(moves)}.`
+    );
+  }
+
+  next.dice.find((d) => d.id === dieId)!.used = true;
+  advanceActionTurn(next);
+  return next;
+}
+
+/** "Strider, Legolas and Gimli", "3 Nazgûl and the Witch-king" or "a Nazgûl and the Mouth of Sauron". */
+function describeCharacterMoves(moves: readonly CharacterMove[]): string {
+  const nazgul = moves.filter((m) => m.who === 'nazgul').length;
+  const names = [
+    ...(nazgul ? [nazgul === 1 ? 'a Nazgûl' : `${nazgul} Nazgûl`] : []),
+    ...moves
+      .filter((m) => m.who !== 'nazgul')
+      .map((m) => (COMPANIONS[m.who as CompanionId] ?? MINIONS[m.who as MinionId]).name.replace(/^The /, 'the ')),
+  ];
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+}
+
+/** Moves one character on `next` (already a clone). False when that move is illegal. */
+function moveOneCharacter(next: WotrState, side: Side, m: CharacterMove, reach: number): boolean {
+  const src = next.regions[m.from];
+  const dst = next.regions[m.to];
+  const dstDef = REGION_BY_ID[m.to];
+  if (!src || !dst || !dstDef) return false;
 
   if (side === 'fp') {
-    const cid = characterKind as CompanionId;
+    const cid = m.who as CompanionId;
     const comp = COMPANIONS[cid];
-    if (!comp) return state;
-    const maxSteps = cid === 'gandalf_white' ? 4 : comp.level;
-    if (getShortestDistance(fromRegionId, toRegionId) > maxSteps) return state;
-    if (dst.army?.side === 'shadow') return state;
+    if (!comp || companionMoveLimit(cid) <= 0) return false;
+    if (getShortestDistance(m.from, m.to) > reach) return false;
+    if (dst.army?.side === 'shadow') return false;
 
     const inArmy = src.army?.companions.includes(cid);
     const inFree = src.freeCompanions.includes(cid);
-    if (!inArmy && !inFree) return state;
+    if (!inArmy && !inFree) return false;
 
     if (src.army) src.army.companions = src.army.companions.filter((c) => c !== cid);
     src.freeCompanions = src.freeCompanions.filter((c) => c !== cid);
@@ -1346,45 +1424,54 @@ export function actionMoveMapCompanionOrNazgul(
     if (dst.army?.side === 'fp') dst.army.companions.push(cid);
     else dst.freeCompanions.push(cid);
 
-    next.companions[cid].regionId = toRegionId;
+    next.companions[cid].regionId = m.to;
     if (dstDef.nation && dstDef.nativeSide === 'fp' && (dstDef.settlement === 'city' || dstDef.settlement === 'stronghold')) {
       activateNation(next, dstDef.nation, `${comp.name} entered ${dstDef.name}`);
     }
-    addLog(next, 'fp', 'fellowship', `${comp.name} rides from ${REGION_BY_ID[fromRegionId].name} to ${dstDef.name}.`);
-  } else {
-    // Shadow Nazgul / Witch-king / Minion movement
-    // Official rule: Nazgul cannot enter an unbesieged FP Stronghold!
-    if (dstDef.settlement === 'stronghold' && dst.control === 'fp' && !dst.besiegedArmy && dst.army?.side !== 'shadow') {
-      return state;
-    }
-    if (characterKind === 'nazgul') {
-      const hasArmyNaz = (src.army?.side === 'shadow' && src.army.nazgul > 0);
-      if (!hasArmyNaz && src.loneNazgul <= 0) return state;
-      if (hasArmyNaz) src.army!.nazgul -= 1;
-      else src.loneNazgul -= 1;
-
-      if (dst.army?.side === 'shadow') dst.army.nazgul += 1;
-      else dst.loneNazgul += 1;
-      addLog(next, 'shadow', 'military', `A Winged Nazgûl flies from ${REGION_BY_ID[fromRegionId].name} to ${dstDef.name}!`);
-    } else {
-      const mid = characterKind as MinionId;
-      if (mid === 'saruman') return state; // Saruman never leaves Orthanc
-      if (mid === 'mouth_of_sauron' && getShortestDistance(fromRegionId, toRegionId) > 3) return state;
-      const inArmy = src.army?.minions.includes(mid);
-      const inLone = src.loneMinions.includes(mid);
-      if (!inArmy && !inLone) return state;
-      if (src.army) src.army.minions = src.army.minions.filter((m) => m !== mid);
-      src.loneMinions = src.loneMinions.filter((m) => m !== mid);
-      if (dst.army?.side === 'shadow') dst.army.minions.push(mid);
-      else dst.loneMinions.push(mid);
-      next.minions[mid].regionId = toRegionId;
-      addLog(next, 'shadow', 'military', `${MINIONS[mid].name} moves to ${dstDef.name}!`);
-    }
+    addLog(next, 'fp', 'fellowship', `${comp.name} rides from ${REGION_BY_ID[m.from].name} to ${dstDef.name}.`);
+    return true;
   }
 
-  next.dice.find((d) => d.id === dieId)!.used = true;
-  advanceActionTurn(next);
-  return next;
+  // Shadow Nazgûl / Witch-king / Minion movement
+  // Official rule: Nazgûl cannot enter an unbesieged FP Stronghold!
+  if (dstDef.settlement === 'stronghold' && dst.control === 'fp' && !dst.besiegedArmy && dst.army?.side !== 'shadow') {
+    return false;
+  }
+  if (m.who === 'nazgul') {
+    const hasArmyNaz = src.army?.side === 'shadow' && src.army.nazgul > 0;
+    if (!hasArmyNaz && src.loneNazgul <= 0) return false;
+    if (hasArmyNaz) src.army!.nazgul -= 1;
+    else src.loneNazgul -= 1;
+
+    if (dst.army?.side === 'shadow') dst.army.nazgul += 1;
+    else dst.loneNazgul += 1;
+    addLog(next, 'shadow', 'military', `A Winged Nazgûl flies from ${REGION_BY_ID[m.from].name} to ${dstDef.name}!`);
+    return true;
+  }
+  const mid = m.who as MinionId;
+  if (!MINIONS[mid] || mid === 'saruman') return false; // Saruman never leaves Orthanc
+  if (mid === 'mouth_of_sauron' && getShortestDistance(m.from, m.to) > 3) return false;
+  const inArmy = src.army?.minions.includes(mid);
+  const inLone = src.loneMinions.includes(mid);
+  if (!inArmy && !inLone) return false;
+  if (src.army) src.army.minions = src.army.minions.filter((x) => x !== mid);
+  src.loneMinions = src.loneMinions.filter((x) => x !== mid);
+  if (dst.army?.side === 'shadow') dst.army.minions.push(mid);
+  else dst.loneMinions.push(mid);
+  next.minions[mid].regionId = m.to;
+  addLog(next, 'shadow', 'military', `${MINIONS[mid].name} moves to ${dstDef.name}!`);
+  return true;
+}
+
+/** A Character die spent on a single character: the one-move case of actionMoveCharacters. */
+export function actionMoveMapCompanionOrNazgul(
+  state: WotrState,
+  dieId: string,
+  fromRegionId: string,
+  toRegionId: string,
+  characterKind: CompanionId | 'nazgul' | MinionId
+): WotrState {
+  return actionMoveCharacters(state, dieId, [{ who: characterKind, from: fromRegionId, to: toRegionId }]);
 }
 
 export function canSummonCharacter(

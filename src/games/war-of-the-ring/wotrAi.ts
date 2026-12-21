@@ -10,7 +10,7 @@ import {
   actionHideFellowship,
   actionMoveArmy,
   actionMoveFellowship,
-  actionMoveMapCompanionOrNazgul,
+  actionMoveCharacters,
   actionMusterUnits,
   actionPlayEventCard,
   actionSeparateCompanion,
@@ -37,6 +37,7 @@ import {
   resolveHuntDamageChoice,
   submitCombatCard,
   useElvenRing,
+  type CharacterMove,
 } from './wotrEngine';
 
 export function getAiActingSide(state: WotrState): Side | null {
@@ -491,9 +492,16 @@ function takeShadowActionStep(state: WotrState, unused: ReturnType<typeof getUnu
     }
   }
 
-  // Priority G: Character die — fly Nazgûl onto Fellowship's region (for Hunt re-rolls) or strongest Shadow army!
+  // Priority G: Character die — one die moves any or all Nazgûl and Minions. Fly a Nazgûl onto the Fellowship's
+  // region (for Hunt re-rolls), and send loose Nazgûl to lead the biggest Shadow armies that have no leader.
   const charDie = unused.find((d) => d.face === 'character');
   if (charDie) {
+    const plan: CharacterMove[] = [];
+    const planned = (rid: string) => plan.filter((m) => m.from === rid).length;
+    const tryAdd = (move: CharacterMove) => {
+      if (actionMoveCharacters(state, charDie.id, [...plan, move]) !== state) plan.push(move);
+    };
+
     const fRid = state.fellowship.regionId;
     const fDef = REGION_BY_ID[fRid];
     const fReg = state.regions[fRid];
@@ -507,10 +515,24 @@ function takeShadowActionStep(state: WotrState, unused: ReturnType<typeof getUnu
         const rg = state.regions[r.id];
         return rg.loneNazgul > 0 || (rg.army?.side === 'shadow' && rg.army.nazgul > 1);
       });
-      if (nazSrc) {
-        const moved = actionMoveMapCompanionOrNazgul(state, charDie.id, nazSrc.id, fRid, 'nazgul');
-        if (moved !== state) return moved;
-      }
+      if (nazSrc) tryAdd({ who: 'nazgul', from: nazSrc.id, to: fRid });
+    }
+
+    const leaderless = REGIONS.filter((r) => {
+      const a = state.regions[r.id].army;
+      return a?.side === 'shadow' && a.nazgul === 0 && a.minions.length === 0 && getArmyUnitCount(a) >= 3;
+    }).sort((a, b) => getArmyUnitCount(state.regions[b.id].army) - getArmyUnitCount(state.regions[a.id].army));
+    for (const target of leaderless) {
+      const src = REGIONS.find(
+        (r) => r.id !== target.id && r.id !== fRid && state.regions[r.id].loneNazgul - planned(r.id) > 0
+      );
+      if (!src) break;
+      tryAdd({ who: 'nazgul', from: src.id, to: target.id });
+    }
+
+    if (plan.length) {
+      const moved = actionMoveCharacters(state, charDie.id, plan);
+      if (moved !== state) return moved;
     }
   }
 

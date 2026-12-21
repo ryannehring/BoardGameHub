@@ -17,7 +17,9 @@ import {
   Layers,
   Link2,
   Map as MapIcon,
+  Minus,
   Play,
+  Plus,
   Radio,
   Scale,
   ShoppingBag,
@@ -92,6 +94,17 @@ import {
   playActionCardEffect,
   submitElectionVote,
 } from './engine';
+import {
+  buyOffers,
+  movableWorkers,
+  openCompaniesFor,
+  phoneActions,
+  validPicks,
+  withPicks,
+  type ActionKey,
+  type BuySource,
+  type Pick,
+} from './phoneActions';
 import type {
   CompanyInstance,
   HegemonyCard,
@@ -103,6 +116,7 @@ import type {
   RoleId,
   WageLevel,
   WorkerSkill,
+  WorkerToken,
 } from './types';
 import './hegemonyTheme.css';
 
@@ -127,6 +141,9 @@ const ROLES_FOR_COUNT: Record<2 | 3 | 4, RoleId[]> = {
 
 const ALL_INDUSTRIES: Industry[] = ['agriculture', 'luxury', 'healthcare', 'education', 'media'];
 const MARKET_GOODS: MarketGoodType[] = ['food', 'luxury', 'health', 'education'];
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Small uppercase label over a group of desktop console buttons. */
+const CONSOLE_LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 800, color: '#cbd5e1', marginBottom: 4 };
 
 const HEGEMONY_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'board', label: 'Preparing Nation Board & Politics Table…', delayMs: 0 },
@@ -239,7 +256,14 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [immediateVoteToggle, setImmediateVoteToggle] = useState(false);
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [buyGood, setBuyGood] = useState<MarketGoodType>('health');
-  const [buySource, setBuySource] = useState<'capitalist' | 'middle' | 'public' | 'foreign'>('public');
+  // Desktop buy box: no seller or quantity is chosen until the player picks one.
+  const [buySource, setBuySource] = useState<BuySource | null>(null);
+  const [buyQty, setBuyQty] = useState<number | null>(null);
+  // Desktop Assign Workers: up to 3 queued moves, sent together as one basic action.
+  const [assignPicks, setAssignPicks] = useState<Pick[]>([]);
+  const [assignNote, setAssignNote] = useState<string | null>(null);
+  // Desktop Sell a Company: the company waiting for the player's confirmation.
+  const [sellUid, setSellUid] = useState<string | null>(null);
   const [eduTargetSkill, setEduTargetSkill] = useState<Industry>('agriculture');
 
   // Election bid state
@@ -305,6 +329,18 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     }
     setSelectedWorkerId(null);
   }, [gameState, selectedCardId]);
+
+  // Every new turn starts the desktop choices afresh: queued workers, chosen seller, pending sale.
+  const turnKey = gameState
+    ? `${gameState.seed}:${gameState.round}:${gameState.actionTurn}:${gameState.activeRoleIndex}:${gameState.phase}`
+    : '';
+  useEffect(() => {
+    setAssignPicks([]);
+    setAssignNote(null);
+    setBuySource(null);
+    setBuyQty(null);
+    setSellUid(null);
+  }, [turnKey]);
 
   // Sync election stance default when a new election opens
   useEffect(() => {
@@ -985,29 +1021,95 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const pubCompanies = gameState.companies.filter((c) => c.owner === 'state');
   const coopFarms = gameState.companies.filter((c) => c.owner === 'working');
 
-  const selectedWorker =
-    selectedWorkerId
-      ? gameState.unemployedWorkers.find((w) => w.id === selectedWorkerId) ??
-        gameState.companies.flatMap((c) => [...c.workers, ...(c.bonusWorker ? [c.bonusWorker] : [])]).find((w) => w.id === selectedWorkerId) ??
-        null
-      : null;
-
   const canInteractWorkerAssign =
     canControlActive &&
     Boolean(selectedCard) &&
     (activeRole === 'working' || activeRole === 'middle');
+
+  // Every choice the active class has, with the printed reason when one is closed (the same model the
+  // phone uses; phoneActions.test.ts checks those reasons against the engine).
+  const deskDefs = canControlActive ? phoneActions(gameState, activeRole) : [];
+  const defOf = (key: ActionKey) => deskDefs.find((d) => d.key === key);
+
+  // Assign Workers: the queue is re-checked against the live table on every render, and each pick
+  // only sees the jobs the earlier picks leave open.
+  const queuedPicks = canInteractWorkerAssign ? validPicks(gameState, activeRole, assignPicks) : [];
+  const assignSim = withPicks(gameState, queuedPicks);
+  const assignMovers = canInteractWorkerAssign ? movableWorkers(assignSim, activeRole) : [];
+  const queueFull = queuedPicks.length >= 3;
+  const selectedMover = queueFull ? null : assignMovers.find((m) => m.worker.id === selectedWorkerId) ?? null;
+  const assignTargets = new Set(selectedMover ? openCompaniesFor(assignSim, selectedMover).map((c) => c.uid) : []);
+  const assignLock = canInteractWorkerAssign ? defOf('assign_workers')?.options[0]?.lock ?? null : null;
+  /** Where each of the active class's free workers stands in the queue (null for anyone else's worker). */
+  const workerAssignStatus = (workerId: string) => {
+    if (!canInteractWorkerAssign) return null;
+    const queued = queuedPicks.find((p) => p.workerId === workerId);
+    if (queued) {
+      return { pickable: false, queuedTo: gameState.companies.find((c) => c.uid === queued.companyUid) ?? null, reason: null };
+    }
+    const mover = assignMovers.find((m) => m.worker.id === workerId);
+    if (!mover) return null;
+    if (queueFull) return { pickable: false, queuedTo: null, reason: 'Your queue is full (3 of 3)' };
+    if (!openCompaniesFor(assignSim, mover).length) return { pickable: false, queuedTo: null, reason: 'No open job for this skill' };
+    return { pickable: true, queuedTo: null, reason: null };
+  };
+  const workerOrigin = (workerId: string) => movableWorkers(gameState, activeRole).find((m) => m.worker.id === workerId) ?? null;
+  const queuePick = (companyUid: string) => {
+    if (!selectedMover) return;
+    setAssignPicks([...queuedPicks, { workerId: selectedMover.worker.id, companyUid }]);
+    setSelectedWorkerId(null);
+    setAssignNote(null);
+  };
+  const removePick = (index: number) => {
+    const rest = queuedPicks.filter((_, i) => i !== index);
+    const kept = validPicks(gameState, activeRole, rest);
+    const dropped = rest.length - kept.length;
+    setAssignPicks(kept);
+    setSelectedWorkerId(null);
+    setAssignNote(
+      dropped > 0
+        ? `Also removed ${plural(dropped, 'later move')} that needed the job this one opened.`
+        : null
+    );
+  };
+  const confirmAssign = () => {
+    if (!selectedCard || !queuedPicks.length) return;
+    const action = {
+      kind: 'assign_workers' as const,
+      assignments: queuedPicks.map((p) => ({ workerId: p.workerId, companyUid: p.companyUid })),
+    };
+    if (performBasicAction(gameState, activeRole, selectedCard.id, action) === gameState) {
+      setAssignNote('The table changed and these moves no longer fit. Pick again.');
+      setAssignPicks([]);
+      return;
+    }
+    mutateShared((s) => performBasicAction(s, activeRole, selectedCard.id, action));
+    setAssignPicks([]);
+    setSelectedWorkerId(null);
+    setAssignNote(null);
+  };
+  /** The console's Assign Workers button brings the queue (next to the unemployed pool) into view. */
+  const jumpToAssignTray = () => {
+    const tray = document.getElementById('heg-assign-tray');
+    if (!tray) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    tray.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    tray.focus({ preventScroll: true });
+  };
+  const sellTarget =
+    canControlActive && selectedCard && sellUid && defOf('sell_company')?.options.some((o) => o.id === sellUid)
+      ? gameState.companies.find((c) => c.uid === sellUid) ?? null
+      : null;
 
   const renderCompanyCard = (co: CompanyInstance, idx: number) => {
     const op = isCompanyOperational(co);
     const indMeta = INDUSTRY_META[co.industry];
     const goodMeta = GOOD_META[co.produces];
     const wageVal = co.wages[co.wageLevel - 1];
-    const canDropWorker =
-      canInteractWorkerAssign &&
-      selectedWorker &&
-      selectedWorker.owner === activeRole &&
-      !selectedWorker.committed &&
-      getOpenSlotForWorker(co, selectedWorker).open;
+    const canDropWorker = canInteractWorkerAssign && Boolean(selectedMover) && assignTargets.has(co.uid);
+    const queuedHere = queuedPicks.filter((p) => p.companyUid === co.uid);
+    const simCo = assignSim.companies.find((c) => c.uid === co.uid);
+    const dropAsBonus = Boolean(canDropWorker && selectedMover && simCo && getOpenSlotForWorker(simCo, selectedMover.worker).asBonus);
 
     const canStrike =
       canControlActive &&
@@ -1034,13 +1136,27 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       co.active &&
       !co.automated;
 
-    const canGiveBonus =
-      canControlActive &&
-      !activePlayer.usedFreeActionThisTurn &&
-      activeRole === 'capitalist' &&
-      co.owner === 'capitalist' &&
-      co.workers.length > 0 &&
-      activePlayer.money + activePlayer.revenue >= 5;
+    // Pay a bonus is open on every Capitalist company with workers, not only striking ones; like the
+    // wage buttons it is hidden once the free action is used, and shown disabled when you cannot pay.
+    const bonusOption =
+      canControlActive && !activePlayer.usedFreeActionThisTurn
+        ? defOf('give_bonus')?.options.find((o) => o.id === co.uid)
+        : undefined;
+
+    /** Click handling and labels for one of your workers sitting in this company. */
+    const meepleAssign = (w: WorkerToken) => {
+      const st = w.owner === activeRole ? workerAssignStatus(w.id) : null;
+      const pickable = Boolean(st?.pickable);
+      return {
+        pickable,
+        queued: Boolean(st?.queuedTo),
+        note: st?.queuedTo ? ` (queued to move to ${st.queuedTo.name})` : st?.reason ? ` (${st.reason})` : '',
+        onClick: () => {
+          if (pickable) setSelectedWorkerId((cur) => (cur === w.id ? null : w.id));
+        },
+      };
+    };
+    const bonusMv = co.bonusWorker ? meepleAssign(co.bonusWorker) : null;
 
     return (
       <div
@@ -1120,29 +1236,23 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               {co.slots.map((req, idx) => {
                 const w = co.workers[idx];
                 if (w) {
+                  const mv = meepleAssign(w);
                   return (
                     <span
                       key={w.id}
-                      className={`heg-meeple${w.committed ? ' is-committed' : ''}`}
+                      className={`heg-meeple${w.committed ? ' is-committed' : ''}${mv.queued ? ' is-queued' : ''}`}
                       style={
                         {
                           '--m-owner': ROLE_META[w.owner].color,
                           '--m-skill': INDUSTRY_META[w.skill].color,
-                          cursor:
-                            canInteractWorkerAssign && w.owner === activeRole && !w.committed
-                              ? 'pointer'
-                              : 'default',
-                          outline: selectedWorkerId === w.id ? '2px solid #fde047' : undefined,
+                          cursor: mv.pickable ? 'pointer' : 'default',
+                          outline: selectedWorkerId === w.id && mv.pickable ? '2px solid #fde047' : undefined,
                         } as React.CSSProperties
                       }
-                      onClick={() => {
-                        if (canInteractWorkerAssign && w.owner === activeRole && !w.committed) {
-                          setSelectedWorkerId((cur) => (cur === w.id ? null : w.id));
-                        }
-                      }}
+                      onClick={mv.onClick}
                       title={`${ROLE_META[w.owner].shortName} ${INDUSTRY_META[w.skill].name} Worker${
                         w.committed ? ' (Committed)' : ''
-                      }`}
+                      }${mv.note}`}
                     >
                       <img
                         src={getWorkerCutoutSprite(w.owner, w.skill)}
@@ -1171,14 +1281,17 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               {co.middleBonusWcSkill && (
                 co.bonusWorker ? (
                   <span
-                    className="heg-meeple"
+                    className={`heg-meeple${bonusMv?.queued ? ' is-queued' : ''}`}
                     style={
                       {
                         '--m-owner': ROLE_META.working.color,
                         '--m-skill': INDUSTRY_META[co.bonusWorker.skill].color,
+                        cursor: bonusMv?.pickable ? 'pointer' : undefined,
+                        outline: selectedWorkerId === co.bonusWorker.id && bonusMv?.pickable ? '2px solid #fde047' : undefined,
                       } as React.CSSProperties
                     }
-                    title="Bonus Working Class Worker"
+                    onClick={bonusMv?.onClick}
+                    title={`Bonus Working Class Worker${bonusMv?.note ?? ''}`}
                   >
                     <img
                       src={getWorkerCutoutSprite('working', co.bonusWorker.skill)}
@@ -1204,24 +1317,33 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
           {/* Contextual 1-Click Company Actions */}
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-            {canDropWorker && selectedWorker && selectedCard && (
+            {canDropWorker && selectedMover && (
               <button
                 type="button"
                 className="heg-btn heg-btn-gold"
                 style={{ padding: '2px 6px', fontSize: 10, width: '100%' }}
-                onClick={() => {
-                  mutateShared((s) =>
-                    performBasicAction(s, activeRole, selectedCard.id, {
-                      kind: 'assign_workers',
-                      assignments: [{ workerId: selectedWorker.id, companyUid: co.uid }],
-                    })
-                  );
-                  setSelectedWorkerId(null);
-                }}
+                title={`Add this ${INDUSTRY_META[selectedMover.worker.skill].name} worker to your queue for ${co.name}${
+                  dropAsBonus ? ' (bonus Working Class slot)' : ''
+                }. Assign the queue from Unemployed Workers.`}
+                onClick={() => queuePick(co.uid)}
               >
-                Assign Worker Here
+                Queue Worker Here ({queuedPicks.length + 1}/3)
               </button>
             )}
+            {queuedHere.map((p) => {
+              const origin = workerOrigin(p.workerId);
+              return (
+                <span
+                  key={p.workerId}
+                  className="heg-queued-pill"
+                  title={`Queued: ${origin ? INDUSTRY_META[origin.worker.skill].name : ''} worker ${
+                    origin?.from ? `from ${origin.from.name}` : 'from the unemployed pool'
+                  }`}
+                >
+                  Queued: {origin ? INDUSTRY_META[origin.worker.skill].name : ''} worker
+                </span>
+              );
+            })}
             {canStrike && selectedCard && (
               <button
                 type="button"
@@ -1271,18 +1393,20 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 ))}
               </div>
             )}
-            {canGiveBonus && co.strike && (
+            {bonusOption && (
               <button
                 type="button"
-                className="heg-btn heg-btn-gold"
+                className={`heg-btn${co.strike ? ' heg-btn-gold' : ''}`}
                 style={{ padding: '2px 6px', fontSize: 10 }}
+                disabled={Boolean(bonusOption.lock)}
+                title={bonusOption.lock ?? `Free Action: pay a 5₻ bonus. ${bonusOption.detail}`}
                 onClick={() =>
                   mutateShared((s) =>
                     performFreeAction(s, 'capitalist', { kind: 'give_bonus', companyUid: co.uid })
                   )
                 }
               >
-                5₻ Bonus (End Strike)
+                {co.strike ? '5₻ Bonus (End Strike)' : '5₻ Bonus (Commit)'}
               </button>
             )}
           </div>
@@ -1300,6 +1424,14 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     if (isTypingInInput(e)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
+    if (sellTarget) {
+      // The sale confirmation is on top of everything: Esc backs out of it, other keys wait.
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSellUid(null);
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (zoomAsset) setZoomAsset(null);
       else if (showGuide) setShowGuide(false);
@@ -2025,7 +2157,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               )}
               {canInteractWorkerAssign && (
                 <span style={{ fontSize: 10.5, color: '#fde68a', textTransform: 'none', letterSpacing: 0 }}>
-                  Click one of your workers, then click a highlighted company to assign!
+                  {queueFull
+                    ? 'Your queue is full: assign it below.'
+                    : selectedMover
+                    ? 'Now click Queue Worker Here on a highlighted company.'
+                    : 'Click one of your workers, then a highlighted company.'}
                 </span>
               )}
             </div>
@@ -2034,14 +2170,17 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 <span style={{ fontSize: 11.5, color: '#94a3b8' }}>Full employment — no unemployed workers!</span>
               ) : (
                 gameState.unemployedWorkers.map((w) => {
-                  const canPick = canInteractWorkerAssign && w.owner === activeRole;
-                  const isSel = selectedWorkerId === w.id;
+                  const st = w.owner === activeRole ? workerAssignStatus(w.id) : null;
+                  const canPick = Boolean(st?.pickable);
+                  const isSel = canPick && selectedWorkerId === w.id;
                   return (
                     <button
                       key={w.id}
                       type="button"
                       disabled={!canPick}
-                      className="heg-meeple"
+                      className={`heg-meeple${st?.queuedTo ? ' is-queued' : ''}`}
+                      aria-pressed={canPick ? isSel : undefined}
+                      title={st?.queuedTo ? `Queued for ${st.queuedTo.name}` : st?.reason ?? undefined}
                       onClick={() => canPick && setSelectedWorkerId(isSel ? null : w.id)}
                       style={
                         {
@@ -2059,11 +2198,81 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         className="heg-worker-sprite"
                       />
                       {ROLE_META[w.owner].shortName[0]} · {INDUSTRY_META[w.skill].name}
+                      {st?.queuedTo && <span className="heg-meeple-tag">→ {st.queuedTo.name}</span>}
+                      {st?.reason === 'No open job for this skill' && <span className="heg-meeple-tag is-muted">· no open job</span>}
                     </button>
                   );
                 })
               )}
             </div>
+
+            {/* ASSIGN WORKERS QUEUE: up to 3 moves, one card */}
+            {canInteractWorkerAssign && selectedCard && (
+              <div id="heg-assign-tray" className="heg-assign-tray" role="group" aria-label="Assign workers queue" tabIndex={-1}>
+                <div className="heg-assign-tray-head">
+                  <span>Assign Workers (up to 3)</span>
+                  <span>{queuedPicks.length}/3 queued</span>
+                </div>
+                {queuedPicks.length === 0 ? (
+                  <div className="heg-assign-empty">{assignLock ?? 'No workers queued yet.'}</div>
+                ) : (
+                  <ol className="heg-assign-list">
+                    {queuedPicks.map((p, i) => {
+                      const origin = workerOrigin(p.workerId);
+                      const target = gameState.companies.find((c) => c.uid === p.companyUid);
+                      const skill = origin ? INDUSTRY_META[origin.worker.skill].name : 'Worker';
+                      return (
+                        <li key={p.workerId}>
+                          <span>
+                            {i + 1}. {skill} worker {origin?.from ? `from ${origin.from.name}` : '(unemployed)'} →{' '}
+                            <strong>{target?.name}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="heg-btn"
+                            style={{ padding: '1px 7px', fontSize: 10 }}
+                            aria-label={`Remove the ${skill} worker going to ${target?.name ?? 'a company'} from your queue`}
+                            onClick={() => removePick(i)}
+                          >
+                            Remove
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+                {assignNote && <div className="heg-assign-note">{assignNote}</div>}
+                <div className="heg-assign-foot">
+                  <span>
+                    Discards <strong>{selectedCard.title}</strong>
+                  </span>
+                  <div>
+                    <button
+                      type="button"
+                      className="heg-btn"
+                      style={{ padding: '3px 9px', fontSize: 10.5 }}
+                      disabled={!queuedPicks.length && !selectedWorkerId}
+                      onClick={() => {
+                        setAssignPicks([]);
+                        setSelectedWorkerId(null);
+                        setAssignNote(null);
+                      }}
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="button"
+                      className="heg-btn heg-btn-gold"
+                      style={{ padding: '3px 10px', fontSize: 10.5 }}
+                      disabled={!queuedPicks.length}
+                      onClick={confirmAssign}
+                    >
+                      {queuedPicks.length ? `Assign ${plural(queuedPicks.length, 'worker')}` : 'Assign workers'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2232,6 +2441,17 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                             <Vote size={12} /> Political Pressure (+3 Cubes)
                           </button>
                         )}
+                        {(activeRole === 'working' || activeRole === 'middle') && (
+                          <button
+                            type="button"
+                            className="heg-btn"
+                            title={assignLock ?? 'Queue up to 3 worker moves on the board, then assign them all with this card'}
+                            onClick={jumpToAssignTray}
+                          >
+                            <Users size={12} /> Assign Workers
+                            {queuedPicks.length ? ` (${queuedPicks.length}/3 queued)` : ' (up to 3)'} ↓
+                          </button>
+                        )}
                         {activeRole === 'working' && (
                           <button
                             type="button"
@@ -2325,78 +2545,126 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       )}
 
                       {/* Working & Middle Class: Buy Goods & Services */}
-                      {(activeRole === 'working' || activeRole === 'middle') && (
-                        <div style={{ padding: 7, borderRadius: 7, background: 'rgba(8,14,24,0.65)', border: '1px solid rgba(148,179,209,0.2)' }}>
-                          <div style={{ fontSize: 10, fontWeight: 800, color: '#cbd5e1', marginBottom: 5 }}>
-                            <ShoppingBag size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                            BUY GOODS (up to Pop {getPopulation(gameState, activeRole)})
-                          </div>
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
-                            {MARKET_GOODS.map((g) => (
-                              <button
-                                key={g}
-                                type="button"
-                                className={`heg-btn${buyGood === g ? ' heg-btn-gold' : ''}`}
-                                style={{ padding: '2px 7px', fontSize: 10.5 }}
-                                onClick={() => setBuyGood(g)}
-                              >
-                                {GOOD_META[g].short}
-                              </button>
-                            ))}
-                          </div>
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                            {(['public', 'capitalist', 'middle', 'foreign'] as const)
-                              .filter((src) => {
-                                if (src === 'middle' && (gameState.playerCount < 3 || activeRole === 'middle')) return false;
-                                if (src === 'public' && buyGood !== 'health' && buyGood !== 'education') return false;
-                                if (src === 'foreign' && buyGood !== 'food' && buyGood !== 'luxury') return false;
-                                return true;
-                              })
-                              .map((src) => {
-                                const avail =
-                                  src === 'public'
-                                    ? gameState.publicServices[buyGood as 'health' | 'education']
-                                    : src === 'capitalist'
-                                    ? gameState.players.capitalist.goods[buyGood]
-                                    : src === 'middle'
-                                    ? gameState.players.middle.goods[buyGood]
-                                    : 99;
-                                const price =
-                                  src === 'public'
-                                    ? getPublicServicePrice(gameState.policies, buyGood as 'health' | 'education')
-                                    : src === 'capitalist'
-                                    ? gameState.players.capitalist.prices[buyGood]
-                                    : src === 'middle'
-                                    ? gameState.players.middle.prices[buyGood]
-                                    : getForeignImportPrice(gameState.policies, buyGood as 'food' | 'luxury').total;
-                                const qty = Math.min(getPopulation(gameState, activeRole), avail);
-                                const canBuy = qty > 0 && activePlayer.money >= price * qty;
+                      {(activeRole === 'working' || activeRole === 'middle') && (() => {
+                        // Pick a good, then a seller, then how many (1 up to the most you may buy there).
+                        const pop = getPopulation(gameState, activeRole);
+                        const offers = buyOffers(gameState, activeRole, buyGood);
+                        const offer = offers.find((o) => o.source === buySource && !o.lock && o.max >= 1) ?? null;
+                        const qty = offer ? Math.max(1, Math.min(buyQty ?? offer.max, offer.max)) : 0;
+                        const goodName = GOOD_META[buyGood].name;
+                        const capBy = !offer
+                          ? ''
+                          : offer.max >= pop
+                          ? 'your population'
+                          : offer.stock !== null && offer.stock <= offer.max
+                          ? 'all in stock'
+                          : 'all you can afford';
+                        return (
+                          <div style={{ padding: 7, borderRadius: 7, background: 'rgba(8,14,24,0.65)', border: '1px solid rgba(148,179,209,0.2)' }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: '#cbd5e1', marginBottom: 5 }}>
+                              <ShoppingBag size={11} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                              BUY GOODS (up to Pop {pop})
+                            </div>
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 5 }}>
+                              {MARKET_GOODS.map((g) => (
+                                <button
+                                  key={g}
+                                  type="button"
+                                  className={`heg-btn${buyGood === g ? ' heg-btn-gold' : ''}`}
+                                  style={{ padding: '2px 7px', fontSize: 10.5 }}
+                                  aria-pressed={buyGood === g}
+                                  onClick={() => {
+                                    setBuyGood(g);
+                                    setBuySource(null);
+                                    setBuyQty(null);
+                                  }}
+                                >
+                                  {GOOD_META[g].short}
+                                </button>
+                              ))}
+                            </div>
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                              {offers.map((o) => {
+                                const on = offer?.source === o.source;
                                 return (
                                   <button
-                                    key={src}
+                                    key={o.source}
                                     type="button"
-                                    disabled={!canBuy}
-                                    className="heg-btn"
+                                    disabled={Boolean(o.lock)}
+                                    aria-pressed={on}
+                                    className={`heg-btn${on ? ' heg-btn-gold' : ''}`}
                                     style={{ padding: '3px 7px', fontSize: 10.5 }}
+                                    title={
+                                      o.lock ??
+                                      `${o.name}: ${o.price}₻ each, ${
+                                        o.stock === null ? 'never runs out' : `${o.stock} in stock`
+                                      }. You can buy up to ${o.max}.`
+                                    }
                                     onClick={() => {
-                                      setBuySource(src);
-                                      mutateShared((s) =>
-                                        performBasicAction(s, activeRole, selectedCard.id, {
-                                          kind: 'buy_goods',
-                                          good: buyGood,
-                                          source: src,
-                                          qty,
-                                        })
-                                      );
+                                      setBuySource(o.source);
+                                      setBuyQty(null);
                                     }}
                                   >
-                                    {src}: {qty}×{price}₻
+                                    {o.name} · {o.price}₻
+                                    {o.lock ? ` · ${o.lock}` : o.stock === null ? '' : ` · ${o.stock} left`}
                                   </button>
                                 );
                               })}
+                            </div>
+                            {offer ? (
+                              <div className="heg-buy-qty">
+                                <div className="heg-buy-stepper" role="group" aria-label={`${goodName} to buy`}>
+                                  <button
+                                    type="button"
+                                    className="heg-btn"
+                                    aria-label={`Buy one less ${goodName}`}
+                                    disabled={qty <= 1}
+                                    onClick={() => setBuyQty(qty - 1)}
+                                  >
+                                    <Minus size={11} />
+                                  </button>
+                                  <strong aria-live="polite">{qty}</strong>
+                                  <button
+                                    type="button"
+                                    className="heg-btn"
+                                    aria-label={`Buy one more ${goodName}`}
+                                    disabled={qty >= offer.max}
+                                    onClick={() => setBuyQty(qty + 1)}
+                                  >
+                                    <Plus size={11} />
+                                  </button>
+                                  <span>
+                                    max {offer.max} ({capBy})
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="heg-btn heg-btn-gold"
+                                  style={{ padding: '4px 10px', fontSize: 11 }}
+                                  onClick={() => {
+                                    mutateShared((s) =>
+                                      performBasicAction(s, activeRole, selectedCard.id, {
+                                        kind: 'buy_goods',
+                                        good: buyGood,
+                                        source: offer.source,
+                                        qty,
+                                      })
+                                    );
+                                    setBuySource(null);
+                                    setBuyQty(null);
+                                  }}
+                                >
+                                  Buy {qty} {goodName} for {qty * offer.price}₻
+                                </button>
+                              </div>
+                            ) : (
+                              <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 5 }}>
+                                {offers.some((o) => !o.lock) ? 'Choose a seller, then how many to buy.' : `Nobody can sell you ${goodName} now.`}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Capitalist & Middle Class: Build Company from Market */}
                       {(activeRole === 'capitalist' || activeRole === 'middle') && (
@@ -2430,6 +2698,47 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                           </div>
                         </div>
                       )}
+
+                      {/* Capitalist & Middle Class: Sell one of your companies (asks to confirm) */}
+                      {(activeRole === 'capitalist' || activeRole === 'middle') && (() => {
+                        const sellDef = defOf('sell_company');
+                        if (!sellDef) return null;
+                        return (
+                          <div style={{ padding: 7, borderRadius: 7, background: 'rgba(8,14,24,0.65)', border: '1px solid rgba(148,179,209,0.2)' }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: '#fde68a', marginBottom: 2 }}>SELL A COMPANY</div>
+                            <div style={{ fontSize: 10, color: '#94a3b8', marginBottom: 5 }}>
+                              Get its price back; its workers lose their jobs. You confirm first.
+                            </div>
+                            {sellDef.options.length === 0 ? (
+                              <div style={{ fontSize: 10.5, color: '#94a3b8' }}>{sellDef.empty}</div>
+                            ) : (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                {sellDef.options.map((o) => {
+                                  const co = gameState.companies.find((c) => c.uid === o.id);
+                                  if (!co) return null;
+                                  const jobs = co.workers.length + (co.bonusWorker ? 1 : 0);
+                                  return (
+                                    <button
+                                      key={o.id}
+                                      type="button"
+                                      disabled={Boolean(o.lock)}
+                                      className="heg-btn"
+                                      style={{ justifyContent: 'space-between', padding: '4px 8px', fontSize: 11 }}
+                                      title={o.lock ?? `Basic Action: sell ${co.name} for ${co.cost}₻`}
+                                      onClick={() => setSellUid(co.uid)}
+                                    >
+                                      <span>
+                                        {co.name} ({co.automated ? 'automated' : plural(jobs, 'worker')})
+                                      </span>
+                                      <strong style={{ color: '#fde68a' }}>+{co.cost}₻…</strong>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -2496,28 +2805,94 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         );
                       })()}
 
-                      {(activeRole === 'capitalist' || activeRole === 'middle') &&
-                        MARKET_GOODS.map((g) => {
-                          const tiers = g === 'food' ? [9, 12, 15] : [5, 8, 10];
-                          const cur = activePlayer.prices[g];
-                          const next = tiers[(tiers.indexOf(cur) + 1) % tiers.length];
-                          return (
-                            <button
-                              key={`price_${g}`}
-                              type="button"
-                              className="heg-btn"
-                              disabled={activePlayer.usedFreeActionThisTurn}
-                              style={{ fontSize: 10.5, padding: '3px 7px' }}
-                              onClick={() =>
-                                mutateShared((s) =>
-                                  performFreeAction(s, activeRole, { kind: 'adjust_price', good: g, price: next })
-                                )
-                              }
-                            >
-                              {GOOD_META[g].short}: {cur}→{next}₻
-                            </button>
-                          );
-                        })}
+                      {(activeRole === 'capitalist' || activeRole === 'middle') && (() => {
+                        // Set a price: any printed tier in one free action; the current one is not offered.
+                        const priceDef = defOf('adjust_price');
+                        if (!priceDef) return null;
+                        return (
+                          <div style={{ width: '100%' }}>
+                            <div style={CONSOLE_LABEL}>SET A PRICE (what other classes pay you)</div>
+                            <div className="heg-price-grid">
+                              {MARKET_GOODS.map((g) => {
+                                const tiers = priceDef.options.filter((o) => o.id.startsWith(`${g}:`));
+                                const cur = activePlayer.prices[g];
+                                return (
+                                  <div
+                                    key={g}
+                                    className="heg-price-row"
+                                    role="group"
+                                    aria-label={`${GOOD_META[g].name} price, now ${cur}₻`}
+                                  >
+                                    <span className="heg-price-good">
+                                      <img src={HEGEMONY_CUTOUT_ASSETS.resources[g]} alt="" className="heg-token-icon" />
+                                      {GOOD_META[g].short}
+                                    </span>
+                                    {tiers.map((o) => {
+                                      const price = o.payload.kind === 'adjust_price' ? o.payload.price : 0;
+                                      const isCurrent = price === cur;
+                                      return (
+                                        <button
+                                          key={o.id}
+                                          type="button"
+                                          className={`heg-btn${isCurrent ? ' heg-btn-gold is-current' : ''}`}
+                                          disabled={Boolean(o.lock)}
+                                          aria-pressed={isCurrent}
+                                          style={{ padding: '2px 6px', fontSize: 10.5 }}
+                                          title={o.lock ?? `Free Action: sell ${GOOD_META[g].name} at ${price}₻ (now ${cur}₻)`}
+                                          onClick={() =>
+                                            mutateShared((s) =>
+                                              performFreeAction(s, activeRole, { kind: 'adjust_price', good: g, price })
+                                            )
+                                          }
+                                        >
+                                          {price}₻
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {activeRole === 'capitalist' && (() => {
+                        // Buy storage: 20₻ for 8 more space for one good.
+                        const storageDef = defOf('buy_storage');
+                        if (!storageDef) return null;
+                        const cashLock = storageDef.options.find(
+                          (o) => o.lock && !activePlayer.usedFreeActionThisTurn
+                        )?.lock;
+                        return (
+                          <div style={{ width: '100%' }}>
+                            <div style={CONSOLE_LABEL}>BUY STORAGE (20₻ for 8 more space)</div>
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                              {storageDef.options.map((o) => {
+                                const g = o.payload.kind === 'buy_storage' ? o.payload.good : 'food';
+                                const cap = getStorageCap(activePlayer, g);
+                                return (
+                                  <button
+                                    key={o.id}
+                                    type="button"
+                                    className="heg-btn"
+                                    disabled={Boolean(o.lock)}
+                                    style={{ padding: '3px 7px', fontSize: 10.5 }}
+                                    title={o.lock ?? `Free Action: pay 20₻. ${o.detail}`}
+                                    onClick={() =>
+                                      mutateShared((s) => performFreeAction(s, 'capitalist', { kind: 'buy_storage', good: g }))
+                                    }
+                                  >
+                                    <img src={HEGEMONY_CUTOUT_ASSETS.resources[g]} alt="" className="heg-token-icon" />
+                                    {GOOD_META[g].short} {cap}→{cap + 8}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {cashLock && <div style={{ fontSize: 10, color: '#fca5a5', marginTop: 3 }}>{cashLock}</div>}
+                          </div>
+                        );
+                      })()}
 
                       {activePlayer.loans > 0 && (
                         <button
@@ -2724,6 +3099,71 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           </section>
         );
+      })()}
+
+      {/* SELL A COMPANY: confirm before the sale (a basic action that puts workers out of work) */}
+      {sellTarget && selectedCard && (() => {
+        const co = sellTarget;
+        const card = selectedCard;
+        const jobs = co.workers.length + (co.bonusWorker ? 1 : 0);
+        const jobsText = co.automated
+          ? 'It runs without workers, so nobody loses a job.'
+          : jobs === 0
+          ? 'Nobody works there yet, so nobody loses a job.'
+          : jobs === 1
+          ? '1 worker loses their job and becomes unemployed.'
+          : `${jobs} workers lose their jobs and become unemployed.`;
+        const close = () => setSellUid(null);
+        const node = (
+          <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Sell ${co.name}?`} onClick={close}>
+            <div className="heg-modal-card heg-sell-card" onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+                <div>
+                  <div style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: '0.1em', color: '#e8c170' }}>
+                    SELL A COMPANY · BASIC ACTION
+                  </div>
+                  <strong className="font-display" style={{ fontSize: 19, color: '#fde68a' }}>
+                    Sell {co.name}?
+                  </strong>
+                </div>
+                <button type="button" className="heg-btn" aria-label="Close sell confirmation" onClick={close}>
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="heg-sell-body">
+                <img src={co.image} alt="" />
+                <ul>
+                  <li>
+                    You get <strong>{co.cost}₻</strong>
+                    {activeRole === 'capitalist' ? ' in Capital' : ''}.
+                  </li>
+                  <li>{jobsText}</li>
+                  <li>
+                    You discard <strong>{card.title}</strong> from your hand.
+                  </li>
+                </ul>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                <button type="button" className="heg-btn" autoFocus onClick={close}>
+                  Keep {co.name}
+                </button>
+                <button
+                  type="button"
+                  className="heg-btn heg-btn-gold"
+                  onClick={() => {
+                    mutateShared((s) =>
+                      performBasicAction(s, activeRole, card.id, { kind: 'sell_company', companyUid: co.uid })
+                    );
+                    close();
+                  }}
+                >
+                  Sell for {co.cost}₻
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+        return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
       })()}
 
       {/* DECK / DISCARD INSPECTOR MODAL */}

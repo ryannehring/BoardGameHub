@@ -174,6 +174,21 @@ export function openCompaniesFor(state: HegemonyState, m: MovableWorker): Compan
   return state.companies.filter((c) => c.uid !== m.from?.uid && getOpenSlotForWorker(c, m.worker).open);
 }
 
+/**
+ * The picks that still work on this table, in order (at most 3). A pick drops out when its worker can
+ * no longer move or its job is gone, for example after the move that freed that job is taken back.
+ */
+export function validPicks(state: HegemonyState, role: RoleId, picks: Pick[]): Pick[] {
+  const ok: Pick[] = [];
+  for (const pick of picks) {
+    if (ok.length >= 3) break;
+    const sim = withPicks(state, ok);
+    const m = movableWorkers(sim, role).find((x) => x.worker.id === pick.workerId);
+    if (m && openCompaniesFor(sim, m).some((c) => c.uid === pick.companyUid)) ok.push(pick);
+  }
+  return ok;
+}
+
 // ---------------------------------------------------------------- Buying
 
 export interface BuyOffer {
@@ -587,15 +602,20 @@ function basicActions(state: HegemonyState, role: RoleId): PhoneActionDef[] {
       'Get its price back, its workers become unemployed',
       state.companies
         .filter((c) => c.owner === role)
-        .map((c) => ({
-          id: c.uid,
-          title: c.name,
-          detail: `+${c.cost}₻. ${c.workers.length + (c.bonusWorker ? 1 : 0)} workers lose their jobs.`,
-          img: c.image,
-          confirm: `Sell ${c.name} for ${c.cost}₻`,
-          lock: null,
-          payload: { kind: 'sell_company' as const, companyUid: c.uid },
-        })),
+        .map((c) => {
+          const lost = c.workers.length + (c.bonusWorker ? 1 : 0);
+          return {
+            id: c.uid,
+            title: c.name,
+            detail: `+${c.cost}₻. ${
+              lost === 0 ? 'No one loses a job' : lost === 1 ? '1 worker loses their job' : `${lost} workers lose their jobs`
+            }.`,
+            img: c.image,
+            confirm: `Sell ${c.name} for ${c.cost}₻`,
+            lock: null,
+            payload: { kind: 'sell_company' as const, companyUid: c.uid },
+          };
+        }),
       'You own no companies.'
     );
   }

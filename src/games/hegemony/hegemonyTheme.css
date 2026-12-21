@@ -248,6 +248,210 @@
 }
 
 /* ==========================================================================
+   DESKTOP ASSIGN WORKERS QUEUE (up to 3 moves for one card)
+   ========================================================================== */
+.heg-meeple.is-queued {
+  border-style: dashed;
+  border-color: #fde047;
+  opacity: 0.85;
+}
+
+.heg-meeple-tag {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.heg-meeple-tag.is-muted {
+  color: #94a3b8;
+}
+
+.heg-queued-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px dashed #fde047;
+  background: rgba(234, 179, 8, 0.12);
+  color: #fde68a;
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.heg-assign-tray {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(8, 14, 24, 0.65);
+  border: 1px solid rgba(253, 224, 71, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.heg-assign-tray:focus {
+  outline: none;
+}
+
+.heg-assign-tray:focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
+.heg-assign-tray-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #e8c170;
+}
+
+.heg-assign-empty,
+.heg-assign-note {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.heg-assign-note {
+  color: #fde68a;
+}
+
+.heg-assign-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #dbe7f4;
+}
+
+.heg-assign-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.heg-assign-list li > button {
+  flex-shrink: 0;
+}
+
+.heg-assign-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.heg-assign-foot > span {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.heg-assign-foot > div {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.heg-assign-foot > span strong {
+  color: #e2e8f0;
+}
+
+/* ==========================================================================
+   DESKTOP CONSOLE: BUY QUANTITY, PRICE TIERS, SALE CONFIRMATION
+   ========================================================================== */
+.heg-buy-qty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.heg-buy-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.heg-buy-stepper .heg-btn {
+  padding: 3px 6px;
+}
+
+.heg-buy-stepper strong {
+  min-width: 18px;
+  text-align: center;
+  font-size: 13px;
+  color: #fde68a;
+}
+
+.heg-price-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 8px;
+}
+
+.heg-price-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.heg-price-good {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 52px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.heg-btn.is-current:disabled {
+  opacity: 0.9;
+  cursor: default;
+}
+
+.heg-modal-card.heg-sell-card {
+  width: min(460px, 100%);
+}
+
+.heg-sell-body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.heg-sell-body img {
+  width: 120px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+}
+
+.heg-sell-body ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #dbe7f4;
+}
+
+/* ==========================================================================
    SELECTED CARD CALLOUT (RIGHT COMMAND CONSOLE)
    ========================================================================== */
 .heg-selected-summary {

@@ -75,7 +75,7 @@ import {
   actionHideFellowship,
   actionMoveArmy,
   actionMoveFellowship,
-  actionMoveMapCompanionOrNazgul,
+  actionMoveCharacters,
   actionMusterUnits,
   actionPlayEventCard,
   actionSeparateCompanion,
@@ -101,18 +101,30 @@ import {
   getMusterTargetsForNation,
   getReachableRegionsForFellowship,
   getShadowEyesInHuntBox,
-  getShortestDistance,
   getUnusedDice,
   otherSide,
   passActionTurn,
   resolveHuntDamageChoice,
   submitCombatCard,
   useElvenRing,
+  type CharacterMove,
 } from './wotrEngine';
 import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
 import { WotrBattleModal } from './WotrBattleModal';
 import { WotrMiddleEarthBoard } from './WotrMiddleEarthBoard';
 import { WotrPhoneTable, getCardPlayOptions } from './WotrPhone';
+import {
+  getMoverTargets,
+  getMovers,
+  groupOf,
+  moverName,
+  planTargets,
+  remainingMovers,
+  validPlan,
+  type Mover,
+  type MoverId,
+  type SummonId,
+} from './wotrMovers';
 import { RegionMiniaturesPopup } from './WotrMiniatures';
 import { WOTR_MAP_HEIGHT, WOTR_MAP_WIDTH, projectWotrPoint } from './wotrCartography';
 import './wotrTheme.css';
@@ -130,9 +142,23 @@ type MapActionMode =
   | { type: 'declare_fellowship' }
   | { type: 'separate_companion'; dieId: string; companionId: CompanionId }
   | { type: 'move_army'; dieId: string; fromRegionId: string | null }
-  | { type: 'move_character'; dieId: string; fromRegionId: string; charId: CompanionId | 'nazgul' | MinionId }
+  /**
+   * Planning a Character die, which moves any or all of your characters, each once. `plan` holds the moves chosen
+   * so far; regionId marks a clicked region where more than one character is still free to move.
+   */
+  | { type: 'pick_mover'; dieId: string; regionId: string | null; plan: CharacterMove[] }
+  /** Choosing where `charId` goes: the move joins the plan, which is spent in one go. */
+  | { type: 'move_character'; dieId: string; fromRegionId: string; charId: MoverId; plan: CharacterMove[] }
+  | { type: 'summon'; dieId: string; who: SummonId }
   | { type: 'muster'; dieId: string; nation: NationId; unitType: 'regular' | 'elite' | 'leader'; firstRegionId: string | null }
   | null;
+
+const NO_PLAN: CharacterMove[] = [];
+const moverIcon = (id: MoverId) => (id === 'nazgul' ? '🦇' : id in MINIONS ? '🔥' : '🧭');
+const countWord = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const summonName = (who: SummonId) =>
+  who in MINIONS ? MINIONS[who as MinionId].name : COMPANIONS[who as CompanionId].name;
 
 const WOTR_SETUP_WAVES: readonly SetupWave[] = [
   {
@@ -211,6 +237,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   const prevBattleIdRef = useRef<string | null>(null);
   const mapViewportRef = useRef<HTMLDivElement | null>(null);
   const mapCanvasRef = useRef<HTMLDivElement | null>(null);
+  const consoleChoiceRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef({ zoom: 1, panX: 0, panY: 0 });
   cameraRef.current = { zoom: mapZoom, panX: mapPan.x, panY: mapPan.y };
   const panDragRef = useRef<{
@@ -489,6 +516,15 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     }
   }, [mapActionMode]);
 
+  // A choice list that opens at the foot of a long Command Console scrolls into view inside the dock
+  const consoleChoiceKey =
+    mapActionMode?.type === 'pick_mover' || mapActionMode?.type === 'summon'
+      ? `${mapActionMode.type}:${mapActionMode.dieId}:${mapActionMode.type === 'summon' ? mapActionMode.who : ''}`
+      : null;
+  useEffect(() => {
+    if (consoleChoiceKey) consoleChoiceRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [consoleChoiceKey]);
+
   // Reset battle peek mode whenever a brand-new battle starts
   const currentBattleId = state?.battle
     ? `${state.battle.fromRegionId}->${state.battle.targetRegionId}`
@@ -650,6 +686,26 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     [state, isLan, lan.controlledPlayerId, setupAnim.isAnimating]
   );
 
+  // Who the active side could move with a Character die (separated companions, or Nazgûl and
+  // minions), each with its legal destinations: whether the Command Console offers the move at all.
+  const characterMovers = useMemo((): Array<{ mover: Mover; targets: string[] }> => {
+    if (!state || state.phase !== 'action_resolution') return [];
+    const side = state.activeSide;
+    return getMovers(state, side).map((mover) => ({ mover, targets: getMoverTargets(state, side, mover) }));
+  }, [state]);
+
+  // The plan being built for a Character die, and who is still free to join it, with where each could go.
+  const moverPlan =
+    mapActionMode?.type === 'pick_mover' || mapActionMode?.type === 'move_character' ? mapActionMode.plan : NO_PLAN;
+  const planChoices = useMemo((): Array<{ mover: Mover; targets: string[] }> => {
+    if (!state || state.phase !== 'action_resolution') return [];
+    const side = state.activeSide;
+    return remainingMovers(state, side, moverPlan).map((mover) => ({
+      mover,
+      targets: planTargets(state, side, moverPlan, mover),
+    }));
+  }, [state, moverPlan]);
+
   // Compute highlighted target regions on the Middle-earth map based on mapActionMode (or active battle when peeking board!)
   const mapHighlights = useMemo(() => {
     const moveTargets = new Set<string>();
@@ -705,36 +761,16 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           if (chk.canAttack) attackTargets.add(nb);
         }
       }
-    } else if (mapActionMode.type === 'move_character') {
-      const side = state.activeSide;
-      if (side === 'fp') {
-        const cid = mapActionMode.charId as CompanionId;
-        const maxSteps = cid === 'gandalf_white' ? 4 : COMPANIONS[cid].level;
-        for (const r of REGIONS) {
-          if (
-            r.id !== mapActionMode.fromRegionId &&
-            getShortestDistance(mapActionMode.fromRegionId, r.id) <= maxSteps &&
-            state.regions[r.id].army?.side !== 'shadow'
-          ) {
-            moveTargets.add(r.id);
-          }
-        }
-      } else {
-        for (const r of REGIONS) {
-          if (r.id === mapActionMode.fromRegionId) continue;
-          const rg = state.regions[r.id];
-          if (r.settlement === 'stronghold' && rg.control === 'fp' && !rg.besiegedArmy && rg.army?.side !== 'shadow') {
-            continue;
-          }
-          if (
-            mapActionMode.charId === 'mouth_of_sauron' &&
-            getShortestDistance(mapActionMode.fromRegionId, r.id) > 3
-          ) {
-            continue;
-          }
-          moveTargets.add(r.id);
-        }
+    } else if (mapActionMode.type === 'pick_mover') {
+      // Where the characters still free to move stand (only those with somewhere to go)
+      for (const { mover, targets } of planChoices) {
+        if (targets.length > 0) moveTargets.add(mover.from);
       }
+    } else if (mapActionMode.type === 'move_character') {
+      const mover: Mover = { id: mapActionMode.charId, from: mapActionMode.fromRegionId, count: 1 };
+      for (const rid of planTargets(state, state.activeSide, mapActionMode.plan, mover)) moveTargets.add(rid);
+    } else if (mapActionMode.type === 'summon') {
+      for (const rid of canSummonCharacter(state, mapActionMode.who).validRegionIds) moveTargets.add(rid);
     } else if (mapActionMode.type === 'muster') {
       for (const rid of getMusterTargetsForNation(state, mapActionMode.nation)) {
         if (mapActionMode.unitType === 'elite') {
@@ -747,7 +783,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
     }
 
     return { moveTargets, attackTargets };
-  }, [state, mapActionMode, battlePeekBoard, pendingConcludedBattleReport]);
+  }, [state, mapActionMode, battlePeekBoard, pendingConcludedBattleReport, planChoices]);
 
   const filteredRegionsForSearch = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1162,6 +1198,15 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
   // === RENDER 3: LIVE MIDDLE-EARTH TABLE ===
   const activeDie = state.dice.find((d) => d.id === selectedDieId && !d.used && !d.inHuntBox) ?? null;
   const canActActiveSide = canControlSide(state.activeSide);
+  // Choices the selected die is waiting on (listed in the Command Console and highlighted on the map)
+  const moverChoiceOpen =
+    activeDie !== null &&
+    (mapActionMode?.type === 'pick_mover' || mapActionMode?.type === 'move_character') &&
+    mapActionMode.dieId === activeDie.id;
+  const summonChoice =
+    activeDie !== null && mapActionMode?.type === 'summon' && mapActionMode.dieId === activeDie.id
+      ? mapActionMode
+      : null;
   const inspectedDef = selectedRegionId ? REGION_BY_ID[selectedRegionId] : null;
   const inspectedReg = selectedRegionId ? state.regions[selectedRegionId] : null;
 
@@ -1182,6 +1227,17 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
           : `💍 ${state.fellowship.revealed ? 'REVEALED' : `+${state.fellowship.progress}`}`,
     };
   })();
+
+  // A Character die's plan moves everyone in it at once and spends the die.
+  const commitCharacterPlan = (dieId: string, plan: CharacterMove[]) =>
+    commitMove((s) => actionMoveCharacters(s, dieId, plan));
+  const planLabel = (plan: CharacterMove[]) => `Move ${countWord(plan.length, 'character')}`;
+
+  // Switching dice drops a half-chosen map action (as the 1–9 hotkeys do), so it never spends the other die.
+  const selectActionDie = (dieId: string) => {
+    if (dieId !== selectedDieId) setMapActionMode(null);
+    setSelectedDieId(dieId);
+  };
 
   const handleRegionClick = (rid: string) => {
     setSelectedRegionId(rid);
@@ -1230,10 +1286,28 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       return;
     }
 
-    if (mapActionMode.type === 'move_character') {
+    if (mapActionMode.type === 'pick_mover' || mapActionMode.type === 'move_character') {
+      const { dieId, plan } = mapActionMode;
+      if (mapActionMode.type === 'move_character' && mapHighlights.moveTargets.has(rid)) {
+        // The move joins the plan; the die is spent once the player confirms the whole plan.
+        const { fromRegionId, charId } = mapActionMode;
+        setMapActionMode({ type: 'pick_mover', dieId, regionId: null, plan: [...plan, { who: charId, from: fromRegionId, to: rid }] });
+        return;
+      }
+      // Who is clicked: one character still free to move there is picked; for several, the list shows them.
+      const here = planChoices.filter((m) => m.mover.from === rid && m.targets.length > 0);
+      if (here.length === 1) {
+        setMapActionMode({ type: 'move_character', dieId, fromRegionId: rid, charId: here[0].mover.id, plan });
+      } else if (here.length > 1) {
+        setMapActionMode({ type: 'pick_mover', dieId, regionId: rid, plan });
+      }
+      return;
+    }
+
+    if (mapActionMode.type === 'summon') {
       if (mapHighlights.moveTargets.has(rid)) {
-        const { dieId, fromRegionId, charId } = mapActionMode;
-        commitMove((s) => actionMoveMapCompanionOrNazgul(s, dieId, fromRegionId, rid, charId));
+        const { dieId, who } = mapActionMode;
+        commitMove((s) => actionSummonCharacter(s, dieId, who, rid));
       }
       return;
     }
@@ -1826,8 +1900,24 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 (mapActionMode.fromRegionId
                   ? `Selected ${REGION_BY_ID[mapActionMode.fromRegionId].name}: click green neighbor to March or red neighbor to Attack!`
                   : 'Click one of your highlighted Armies on the map to March or Attack!')}
+              {mapActionMode.type === 'pick_mover' &&
+                (mapActionMode.regionId
+                  ? `More than one can move from ${REGION_BY_ID[mapActionMode.regionId].name}: pick one in Command & Dice.`
+                  : mapActionMode.plan.length > 0
+                  ? planChoices.some((m) => m.targets.length > 0)
+                    ? `${countWord(mapActionMode.plan.length, 'move')} planned. Click who else moves, or move them now.`
+                    : `${countWord(mapActionMode.plan.length, 'move')} planned. Everyone who can move has a place.`
+                  : `${
+                      state.activeSide === 'fp' ? 'Which companions move?' : 'Which Nazgûl and minions move?'
+                    } One die moves any or all of them. Click a highlighted region or pick in Command & Dice.`)}
               {mapActionMode.type === 'move_character' &&
-                'Click a highlighted destination region on the map!'}
+                `Click a highlighted region to ${
+                  mapActionMode.charId === 'nazgul'
+                    ? 'fly a Nazgûl'
+                    : `move ${moverName({ id: mapActionMode.charId, from: mapActionMode.fromRegionId, count: 1 })}`
+                } from ${REGION_BY_ID[mapActionMode.fromRegionId].name}.`}
+              {mapActionMode.type === 'summon' &&
+                `Where does ${summonName(mapActionMode.who)} arrive? Click a highlighted region or pick one in Command & Dice.`}
               {mapActionMode.type === 'muster' &&
                 (mapActionMode.firstRegionId
                   ? `1st unit in ${REGION_BY_ID[mapActionMode.firstRegionId].name} — click 2nd settlement (or Finish 1)!`
@@ -1867,6 +1957,16 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 Finish (1 Unit)
               </button>
             )}
+            {(mapActionMode.type === 'pick_mover' || mapActionMode.type === 'move_character') &&
+              mapActionMode.plan.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-success btn-sm"
+                  onClick={() => commitCharacterPlan(mapActionMode.dieId, mapActionMode.plan)}
+                >
+                  ✓ {planLabel(mapActionMode.plan)}
+                </button>
+              )}
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -2092,20 +2192,24 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                           </select>
                         )}
 
-                      {/* Crown Aragorn / Summon Gandalf the White / Summon Minions */}
+                      {/* Crown Aragorn / Summon Gandalf the White / Summon Minions
+                          (the player then picks where the character arrives, below or on the map) */}
                       {state.activeSide === 'fp' &&
                         activeDie.face === 'will_of_the_west' &&
                         (['aragorn', 'gandalf_white'] as const).map((hero) => {
                           const chk = canSummonCharacter(state, hero);
                           if (!chk.ok) return null;
+                          const isOpen = summonChoice?.who === hero;
                           return (
                             <button
                               key={hero}
                               type="button"
                               className="btn btn-accent btn-sm"
+                              aria-expanded={isOpen}
+                              aria-controls={isOpen ? 'wotr-summon-choice' : undefined}
                               onClick={() =>
-                                commitMove((s) =>
-                                  actionSummonCharacter(s, activeDie.id, hero, chk.validRegionIds[0])
+                                setMapActionMode(
+                                  isOpen ? null : { type: 'summon', dieId: activeDie.id, who: hero }
                                 )
                               }
                             >
@@ -2119,14 +2223,17 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                         (['saruman', 'witch_king', 'mouth_of_sauron'] as const).map((mId) => {
                           const chk = canSummonCharacter(state, mId);
                           if (!chk.ok) return null;
+                          const isOpen = summonChoice?.who === mId;
                           return (
                             <button
                               key={mId}
                               type="button"
                               className="btn btn-accent btn-sm"
+                              aria-expanded={isOpen}
+                              aria-controls={isOpen ? 'wotr-summon-choice' : undefined}
                               onClick={() =>
-                                commitMove((s) =>
-                                  actionSummonCharacter(s, activeDie.id, mId, chk.validRegionIds[0])
+                                setMapActionMode(
+                                  isOpen ? null : { type: 'summon', dieId: activeDie.id, who: mId }
                                 )
                               }
                             >
@@ -2155,29 +2262,37 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                         </button>
                       )}
 
-                      {/* Fly Nazgul / Move Map Companion */}
-                      {state.activeSide === 'shadow' && activeDie.face === 'character' && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => {
-                            const nazSrc = REGIONS.find((r) => {
-                              const rg = state.regions[r.id];
-                              return rg.loneNazgul > 0 || (rg.army?.side === 'shadow' && rg.army.nazgul > 0);
-                            });
-                            if (nazSrc) {
-                              setMapActionMode({
-                                type: 'move_character',
-                                dieId: activeDie.id,
-                                fromRegionId: nazSrc.id,
-                                charId: 'nazgul',
-                              });
+                      {/* Move Companions (FP) / Move Nazgûl & Minions (Shadow): one die moves any or all of them,
+                          each once. The player plans who goes where, then confirms the whole plan */}
+                      {((state.activeSide === 'fp' &&
+                        (activeDie.face === 'character' || activeDie.face === 'will_of_the_west') &&
+                        characterMovers.length > 0) ||
+                        (state.activeSide === 'shadow' && activeDie.face === 'character')) && (() => {
+                        const canMove = characterMovers.some((m) => m.targets.length > 0);
+                        return (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            disabled={!canMove}
+                            aria-expanded={moverChoiceOpen}
+                            aria-controls={moverChoiceOpen ? 'wotr-mover-choice' : undefined}
+                            onClick={() =>
+                              setMapActionMode(
+                                moverChoiceOpen
+                                  ? null
+                                  : { type: 'pick_mover', dieId: activeDie.id, regionId: null, plan: [] }
+                              )
                             }
-                          }}
-                        >
-                          🦇 Fly Nazgûl
-                        </button>
-                      )}
+                          >
+                            {state.activeSide === 'fp' ? '🧭 Move Companions' : '🦇 Move Nazgûl & Minions'}
+                            {canMove
+                              ? ''
+                              : characterMovers.length === 0
+                              ? ' (none on the map)'
+                              : ' (no legal move)'}
+                          </button>
+                        );
+                      })()}
 
                       {/* Advance Politics */}
                       {(activeDie.face === 'muster' ||
@@ -2298,6 +2413,162 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {/* The Character die's plan: who goes where (each character once), then one confirm moves them all */}
+                    {moverChoiceOpen &&
+                      (mapActionMode?.type === 'pick_mover' || mapActionMode?.type === 'move_character') && (() => {
+                        const mode = mapActionMode;
+                        const plan = mode.plan;
+                        const name = (p: CharacterMove) => moverName({ id: p.who, from: p.from, count: 1 });
+                        const removeMove = (i: number) =>
+                          setMapActionMode({
+                            type: 'pick_mover',
+                            dieId: mode.dieId,
+                            regionId: null,
+                            // A companion who only reached its place with the removed one drops out too.
+                            plan: validPlan(state, state.activeSide, plan.filter((_, j) => j !== i)),
+                          });
+                        return (
+                          <div
+                            id="wotr-mover-choice"
+                            ref={consoleChoiceRef}
+                            className="wotr-console-choice"
+                            role="group"
+                            aria-labelledby="wotr-mover-choice-title"
+                          >
+                            {plan.length > 0 && (
+                              <div className="wotr-mover-plan" aria-label="Planned moves">
+                                <div className="wotr-console-choice-title">
+                                  Planned for this die ({countWord(plan.length, 'move')})
+                                </div>
+                                <ul>
+                                  {plan.map((p, i) => {
+                                    // Companions leaving together travel as far as the best of them, so the group is shown.
+                                    const group = state.activeSide === 'fp' ? groupOf(plan.slice(0, i), p) : [];
+                                    return (
+                                      <li key={`${p.who}-${p.from}-${p.to}-${i}`}>
+                                        <span>
+                                          {moverIcon(p.who)} <strong>{name(p)}</strong> {REGION_BY_ID[p.from].name} →{' '}
+                                          {REGION_BY_ID[p.to].name}
+                                          {group.length > 0 && (
+                                            <em> with {group.map(name).join(' and ')}</em>
+                                          )}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="btn btn-ghost btn-sm"
+                                          aria-label={`Take back ${name(p)}'s move to ${REGION_BY_ID[p.to].name}`}
+                                          onClick={() => removeMove(i)}
+                                        >
+                                          Remove
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                                <div className="wotr-mover-plan-actions">
+                                  <button
+                                    type="button"
+                                    className="btn btn-success btn-sm"
+                                    onClick={() => commitCharacterPlan(mode.dieId, plan)}
+                                  >
+                                    ✓ {planLabel(plan)}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-ghost btn-sm"
+                                    onClick={() =>
+                                      setMapActionMode({ type: 'pick_mover', dieId: mode.dieId, regionId: null, plan: [] })
+                                    }
+                                  >
+                                    Clear plan
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                            <div id="wotr-mover-choice-title" className="wotr-console-choice-title">
+                              {plan.length > 0
+                                ? 'Who else moves?'
+                                : state.activeSide === 'fp'
+                                ? 'Which companions move? One die moves any or all of them, each once.'
+                                : 'Which Nazgûl and minions move? One die moves any or all of them, each once.'}
+                            </div>
+                            <div className="wotr-console-choice-list">
+                              {planChoices.length === 0 && (
+                                <span className="wotr-console-choice-note">Everyone who can move has a place in the plan.</span>
+                              )}
+                              {planChoices.map(({ mover, targets }) => {
+                                const isPicked =
+                                  mode.type === 'move_character' &&
+                                  mode.charId === mover.id &&
+                                  mode.fromRegionId === mover.from;
+                                const isHinted = mode.type === 'pick_mover' && mode.regionId === mover.from;
+                                return (
+                                  <button
+                                    key={`${mover.id}-${mover.from}`}
+                                    type="button"
+                                    className={`btn btn-sm ${isPicked ? 'btn-primary' : 'btn-ghost'}${
+                                      isHinted ? ' is-hinted' : ''
+                                    }`}
+                                    aria-pressed={isPicked}
+                                    disabled={targets.length === 0}
+                                    title={
+                                      targets.length === 0
+                                        ? 'No legal destination'
+                                        : `${countWord(targets.length, 'legal destination')}`
+                                    }
+                                    onClick={() => {
+                                      setSelectedRegionId(mover.from);
+                                      setMapActionMode({
+                                        type: 'move_character',
+                                        dieId: mode.dieId,
+                                        fromRegionId: mover.from,
+                                        charId: mover.id,
+                                        plan,
+                                      });
+                                    }}
+                                  >
+                                    {moverIcon(mover.id)} {moverName(mover)}
+                                    {mover.count > 1 ? ` (1 of ${mover.count})` : ''} ·{' '}
+                                    {REGION_BY_ID[mover.from].name}
+                                    {targets.length === 0 ? ' (no legal move)' : ''}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                    {/* Where a summoned character arrives: every legal region, even when there is only one */}
+                    {summonChoice && (
+                      <div
+                        id="wotr-summon-choice"
+                        ref={consoleChoiceRef}
+                        className="wotr-console-choice"
+                        role="group"
+                        aria-labelledby="wotr-summon-choice-title"
+                      >
+                        <div id="wotr-summon-choice-title" className="wotr-console-choice-title">
+                          Where does {summonName(summonChoice.who)} arrive?
+                        </div>
+                        <div className="wotr-console-choice-list">
+                          {canSummonCharacter(state, summonChoice.who).validRegionIds.map((rid) => (
+                            <button
+                              key={rid}
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => {
+                                const { dieId, who } = summonChoice;
+                                commitMove((s) => actionSummonCharacter(s, dieId, who, rid));
+                              }}
+                            >
+                              <MapPin size={12} /> {REGION_BY_ID[rid].name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -2335,7 +2606,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       selected={selectedDieId === d.id}
                       onClick={
                         !d.used && state.activeSide === 'fp'
-                          ? () => setSelectedDieId(d.id)
+                          ? () => selectActionDie(d.id)
                           : undefined
                       }
                     />
@@ -2359,7 +2630,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                       selected={selectedDieId === d.id}
                       onClick={
                         !d.used && state.activeSide === 'shadow'
-                          ? () => setSelectedDieId(d.id)
+                          ? () => selectActionDie(d.id)
                           : undefined
                       }
                     />
@@ -3389,6 +3660,13 @@ const WotrReferenceModal: React.FC<{
                 of their Cities/Strongholds. Only <strong>Active</strong> Nations can advance onto{' '}
                 <strong>At War</strong>, and only Nations <strong>At War</strong> may cross foreign borders,
                 attack, or muster troops!
+              </p>
+              <p style={{ margin: '6px 0 0' }}>
+                One <strong>Character</strong> die moves any or all of your characters, each once. Free Peoples
+                Companions outside the Fellowship move up to their Level; Companions leaving a region together
+                for the same place go as far as the highest Level among them. Nazgûl (the Witch-king too) fly
+                anywhere except into an unbesieged Free Peoples Stronghold, the Mouth of Sauron moves up to 3
+                regions, and Saruman never leaves Orthanc.
               </p>
             </div>
             <div className="wotr-panel">

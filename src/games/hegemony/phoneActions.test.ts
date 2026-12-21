@@ -9,7 +9,7 @@ import {
   performBasicAction,
   performFreeAction,
 } from './engine';
-import { movableWorkers, openCompaniesFor, phoneActions, withPicks, type Pick } from './phoneActions';
+import { movableWorkers, openCompaniesFor, phoneActions, validPicks, withPicks, type Pick } from './phoneActions';
 import type { BasicActionPayload, FreeActionPayload, HegemonyState } from './types';
 
 function checkLocks(s: HegemonyState, seen: Set<string>) {
@@ -100,5 +100,60 @@ describe('phone action lists', () => {
     ]) {
       expect(seen).toContain(key);
     }
+  }, 60_000);
+});
+
+describe('validPicks (desktop Assign Workers queue)', () => {
+  it('keeps the picks that still fit, in order, and drops the rest', () => {
+    let checked = 0;
+    for (const playerCount of [3, 4] as const) {
+      let s = createHegemonyGame({
+        playerCount,
+        seats: {
+          working: { name: 'W', isAi: true },
+          middle: { name: 'M', isAi: true },
+          capitalist: { name: 'C', isAi: true },
+          state: { name: 'S', isAi: true },
+        },
+        seed: 11,
+      });
+      for (let i = 0; i < 400 && s.phase !== 'game_over'; i++) {
+        if (s.activeElection) s = forceResolveElection(s);
+        else if (s.phase === 'production') s = continueFromProduction(s);
+        else if (s.phase === 'scoring') s = continueFromScoring(s);
+        else {
+          const role = getActiveRole(s);
+          if (role === 'working' || role === 'middle') {
+            const picks: Pick[] = [];
+            for (let n = 0; n < 3; n++) {
+              const sim = withPicks(s, picks);
+              const next = movableWorkers(sim, role)
+                .map((m) => ({ m, to: openCompaniesFor(sim, m)[0] }))
+                .find((x) => x.to);
+              if (!next) break;
+              picks.push({ workerId: next.m.worker.id, companyUid: next.to.uid });
+            }
+            if (picks.length) {
+              const cardId = s.players[role].hand[0].id;
+              expect(validPicks(s, role, picks)).toEqual(picks);
+              // The same worker twice (or a 4th move) never gets through.
+              expect(validPicks(s, role, [...picks, picks[0]])).toEqual(picks);
+              // A job that is not on the table.
+              expect(validPicks(s, role, [{ workerId: picks[0].workerId, companyUid: 'gone' }])).toEqual([]);
+              // Taking the first move back keeps only what still fits, and the engine accepts it.
+              const rest = validPicks(s, role, picks.slice(1));
+              expect(rest.every((p) => picks.includes(p))).toBe(true);
+              if (rest.length) {
+                const after = performBasicAction(s, role, cardId, { kind: 'assign_workers', assignments: rest });
+                expect(after).not.toBe(s);
+              }
+              checked++;
+            }
+          }
+          s = runHegemonyAiStep(s);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
   }, 60_000);
 });

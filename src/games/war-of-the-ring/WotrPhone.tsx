@@ -18,6 +18,17 @@ import { SeedBadge } from '../../hub/SeedControls';
 import { ActionDieView, DIE_FACE_META, EVENT_DIE_META } from './WotrCardArt';
 import { EVENT_CARD_BY_ID } from './cardsData';
 import { COMPANIONS, MINIONS, NATION_META, REGIONS, REGION_BY_ID } from './mapData';
+import {
+  getMoverTargets,
+  getMovers,
+  groupOf,
+  moverName,
+  planTargets,
+  remainingMovers,
+  validPlan,
+  type Mover,
+  type SummonId,
+} from './wotrMovers';
 import type {
   ActionDie,
   ActionDieFace,
@@ -38,7 +49,7 @@ import {
   actionHideFellowship,
   actionMoveArmy,
   actionMoveFellowship,
-  actionMoveMapCompanionOrNazgul,
+  actionMoveCharacters,
   actionMusterUnits,
   actionSeparateCompanion,
   actionSummonCharacter,
@@ -61,12 +72,12 @@ import {
   getMusterTargetsForNation,
   getReachableRegionsForFellowship,
   getShadowEyesInHuntBox,
-  getShortestDistance,
   getUnusedDice,
   otherSide,
   passActionTurn,
   resolveHuntDamageChoice,
   useElvenRing,
+  type CharacterMove,
 } from './wotrEngine';
 import { WOTR_CUTOUT_ASSETS } from './wotrCutoutAssets';
 import {
@@ -250,58 +261,6 @@ function getMarchPlans(state: WotrState, die: ActionDie | null): Record<string, 
 }
 
 type UnitType = 'regular' | 'elite' | 'leader';
-type SummonId = 'aragorn' | 'gandalf_white' | MinionId;
-type MoverId = CompanionId | 'nazgul' | MinionId;
-
-interface Mover {
-  id: MoverId;
-  from: string;
-  count: number;
-}
-
-function getMovers(state: WotrState, side: Side): Mover[] {
-  if (side === 'fp') {
-    return (Object.keys(COMPANIONS) as CompanionId[])
-      .filter((c) => state.companions[c].status === 'on_map' && state.companions[c].regionId)
-      .map((c) => ({ id: c, from: state.companions[c].regionId!, count: 1 }));
-  }
-  const out: Mover[] = [];
-  for (const r of REGIONS) {
-    const reg = state.regions[r.id];
-    const n = reg.loneNazgul + (reg.army?.side === 'shadow' ? reg.army.nazgul : 0);
-    if (n > 0) out.push({ id: 'nazgul', from: r.id, count: n });
-  }
-  for (const m of ['witch_king', 'mouth_of_sauron'] as const) {
-    const rt = state.minions[m];
-    if (rt.status === 'on_map' && rt.regionId) out.push({ id: m, from: rt.regionId, count: 1 });
-  }
-  return out;
-}
-
-function getMoverTargets(state: WotrState, side: Side, m: Mover): string[] {
-  return REGIONS.filter((r) => {
-    if (r.id === m.from) return false;
-    const reg = state.regions[r.id];
-    if (side === 'fp') {
-      const steps = m.id === 'gandalf_white' ? 4 : COMPANIONS[m.id as CompanionId].level;
-      return reg.army?.side !== 'shadow' && getShortestDistance(m.from, r.id) <= steps;
-    }
-    if (
-      r.settlement === 'stronghold' &&
-      reg.control === 'fp' &&
-      !reg.besiegedArmy &&
-      reg.army?.side !== 'shadow'
-    ) {
-      return false;
-    }
-    return m.id !== 'mouth_of_sauron' || getShortestDistance(m.from, r.id) <= 3;
-  })
-    .map((r) => r.id)
-    .sort((a, b) => getShortestDistance(m.from, a) - getShortestDistance(m.from, b));
-}
-
-const moverName = (m: Mover) =>
-  m.id === 'nazgul' ? 'Nazgûl' : m.id in MINIONS ? MINIONS[m.id as MinionId].name : COMPANIONS[m.id as CompanionId].name;
 
 const SUMMON_NEEDS: Record<SummonId, string> = {
   aragorn: 'Strider must be in Minas Tirith, Dol Amroth or Pelargir',
@@ -318,7 +277,8 @@ type Flow =
   | { kind: 'declare' }
   | { kind: 'separate'; who: CompanionId | null }
   | { kind: 'march'; from: string | null }
-  | { kind: 'mover'; who: Mover | null }
+  /** A Character die's plan: one die moves any or all of your characters, each once. */
+  | { kind: 'mover'; who: Mover | null; plan: CharacterMove[] }
   | { kind: 'muster'; pick: { nation: NationId; unit: UnitType } | null }
   | { kind: 'politics'; nation: NationId | null }
   | { kind: 'summon'; who: SummonId }
@@ -570,7 +530,7 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
         marchPlans[flow.from]?.attack.forEach((r) => attack.add(r));
       }
     } else if (flow?.kind === 'mover' && flow.who) {
-      getMoverTargets(state, me, flow.who).forEach((r) => move.add(r));
+      planTargets(state, me, flow.plan, flow.who).forEach((r) => move.add(r));
     } else if (flow?.kind === 'muster' && flow.pick) {
       const p = flow.pick;
       musterOptions.find((o) => o.nation === p.nation && o.unit === p.unit)?.targets.forEach((r) => move.add(r));
@@ -628,6 +588,12 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
     }
     if (flow?.kind === 'march' && !flow.from) {
       startMarch(rid);
+      return;
+    }
+    if (flow?.kind === 'mover' && flow.who) {
+      // The move joins the plan; the die is spent once the whole plan is confirmed.
+      const { who, plan } = flow;
+      startFlow({ kind: 'mover', who: null, plan: [...plan, { who: who.id, from: who.from, to: rid }] });
       return;
     }
     if (fromList) glideTo([rid], flow?.kind === 'march' && flow.from ? flow.from : undefined);
@@ -752,14 +718,14 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
       });
     }
     if (isChar) {
-      const label = me === 'fp' ? 'Move a companion' : 'Move Nazgûl or a minion';
+      const label = me === 'fp' ? 'Move companions' : 'Move Nazgûl and minions';
       if (me === 'shadow' || movers.length > 0) {
         list.push({
           id: 'mover',
           label,
-          detail: me === 'fp' ? `${movers.length} on the map` : 'Nazgûl fly anywhere',
+          detail: me === 'fp' ? `${movers.length} on the map; move any or all` : 'Move any or all; Nazgûl fly anywhere',
           lock: movers.length ? null : 'None on the map',
-          run: () => startFlow({ kind: 'mover', who: null }, movers.map((m) => m.from)),
+          run: () => startFlow({ kind: 'mover', who: null, plan: [] }, movers.map((m) => m.from)),
         });
       }
     }
@@ -1015,29 +981,91 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
       };
     }
   } else if (flow?.kind === 'mover') {
+    const plan = flow.plan;
+    const nameOf = (p: CharacterMove) => moverName({ id: p.who, from: p.from, count: 1 });
     if (!flow.who) {
-      prompt = me === 'fp' ? 'Which companion moves?' : 'Who moves?';
-      body = options(
-        movers.map((m) => ({
-          id: `${m.id}-${m.from}`,
-          label: `${moverName(m)}${m.count > 1 ? ` (1 of ${m.count})` : ''}`,
-          detail: `In ${placeName(m.from)}`,
-          run: () => startFlow({ kind: 'mover', who: m }, getMoverTargets(state, me, m), m.from),
-        }))
+      const left = remainingMovers(state, me, plan).map((m) => ({ m, targets: planTargets(state, me, plan, m) }));
+      prompt = plan.length
+        ? `${plural(plan.length, 'move')} planned. Who else moves?`
+        : me === 'fp'
+          ? 'Which companions move?'
+          : 'Which Nazgûl and minions move?';
+      body = (
+        <>
+          {plan.length === 0 && <p className="wotr-ph-text is-quiet">One die moves any or all of them, each once.</p>}
+          {plan.length > 0 && (
+            <ul className="wotr-ph-plan" aria-label="Planned moves">
+              {plan.map((p, i) => {
+                // Companions leaving together travel as far as the best of them, so the group is shown.
+                const group = me === 'fp' ? groupOf(plan.slice(0, i), p) : [];
+                return (
+                  <li key={`${p.who}-${p.from}-${p.to}-${i}`}>
+                    <span>
+                      <strong>{nameOf(p)}</strong> {placeName(p.from)} → {placeName(p.to)}
+                      {group.length > 0 && <em> with {group.map(nameOf).join(' and ')}</em>}
+                    </span>
+                    <button
+                      type="button"
+                      className="wotr-ph-plan-x"
+                      aria-label={`Take back ${nameOf(p)}'s move to ${placeName(p.to)}`}
+                      onClick={() =>
+                        // A companion who only reached its place with this one drops out too.
+                        startFlow({ kind: 'mover', who: null, plan: validPlan(state, me, plan.filter((_, j) => j !== i)) })
+                      }
+                    >
+                      <X size={16} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {left.length > 0 ? (
+            options(
+              left.map(({ m, targets }) => ({
+                id: `${m.id}-${m.from}`,
+                label: `${moverName(m)}${m.count > 1 ? ` (1 of ${m.count})` : ''}`,
+                detail: `In ${placeName(m.from)}`,
+                lock: targets.length ? null : 'No legal move',
+                run: () => startFlow({ kind: 'mover', who: m, plan }, targets, m.from),
+              }))
+            )
+          ) : (
+            <p className="wotr-ph-text is-quiet">Everyone who can move has a place.</p>
+          )}
+        </>
       );
-      foot = { back };
+      foot = {
+        back: { label: plan.length ? 'Cancel' : 'Back', run: clearFlow },
+        go: plan.length
+          ? {
+              label: `Move ${plural(plan.length, 'character')}`,
+              ok: Boolean(die),
+              run: () => act((s) => actionMoveCharacters(s, die!.id, plan)),
+            }
+          : undefined,
+      };
     } else {
       const who = flow.who;
-      prompt = target ? `Move ${moverName(who)} to ${placeName(target)}?` : `Where does ${moverName(who)} go?`;
-      body = placeChips(legalIds, picks, (r) => pickPlace(r, true));
-      foot = {
-        back: { label: 'Back', run: () => startFlow({ kind: 'mover', who: null }) },
-        go: {
-          label: 'Move here',
-          ok: Boolean(target && die),
-          run: () => act((s) => actionMoveMapCompanionOrNazgul(s, die!.id, who.from, target!, who.id)),
-        },
-      };
+      prompt = `Where does ${moverName(who)} go?`;
+      // Places only reachable by joining a faster companion already heading there from the same region.
+      const own = new Set(getMoverTargets(state, me, who));
+      const joins = legalIds.filter((r) => !own.has(r));
+      body = (
+        <>
+          {placeChips(legalIds, [], (r) => pickPlace(r, true))}
+          {joins.map((r) => (
+            <p key={r} className="wotr-ph-text is-quiet">
+              {placeName(r)}: travels with{' '}
+              {plan
+                .filter((p) => p.from === who.from && p.to === r)
+                .map(nameOf)
+                .join(' and ')}
+            </p>
+          ))}
+        </>
+      );
+      foot = { back: { label: 'Back', run: () => startFlow({ kind: 'mover', who: null, plan }) } };
     }
   } else if (flow?.kind === 'muster') {
     if (!flow.pick) {

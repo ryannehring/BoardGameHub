@@ -39,10 +39,21 @@ function tryFreeActionsForAi(state: HegemonyState, role: RoleId): HegemonyState 
       const unsk = state.unemployedWorkers.find((w) => w.owner === role && w.skill === 'unskilled');
       if (unsk) {
         const skills: Industry[] = ['agriculture', 'luxury', 'healthcare', 'education', 'media'];
+        const openSlotSkill = skills.find((sk) =>
+          state.companies.some((c) => {
+            if (!c.active || c.automated || c.workers.length >= c.slots.length) return false;
+            return getOpenSlotForWorker(c, { ...unsk, skill: sk }).open;
+          })
+        );
+        const unionSkill =
+          role === 'working'
+            ? skills.find((sk) => !p.unions.includes(sk))
+            : undefined;
+        const targetSkill = openSlotSkill ?? unionSkill ?? skills[(state.round + state.actionTurn) % skills.length];
         const next = performFreeAction(state, role, {
           kind: 'use_education',
           workerId: unsk.id,
-          targetSkill: skills[(state.round + state.actionTurn) % skills.length],
+          targetSkill,
         });
         if (next !== state) return next;
       }

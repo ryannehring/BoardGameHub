@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Keyboard, Swords, X } from 'lucide-react';
 import { isTypingInInput } from './useTabletopPreferences';
@@ -41,6 +41,51 @@ export interface CombatCutsceneModalProps {
   children?: React.ReactNode;
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('button, a[href], [role="button"], summary'));
+}
+
+function useModalFocusTrap(active: boolean, containerRef: React.RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    if (!active || typeof document === 'undefined') return;
+    const container = containerRef.current;
+    if (!container) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+    if (focusables.length > 0 && !container.contains(document.activeElement)) {
+      focusables[0].focus({ preventScroll: true });
+    }
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const activeEl = document.activeElement;
+      if (e.shiftKey) {
+        if (!container.contains(activeEl) || activeEl === first) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        }
+      } else if (!container.contains(activeEl) || activeEl === last) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('keydown', onTab, true);
+    return () => {
+      window.removeEventListener('keydown', onTab, true);
+      if (opener && opener.isConnected && !opener.matches(':disabled')) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, [active, containerRef]);
+}
+
 /**
  * Shared Hub Combat / Action Cutscene Pop-up with mandatory Peek Board (`P`),
  * Cutscenes Off quick-link, and Enter/Esc keyboard handling.
@@ -61,6 +106,9 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
   centerBadge,
   children,
 }) => {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(!peekBoard, modalRef);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTypingInInput(e)) return;
@@ -76,6 +124,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
         if (peekBoard) onTogglePeek();
         else onClose();
       } else if (e.key === 'Enter' || e.key === ' ') {
+        if (isInteractiveTarget(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -185,7 +234,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
       aria-label={title}
       style={{ ['--cs-accent' as string]: accentColor }}
     >
-      <div className="bgh-cs-modal">
+      <div className="bgh-cs-modal" ref={modalRef}>
         <div className="bgh-cs-head">
           <div>
             <div className="bgh-cs-kicker">
@@ -262,10 +311,14 @@ export const HotkeysGuideModal: React.FC<{
   shortcuts: HotkeySpec[];
   onClose: () => void;
 }> = ({ title, subtitle, accentColor = '#f59e0b', shortcuts, onClose }) => {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(true, modalRef);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === '?' || e.key === 'Enter') {
         if (isTypingInInput(e)) return;
+        if (e.key === 'Enter' && isInteractiveTarget(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
         onClose();
@@ -287,7 +340,7 @@ export const HotkeysGuideModal: React.FC<{
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bgh-cs-modal bgh-hk-modal">
+      <div className="bgh-cs-modal bgh-hk-modal" ref={modalRef}>
         <div className="bgh-cs-head">
           <div>
             <div className="bgh-cs-kicker">
@@ -296,7 +349,7 @@ export const HotkeysGuideModal: React.FC<{
             <h2 className="bgh-cs-title">{title}</h2>
             {subtitle && <p className="bgh-cs-sub">{subtitle}</p>}
           </div>
-          <button type="button" className="bgh-cs-close" onClick={onClose} aria-label="Close">
+          <button type="button" className="bgh-cs-close" onClick={onClose} aria-label="Close keyboard controls">
             <X size={16} />
           </button>
         </div>

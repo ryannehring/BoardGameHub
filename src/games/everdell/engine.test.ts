@@ -36,7 +36,7 @@ describe('Everdell data & rules', () => {
     const check = canPlayCard(s1, s1.players[0], 'hand', 0);
     expect(check.ok).toBe(true);
     expect(check.freeVia).toBe('Farm');
-    const after = applyEverdellAction(s1, { type: 'play-card', source: 'hand', index: 0 });
+    const after = applyEverdellAction(s1, { type: 'play-card', source: 'hand', index: 0, payOccupied: true });
     expect(after.players[0].city.find((c) => c.uid === 'f1')?.occupied).toBe(true);
     expect(after.players[0].city.some((c) => c.defId === 'gatherer')).toBe(true);
 
@@ -45,6 +45,51 @@ describe('Everdell data & rules', () => {
     city.push({ uid: 'h1', defId: 'harvester', occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] });
     city.push({ uid: 'w1', defId: 'wanderer', occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] });
     expect(citySpacesUsed(city)).toBe(2); // 1 (Farm) + 1 (Gatherer/Harvester shared) + 0 (Wanderer)
+  });
+
+  it('never spends Occupied, Crane, or the Fool target without an explicit choice', () => {
+    const seats: EverdellSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#8b5a2b', clan: 'Hedgehogs', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#ea580c', clan: 'Squirrels', isAi: false, aiDifficulty: 'casual' },
+    ];
+    const cityCard = (uid: string, defId: string) => ({
+      uid, defId, occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] as string[],
+    });
+
+    // Occupied: paying normally leaves the Farm token untouched.
+    const occ = createEverdellGame(seats, 42);
+    occ.players[0].city.push(cityCard('f1', 'farm'));
+    occ.players[0].hand = ['gatherer'];
+    occ.players[0].resources = { twig: 9, resin: 9, pebble: 9, berry: 9 };
+    const paid = applyEverdellAction(occ, { type: 'play-card', source: 'hand', index: 0 });
+    expect(paid.players[0].city.find((c) => c.uid === 'f1')?.occupied).toBe(false);
+    expect(paid.players[0].city.some((c) => c.defId === 'gatherer')).toBe(true);
+
+    // Crane: never auto-discarded; unaffordable without it, playable with it.
+    const target = EVERDELL_CARDS.find(
+      (c) => c.kind === 'construction' && c.id !== 'crane' && !c.unique &&
+        c.cost.twig + c.cost.resin + c.cost.pebble + c.cost.berry >= 2 &&
+        c.cost.twig + c.cost.resin + c.cost.pebble + c.cost.berry <= 3
+    )!;
+    const cr = createEverdellGame(seats, 43);
+    cr.players[0].city.push(cityCard('cr1', 'crane'));
+    cr.players[0].hand = [target.id];
+    cr.players[0].resources = emptyBag();
+    expect(canPlayCard(cr, cr.players[0], 'hand', 0).ok).toBe(true); // playable via Crane
+    expect(() => applyEverdellAction(cr, { type: 'play-card', source: 'hand', index: 0 })).toThrow();
+    const built = applyEverdellAction(cr, { type: 'play-card', source: 'hand', index: 0, sacrificeUid: 'cr1' });
+    expect(built.players[0].city.some((c) => c.defId === target.id)).toBe(true);
+    expect(built.players[0].city.some((c) => c.defId === 'crane')).toBe(false);
+    expect(built.discard).toContain('crane');
+
+    // Fool: an explicit opponent is required.
+    const fo = createEverdellGame(seats, 44);
+    fo.players[0].hand = ['fool'];
+    fo.players[0].resources = { twig: 0, resin: 0, pebble: 0, berry: 3 };
+    expect(() => applyEverdellAction(fo, { type: 'play-card', source: 'hand', index: 0 })).toThrow();
+    const fooled = applyEverdellAction(fo, { type: 'play-card', source: 'hand', index: 0, targetOpponentId: 'p1' });
+    expect(fooled.players[1].city.some((c) => c.defId === 'fool')).toBe(true);
+    expect(fooled.players[0].city.some((c) => c.defId === 'fool')).toBe(false);
   });
 
   it('completes full 2–4P AI games across all 4 seasons with zero stalls', () => {

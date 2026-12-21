@@ -24,6 +24,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { SeedBadge } from '../../../hub/SeedControls';
 import {
@@ -399,7 +400,7 @@ export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
   onBackHome,
 }) => {
   const menuRef = useRef<HTMLDetailsElement>(null);
-  const [copiedRoom, setCopiedRoom] = useState(false);
+  const [roomCopyState, setRoomCopyState] = useState<'copied' | 'failed' | null>(null);
 
   useEffect(() => {
     const closeOutside = (e: PointerEvent) => {
@@ -435,13 +436,14 @@ export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
               type="button"
               className="si-menu-action"
               style={{ width: 'auto', padding: '3px 7px' }}
-              onClick={() => {
-                navigator.clipboard?.writeText(buildRoomInviteUrl()).catch(() => {});
-                setCopiedRoom(true);
-                setTimeout(() => setCopiedRoom(false), 1800);
+              title={roomCopyState === 'failed' ? 'Copy failed' : 'Copy invite link'}
+              onClick={async () => {
+                const ok = await copyTextToClipboard(buildRoomInviteUrl());
+                setRoomCopyState(ok ? 'copied' : 'failed');
+                setTimeout(() => setRoomCopyState(null), 2200);
               }}
             >
-              {copiedRoom ? <Check size={13} /> : <Link2 size={13} />}
+              {roomCopyState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
             </button>
           </div>
         )}

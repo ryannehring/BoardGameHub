@@ -49,6 +49,7 @@ import {
   describeBag,
   discountBag,
   drawCards,
+  emitCutscene,
   exileCardId,
   freeSpaces,
   gain,
@@ -657,8 +658,19 @@ function doDiscover(state: ArnakState, pi: number, siteIdx: number, pay: Payment
   site.tile = tileId;
   site.guardian = state.board.guardianStack.shift() ?? null;
   const tile = SITE_TILES.find((t) => t.id === tileId)!;
+  const summary = site.guardian
+    ? `${p.name} discovers a new level-${level} site and awakens ${guardianDef(site.guardian).name}.`
+    : `${p.name} discovers a new level-${level} site and finds ${idols.length === 1 ? 'an idol' : `${idols.length} idols`}.`;
   addLog(state, pi, `${p.name} discovers a new level-${level} site and finds ${idols.length === 1 ? 'an idol' : `${idols.length} idols`}.`);
   if (site.guardian) addLog(state, pi, `A guardian awakens: ${guardianDef(site.guardian).name}.`);
+  emitCutscene(state, {
+    kind: site.guardian ? 'guardian_awaken' : 'discover',
+    player: pi,
+    siteIdx,
+    level,
+    ...(site.guardian ? { guardianId: site.guardian } : {}),
+    summary,
+  });
   state.lastEvent = `discover:${siteIdx}`;
   const reward = idols[0] ? IDOL_REWARD[idols[0]].effect : [];
   enqueueFront(state, [...reward, ...tile.effect]);
@@ -669,8 +681,18 @@ function overcomeGuardian(state: ArnakState, pi: number, siteIdx: number): void 
   const p = state.players[pi];
   const site = state.board.sites[siteIdx];
   if (!site.guardian) return;
-  p.guardians.push({ id: site.guardian, boonUsed: false });
-  addLog(state, pi, `${p.name} overcomes the ${guardianDef(site.guardian).name}.`);
+  const guardianId = site.guardian;
+  const gName = guardianDef(guardianId).name;
+  p.guardians.push({ id: guardianId, boonUsed: false });
+  const summary = `${p.name} overcomes the ${gName}.`;
+  addLog(state, pi, summary);
+  emitCutscene(state, {
+    kind: 'guardian_defeat',
+    player: pi,
+    siteIdx,
+    guardianId,
+    summary,
+  });
   state.lastEvent = `overcome:${siteIdx}`;
   site.guardian = null;
 }
@@ -739,8 +761,16 @@ function doTempleTile(state: ArnakState, pi: number, stack: number, discount: Re
   if (!canAfford(p, cost)) return `You need ${describeBag(cost)} for that temple tile.`;
   spend(p, cost);
   state.board.templeStacks[stack] -= 1;
-  p.templeTiles.push(TEMPLE_STACKS[stack].points);
-  addLog(state, pi, `${p.name} takes a ${TEMPLE_STACKS[stack].points}-point temple tile.`);
+  const pts = TEMPLE_STACKS[stack].points;
+  p.templeTiles.push(pts);
+  const summary = `${p.name} takes a ${pts}-point temple tile.`;
+  addLog(state, pi, summary);
+  emitCutscene(state, {
+    kind: 'temple',
+    player: pi,
+    templePoints: pts,
+    summary,
+  });
   state.lastEvent = `temple:${stack}`;
   return null;
 }

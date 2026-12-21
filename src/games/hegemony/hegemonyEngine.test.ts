@@ -190,4 +190,131 @@ describe('Hegemony: Lead Your Class to Victory Engine', () => {
     expect(withoutInf.policies.fiscal).toBe('C');
     expect(withoutInf.players.working.goods.influence).toBe(0);
   });
+
+  it('emits structured lastCutscene events with monotonic seq on elections, strikes, and demonstrations', () => {
+    let g = createHegemonyGame({
+      playerCount: 2,
+      seats: {
+        working: { name: 'Workers', isAi: false },
+        capitalist: { name: 'Capitalists', isAi: false },
+      },
+      seed: 901,
+    });
+    expect(g.lastCutscene ?? null).toBeNull();
+
+    // Strike cutscene
+    const strikeCo = g.companies.find(
+      (c) => !c.automated && c.active && c.wageLevel <= 2 && c.workers.some((w) => w.owner === 'working' && !w.committed)
+    );
+    expect(strikeCo).toBeDefined();
+    g = performBasicAction(g, 'working', g.players.working.hand[0].id, {
+      kind: 'strike',
+      companyUid: strikeCo!.uid,
+    });
+    expect(g.lastCutscene?.kind).toBe('strike');
+    expect(g.lastCutscene?.role).toBe('working');
+    const strikeSeq = g.lastCutscene!.seq;
+
+    // Immediate vote cutscene
+    g.activeRoleIndex = 0;
+    g.players.working.goods.influence = 2;
+    g = performBasicAction(g, 'working', g.players.working.hand[0].id, {
+      kind: 'propose_bill',
+      policyId: 'fiscal',
+      target: 'B',
+      immediateVote: true,
+    });
+    g = submitElectionVote(g, 'working', 'favor', 0);
+    g = submitElectionVote(g, 'capitalist', 'against', 0);
+    expect(g.lastCutscene?.kind).toBe('election');
+    expect(g.lastCutscene!.seq).toBeGreaterThan(strikeSeq);
+  });
+
+  it('returns prevState unchanged for illegal actions (wrong turn, non-adjacent policy, repeated free action)', () => {
+    let g = createHegemonyGame({
+      playerCount: 2,
+      seats: {
+        working: { name: 'Workers', isAi: false },
+        capitalist: { name: 'Capitalists', isAi: false },
+      },
+      seed: 902,
+    });
+    // Capitalist cannot act on Working Class turn
+    expect(
+      performBasicAction(g, 'capitalist', g.players.capitalist.hand[0].id, {
+        kind: 'political_pressure',
+      })
+    ).toBe(g);
+
+    // Non-adjacent policy shift C -> A rejected
+    expect(
+      performBasicAction(g, 'working', g.players.working.hand[0].id, {
+        kind: 'propose_bill',
+        policyId: 'fiscal',
+        target: 'A',
+      })
+    ).toBe(g);
+
+    // Unaffordable immediateVote rejected
+    g.players.working.goods.influence = 0;
+    expect(
+      performBasicAction(g, 'working', g.players.working.hand[0].id, {
+        kind: 'propose_bill',
+        policyId: 'fiscal',
+        target: 'B',
+        immediateVote: true,
+      })
+    ).toBe(g);
+
+    // Second free action in the same turn rejected
+    g.players.working.goods.health = 10;
+    g = performFreeAction(g, 'working', { kind: 'use_healthcare' });
+    expect(g.players.working.usedFreeActionThisTurn).toBe(true);
+    expect(performFreeAction(g, 'working', { kind: 'use_healthcare' })).toBe(g);
+  });
+
+  it('AI use_education prefers a skill matching an open company slot on the board', () => {
+    let g = createHegemonyGame({
+      playerCount: 2,
+      seats: {
+        working: { name: 'WC AI', isAi: true },
+        capitalist: { name: 'CC', isAi: false },
+      },
+      seed: 903,
+    });
+    g.players.working.goods.health = 0;
+    g.players.working.goods.luxury = 0;
+    g.players.working.goods.education = getPopulation(g, 'working');
+    // Force only one open company slot requiring 'media'
+    g.companies = [
+      {
+        uid: 'test_media_co',
+        defId: 'test_media',
+        name: 'Daily Press',
+        owner: 'capitalist',
+        industry: 'media',
+        cost: 20,
+        produces: 'influence',
+        baseOutput: 2,
+        machineryBonus: 0,
+        automated: false,
+        slots: ['media'],
+        wages: [10, 15, 20],
+        wageLevel: 2,
+        workers: [],
+        bonusWorker: null,
+        strike: false,
+        machinery: false,
+        active: true,
+        image: '',
+      },
+    ];
+    g.unemployedWorkers = [
+      { id: 'u1', owner: 'working', skill: 'unskilled', committed: false },
+    ];
+    const next = runHegemonyAiStep(g);
+    const upgraded = next.unemployedWorkers.find((w) => w.id === 'u1')
+      ?? next.companies.flatMap((c) => c.workers).find((w) => w.id === 'u1');
+    expect(upgraded?.skill).toBe('media');
+  });
 });

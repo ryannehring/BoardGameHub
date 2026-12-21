@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Eye, Keyboard, ScrollText, Sparkles, Sprout, Trophy, X } from 'lucide-react';
 import { CombatCutsceneModal, HotkeysGuideModal, type HotkeySpec } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { generateNumericRoomCode } from '../../hub/lanNetwork';
 import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
@@ -110,6 +111,18 @@ export const ForestShuffleApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     setPaymentIndices([]);
     setErrorMsg(null);
   }, [state?.activePlayerIndex, state?.turn, state?.pending.length]);
+
+  // During Mole the turn (and pending head) survive each paid play, so clear
+  // the selection whenever the hand changes size instead of pointing at a
+  // card that has already been played or spent as payment.
+  const myHandLength = state && me ? me.hand.length : 0;
+  useEffect(() => {
+    if (state?.pending[0]?.kind !== 'mole-play') return;
+    setSelectedHandIdx(null);
+    setSelectedSide(null);
+    setPaymentIndices([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myHandLength]);
 
   useEffect(() => {
     if (!state) return;
@@ -328,7 +341,7 @@ export const ForestShuffleApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                   </label>
                   <div className="fs-setup-actions">
                     <button type="button" className="fs-btn" onClick={onBackHome}>Back to Hub</button>
-                    <button type="button" className="fs-btn is-primary" onClick={() => void lan.createLobby(`FS-${Math.floor(1000 + Math.random() * 9000)}`, lanPlayerName)}>
+                    <button type="button" className="fs-btn is-primary" onClick={() => void lan.createLobby(generateNumericRoomCode('FS-', 1000, 9000), lanPlayerName)}>
                       Create LAN Room
                     </button>
                   </div>
@@ -502,7 +515,7 @@ export const ForestShuffleApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                   End Draw Turn
                 </button>
               )}
-              {isMyTurn && selDef && !pending && (
+              {isMyTurn && selDef && (!pending || pending.kind === 'mole-play') && (
                 <>
                   {selDef.kind !== 'tree' && selDef.kind !== 'shrub' && (
                     (selDef.kind === 'topBottom' ? (['top', 'bottom'] as const) : (['left', 'right'] as const)).map((s) => (
@@ -526,6 +539,7 @@ export const ForestShuffleApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                       Confirm Plant
                     </button>
                   )}
+                  {pending?.kind !== 'mole-play' && (
                   <button
                     type="button"
                     className="fs-btn-xs"
@@ -533,6 +547,7 @@ export const ForestShuffleApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
                   >
                     <Sprout size={13} /> Sapling (0)
                   </button>
+                  )}
                   <button
                     type="button"
                     className="fs-btn-xs"

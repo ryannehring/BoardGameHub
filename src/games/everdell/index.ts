@@ -1,6 +1,10 @@
+import React from 'react';
 import { Castle } from 'lucide-react';
 import type { GameModule } from '../../hub/types';
-import { EverdellApp } from './EverdellApp';
+
+const EverdellApp = React.lazy(() =>
+  import('./EverdellApp').then((m) => ({ default: m.EverdellApp }))
+);
 
 export const everdellModule: GameModule = {
   id: 'everdell',

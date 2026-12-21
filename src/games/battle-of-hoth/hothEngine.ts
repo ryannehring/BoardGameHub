@@ -5,7 +5,7 @@
  * The sentences on the cards are written for this sim.
  */
 
-import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
+import { createSeededRng, generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import {
   SCENARIO_BY_ID,
   WORKSHOP_SCENARIOS,
@@ -1183,20 +1183,6 @@ function occupantSide(state: HothState, col: number, row: number): Side | null {
   return living(state).find((unit) => unit.col === col && unit.row === row)?.side ?? null;
 }
 
-function makeRng(seed: number): { next: () => number; seed: () => number } {
-  let a = seed >>> 0;
-  return {
-    next: () => {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    },
-    seed: () => a >>> 0,
-  };
-}
-
 function shuffle(items: string[], rng: { next: () => number }): string[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -1650,12 +1636,12 @@ function rollFaces(state: HothState, count: number): DieFace[] {
   const queued = state.diceQueue.splice(0, Math.min(count, state.diceQueue.length));
   faces.push(...queued);
   if (faces.length < count) {
-    const rng = makeRng(state.rngSeed);
+    const rng = createSeededRng(state.rngSeed);
     while (faces.length < count) {
       const index = Math.floor(rng.next() * DIE_FACES.length);
       faces.push(DIE_FACES[index] ?? 'miss');
     }
-    state.rngSeed = rng.seed();
+    state.rngSeed = rng.getState();
   }
   return faces;
 }
@@ -1885,7 +1871,7 @@ export interface CreateHothOptions {
 export function createHothGame(options: CreateHothOptions): HothState {
   const scenario = SCENARIO_BY_ID[options.scenarioId] ?? SCENARIOS[0];
   const initialSeed = options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed();
-  const rng = makeRng(initialSeed);
+  const rng = createSeededRng(initialSeed);
   const rebelLeader = leaderFor('rebel', options.rebelLeader, 'leia');
   const empireLeader = leaderFor('empire', options.empireLeader, 'veers');
   const campaignEnabled = options.campaignEnabled ?? true;
@@ -1991,7 +1977,7 @@ export function createHothGame(options: CreateHothOptions): HothState {
     lastRoll: null,
     diceQueue: [...(options.diceQueue ?? [])],
     seed: initialSeed,
-    rngSeed: rng.seed(),
+    rngSeed: rng.getState(),
     winner: null,
     winReason: null,
     nextUnit: units.length + 1,
@@ -2596,10 +2582,10 @@ export function attackUnit(state: HothState, attackerId: string, targetId: strin
 function popDeckCard(state: HothState, player: HothPlayer): string | null {
   if (player.deck.length === 0) {
     if (player.discard.length === 0) return null;
-    const rng = makeRng(state.rngSeed);
+    const rng = createSeededRng(state.rngSeed);
     player.deck = shuffle(player.discard, rng);
     player.discard = [];
-    state.rngSeed = rng.seed();
+    state.rngSeed = rng.getState();
   }
   return player.deck.pop() ?? null;
 }

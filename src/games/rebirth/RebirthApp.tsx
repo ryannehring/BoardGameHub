@@ -19,7 +19,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { buildRoomInviteUrl } from '../../hub/lanNetwork';
+import { copyTextToClipboard } from '../../hub/clipboard';
+import { buildRoomInviteUrl, generateRoomCode } from '../../hub/lanNetwork';
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
@@ -91,10 +92,7 @@ function defaultSeats(count: number): SeatConfig[] {
 }
 
 function randomRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = 'RB';
-  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
+  return generateRoomCode('RB');
 }
 
 const REBIRTH_SETUP_WAVES: readonly SetupWave[] = [
@@ -262,7 +260,7 @@ export const RebirthApp: React.FC<{
   const [lanName, setLanName] = useState('Highlander');
   const [lanRoomInput, setLanRoomInput] = useState(initialRoomCode || '');
   const [lanAiBots, setLanAiBots] = useState(0);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   const onLanSync = useCallback((synced: RebirthState | null) => {
     setGame(synced);
@@ -883,12 +881,11 @@ export const RebirthApp: React.FC<{
     await lan.startGame(initial, owners);
   }
 
-  function copyInviteLink() {
+  async function copyInviteLink() {
     if (!lan.roomId) return;
-    const url = buildRoomInviteUrl();
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 1800);
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setLinkCopyState(null), 2200);
   }
 
   // ==================== LAN LOBBY VIEW ====================
@@ -930,8 +927,8 @@ export const RebirthApp: React.FC<{
           </div>
           <div className="rb-top-right">
             <button type="button" className="rb-btn rb-btn-sm" onClick={copyInviteLink}>
-              {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-              {copiedLink ? 'Copied Link' : 'Copy Invite Link'}
+              {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+              {linkCopyState === 'copied' ? 'Copied Link' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
             </button>
             <span className={`rb-conn ${lan.connected ? 'is-ok' : ''}`}>
               <Wifi size={13} /> {lan.clientsCount} online

@@ -1304,8 +1304,8 @@ export function assignDamageToUnit(
   const unit = strikable(next, land).find((u) => u.id === unitId);
   if (!land || !unit) return state;
 
-  const hpLeft = healthLeft(next, unit);
-  const deal = Math.min(amount, p.remainingDamage, hpLeft);
+  // Excess Damage may be wasted on one Invader to spare another.
+  const deal = Math.min(amount, p.remainingDamage);
   if (deal <= 0) return state;
 
   p.remainingDamage -= deal;

@@ -235,6 +235,14 @@ export interface RoundSummaryLine {
   text: string;
 }
 
+export interface HegemonyCutsceneEvent {
+  seq: number;
+  kind: 'election' | 'strike' | 'demonstration' | 'union';
+  role: RoleId;
+  round: number;
+  summary: string;
+}
+
 export interface HegemonyState {
   seed: number;
   rngState: number;
@@ -297,6 +305,8 @@ export interface HegemonyState {
   lastPhaseSummary: RoundSummaryLine[];
   /** Chronicle log */
   log: string[];
+  cutsceneSeq?: number;
+  lastCutscene?: HegemonyCutsceneEvent | null;
   winnerRole: RoleId | null;
   finalBreakdown: Record<RoleId, { baseVp: number; policyVp: number; assetVp: number; loanPenalty: number; total: number }> | null;
 }

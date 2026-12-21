@@ -325,6 +325,8 @@ function applySpeciesEffect(
       if (take.length > 0) pushLog(state, player.id, player.name, `tucked ${take.length} plant/tree/shrub card${take.length === 1 ? '' : 's'} into their cave.`);
     } else if (name === 'Water Vole') {
       state.pending.push({ kind: 'play-saplings', reason: 'Water Vole: Play any number of hand cards face-down as saplings' });
+    } else if (name === 'Mole') {
+      state.pending.push({ kind: 'mole-play', reason: 'Mole: Play any number of cards by paying their cost, then Done' });
     }
   };
 
@@ -568,7 +570,11 @@ export function applyForestAction(prev: ForestShuffleState, action: ForestAction
       if (state.pending.length === 0 && state.phase === 'playing') endPlayerTurn(state);
       return state;
     }
-    throw new Error('Resolve the active card effect first.');
+    // Mole: paid plays use the normal play handlers below; the mole-play
+    // pending stays queued so the turn only ends on Done (skip-pending).
+    if (!(cur.kind === 'mole-play' && (action.type === 'play-tree' || action.type === 'play-dweller'))) {
+      throw new Error('Resolve the active card effect first.');
+    }
   }
 
   // Standard Turn Actions
@@ -659,6 +665,7 @@ export function applyForestAction(prev: ForestShuffleState, action: ForestAction
     }
     triggerPassives(state, player, def.tags ?? [], def.kind);
     applySpeciesEffect(state, player, def.name!, bonus, def.effect, def.bonus);
+    if (state.pending[0]?.kind === 'mole-play' && player.hand.length === 0) state.pending.shift();
     if (state.pending.length === 0 && state.phase === 'playing') endPlayerTurn(state);
     return state;
   }
@@ -693,6 +700,7 @@ export function applyForestAction(prev: ForestShuffleState, action: ForestAction
     }
     triggerPassives(state, player, half.tags, 'dweller', action.side);
     applySpeciesEffect(state, player, half.name, bonus, half.effect, half.bonus);
+    if (state.pending[0]?.kind === 'mole-play' && player.hand.length === 0) state.pending.shift();
     if (state.pending.length === 0 && state.phase === 'playing') endPlayerTurn(state);
     return state;
   }

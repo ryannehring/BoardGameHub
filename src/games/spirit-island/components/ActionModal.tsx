@@ -652,6 +652,16 @@ export const PendingActionModal: React.FC<PendingActionModalProps> = ({
                       Destroy ({left} Dmg)
                     </button>
                   )}
+                  {p.remainingDamage > left && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title="Waste the excess Damage here to spare the other Invaders"
+                      onClick={() => onAssignDamage(u.id, p.remainingDamage)}
+                    >
+                      All {p.remainingDamage} (overkill)
+                    </button>
+                  )}
                 </div>
               </div>
             );

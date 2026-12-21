@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ADVERSARIES, adversaryInPlay, fearDeckSizes, readAdversary } from './adversaries';
 import { BRANCH_AND_CLAW_FEARS } from './branchAndClaw';
-import { addFear, buildingCount, getMaxEnergyPerTurn, getPlayerElements, invaderHealth, ravageAttack, syncOceans } from './coreOps';
+import { addFear, applyDamageOrPrompt, buildingCount, getMaxEnergyPerTurn, getPlayerElements, invaderHealth, ravageAttack, syncOceans } from './coreOps';
 import {
   advanceFromPowersPhase, assignDamageToUnit, beginAnyElement, beginRitual, beginUsePower, chooseEffectLand, chooseGrowthOption,
   choosePowerDeck, confirmChooseElements, confirmPowerTarget, createGame, draftPowerCard, finishPushTokens, forgetPowerCard,
@@ -213,6 +213,17 @@ describe('Bringer of Dreams and Nightmares', () => {
     expect(next.lands['A-7'].invaders.find(u => u.id === 't')).toMatchObject({ damage: 1 });
     expect(next.pending).toMatchObject({ type: 'push_tokens', allowedTypes: ['dahan'] });
     expect(finishPushTokens(next).power).toBeUndefined();
+  });
+
+  it('lets the player waste excess Damage to spare an Invader instead of wiping the land', () => {
+    const state = testGame(['river']);
+    clear(state, 'A-8').invaders = [unit('e1', 'explorer'), unit('e2', 'explorer')];
+    applyDamageOrPrompt(state, 'p_1', 'A-8', 3, 'Test Power');
+    expect(state.pending).toMatchObject({ type: 'assign_damage', remainingDamage: 3 });
+    expect(state.lands['A-8'].invaders).toHaveLength(2);
+    const next = assignDamageToUnit(state, 'e1', 3);
+    expect(next.lands['A-8'].invaders.map(u => u.id)).toEqual(['e2']);
+    expect(next.pending?.type).not.toBe('assign_damage');
   });
 
   it('keeps dreamed Damage inside one Power', () => {

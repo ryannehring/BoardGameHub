@@ -213,6 +213,8 @@ export const RollingDie: React.FC<RollingDieProps> = ({
         width={size}
         height={size}
         viewBox="0 0 50 50"
+        role="img"
+        aria-label={`Die showing ${displayValue}${used ? ' (used)' : ''}${isSelectedActive ? ' (selected)' : ''}`}
         style={{
           display: 'block',
           opacity: used && !isRollingNow ? 0.32 : 1,

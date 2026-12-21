@@ -11,6 +11,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { copyTextToClipboard } from './clipboard';
 import { buildRoomInviteUrl } from './lanNetwork';
 import { formatSeed } from './random';
 import './gameMenu.css';
@@ -92,18 +93,13 @@ function MenuRoomBlock({
   const url = buildRoomInviteUrl(urlOverride);
 
   async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(url);
+    if (await copyTextToClipboard(url)) {
       setStatus('copied');
-    } catch {
-      // Plain HTTP LAN URLs may not expose navigator.clipboard
+    } else {
+      // No copy path worked: select the link so the player can copy it manually.
       inputRef.current?.focus();
       inputRef.current?.select();
-      try {
-        setStatus(document.execCommand('copy') ? 'copied' : 'selected');
-      } catch {
-        setStatus('selected');
-      }
+      setStatus('selected');
     }
     window.setTimeout(() => setStatus(null), 2200);
   }
@@ -165,7 +161,7 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   const menuRef = useRef<HTMLDetailsElement>(null);
   const triggerRef = useRef<HTMLElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
-  const [seedCopied, setSeedCopied] = useState(false);
+  const [seedCopyState, setSeedCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Keep the sheet inside the viewport wherever the trigger sits. On phones a wrapped
   // top bar can leave the trigger at the left edge, where a right-anchored sheet would clip.
@@ -216,13 +212,11 @@ export const GameMenu: React.FC<GameMenuProps> = ({
   const formattedSeed =
     seed != null && Number.isFinite(seed) ? formatSeed(seed) : null;
 
-  function copySeed() {
+  async function copySeed() {
     if (!formattedSeed) return;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(formattedSeed).catch(() => {});
-    }
-    setSeedCopied(true);
-    window.setTimeout(() => setSeedCopied(false), 1800);
+    const ok = await copyTextToClipboard(formattedSeed);
+    setSeedCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setSeedCopyState(null), 2200);
   }
 
   const activeLanRoom = lan?.roomId ? lan : null;
@@ -320,11 +314,15 @@ export const GameMenu: React.FC<GameMenuProps> = ({
               onClick={copySeed}
               title={`Verified RNG Seed: ${formattedSeed} — click to copy`}
             >
-              {seedCopied ? <Check size={15} /> : <Dices size={15} />}
+              {seedCopyState === 'copied' ? <Check size={15} /> : <Dices size={15} />}
               <span className="hm-action-label">
-                {seedCopied ? 'Seed copied!' : `Seed #${formattedSeed}`}
+                {seedCopyState === 'copied'
+                  ? 'Seed copied!'
+                  : seedCopyState === 'failed'
+                    ? `Copy failed — Seed #${formattedSeed}`
+                    : `Seed #${formattedSeed}`}
               </span>
-              {!seedCopied && <span className="hm-action-badge">Copy</span>}
+              {!seedCopyState && <span className="hm-action-badge">Copy</span>}
             </button>
           )}
 

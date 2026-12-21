@@ -223,6 +223,20 @@ describe('wonderland table', () => {
     expect(chipCanBeForged(rook, 'track')).toBe(true);
   });
 
+  it('replays identically from the stored seed when no seed was given', () => {
+    const players = [seat('Ann', 'alice'), seat('Red', 'queen')] as const;
+    const original = createGame({ players: [...players] });
+    // The stored seed must be the seed the shuffles actually used.
+    expect(original.seed).toBeDefined();
+    const replay = createGame({ seed: original.seed, players: [...players] });
+    expect(replay.players.map((p) => p.bag.map((c) => c.id))).toEqual(
+      original.players.map((p) => p.bag.map((c) => c.id))
+    );
+    expect(replay.market).toEqual(original.market);
+    expect(replay.questDeck).toEqual(original.questDeck);
+    expect(replay.tiles).toEqual(original.tiles);
+  });
+
   it('plays a two-player AI game through to the score', () => {
     let state = createGame({
       seed: 21,

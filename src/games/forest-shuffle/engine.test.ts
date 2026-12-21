@@ -39,6 +39,43 @@ describe('Forest Shuffle data & engine', () => {
     expect(isPaymentBonusEarned([oakCard.id], 'Oak', 2)).toBe(false);
   });
 
+  it('Mole lets you keep playing paid cards until you stop', () => {
+    const seats: ForestSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: true, aiDifficulty: 'casual' },
+    ];
+    const s = createForestShuffleGame(seats, 11, { alpine: false, woodland: false, collectorsCaves: false });
+    const p0 = s.players[0];
+    const moleId = FOREST_CARDS.find((c) => c.bottom?.name === 'Mole')!.id;
+    const freeTree = FOREST_CARDS.find((c) => c.kind === 'tree' && (c.cost ?? 9) === 0)!;
+    const fillers = FOREST_CARDS.filter((c) => c.kind === 'tree').slice(0, 3).map((c) => c.id);
+    p0.forest = [{
+      uid: 'tree-1', defId: 'sapling', isSapling: true, isShrub: false,
+      name: 'Sapling', symbol: null, tags: ['Tree'], top: [], bottom: [], left: [], right: [],
+    }];
+    p0.hand = [moleId, fillers[0], fillers[1], freeTree.id, fillers[2]];
+    // Play Mole (bottom, cost 2) onto the sapling.
+    let st = applyForestAction(s, {
+      type: 'play-dweller', handIndex: 0, side: 'bottom', targetTreeUid: 'tree-1', paymentIndices: [1, 2],
+    });
+    expect(st.activePlayerIndex).toBe(0);
+    expect(st.pending[0]).toMatchObject({ kind: 'mole-play' });
+    // AI must answer with a paid play or Done — never a draw.
+    const aiMove = chooseForestAiAction({ ...st, players: st.players.map((p) => ({ ...p })) });
+    expect(['play-tree', 'play-dweller', 'skip-pending']).toContain(aiMove.type);
+    // Play the free tree as a Mole play; the turn continues.
+    const treeIdx = st.players[0].hand.indexOf(freeTree.id);
+    expect(treeIdx).toBeGreaterThanOrEqual(0);
+    st = applyForestAction(st, { type: 'play-tree', handIndex: treeIdx, paymentIndices: [] });
+    expect(st.players[0].forest.length).toBe(2);
+    expect(st.activePlayerIndex).toBe(0);
+    expect(st.pending[0]).toMatchObject({ kind: 'mole-play' });
+    // Done ends the turn.
+    st = applyForestAction(st, { type: 'skip-pending' });
+    expect(st.pending).toHaveLength(0);
+    expect(st.activePlayerIndex).toBe(1);
+  });
+
   it('completes full 2–4P AI games (Base & with expansions) ending on Winter 3', () => {
     for (const [count, exp] of [
       [2, { alpine: false, woodland: false, collectorsCaves: false }],

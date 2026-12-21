@@ -367,4 +367,85 @@ describe('Puerto Rico Official Engine (Workshop 421072314 Rules)', () => {
     expect(aiSt.phase).toBe('select_role');
     expect(aiSt.players[0].goods.corn).toBe(2);
   });
+
+  it('rejects illegal actions cleanly (wrong player, unaffordable build, duplicate trading house good)', () => {
+    const rng = makeRng(505);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+
+    // Wrong player cannot choose role
+    expect(selectRole(st, 1, 'settler', rng)).toBe(st);
+
+    // P1 chooses Builder, cannot afford Factory (cost 7 - 1 = 6 with only 2 doubloons)
+    st = selectRole(st, 0, 'builder', rng);
+    expect(canBuildBuilding(st, 0, 'factory')).toBe(false);
+    expect(buildCityBuilding(st, 0, 'factory', rng)).toBe(st);
+    // Wrong player cannot build out of turn
+    expect(buildCityBuilding(st, 1, 'small_indigo_plant', rng)).toBe(st);
+
+    // Duplicate good in Trading House cannot be sold without Office
+    let tr = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      makeRng(506)
+    );
+    tr.tradingHouse = ['corn'];
+    tr.players[0].goods.corn = 2;
+    tr.players[0].buildings = [];
+    tr = selectRole(tr, 0, 'trader', rng);
+    expect(sellGoodInTrader(tr, 0, 'corn', rng)).toBe(tr);
+  });
+
+  it('grants Prospector doubloon immediately in 4P without entering a subphase', () => {
+    const rng = makeRng(606);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }, { name: 'P4' }] },
+      rng
+    );
+    const before = st.players[0].doubloons;
+    st = selectRole(st, 0, 'prospector_1', rng);
+    expect(st.players[0].doubloons).toBe(before + 1);
+    expect(st.phase).toBe('select_role');
+    expect(st.activePlayerIndex).toBe(1);
+    expect(st.availableRoles).not.toContain('prospector_1');
+  });
+
+  it('triggers game end deterministically when VP pool runs dry and preserves identical seed replays', () => {
+    const playSeed = (seed: number) => {
+      const r = makeRng(seed);
+      let s = createPuertoRicoGame(
+        { players: [{ name: 'A', isAi: true }, { name: 'B', isAi: true }, { name: 'C', isAi: true }] },
+        r
+      );
+      let steps = 0;
+      while (s.phase !== 'game_over' && steps < 2500) {
+        s = runAiStep(s, r);
+        steps += 1;
+      }
+      return { phase: s.phase, finalScores: s.finalScores, winners: s.winnerIndices, round: s.round };
+    };
+    const a = playSeed(777);
+    const b = playSeed(777);
+    expect(a.phase).toBe('game_over');
+    expect(a).toEqual(b);
+
+    // Direct VP pool exhaustion ends the game at end of round
+    const rng = makeRng(808);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+    st.vpPool = 1;
+    st.players[0].goods.corn = 2;
+    st.availableRoles = st.availableRoles.filter((r) => r !== 'settler' && r !== 'mayor');
+    st.rolesChosenThisRound = 2; // Captain is the 3rd (final) role of the round
+    st = selectRole(st, 0, 'captain', rng);
+    const opts = getLegalShipments(st, 0);
+    st = shipGoodsInCaptain(st, 0, 'corn', opts[0].target, rng);
+    expect(st.vpPool).toBe(0);
+    expect(st.endGameTriggered).toBe(true);
+    expect(st.phase).toBe('game_over');
+    expect(st.finalScores).not.toBeNull();
+  });
 });

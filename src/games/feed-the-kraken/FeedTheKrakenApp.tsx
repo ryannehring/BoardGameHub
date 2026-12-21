@@ -360,6 +360,19 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     return () => window.clearTimeout(timer);
   }, [state, activeCutscene, inLan, isLanHost, applyMove, showAiToast]);
 
+  // An unattended TV must not freeze phone players: while an AI crew member is
+  // waiting to act, dismiss the cutscene for them after a readable pause.
+  // (Victory stays manual — the game is over and nobody is waiting.)
+  useEffect(() => {
+    if (!activeCutscene || activeCutscene.kind === 'victory') return;
+    if (!state || state.phase === 'game_over') return;
+    if (inLan && !isLanHost) return;
+    const hasAiActor = getActiveActors(state).some((id) => getPlayer(state, id)?.isAi);
+    if (!hasAiActor) return;
+    const timer = window.setTimeout(closeCutscene, 3500);
+    return () => window.clearTimeout(timer);
+  }, [activeCutscene, state, inLan, isLanHost, closeCutscene]);
+
   // Keyboard-First Hotkeys (guarded with isTypingInInput)
   useEffect(() => {
     if (!state || viewMode === 'phone') return;

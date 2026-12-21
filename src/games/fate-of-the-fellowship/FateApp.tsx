@@ -31,6 +31,7 @@ import {
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
+import { generateRoomCode } from '../../hub/lanNetwork';
 import { resolveGameSeed } from '../../hub/random';
 import { RollingCustomDie } from '../../hub/RollingDie';
 import { SeedInputRow } from '../../hub/SeedControls';
@@ -140,10 +141,7 @@ function makeDefaultSeats(mode: GameMode, playerCount: number): SetupSeatDraft[]
 
 // A fresh code per room, so two groups never collide on the same room.
 function randomRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = 'FOTF';
-  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
+  return generateRoomCode('FOTF');
 }
 
 export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
@@ -1835,7 +1833,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
           <span><strong>Fellowship Share:</strong> Give a card to a companion at {curLocDef.name}:</span>
           <div className="fotf-sub-bar-controls">
             {sharePartners.map((partner) =>
-              curSeat.hand.slice(0, 4).map((card) => (
+              curSeat.hand.map((card) => (
                 <button
                   key={`${partner.index}-${card.uid}`}
                   type="button"

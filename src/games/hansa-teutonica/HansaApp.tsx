@@ -29,6 +29,7 @@ import {
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { generateRoomCode } from '../../hub/lanNetwork';
 import { formatSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
@@ -118,10 +119,7 @@ const HOTKEY_SPECS: HotkeySpec[] = [
 
 // A fresh code per room, so a second group never collides with the first group's room.
 function randomRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = 'HT';
-  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
+  return generateRoomCode('HT');
 }
 
 const DEFAULT_SEATS: HansaSeatConfig[] = PLAYER_COLOR_ORDER.map((cid, idx) => ({

@@ -117,7 +117,9 @@ export type PendingForestEffect =
   | { kind: 'take-clearing-to-hand'; filter?: 'tag' | 'any'; tag?: DwellerTag; remaining: number; reason: string }
   | { kind: 'take-clearing-to-cave'; remaining: number; reason: string }
   | { kind: 'free-play'; filterTag?: DwellerTag; filterKind?: 'tree' | 'sapling' | 'dweller' | 'any'; remaining: number; reason: string }
-  | { kind: 'play-saplings'; reason: string };
+  | { kind: 'play-saplings'; reason: string }
+  /** Mole: keep playing cards by paying their printed cost until Done. */
+  | { kind: 'mole-play'; reason: string };
 
 export interface ForestLogEntry {
   id: number;

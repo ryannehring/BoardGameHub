@@ -19,7 +19,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import { buildRoomInviteUrl } from '../../hub/lanNetwork';
+import { buildRoomInviteUrl, generateNumericRoomCode } from '../../hub/lanNetwork';
 import {
   CombatCutsceneModal,
   HotkeysGuideModal,
@@ -122,7 +122,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   const [startingPlayerId, setStartingPlayerId] = useState<PlayerId>('p1');
   const [seedInput, setSeedInput] = useState('');
   const [lanRoomCode, setLanRoomCode] = useState(
-    initialRoomCode || `QUILT-${Math.floor(100 + Math.random() * 900)}`
+    initialRoomCode || generateNumericRoomCode('QUILT-', 100, 900)
   );
   const [lanPlayerName, setLanPlayerName] = useState('Tailor');
 

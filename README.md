@@ -33,6 +33,7 @@ A modular, LAN-enabled tabletop board game arcade supporting **Solo**, **Local P
 | **Forest Shuffle** (`src/games/forest-shuffle`) | 2–5 / vs AI / LAN | Real Workshop Base (158) + Alpine (36) + Woodland Edge (36) + Collector's Caves cards, official Clearing board, 3-Winter end, exact Lua-ported scoring, bots & phone layout |
 | **Everdell** (`src/games/everdell`) | 2–4 / vs AI / LAN | Official Workshop valley board, 128 cards (48 unique), 11 Forest Locations, 4 Basic & 16 Special Events, Occupied-Token free Critters, independent seasons, bots & phone layout |
 | **Magical Athlete** (`src/games/magical-athlete`) | 2–6 / TV+iPad & Phones / vs AI | Original Base Game (36) + Second Wind (36) = 72 racers, 4 tracks (*Mild Mile*, *Wild Wilds*, *Twisty Twirl*, *Whirly World*), 13 Twist cards, Shared iPad/TV Board + QR Phone Controllers, 2P double-racer & tactical AI |
+| **Feed the Kraken** (`src/games/feed-the-kraken`) | 5–11 / TV + Phones / vs AI | Hidden-role maritime deduction aboard The Instabil: Jackbox-style TV sea chart + phone QR controllers, secret factions, gun mutinies, navigation drafting & Kraken rituals (Quick & Long Journeys), tactical AI crew |
 
 ## Play over the internet
 

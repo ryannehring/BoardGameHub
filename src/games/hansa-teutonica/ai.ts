@@ -13,6 +13,7 @@ import {
   getNextOpenOffice,
   getPlayerBursaMax,
   getPlayerById,
+  getPlayerLiberMax,
   isCityCompleted,
   isRouteCompleteForPlayer,
   playerHasOfficeInCity,
@@ -392,7 +393,7 @@ export function chooseAiAction(state: HansaState): HansaAction {
       }
     }
 
-    // 2E. Also consider displacing an opponent cube if it's the LAST piece blocking our route completion!
+    // 2E. Also consider displacing an opponent piece (trader or merchant) if it's the LAST piece blocking our route completion!
     if (totalSupply >= 2) {
       for (const r of ROUTES) {
         const slots = state.routeSpaces[r.id];
@@ -401,22 +402,27 @@ export function chooseAiAction(state: HansaState): HansaAction {
         if (oppIdx !== -1 && ownCount === r.spaces - 1) {
           const victim = slots[oppIdx]!;
           const extraNeeded = victim.pieceType === 'merchant' ? 2 : 1;
-          if (totalSupply >= 1 + extraNeeded && extraNeeded === 1) {
-            const dispScore = chooseRouteValue(state, active, r.id) + 34;
+          if (totalSupply >= 1 + extraNeeded) {
+            const dispScore = chooseRouteValue(state, active, r.id) + (extraNeeded === 1 ? 34 : 28);
             if (!bestPlacement || dispScore > bestPlacement.score) {
               const myPieceType: PieceType = active.supplyTraders > 0 ? 'trader' : 'merchant';
               const remTraders = active.supplyTraders - (myPieceType === 'trader' ? 1 : 0);
-              const paymentTraders = remTraders >= 1 ? 1 : 0;
-              const paymentMerchants = paymentTraders === 1 ? 0 : 1;
-              return {
-                type: 'displace-tradesman',
-                playerId: active.id,
-                routeId: r.id,
-                slotIndex: oppIdx,
-                myPieceType,
-                paymentTraders,
-                paymentMerchants,
-              };
+              const paymentTraders = Math.min(remTraders, extraNeeded);
+              const paymentMerchants = extraNeeded - paymentTraders;
+              if (
+                active.supplyMerchants >=
+                (myPieceType === 'merchant' ? 1 : 0) + paymentMerchants
+              ) {
+                return {
+                  type: 'displace-tradesman',
+                  playerId: active.id,
+                  routeId: r.id,
+                  slotIndex: oppIdx,
+                  myPieceType,
+                  paymentTraders,
+                  paymentMerchants,
+                };
+              }
             }
           }
         }
@@ -434,7 +440,7 @@ export function chooseAiAction(state: HansaState): HansaAction {
     }
   }
 
-  // 2F. If all routes are full or supply is 0 and stock is 0, try moving 1 piece to a better route
+  // 2F. Move up to the player's Liber limit of low-value pieces to higher-value empty slots
   const ownRoutePieces: Array<{ routeId: string; slotIndex: number; val: number }> = [];
   const emptyTargets: Array<{ routeId: string; slotIndex: number; val: number }> = [];
   for (const r of ROUTES) {
@@ -447,20 +453,34 @@ export function chooseAiAction(state: HansaState): HansaAction {
   if (ownRoutePieces.length > 0 && emptyTargets.length > 0) {
     ownRoutePieces.sort((a, b) => a.val - b.val);
     emptyTargets.sort((a, b) => b.val - a.val);
-    const src = ownRoutePieces[0];
-    const dst = emptyTargets.find((t) => t.routeId !== src.routeId);
-    if (dst && dst.val > src.val + 10) {
+    const moveCap = getPlayerLiberMax(active);
+    const moves: Array<{
+      fromRouteId: string;
+      fromSlotIndex: number;
+      toRouteId: string;
+      toSlotIndex: number;
+    }> = [];
+    const usedTargets = new Set<number>();
+    for (const src of ownRoutePieces) {
+      if (moves.length >= moveCap) break;
+      const dstIdx = emptyTargets.findIndex(
+        (t, idx) => !usedTargets.has(idx) && t.routeId !== src.routeId && t.val > src.val + 10
+      );
+      if (dstIdx === -1) break;
+      usedTargets.add(dstIdx);
+      const dst = emptyTargets[dstIdx];
+      moves.push({
+        fromRouteId: src.routeId,
+        fromSlotIndex: src.slotIndex,
+        toRouteId: dst.routeId,
+        toSlotIndex: dst.slotIndex,
+      });
+    }
+    if (moves.length > 0) {
       return {
         type: 'move-tradesmen',
         playerId: active.id,
-        moves: [
-          {
-            fromRouteId: src.routeId,
-            fromSlotIndex: src.slotIndex,
-            toRouteId: dst.routeId,
-            toSlotIndex: dst.slotIndex,
-          },
-        ],
+        moves,
       };
     }
   }

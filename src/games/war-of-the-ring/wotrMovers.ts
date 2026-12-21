@@ -48,6 +48,8 @@ export function getMovers(state: WotrState, side: Side): Mover[] {
   if (side === 'fp') {
     return (Object.keys(COMPANIONS) as CompanionId[])
       .filter((c) => {
+        // Level-0 companions (Gollum) can never move with a die; the engine rejects them.
+        if (companionMoveLimit(c) <= 0) return false;
         const rid = state.companions[c].status === 'on_map' ? state.companions[c].regionId : null;
         if (!rid) return false;
         const reg = state.regions[rid];
@@ -74,6 +76,7 @@ export function getMovers(state: WotrState, side: Side): Mover[] {
 
 /** Legal destinations for one mover, nearest first. */
 export function getMoverTargets(state: WotrState, side: Side, m: Mover): string[] {
+  if (side === 'fp' && companionMoveLimit(m.id as CompanionId) <= 0) return [];
   return REGIONS.filter((r) => {
     if (r.id === m.from) return false;
     const reg = state.regions[r.id];
@@ -120,6 +123,8 @@ export function remainingMovers(state: WotrState, side: Side, plan: readonly Cha
 export function planTargets(state: WotrState, side: Side, plan: readonly CharacterMove[], m: Mover): string[] {
   const own = getMoverTargets(state, side, m);
   if (side !== 'fp') return own;
+  // A Level-0 companion cannot travel even with a faster group member.
+  if (companionMoveLimit(m.id as CompanionId) <= 0) return [];
   const seen = new Set(own);
   const joins = plan
     .filter((p) => p.from === m.from && p.who !== m.id && p.to !== m.from && !seen.has(p.to))

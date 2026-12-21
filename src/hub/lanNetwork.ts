@@ -1,17 +1,33 @@
+import { cryptoFloat } from './random';
 import { sanitizeRoomCode } from './lanSync';
 import { getPublicUrl } from './publicUrl';
 
 export type JackboxViewMode = 'screen' | 'phone' | 'storyteller';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 /** Generate a memorable 4-letter Jackbox-style room code (omitting I/O). */
 export function generateShortRoomCode(): string {
   let out = '';
   for (let i = 0; i < 4; i++) {
-    out += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    out += CODE_ALPHABET[Math.floor(cryptoFloat() * CODE_ALPHABET.length)];
   }
   return out;
+}
+
+/** Prefixed alphanumeric room code, e.g. generateRoomCode('WW') → 'WWK7P2'. */
+export function generateRoomCode(prefix = '', length = 4): string {
+  let out = prefix;
+  for (let i = 0; i < length; i++) {
+    out += ROOM_CODE_ALPHABET[Math.floor(cryptoFloat() * ROOM_CODE_ALPHABET.length)];
+  }
+  return out;
+}
+
+/** Prefixed numeric room code, e.g. generateNumericRoomCode('HEG', 100, 900) → 'HEG437'. */
+export function generateNumericRoomCode(prefix: string, min: number, span: number): string {
+  return `${prefix}${min + Math.floor(cryptoFloat() * span)}`;
 }
 
 export function getViewModeFromUrl(): JackboxViewMode | null {

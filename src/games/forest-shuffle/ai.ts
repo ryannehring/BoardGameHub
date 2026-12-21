@@ -18,8 +18,10 @@ export function chooseForestAiAction(state: ForestShuffleState): ForestAction {
   const player = state.players[state.activePlayerIndex];
   const sharp = player.aiDifficulty === 'sharp';
 
+  const molePending = state.pending[0]?.kind === 'mole-play';
+
   // Pending effects first (always safe, never stalls)
-  if (state.pending.length > 0) {
+  if (state.pending.length > 0 && !molePending) {
     const cur = state.pending[0];
     if (cur.kind === 'tuck-hand-to-cave') {
       if (player.hand.length > 0 && sharp) {
@@ -77,7 +79,7 @@ export function chooseForestAiAction(state: ForestShuffleState): ForestAction {
         if (pay) return { type: 'play-tree', handIndex: hi, paymentIndices: pay };
       }
     }
-    if (player.hand.length >= 2) {
+    if (player.hand.length >= 2 && !molePending) {
       return { type: 'play-sapling', handIndex: 0 };
     }
   }
@@ -116,6 +118,11 @@ export function chooseForestAiAction(state: ForestShuffleState): ForestAction {
         }
       }
     }
+  }
+
+  // Mole: only paid plays or Done — never draw, sapling, or stall.
+  if (molePending) {
+    return bestAction ?? { type: 'skip-pending' };
   }
 
   // Draw if hand is low

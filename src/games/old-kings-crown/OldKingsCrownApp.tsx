@@ -29,6 +29,7 @@ import {
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { generateNumericRoomCode } from '../../hub/lanNetwork';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
@@ -806,7 +807,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
                       className="okc-btn okc-btn-gold"
                       onClick={() =>
                         lan.createLobby(
-                          joinCodeInput || `CROWN${Math.floor(100 + Math.random() * 900)}`,
+                          joinCodeInput || generateNumericRoomCode('CROWN', 100, 900),
                           playerNameInput || 'Host',
                         )
                       }

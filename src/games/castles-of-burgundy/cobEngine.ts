@@ -1681,6 +1681,28 @@ function scoreCandidateTile(player: CobPlayerState, tile: HexTile, phaseIndex: n
   return score;
 }
 
+function pickBestStoragePlacement(
+  state: CobGameState,
+  player: CobPlayerState
+): { slotIndex: number; hexId: string } | null {
+  const estate = getEstateMap(player.estateId);
+  let best: { slotIndex: number; hexId: string; sc: number } | null = null;
+  for (let i = 0; i < player.storage.length; i++) {
+    const st = player.storage[i];
+    if (!st) continue;
+    const tileScore = scoreCandidateTile(player, st, state.phaseIndex);
+    const legal = getLegalPlacementHexes(player, st);
+    for (const { hex } of legal) {
+      const regionHexes = estate.hexes.filter((h) => h.regionId === hex.regionId);
+      const filledNow = regionHexes.filter((h) => Boolean(player.estateTiles[h.id])).length;
+      const completesRegion = filledNow + 1 === regionHexes.length;
+      const sc = tileScore + (completesRegion ? 14 : 0) + regionHexes.length * 0.5;
+      if (!best || sc > best.sc) best = { slotIndex: i, hexId: hex.id, sc };
+    }
+  }
+  return best ? { slotIndex: best.slotIndex, hexId: best.hexId } : null;
+}
+
 export function runCobAiStep(
   state: CobGameState,
   customRng?: () => number
@@ -1788,25 +1810,17 @@ export function runCobAiStep(
       return resolveBuildingTakeTile(state, p.id, 'skip');
     }
     if (state.pending.type === 'building_city_hall_place') {
-      for (let i = 0; i < p.storage.length; i++) {
-        const st = p.storage[i];
-        if (!st) continue;
-        const legal = getLegalPlacementHexes(p, st);
-        if (legal.length > 0) {
-          return resolveCityHallPlace(state, p.id, i, legal[0].hex.id);
-        }
+      const bestPlace = pickBestStoragePlacement(state, p);
+      if (bestPlace) {
+        return resolveCityHallPlace(state, p.id, bestPlace.slotIndex, bestPlace.hexId);
       }
       return resolveCityHallPlace(state, p.id, 'skip');
     }
     if (state.pending.type === 'castle_free_action') {
-      // Try placing from storage first, else taking best depot tile, else selling goods, else workers
-      for (let i = 0; i < p.storage.length; i++) {
-        const st = p.storage[i];
-        if (!st) continue;
-        const legal = getLegalPlacementHexes(p, st);
-        if (legal.length > 0) {
-          return useDiePlaceTile(state, p.id, 'castle_free', i, legal[0].hex.id);
-        }
+      // Try placing best stored tile first, else taking best depot tile, else selling largest goods stack, else workers
+      const bestPlace = pickBestStoragePlacement(state, p);
+      if (bestPlace) {
+        return useDiePlaceTile(state, p.id, 'castle_free', bestPlace.slotIndex, bestPlace.hexId);
       }
       let bestTake: { dep: 1 | 2 | 3 | 4 | 5 | 6; tileId: string; sc: number } | null = null;
       for (const n of [1, 2, 3, 4, 5, 6] as const) {
@@ -1819,7 +1833,8 @@ export function runCobAiStep(
         return useDieTakeTile(state, p.id, 'castle_free', bestTake.dep, bestTake.tileId);
       }
       if (p.goodsStorage.length > 0) {
-        return useDieSellGoods(state, p.id, 'castle_free', p.goodsStorage[0].colorIndex);
+        const bestGood = [...p.goodsStorage].sort((a, b) => b.count - a.count)[0];
+        return useDieSellGoods(state, p.id, 'castle_free', bestGood.colorIndex);
       }
       return useDieTakeWorkers(state, p.id, 'castle_free');
     }

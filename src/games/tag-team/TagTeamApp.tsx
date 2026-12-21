@@ -31,6 +31,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
@@ -59,7 +60,7 @@ import {
 import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
-import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
+import { generateCryptoSeed, resolveGameSeed, shuffleArray } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import {
   SetupStageToast,
@@ -166,7 +167,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [lanConnected, setLanConnected] = useState<boolean>(false);
   const [lanClientsCount, setLanClientsCount] = useState<number>(1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Setup state — defaults to Official First Game (Joan & Ching Shih vs Bodvar & Wong Fei-Hung)
   const [setupMode, setSetupMode] = useState<'lan' | 'ai' | 'local'>('lan');
@@ -898,12 +899,10 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
     mutateShared(() => createTagTeamGame(cfg));
   };
 
-  const handleCopyLink = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
-    }
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   const toggleLocalTeamPick = (side: 0 | 1, fid: FighterId) => {
@@ -939,11 +938,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   };
 
   const applyRandomizeTeams = () => {
-    const pool = getRosterList(alEnabled).map((f) => f.id);
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
+    const pool = shuffleArray(getRosterList(alEnabled).map((f) => f.id));
     setP1Team([pool[0], pool[1]]);
     setP2Team([pool[2], pool[3]]);
   };
@@ -994,8 +989,8 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
                 className="btn btn-accent btn-sm"
                 onClick={handleCopyLink}
               >
-                {copiedLink ? <Check size={13} /> : <Link2 size={13} />}
-                {copiedLink ? 'Copied!' : 'Copy Invite Link'}
+                {linkCopyState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
+                {linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
               </button>
               <button
                 type="button"

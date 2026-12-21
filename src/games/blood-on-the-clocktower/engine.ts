@@ -1,4 +1,4 @@
-import { createSeededRng, shuffleArray } from '../../hub/random';
+import { createSeededRng, shuffleArray, stepMulberry32 } from '../../hub/random';
 import {
   CHARACTER_LIST,
   CHARACTERS,
@@ -32,11 +32,9 @@ import type {
 
 /** Deterministic Mulberry32 step stored right in JSON-serializable state. */
 function nextRand(state: BotcGameState): number {
-  let t = (state.rngState + 0x6d2b79f5) | 0;
-  state.rngState = t;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  const step = stepMulberry32(state.rngState);
+  state.rngState = step.state;
+  return step.value;
 }
 
 function randPick<T>(state: BotcGameState, items: readonly T[]): T {

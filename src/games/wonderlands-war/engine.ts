@@ -4,7 +4,7 @@
  * Quest lines and the four unlocks are written for this table.
  * Each tea deals 16 cups plus a tray, which is shorter than the printed party.
  */
-import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
+import { generateCryptoSeed, resolveGameSeed, stepMulberry32 } from '../../hub/random';
 import {
   ALLY_NAME,
   ALLY_STRENGTH,
@@ -57,25 +57,10 @@ export interface BagCounts {
 
 const TRACKS: TrackId[] = ['leader', 'supporters', 'castle'];
 
-function mulberry(seed: number): { next: () => number; seed: () => number } {
-  let a = seed >>> 0;
-  return {
-    next() {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    },
-    seed: () => a >>> 0,
-  };
-}
-
 function roll(state: WonderState): number {
-  const rng = mulberry(state.rngSeed || 1);
-  const n = rng.next();
-  state.rngSeed = rng.seed();
-  return n;
+  const step = stepMulberry32(state.rngSeed || 1);
+  state.rngSeed = step.state;
+  return step.value;
 }
 
 function shuffle<T>(state: WonderState, items: readonly T[]): T[] {
@@ -366,6 +351,7 @@ export function createGame(options: CreateOptions): WonderState {
   const factions = new Set(specs.map((p) => p.faction));
   if (factions.size !== specs.length) throw new Error('Each player needs a different faction.');
 
+  const gameSeed = options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed();
   const state: WonderState = {
     round: 1,
     phase: 'tea',
@@ -392,8 +378,8 @@ export function createGame(options: CreateOptions): WonderState {
     afterPlace: null,
     log: [],
     ranking: [],
-    seed: options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed(),
-    rngSeed: options.seed !== undefined ? resolveGameSeed(options.seed) : generateCryptoSeed(),
+    seed: gameSeed,
+    rngSeed: gameSeed,
     nextId: 0,
     dieQueue: [...(options.dieQueue ?? [])],
     drawScript: {},

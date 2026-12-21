@@ -21,7 +21,8 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { buildRoomInviteUrl } from '../../hub/lanNetwork';
+import { copyTextToClipboard } from '../../hub/clipboard';
+import { buildRoomInviteUrl, generateRoomCode } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -138,10 +139,7 @@ function defaultSeats(count: number, withAi = true): SeatConfig[] {
 }
 
 function randomRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = 'DS';
-  for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
+  return generateRoomCode('DS');
 }
 
 function depthSummaryBadges(sc: ScenarioDef): { depth: number; count: number }[] {
@@ -250,7 +248,7 @@ export const EndeavorDeepSeaApp: React.FC<{
   const [lanName, setLanName] = useState('Oceanographer');
   const [lanRoomInput, setLanRoomInput] = useState(initialRoomCode || '');
   const [lanAiBots, setLanAiBots] = useState(0);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   const onLanSync = useCallback((synced: EndeavorState | null) => {
     setGame(synced);
@@ -730,12 +728,11 @@ export const EndeavorDeepSeaApp: React.FC<{
     await lan.startGame(initial, owners);
   }
 
-  function copyInviteLink() {
+  async function copyInviteLink() {
     if (!lan.roomId) return;
-    const url = buildRoomInviteUrl();
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 1800);
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setLinkCopyState(null), 2200);
   }
 
   // ==================== LAN LOBBY VIEW ====================
@@ -778,8 +775,8 @@ export const EndeavorDeepSeaApp: React.FC<{
           </div>
           <div className="eds-top-right">
             <button type="button" className="eds-btn eds-btn-sm" onClick={copyInviteLink}>
-              {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-              {copiedLink ? 'Copied Link' : 'Copy Invite Link'}
+              {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+              {linkCopyState === 'copied' ? 'Copied Link' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
             </button>
             <span className={`eds-conn ${lan.connected ? 'is-ok' : ''}`}>
               <Wifi size={13} /> {lan.clientsCount} online

@@ -3,6 +3,7 @@ import {
   ArrowLeft, BookOpenCheck, Check, ChevronDown, Flag, Footprints, Leaf, Link2,
   Menu, RotateCcw, Save, Ship, TreePalm, Wifi, WifiOff, Zap,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import type { GamePhase, GameState } from '../engine/types';
 import { SeedBadge } from '../../../hub/SeedControls';
@@ -49,19 +50,14 @@ function RoomLink({ room, connected, clients }: { room: string; connected: boole
   const url = buildRoomInviteUrl();
 
   async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(url);
+    if (await copyTextToClipboard(url)) {
       setStatus('copied');
-    } catch {
-      // Network rooms may use plain HTTP, where the Clipboard API is unavailable.
-      input.current?.focus();
-      input.current?.select();
-      try {
-        setStatus(document.execCommand('copy') ? 'copied' : 'selected');
-      } catch {
-        setStatus('selected');
-      }
+      return;
     }
+    // No copy path worked: select the link so the player can copy it manually.
+    input.current?.focus();
+    input.current?.select();
+    setStatus('selected');
   }
 
   return (

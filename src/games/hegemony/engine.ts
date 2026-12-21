@@ -1,3 +1,4 @@
+import { stepMulberry32 } from '../../hub/random';
 import {
   BUSINESS_DEAL_DECK_BASE,
   CAPITALIST_DECK_BASE,
@@ -44,6 +45,7 @@ import type {
   FreeActionPayload,
   GoodType,
   HegemonyCard,
+  HegemonyCutsceneEvent,
   HegemonyPlayer,
   HegemonyState,
   Industry,
@@ -62,11 +64,9 @@ import type {
 // ============================================================================
 
 function nextRand(state: HegemonyState): number {
-  let t = (state.rngState + 0x6d2b79f5) >>> 0;
-  state.rngState = t;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  const step = stepMulberry32(state.rngState);
+  state.rngState = step.state;
+  return step.value;
 }
 
 function shuffleWithState<T>(state: HegemonyState, items: readonly T[]): T[] {
@@ -260,6 +260,17 @@ export function canFormUnion(state: HegemonyState, industry: Industry): boolean 
 function pushLog(state: HegemonyState, text: string): void {
   state.log.unshift(`R${state.round} · ${text}`);
   if (state.log.length > 100) state.log.length = 100;
+}
+
+function emitCutscene(
+  state: HegemonyState,
+  kind: HegemonyCutsceneEvent['kind'],
+  role: RoleId,
+  summary: string
+): void {
+  const seq = (state.cutsceneSeq ?? 0) + 1;
+  state.cutsceneSeq = seq;
+  state.lastCutscene = { seq, kind, role, round: state.round, summary };
 }
 
 function gainProsperity(state: HegemonyState, role: 'working' | 'middle', delta: number): number {
@@ -805,7 +816,10 @@ export function playActionCardEffect(
             c.wageLevel <= 2 &&
             c.workers.some((w) => w.owner === 'working' && !w.committed)
         );
-        if (target) target.strike = true;
+        if (target) {
+          target.strike = true;
+          emitCutscene(state, 'strike', role, `Strike wave halted production at ${target.name}.`);
+        }
         break;
       }
       case 'public_investment': {
@@ -949,7 +963,9 @@ export function performBasicAction(
       p.unions.push(action.industry);
       p.vp += 2;
       p.goods.influence += 1;
-      pushLog(state, `${p.name} formed the ${action.industry.toUpperCase()} Trade Union! (+2 VP, +1 Influence)`);
+      const summary = `${p.name} formed the ${action.industry.toUpperCase()} Trade Union! (+2 VP, +1 Influence)`;
+      pushLog(state, summary);
+      emitCutscene(state, 'union', role, summary);
       advanceActionTurn(state);
       return state;
     }
@@ -1025,7 +1041,10 @@ export function performBasicAction(
       }
       consumeCard();
       co.strike = true;
-      pushLog(state, `${p.name} called a STRIKE at ${co.name}! (Production halted until wage L3 or bonus)`);
+      co.strike = true;
+      const summary = `${p.name} called a STRIKE at ${co.name}! (Production halted until wage L3 or bonus)`;
+      pushLog(state, summary);
+      emitCutscene(state, 'strike', role, summary);
       advanceActionTurn(state);
       return state;
     }
@@ -1042,7 +1061,9 @@ export function performBasicAction(
       p.goods.influence += 2;
       p.vp += 2;
       if (state.playerCount === 4) adjustLegitimacy(state, 'working', -1);
-      pushLog(state, `${p.name} organized a mass DEMONSTRATION! (+2 Influence, +2 VP)`);
+      const summary = `${p.name} organized a mass DEMONSTRATION! (+2 Influence, +2 VP)`;
+      pushLog(state, summary);
+      emitCutscene(state, 'demonstration', role, summary);
       advanceActionTurn(state);
       return state;
     }
@@ -1805,15 +1826,13 @@ function resolveActiveElection(state: HegemonyState): void {
         state.players[r].vp += 1;
       }
     }
-    pushLog(
-      state,
-      `BILL PASSED (${tally.favor}–${tally.against}${tieBrokenByProposer ? ', tie broken with 1 Influence' : ''}): ${POLICY_DEFS[el.policyId].name} shifted ${el.fromSection} → ${el.targetSection}! ${state.players[el.proposer].name} +3 VP.`
-    );
+    const summary = `BILL PASSED (${tally.favor}–${tally.against}${tieBrokenByProposer ? ', tie broken with 1 Influence' : ''}): ${POLICY_DEFS[el.policyId].name} shifted ${el.fromSection} → ${el.targetSection}! ${state.players[el.proposer].name} +3 VP.`;
+    pushLog(state, summary);
+    emitCutscene(state, 'election', el.proposer, summary);
   } else {
-    pushLog(
-      state,
-      `BILL REJECTED (${tally.favor}–${tally.against}): ${POLICY_DEFS[el.policyId].name} stays at ${el.fromSection}.`
-    );
+    const summary = `BILL REJECTED (${tally.favor}–${tally.against}): ${POLICY_DEFS[el.policyId].name} stays at ${el.fromSection}.`;
+    pushLog(state, summary);
+    emitCutscene(state, 'election', el.proposer, summary);
   }
 
   const wasImmediate = el.immediate;

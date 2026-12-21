@@ -21,6 +21,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
@@ -245,7 +246,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     initialRoomCode || 'BURGUNDY'
   );
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
-  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // In-game UI selection state
   const [selectedDieId, setSelectedDieId] = useState<string | null>(null);
@@ -642,12 +643,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     return () => clearTimeout(timer);
   }, [phoneToasts]);
 
-  const handleCopyLink = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
-    }
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   const handleStartSoloAi = () => {
@@ -763,8 +762,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             </div>
             <div className="cob-setup-wrap" style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="cob-btn-brass" onClick={handleCopyLink}>
-                {copiedLink ? <Check size={13} /> : <Link2 size={13} />}
-                {copiedLink ? 'Copied!' : 'Copy Invite Link'}
+                {linkCopyState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
+                {linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
               </button>
               <button type="button" className="cob-btn-parchment" onClick={handleExitToSetup}>
                 <LogOut size={13} /> Leave

@@ -596,6 +596,19 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               return;
             }
 
+            // Stale-tab guard (not auth — instanceId is broadcast): a tab left
+            // open from a deleted room must not mutate a new room reusing the
+            // same code. Honest clients always echo the last-seen instanceId;
+            // requests without one (fresh join by code) stay allowed.
+            const claimedInstance =
+              typeof body.instanceId === 'string' ? body.instanceId : '';
+            if (claimedInstance && claimedInstance !== current.instanceId) {
+              sendJson(res, 409, {
+                error: 'This table has closed. Return to the hub to choose a room.',
+              });
+              return;
+            }
+
             // Stage lobby and seat changes until the updated record has been saved.
             const room = {
               ...current,
@@ -619,7 +632,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                   }
                   const defaultName = `Player ${room.lobby.members.length + 1}`;
                   const name =
-                    String(body.name ?? defaultName).trim() || defaultName;
+                    String(body.name ?? defaultName).trim().slice(0, 24) || defaultName;
                   room.lobby.members.push({
                     clientId,
                     name,

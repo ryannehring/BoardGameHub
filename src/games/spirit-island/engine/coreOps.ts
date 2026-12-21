@@ -845,8 +845,10 @@ export function applyDamageOrPrompt(
   const totalHpLeft = targets.reduce((sum, u) => sum + healthLeft(state, u), 0);
   const dreaming = Boolean(state.power?.dream);
 
-  // If damage wipes every invader in the land, auto-resolve cleanly!
-  if (amount >= totalHpLeft) {
+  // A lone Invader leaves nothing to choose, and Bringer's dreamed destruction
+  // converts immediately to Fear/Push. Otherwise, with several Invaders the
+  // player may waste excess Damage on one to spare another, so prompt below.
+  if (amount >= totalHpLeft && (targets.length === 1 || dreaming)) {
     const count = targets.length;
     const ids = targets.map((u) => u.id);
     for (const id of ids) {

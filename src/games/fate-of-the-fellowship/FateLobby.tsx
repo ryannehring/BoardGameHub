@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Eye, Flame, Link2, LogOut, UserPlus, X } from 'lucide-react';
+import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import type { LobbyMember, LobbyState } from '../../hub/lanSync';
 import { QrCode } from '../../hub/QrCode';
@@ -68,7 +69,7 @@ export const FateLobbyCard: React.FC<{
   const me = lobby.members.find((m) => m.clientId === clientId) ?? null;
   const host = lobby.members.find((m) => m.clientId === lobby.hostClientId) ?? null;
   const [draft, setDraft] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
   const url = buildRoomInviteUrl();
   const assigned = plan ? assignLanSeats(plan, lobby.members) : null;
 
@@ -79,13 +80,9 @@ export const FateLobbyCard: React.FC<{
   };
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Plain-HTTP LAN pages have no clipboard API: the link field stays selectable.
-    }
+    const ok = await copyTextToClipboard(url);
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   return (
@@ -104,7 +101,7 @@ export const FateLobbyCard: React.FC<{
           <div className="fotf-lobby-link">
             <input readOnly value={url} aria-label="Room invite link" onFocus={(e) => e.target.select()} />
             <button type="button" className="fotf-btn-secondary" onClick={copyLink} aria-label="Copy room link">
-              {copied ? <Check size={15} /> : <Link2 size={15} />} {copied ? 'Copied' : 'Copy'}
+              {linkCopyState === 'copied' ? <Check size={15} /> : <Link2 size={15} />} {linkCopyState === 'copied' ? 'Copied' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy'}
             </button>
           </div>
         </div>

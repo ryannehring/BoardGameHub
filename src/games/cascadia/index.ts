@@ -1,6 +1,10 @@
+import React from 'react';
 import { Trees } from 'lucide-react';
 import type { GameModule } from '../../hub/types';
-import { CascadiaApp } from './CascadiaApp';
+
+const CascadiaApp = React.lazy(() =>
+  import('./CascadiaApp').then((m) => ({ default: m.CascadiaApp }))
+);
 
 export const cascadiaModule: GameModule = {
   id: 'cascadia',

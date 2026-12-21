@@ -4,7 +4,13 @@ import { GameMenu } from './GameMenu';
 import { HomeScreen } from './HomeScreen';
 import { JackboxJoinCard } from './JackboxJoinCard';
 import { QrCode } from './QrCode';
-import { buildJackboxJoinUrl, buildRoomInviteUrl } from './lanNetwork';
+import {
+  buildJackboxJoinUrl,
+  buildRoomInviteUrl,
+  generateNumericRoomCode,
+  generateRoomCode,
+  generateShortRoomCode,
+} from './lanNetwork';
 
 const publicUrl = 'https://one-two-three-four.trycloudflare.com';
 
@@ -55,6 +61,20 @@ it('renders the public phone link in the QR and copy area even on a local TV', (
   expect(card).toContain(qr);
   expect(card).toContain(`title="${phone.replaceAll('&', '&amp;')}"`);
   expect(card).not.toContain('localhost');
+});
+
+it('generates room codes in the documented shapes', () => {
+  for (let i = 0; i < 50; i++) {
+    expect(generateShortRoomCode()).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ]{4}$/);
+    expect(generateRoomCode('WW')).toMatch(/^WW[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+    expect(generateRoomCode('')).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/);
+    const heg = Number(generateNumericRoomCode('HEG', 100, 900).slice(3));
+    expect(heg).toBeGreaterThanOrEqual(100);
+    expect(heg).toBeLessThan(1000);
+    const dune = Number(generateNumericRoomCode('DUNE', 10, 89).slice(4));
+    expect(dune).toBeGreaterThanOrEqual(10);
+    expect(dune).toBeLessThanOrEqual(98);
+  }
 });
 
 it('keeps the original port and selected Wi-Fi address in LAN mode', () => {

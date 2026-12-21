@@ -25,7 +25,8 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { buildRoomInviteUrl } from '../../hub/lanNetwork';
+import { copyTextToClipboard } from '../../hub/clipboard';
+import { buildRoomInviteUrl, generateNumericRoomCode } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -379,7 +380,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [lanPlayerName, setLanPlayerName] = useState('Seeker');
   const [joinCodeInput, setJoinCodeInput] = useState(initialRoomCode ?? '');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   // Turn interaction state
@@ -858,15 +859,15 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
               <button
                 type="button"
                 className="ed-btn ed-btn-gold"
-                onClick={() => {
-                  navigator.clipboard?.writeText(buildRoomInviteUrl()).catch(() => {});
-                  setCopiedLink(true);
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(buildRoomInviteUrl());
+                  setLinkCopyState(ok ? 'copied' : 'failed');
                   if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
-                  copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 1800);
+                  copyTimerRef.current = window.setTimeout(() => setLinkCopyState(null), 2200);
                 }}
               >
-                {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-                {copiedLink ? 'Invite Copied!' : 'Copy Invite Link'}
+                {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
+                {linkCopyState === 'copied' ? 'Invite Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
               </button>
               <button type="button" className="ed-btn" onClick={handleResetToSetup}>
                 Leave Lobby
@@ -1210,7 +1211,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
                   type="button"
                   className="ed-btn ed-btn-gold"
                   onClick={() => {
-                    const code = sanitizeRoomCode(joinCodeInput || `ETD${Math.floor(100 + Math.random() * 900)}`);
+                    const code = sanitizeRoomCode(joinCodeInput || generateNumericRoomCode('ETD', 100, 900));
                     void lan.createLobby(code, lanPlayerName.trim() || 'Host');
                   }}
                 >

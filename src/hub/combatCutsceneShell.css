@@ -632,3 +632,20 @@
     font-size: 11px;
   }
 }
+
+.bgh-cs-btn:focus-visible,
+.bgh-cs-close:focus-visible,
+.bgh-cs-link:focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgh-cs-backdrop,
+  .bgh-cs-modal {
+    animation: none !important;
+  }
+  .bgh-cs-hp-fill {
+    transition: none !important;
+  }
+}

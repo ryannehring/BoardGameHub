@@ -29,6 +29,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
@@ -175,7 +176,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const [lanConnected, setLanConnected] = useState<boolean>(false);
   const [lanClientsCount, setLanClientsCount] = useState<number>(1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Modals & Collapsible Drawers
   const [helpTarget, setHelpTarget] = useState<PRHelpTarget | null>(null);
@@ -613,12 +614,11 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
     }
   };
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     if (!lanRoomId) return;
-    const url = buildRoomInviteUrl();
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   const handleLeaveOrReset = async () => {
@@ -1047,8 +1047,8 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
               <ArrowLeft size={14} /> Leave Lobby
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopyLink}>
-              {copiedLink ? <Check size={13} color="#4ade80" /> : <Link2 size={13} />}{' '}
-              {copiedLink ? 'Invite Link Copied!' : `Share Room ${lanRoomId}`}
+              {linkCopyState === 'copied' ? <Check size={13} color="#4ade80" /> : <Link2 size={13} />}{' '}
+              {linkCopyState === 'copied' ? 'Invite Link Copied!' : linkCopyState === 'failed' ? 'Copy failed' : `Share Room ${lanRoomId}`}
             </button>
           </div>
           <div className="pr-panel pr-panel-gold" style={{ padding: 20 }}>

@@ -1,6 +1,10 @@
+import React from 'react';
 import { TreePine } from 'lucide-react';
 import type { GameModule } from '../../hub/types';
-import { ForestShuffleApp } from './ForestShuffleApp';
+
+const ForestShuffleApp = React.lazy(() =>
+  import('./ForestShuffleApp').then((m) => ({ default: m.ForestShuffleApp }))
+);
 
 export const forestShuffleModule: GameModule = {
   id: 'forest-shuffle',

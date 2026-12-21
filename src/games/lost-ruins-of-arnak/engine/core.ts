@@ -1,4 +1,4 @@
-import { shuffleArray } from '../../../hub/random';
+import { shuffleArray, stepMulberry32 } from '../../../hub/random';
 import { cardDef } from '../data/cards';
 import {
   ASSISTANTS,
@@ -12,6 +12,7 @@ import {
   type BoardSideDef,
 } from '../data/board';
 import type {
+  ArnakCutsceneEvent,
   ArnakState,
   CardInst,
   Effect,
@@ -40,10 +41,9 @@ export function clone<T>(v: T): T {
 
 /** Deterministic mulberry32 RNG stored in the state so LAN replays stay consistent. */
 export function nextRandom(state: ArnakState): number {
-  let t = (state.rng += 0x6d2b79f5);
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  const step = stepMulberry32(state.rng);
+  state.rng = step.state;
+  return step.value;
 }
 
 export function shuffle<T>(state: ArnakState, items: readonly T[]): T[] {
@@ -63,6 +63,16 @@ export function addLog(state: ArnakState, player: number | null, text: string): 
   const n = (state.log[state.log.length - 1]?.n ?? 0) + 1;
   state.log.push({ n, player, text });
   if (state.log.length > 160) state.log.splice(0, state.log.length - 160);
+}
+
+/** Emit a structured, JSON-serializable cutscene event for UI pop-ups (never parsed from logs). */
+export function emitCutscene(
+  state: ArnakState,
+  event: Omit<ArnakCutsceneEvent, 'seq'>
+): void {
+  const seq = (state.cutsceneSeq ?? 0) + 1;
+  state.cutsceneSeq = seq;
+  state.lastCutscene = { ...event, seq };
 }
 
 export function cur(state: ArnakState): PlayerState {

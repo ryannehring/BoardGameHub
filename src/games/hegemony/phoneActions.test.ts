@@ -103,6 +103,33 @@ describe('phone action lists', () => {
   }, 60_000);
 });
 
+describe('give_bonus lock', () => {
+  it('locks the bonus once every worker is already committed (and not on strike)', () => {
+    const s = createHegemonyGame({
+      playerCount: 4,
+      seats: {
+        working: { name: 'W', isAi: true },
+        middle: { name: 'M', isAi: true },
+        capitalist: { name: 'C', isAi: true },
+        state: { name: 'S', isAi: true },
+      },
+      seed: 3,
+    });
+    const co = s.companies.find((c) => c.owner === 'capitalist' && !c.automated);
+    if (!co) throw new Error('expected a capitalist company');
+    co.strike = false;
+    co.workers = [{ id: 'w-test', owner: 'working', skill: 'unskilled', committed: true }];
+    co.bonusWorker = null;
+    s.players.capitalist.money = 50;
+    s.players.capitalist.revenue = 0;
+    const locked = phoneActions(s, 'capitalist').find((d) => d.key === 'give_bonus')?.options.find((o) => o.id === co.uid);
+    expect(locked?.lock).toBe('Current workers are committed');
+    co.workers = [{ id: 'w-test', owner: 'working', skill: 'unskilled', committed: false }];
+    const open = phoneActions(s, 'capitalist').find((d) => d.key === 'give_bonus')?.options.find((o) => o.id === co.uid);
+    expect(open?.lock).toBeNull();
+  });
+});
+
 describe('validPicks (desktop Assign Workers queue)', () => {
   it('keeps the picks that still fit, in order, and drops the rest', () => {
     let checked = 0;

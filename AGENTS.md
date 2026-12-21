@@ -1,12 +1,12 @@
 ---
 description: >-
   Workspace rules, architecture map, engineering invariants, and skill router
-  for BoardGameHub (17 React + TypeScript + Vite + Vitest board games).
+  for BoardGameHub (28 React + TypeScript + Vite + Vitest board games).
 ---
 
 # BoardGameHub — Agent Operating Manual (`AGENTS.md`)
 
-`BoardGameHub` is a local-first + LAN multiplayer web tabletop hosting **17 full-rules board games** built with React 19, TypeScript, Vite 6, and Vitest 3.
+`BoardGameHub` is a local-first + LAN multiplayer web tabletop hosting **28 full-rules board games** built with React 19, TypeScript, Vite 6, and Vitest 3.
 
 ## Quick Commands
 
@@ -28,9 +28,9 @@ description: >-
 - `src/hub/` — Shared Hub primitives (`GameMenu`, `CombatCutsceneShell` [`CombatCutsceneModal` + `HotkeysGuideModal`], `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useTabletopPreferences`, `useLanRoom`, `random.ts`). **Always reuse these instead of duplicating.**
 - `src/games/<game-id>/` — Self-contained game module:
   - `types.ts` (serializable state & actions), `data.ts` (printed catalog), `engine.ts` (pure deterministic rules), `ai.ts` (automated opponents), `assets.ts` / `*CutoutAssets.ts`, `<Game>App.tsx`, `<Game>HelpCard.tsx`, `*.css`, `engine.test.ts`, `index.ts`.
-- `src/games/registry.ts` — Central `GAME_REGISTRY` (all 17 lazy `GameModule`s).
+- `src/games/registry.ts` — Central `GAME_REGISTRY` (all 28 lazy `GameModule`s).
 - `public/assets/<game-id>/` — Optimized `.webp` boards, cards, dark-mode `1920×1080` `bg-tabletop.webp` playmats, `128×128` transparent cutouts, and Hub covers (`public/assets/hub/`).
-- `server/` — Vite LAN WebSocket room sync plugin (`lanSyncPlugin.ts`).
+- `server/` — Vite LAN room sync plugin over SSE + HTTP polling (`lanSyncPlugin.ts`).
 - `tool.md` — Canonical BoardGameHub UI/UX design philosophy blueprint.
 - `docs/playbooks/` — End-to-end agentic workflow & live QA playbooks.
 - `docs/audits/` — Historical official-rules audit records.
@@ -49,7 +49,7 @@ Always read the matching skill's `SKILL.md` before starting multi-step work:
 
 ## Non-Negotiable Engineering Invariants
 
-1. **Pure, Deterministic Engines**: Keep `engine.ts` React-free and JSON-serializable. Never use `Math.random()` in engines or ID generators—use `createRng(seed)` from `src/hub/random.ts` and monotonic state counters so LAN rooms and seeds replay deterministically.
+1. **Pure, Deterministic Engines**: Keep `engine.ts` React-free and JSON-serializable. Never use `Math.random()` in engines or ID generators—use `createSeededRng` / `nextStateRandom` from `src/hub/random.ts` and monotonic state counters so LAN rooms and seeds replay deterministically.
 2. **Explicit Player Agency (Never Silently Auto-Resolve)**: For every "choose one", optional, or single-target triggered ability, show the explicit choice/confirmation UI (disabling illegal options with a concise reason) rather than silently skipping or auto-picking.
 3. **Zero Nested Interactive Elements**: Never place a `<button>` inside another `<button>` or inside a `role="button"` container (`document.querySelectorAll('button button, [role="button"] button, button [role="button"], [role="button"] [role="button"]').length === 0`). Always wrap cards in a non-interactive `<div>` with **sibling** primary-action, `ⓘ` inspect, and footer CTA `<button>` elements.
 4. **Rock-Steady Click Targets & Direct-Child Image Scoping**: Avoid large hover-lift transforms or fan rotation on cards containing footer CTA buttons or corner `ⓘ` triggers (`0deg` rotation, `0px` to `-6px` lift, flat responsive grids with explicit `gap` so buttons shift `<= 8px` and never teleport out from under the pointer). Render market/Neutral cards upright (never rotated 90° sideways), keep status pills clear of corner `ⓘ` buttons, and scope card-art CSS with direct child combinators (`> img`) so overlay token/coin icons never stretch to full card dimensions.

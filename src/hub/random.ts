@@ -59,6 +59,20 @@ export function formatSeed(seed: number | undefined | null): string {
 }
 
 /**
+ * Advances a 32-bit unsigned Mulberry32 state by one step, returning the next state
+ * and a uniform float in `[0, 1)`. Zero allocations; shared across all JSON-state engines.
+ */
+export function stepMulberry32(currentState: number): { value: number; state: number } {
+  const s = (((currentState >>> 0) || 1) + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(s ^ (s >>> 15), 1 | s);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return {
+    state: s,
+    value: ((t ^ (t >>> 14)) >>> 0) / 4294967296,
+  };
+}
+
+/**
  * Creates a stateful Mulberry32 PRNG whose internal 32-bit state can be read back
  * and stored in plain JSON game state so LAN sync & AI simulations stay deterministic.
  */
@@ -69,10 +83,9 @@ export function createSeededRng(initialState: number): {
   let s = (initialState >>> 0) || 1;
   return {
     next(): number {
-      s = (s + 0x6d2b79f5) >>> 0;
-      let t = Math.imul(s ^ (s >>> 15), 1 | s);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      const step = stepMulberry32(s);
+      s = step.state;
+      return step.value;
     },
     getState(): number {
       return s >>> 0;
@@ -90,11 +103,9 @@ export function nextStateRandom(holder: { seed?: number; rng?: number }): number
     holder.seed = s >>> 0;
     holder.rng = s >>> 0;
   }
-  const s = ((holder.rng + 0x6d2b79f5) >>> 0);
-  holder.rng = s;
-  let t = Math.imul(s ^ (s >>> 15), 1 | s);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  const step = stepMulberry32(holder.rng);
+  holder.rng = step.state;
+  return step.value;
 }
 
 /**

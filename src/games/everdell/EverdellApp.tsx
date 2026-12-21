@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookOpen, Keyboard, ScrollText, Sparkles, Sun, Trophy, X } from 'lucide-react';
 import { CombatCutsceneModal, HotkeysGuideModal, type HotkeySpec } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { generateNumericRoomCode } from '../../hub/lanNetwork';
 import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
@@ -16,9 +17,12 @@ import {
   CITY_LIMIT,
   HAND_LIMIT,
   applyEverdellAction,
+  canAfford,
   canPlayCard,
   citySpacesUsed,
   createEverdellGame,
+  findFreeOccupationCard,
+  hasCardInCity,
   scoreEverdellGame,
 } from './engine';
 import { EverdellBoard } from './EverdellBoard';
@@ -75,6 +79,9 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [peeking, setPeeking] = useState(false);
   const [aiToast, setAiToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Explicit payment/target choice for a play-card click (Occupied / Crane /
+  // Innkeeper / Fool) — never silently auto-spent.
+  const [playChoice, setPlayChoice] = useState<{ source: 'hand' | 'meadow'; index: number } | null>(null);
   const prevLogLen = useRef(0);
 
   const setupAnim = useSetupChoreography({
@@ -114,7 +121,7 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     prevLogLen.current = state.log.length;
   }, [state?.log.length, state]);
 
-  const dispatchAction = useCallback(
+  const rawDispatch = useCallback(
     (action: EverdellAction) => {
       setErrorMsg(null);
       try {
@@ -128,6 +135,33 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       }
     },
     [isLan, lan]
+  );
+
+  // Human play-card clicks with a real payment/target choice open the choice
+  // modal first; AI actions already carry explicit fields and pass through.
+  const dispatchAction = useCallback(
+    (action: EverdellAction) => {
+      if (
+        action.type === 'play-card' && isMyTurn && state && me &&
+        action.payOccupied === undefined && !action.sacrificeUid && !action.targetOpponentId
+      ) {
+        const defId = action.source === 'hand' ? me.hand[action.index] : state.meadow[action.index];
+        const def = defId ? EVERDELL_CARD_MAP[defId] : null;
+        if (def) {
+          const needsChoice =
+            def.id === 'fool' ||
+            Boolean(findFreeOccupationCard(me, def)) ||
+            (def.kind === 'construction' && hasCardInCity(me, 'crane')) ||
+            (def.kind === 'critter' && hasCardInCity(me, 'innkeeper'));
+          if (needsChoice) {
+            setPlayChoice({ source: action.source, index: action.index });
+            return;
+          }
+        }
+      }
+      rawDispatch(action);
+    },
+    [rawDispatch, isMyTurn, state, me]
   );
 
   useEffect(() => {
@@ -151,6 +185,7 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     const onKey = (e: KeyboardEvent) => {
       if (isTypingInInput(e)) return;
       if (e.key === 'Escape') {
+        if (playChoice) { setPlayChoice(null); return; }
         if (peeking) { setPeeking(false); return; }
         if (inspectTarget) { setInspectTarget(null); return; }
         if (hotkeysOpen) { setHotkeysOpen(false); return; }
@@ -177,7 +212,7 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [state, isMyTurn, peeking, inspectTarget, hotkeysOpen, logOpen, activeCutscene, me, dispatchAction]);
+  }, [state, isMyTurn, peeking, inspectTarget, hotkeysOpen, logOpen, activeCutscene, me, dispatchAction, playChoice]);
 
   const handleStartLocal = () => {
     const seed = resolveGameSeed(seedInput);
@@ -296,7 +331,7 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   </label>
                   <div className="ev-setup-actions">
                     <button type="button" className="ev-btn" onClick={onBackHome}>Back to Hub</button>
-                    <button type="button" className="ev-btn is-primary" onClick={() => void lan.createLobby(`EV-${Math.floor(1000 + Math.random() * 9000)}`, lanPlayerName)}>
+                    <button type="button" className="ev-btn is-primary" onClick={() => void lan.createLobby(generateNumericRoomCode('EV-', 1000, 9000), lanPlayerName)}>
                       Create LAN Room
                     </button>
                   </div>
@@ -535,6 +570,97 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           </div>
         </div>
       )}
+
+      {/* Explicit play-card payment/target choice (Occupied / Crane / Innkeeper / Fool) */}
+      {playChoice && state && me && (() => {
+        const defId = playChoice.source === 'hand' ? me.hand[playChoice.index] : state.meadow[playChoice.index];
+        const def = defId ? EVERDELL_CARD_MAP[defId] : null;
+        if (!def) return null;
+        const freeCard = def.id === 'fool' ? null : findFreeOccupationCard(me, def);
+        const craneCard = def.kind === 'construction' ? me.city.find((c) => c.defId === 'crane') : undefined;
+        const innkeeperCard = def.kind === 'critter' ? me.city.find((c) => c.defId === 'innkeeper') : undefined;
+        const judgeDisc = hasCardInCity(me, 'judge') ? 1 : 0;
+        const normalOk = canAfford(me.resources, def.cost, judgeDisc, 0);
+        const craneOk = craneCard ? canAfford(me.resources, def.cost, judgeDisc + 3, 0) : false;
+        const innOk = innkeeperCard ? canAfford(me.resources, def.cost, judgeDisc, 3) : false;
+        const confirm = (extra: { payOccupied?: boolean; sacrificeUid?: string; targetOpponentId?: string }) => {
+          setPlayChoice(null);
+          rawDispatch({ type: 'play-card', source: playChoice.source, index: playChoice.index, ...extra });
+        };
+        return (
+          <div className="ev-modal-backdrop" role="dialog" aria-modal="true" aria-label={`How to play ${def.name}`}>
+            <div className="ev-modal-card">
+              <div className="ev-modal-head">
+                <h2>Play {def.name}?</h2>
+                <button type="button" className="ev-btn-xs" onClick={() => setPlayChoice(null)} aria-label="Close play choices">
+                  Cancel
+                </button>
+              </div>
+              <p className="ev-rule-p">{def.text}</p>
+              {def.id === 'fool' ? (
+                <div className="ev-choice-row">
+                  {state.players.filter((p) => p.id !== me.id).map((opp) => {
+                    const full = citySpacesUsed(opp.city) >= CITY_LIMIT;
+                    const hasFool = hasCardInCity(opp, 'fool');
+                    const legal = !full && !hasFool;
+                    return (
+                      <button
+                        key={opp.id}
+                        type="button"
+                        className="ev-btn is-choice"
+                        disabled={!legal}
+                        title={full ? 'City is full (15/15)' : hasFool ? 'Already has a Fool' : undefined}
+                        onClick={() => confirm({ targetOpponentId: opp.id })}
+                      >
+                        Give Fool to {opp.name}{full ? ' — city full' : hasFool ? ' — already has Fool' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="ev-choice-row">
+                  {freeCard && (
+                    <button type="button" className="ev-btn is-choice" onClick={() => confirm({ payOccupied: true })}>
+                      Play FREE via {EVERDELL_CARD_MAP[freeCard.defId]?.name} (uses Occupied token)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ev-btn is-choice"
+                    disabled={!normalOk}
+                    title={normalOk ? undefined : 'Not enough resources'}
+                    onClick={() => confirm({})}
+                  >
+                    Pay full cost{normalOk ? '' : ' — not enough resources'}
+                  </button>
+                  {craneCard && (
+                    <button
+                      type="button"
+                      className="ev-btn is-choice"
+                      disabled={!craneOk}
+                      title={craneOk ? undefined : 'Still not enough resources with Crane'}
+                      onClick={() => confirm({ sacrificeUid: craneCard.uid })}
+                    >
+                      Discard Crane (−3 cost)
+                    </button>
+                  )}
+                  {innkeeperCard && (
+                    <button
+                      type="button"
+                      className="ev-btn is-choice"
+                      disabled={!innOk}
+                      title={innOk ? undefined : 'Still not enough resources with Innkeeper'}
+                      onClick={() => confirm({ sacrificeUid: innkeeperCard.uid })}
+                    >
+                      Discard Innkeeper (−3 Berries)
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Explicit PendingChoice Modal (Works on BOTH Desktop & Phone!) */}
       {showPending && state.pending && (

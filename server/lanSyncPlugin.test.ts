@@ -239,6 +239,35 @@ describe('saved LAN rooms', () => {
     expect(fs.statSync(saveFile).mode & 0o777).toBe(previousMode);
   });
 
+  it('rejects lobby actions carrying a stale instanceId and caps join names', async () => {
+    const created = (await request('POST', lobby, create)).json();
+    const stale = '00000000-0000-0000-0000-000000000000';
+    expect((await request('POST', lobby, {
+      action: 'join', clientId: guest, name: 'Robin', instanceId: stale,
+    })).status).toBe(409);
+    const longName = 'A'.repeat(40);
+    const joined = (await request('POST', lobby, {
+      action: 'join', clientId: guest, name: longName, instanceId: created.instanceId,
+    })).json();
+    expect(joined.lobby.members.find((m: { clientId: string }) => m.clientId === guest).name).toHaveLength(24);
+    expect((await request('POST', lobby, { ...start, instanceId: stale })).status).toBe(409);
+    expect((await request('GET', room)).json().phase).toBe('lobby');
+    const playing = (await request('POST', lobby, { ...start, instanceId: created.instanceId })).json();
+    expect(playing.phase).toBe('playing');
+    expect((await request('POST', lobby, {
+      action: 'claim_seat', clientId: 'replacement', playerId: 'p1', force: true, instanceId: stale,
+    })).status).toBe(409);
+    expect((await request('GET', room)).json().seatOwners).toEqual(seatOwners);
+    // After delete + code reuse, the old incarnation's lobby actions stay rejected.
+    expect((await request('DELETE', room, revision(playing))).json()).toEqual({ deleted: true });
+    const recreated = (await request('POST', lobby, create)).json();
+    expect(recreated.instanceId).not.toBe(created.instanceId);
+    expect((await request('POST', lobby, {
+      action: 'update_member', clientId: host, name: 'Stale tab', instanceId: created.instanceId,
+    })).status).toBe(409);
+    expect((await request('GET', room)).json()).toMatchObject({ instanceId: recreated.instanceId, phase: 'lobby' });
+  });
+
   it('supports Jackbox TV hostAsDisplay rooms where phones claim seats and TV host can drive AI moves', async () => {
     const tvHost = 'tv-screen-browser';
     const phone1 = 'phone-alice';

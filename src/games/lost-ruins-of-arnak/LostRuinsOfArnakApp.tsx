@@ -18,6 +18,7 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
@@ -229,7 +230,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     initialRoomCode || 'ARNAK'
   );
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // In-game UI state
   const [viewedPlayerIdx, setViewedPlayerIdx] = useState<number>(0);
@@ -259,7 +260,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<ArnakClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
-  const lastLogNRef = useRef<number>(0);
+  const lastCutsceneSeqRef = useRef<number | null>(null);
   const arnakHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [openDrawer, setOpenDrawer] = useState<'journal' | 'piles' | null>(null);
 
@@ -383,45 +384,32 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     setHovered(null);
   }, [gameState?.pending]);
 
-  // Detect Guardian Awakening / Guardian Overcome / Site Discovery / Temple Tile cutscenes from log (push order: log[length - 1] is newest)
+  // Surface structured Guardian Awakening / Guardian Overcome / Site Discovery / Temple Tile cutscenes
   useEffect(() => {
     if (!gameState) {
-      lastLogNRef.current = 0;
+      lastCutsceneSeqRef.current = null;
       setClashEvent(null);
       setClashPeek(false);
       return;
     }
-    const latest = gameState.log[gameState.log.length - 1];
-    if (!latest || latest.n <= lastLogNRef.current) return;
-    const prevN = lastLogNRef.current;
-    lastLogNRef.current = latest.n;
-    if (prevN === 0 || !cutscenesEnabled) return;
-
-    const text = latest.text;
-    const isGuardianAwaken = /guardian awakens/i.test(text);
-    const isGuardianDefeat = !isGuardianAwaken && /overcame|defeated guardian/i.test(text);
-    const isDiscover = !isGuardianAwaken && !isGuardianDefeat && /discovered|discovers a level/i.test(text);
-    const isTemple = /temple tile|research temple/i.test(text);
-    if (!isGuardianAwaken && !isGuardianDefeat && !isDiscover && !isTemple) return;
+    const ev = gameState.lastCutscene ?? null;
+    const prevSeq = lastCutsceneSeqRef.current;
+    const curSeq = ev?.seq ?? 0;
+    lastCutsceneSeqRef.current = curSeq;
+    if (prevSeq === null || !ev || curSeq <= prevSeq || !cutscenesEnabled) return;
 
     const p =
-      (latest.player != null && latest.player >= 0 ? gameState.players[latest.player] : null) ??
-      gameState.players[gameState.turn.player] ??
-      gameState.players[0];
-    const matchedGuardian = GUARDIANS.find((g) => text.includes(g.name));
-    const actorName = p?.name ?? 'Explorer';
-
-    const kind: ArnakClashEvent['kind'] = isGuardianAwaken
-      ? 'guardian_awaken'
-      : isGuardianDefeat
-      ? 'guardian_defeat'
-      : isTemple
-      ? 'temple'
-      : 'discover';
+      (ev.player >= 0 ? gameState.players[ev.player] : null) ??
+      (ev.player === -1 ? null : gameState.players[gameState.turn.player] ?? gameState.players[0]);
+    const matchedGuardian = ev.guardianId ? GUARDIANS.find((g) => g.id === ev.guardianId) : undefined;
+    const actorName = ev.player === -1 ? 'Rival Expedition' : (p?.name ?? 'Explorer');
+    const isGuardianAwaken = ev.kind === 'guardian_awaken';
+    const isGuardianDefeat = ev.kind === 'guardian_defeat';
+    const isTemple = ev.kind === 'temple';
 
     setClashEvent({
-      id: latest.n,
-      kind,
+      id: ev.seq,
+      kind: ev.kind,
       title: isGuardianAwaken
         ? `${actorName} Awakens ${matchedGuardian?.name ?? 'a Guardian'}!`
         : isGuardianDefeat
@@ -429,7 +417,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         : isTemple
         ? `${actorName} Claims Temple Tile!`
         : `${actorName} Discovers New Site!`,
-      subtitle: text,
+      subtitle: ev.summary,
       playerName: actorName,
       playerColor: (p ? PLAYER_COLOR_HEX[p.color] : null) ?? '#f59e0b',
       badge: isGuardianAwaken
@@ -439,7 +427,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         : isTemple
         ? 'TEMPLE REWARD'
         : 'NEW SITE',
-      targetName: matchedGuardian?.name ?? (isTemple ? 'Temple Tile' : 'Uncharted Site'),
+      targetName: matchedGuardian?.name ?? (isTemple ? `${ev.templePoints ?? ''} VP Temple Tile`.trim() : ev.level ? `Level ${ev.level} Site` : 'Uncharted Site'),
       imgUrl: matchedGuardian
         ? guardianUrl(matchedGuardian.id)
         : isGuardianDefeat
@@ -620,12 +608,10 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     setPhoneCardId(null);
   };
 
-  const handleCopyLink = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
-    }
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   // === COMPUTE BOARD INTERACTION TARGETS ===
@@ -1008,8 +994,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="arnak-btn small ghost" onClick={handleCopyLink}>
-              {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-              {copiedLink ? 'Copied!' : 'Invite Link'}
+              {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
+              {linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Invite Link'}
             </button>
           </div>
         </div>

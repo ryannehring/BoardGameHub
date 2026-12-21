@@ -219,6 +219,19 @@ describe('Character-die movers (phone and desktop)', () => {
     expect(engineMoves(besieged, die, 'minas_tirith', 'osgiliath', 'legolas')).toBe(false);
   });
 
+  it('does not offer a Level-0 companion (Gollum) the engine cannot move', () => {
+    const s = legolasInMinasTirith(false);
+    s.fellowship.companions = s.fellowship.companions.filter((c) => c !== 'gollum');
+    s.companions.gollum.status = 'on_map';
+    s.companions.gollum.regionId = 'minas_tirith';
+    s.regions.minas_tirith.army!.companions.push('gollum');
+    expect(getMovers(s, 'fp').map((m) => m.id)).not.toContain('gollum');
+    const gollum: Mover = { id: 'gollum', from: 'minas_tirith', count: 1 };
+    expect(getMoverTargets(s, 'fp', gollum)).toEqual([]);
+    expect(planTargets(s, 'fp', [{ who: 'legolas', from: 'minas_tirith', to: 'osgiliath' }], gollum)).toEqual([]);
+    expect(engineMoves(s, s.dice[0], 'minas_tirith', 'osgiliath', 'gollum')).toBe(false);
+  });
+
   it('takes planned characters off the list and counts down Nazgûl', () => {
     const s = shadowCharacters();
     const ids = (plan: CharacterMove[]) => remainingMovers(s, 'shadow', plan).map((m) => `${m.id}@${m.from}x${m.count}`);

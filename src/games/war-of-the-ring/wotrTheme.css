@@ -1076,8 +1076,9 @@
 @media (max-width: 1140px) {
   .wotr-map-prompt {
     top: 52px;
-    /* Wrap rather than slide under the Command & Dice dock (top-right, clamp(275px, 22vw, 326px) wide) */
-    max-width: min(540px, calc(100vw - 360px), calc(100vw - 2 * clamp(275px, 22vw, 326px) - 36px));
+    /* Wrap rather than slide under the Command & Dice dock (top-right, clamp(275px, 22vw, 326px) wide).
+       The 240px floor stops 721–820px non-phone viewports squeezing it unreadably thin. */
+    max-width: min(540px, calc(100vw - 360px), max(240px, calc(100vw - 2 * clamp(275px, 22vw, 326px) - 36px)));
   }
 }
 

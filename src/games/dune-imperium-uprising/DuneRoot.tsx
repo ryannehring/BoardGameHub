@@ -19,14 +19,39 @@ export const DuneRoot: React.FC<GameAppProps> = (props) => {
   const [view, setView] = useState<{ table: Table; room: string | null } | null>(
     initialRoomCode ? null : { table: 'std', room: null }
   );
+  const [roomError, setRoomError] = useState<{ room: string; message: string } | null>(null);
 
   // A room code can lead to any of the tables, so look at the room first.
   const openRoom = useCallback((room: string) => {
     setView(null);
-    fetchRoomState(room).then((r) => setView({ table: tableFor(r?.lobby?.settings?.mode), room }), () => setView({ table: 'legacy', room }));
+    setRoomError(null);
+    fetchRoomState(room).then(
+      (r) => {
+        if (!r) {
+          setRoomError({ room, message: `Room ${room} could not be found.` });
+          return;
+        }
+        setView({ table: tableFor(r.lobby?.settings?.mode), room });
+      },
+      () => {
+        setRoomError({ room, message: `Could not reach room ${room}. Check your connection and try again.` });
+      }
+    );
   }, []);
   useEffect(() => { if (initialRoomCode) openRoom(initialRoomCode); }, [initialRoomCode, openRoom]);
 
+  if (roomError) {
+    return (
+      <div role="alert" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 420 }}>
+        <p style={{ margin: 0 }}>{roomError.message}</p>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" onClick={() => openRoom(roomError.room)}>Retry</button>
+          <button type="button" onClick={() => { setRoomError(null); setView({ table: 'std', room: null }); }}>Open New Table</button>
+          {onBackHome && <button type="button" onClick={onBackHome}>Back Home</button>}
+        </div>
+      </div>
+    );
+  }
   if (!view) return <p role="status" style={{ padding: 24 }}>Opening the room…</p>;
   if (view.table === 'six') {
     return (

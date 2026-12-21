@@ -745,7 +745,12 @@ function freeActions(state: HegemonyState, role: RoleId): PhoneActionDef[] {
           detail: c.strike ? 'On strike. The bonus ends it.' : 'Commits its workers, so they cannot leave or strike.',
           img: c.image,
           confirm: `Pay 5₻ at ${c.name}`,
-          lock: short(cash, 5),
+          // Like "Current wage/price": the engine would still take the 5₻, but
+          // there is nobody left to commit, so don't offer the no-op trap.
+          lock:
+            !c.strike && c.workers.every((w) => w.committed) && (!c.bonusWorker || c.bonusWorker.committed)
+              ? 'Current workers are committed'
+              : short(cash, 5),
           payload: { kind: 'give_bonus' as const, companyUid: c.uid },
         })),
       'None of your companies has workers.'

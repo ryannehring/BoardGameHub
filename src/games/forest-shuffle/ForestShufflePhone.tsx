@@ -75,6 +75,14 @@ export const ForestShufflePhone: React.FC<ForestShufflePhoneProps> = ({
       </header>
 
       <main className="fs-ph-body">
+        {isMyTurn && state.pending[0]?.kind === 'mole-play' && (
+          <div className="fs-ph-banner">
+            <span>{state.pending[0].reason}</span>
+            <button type="button" className="fs-btn-xs is-primary" onClick={() => onDispatch({ type: 'skip-pending' })}>
+              Done
+            </button>
+          </div>
+        )}
         {tab === 'forest' && (
           <div className="fs-ph-scroll">
             {rivalIdx !== null && (
@@ -91,7 +99,7 @@ export const ForestShufflePhone: React.FC<ForestShufflePhoneProps> = ({
               clearing={[]}
               winterCount={state.winterCount}
               winterImages={state.winterImages}
-              interactive={isMyTurn && rivalIdx === null && state.pending.length === 0 && state.drawsThisTurn === 0}
+              interactive={isMyTurn && rivalIdx === null && (state.pending.length === 0 || state.pending[0]?.kind === 'mole-play') && state.drawsThisTurn === 0}
               placingDef={selDef}
               placingSide={selectedSide}
               canDraw={false}
@@ -215,6 +223,7 @@ export const ForestShufflePhone: React.FC<ForestShufflePhoneProps> = ({
                       Pick Tree Slot →
                     </button>
                   )}
+                  {state.pending[0]?.kind !== 'mole-play' && (
                   <button
                     type="button"
                     className="fs-btn-xs"
@@ -225,6 +234,7 @@ export const ForestShufflePhone: React.FC<ForestShufflePhoneProps> = ({
                   >
                     Plant as Sapling (0)
                   </button>
+                  )}
                 </div>
               </div>
             )}

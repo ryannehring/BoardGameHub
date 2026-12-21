@@ -25,6 +25,7 @@ import {
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
+import { generateRoomCode } from '../../hub/lanNetwork';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
@@ -303,8 +304,7 @@ function pickKey(pick: BattlePick): string {
 }
 
 function randomRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+  return generateRoomCode('');
 }
 
 const SEAT_CYLINDER_KEYS = ['blue', 'amber', 'red', 'ivory', 'black'] as const;

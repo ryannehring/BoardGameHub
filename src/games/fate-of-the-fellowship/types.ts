@@ -259,12 +259,6 @@ export type PendingPrompt =
       kind: 'mirror-reorder';
       playerIndex: number;
       cardUids: string[];
-    }
-  | {
-      kind: 'choose-event-target';
-      playerIndex: number;
-      cardUid: string;
-      eventId: EventCardId;
     };
 
 export type TurnPhase = 'actions' | 'draw' | 'shadow' | 'game-over';

@@ -228,6 +228,18 @@ export interface LogEntry {
   text: string;
 }
 
+export interface ArnakCutsceneEvent {
+  seq: number;
+  kind: 'guardian_awaken' | 'guardian_defeat' | 'discover' | 'temple';
+  /** Player index, or -1 for the solo rival. */
+  player: number;
+  siteIdx?: number;
+  level?: 1 | 2;
+  guardianId?: string;
+  templePoints?: number;
+  summary: string;
+}
+
 export interface ArnakState {
   version: 1;
   /** Absent on games from before the Snake Temple side: those use the Bird Temple. */
@@ -251,6 +263,8 @@ export interface ArnakState {
   rivalScore: ScoreBreakdown | null;
   winners: number[];
   lastEvent: string | null;
+  cutsceneSeq?: number;
+  lastCutscene?: ArnakCutsceneEvent | null;
 }
 
 export interface ScoreBreakdown {

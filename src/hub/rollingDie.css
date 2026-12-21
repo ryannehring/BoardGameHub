@@ -117,3 +117,15 @@
   white-space: nowrap;
   text-transform: uppercase;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-rolling-die.is-rolling,
+  .hub-rolling-die.is-landed,
+  .hub-custom-die-wrap.is-spotlight {
+    animation: none !important;
+  }
+  .hub-custom-die-wrap,
+  .hub-custom-die-face {
+    transition: none !important;
+  }
+}

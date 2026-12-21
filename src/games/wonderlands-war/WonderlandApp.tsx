@@ -21,7 +21,8 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { buildRoomInviteUrl } from '../../hub/lanNetwork';
+import { copyTextToClipboard } from '../../hub/clipboard';
+import { buildRoomInviteUrl, generateRoomCode } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
@@ -269,12 +270,7 @@ function contextualPrompt(game: WonderState, picked: number | null): string {
 }
 
 function randomRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = 'WW';
-  for (let i = 0; i < 4; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
+  return generateRoomCode('WW');
 }
 
 const WONDERLAND_HOTKEYS: HotkeySpec[] = [
@@ -348,7 +344,7 @@ export const WonderlandApp: React.FC<{
   const [lanPlayerName, setLanPlayerName] = useState('Alice Fan');
   const [lanRoomInput, setLanRoomInput] = useState(initialRoomCode || '');
   const [lanAiBots, setLanAiBots] = useState(0);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   const prevBattleRef = useRef<{
     region: RegionId | null;
@@ -855,12 +851,11 @@ export const WonderlandApp: React.FC<{
     await lan.startGame(initial, seatOwners);
   }
 
-  function copyShareLink() {
+  async function copyShareLink() {
     if (!lan.roomId) return;
-    const url = buildRoomInviteUrl();
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 1800);
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setLinkCopyState(null), 2200);
   }
 
   // ==================== LAN LOBBY VIEW ====================
@@ -898,8 +893,8 @@ export const WonderlandApp: React.FC<{
           </div>
           <div className="ww-top-right">
             <button type="button" className="ww-btn ww-btn-sm" onClick={copyShareLink}>
-              {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-              {copiedLink ? 'Link Copied' : 'Copy Invite Link'}
+              {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+              {linkCopyState === 'copied' ? 'Link Copied' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
             </button>
             <button
               type="button"

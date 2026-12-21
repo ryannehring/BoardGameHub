@@ -6,6 +6,7 @@ import {
   isLoopbackHostname,
   type JackboxViewMode,
 } from './lanNetwork';
+import { copyTextToClipboard } from './clipboard';
 import { QrCode } from './QrCode';
 import { getPublicUrl } from './publicUrl';
 import './jackbox.css';
@@ -35,7 +36,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
 }) => {
   const [lanAddresses, setLanAddresses] = useState<string[]>([]);
   const [selectedHost, setSelectedHost] = useState<string>('');
-  const [copied, setCopied] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   const needsLanHost = !getPublicUrl() && typeof window !== 'undefined' &&
     isLoopbackHostname(window.location.hostname);
@@ -76,13 +77,9 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
   }, [joinUrl]);
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(joinUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback ignored if clipboard unavailable over plain HTTP
-    }
+    const ok = await copyTextToClipboard(joinUrl);
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   return (
@@ -118,8 +115,8 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
             onClick={copyLink}
             title="Copy phone join link"
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            <span>{copied ? 'Copied!' : 'Copy Phone Link'}</span>
+            {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+            <span>{linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Phone Link'}</span>
           </button>
         </div>
 

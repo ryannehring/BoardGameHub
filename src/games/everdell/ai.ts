@@ -1,10 +1,13 @@
 import { BASIC_EVENTS, BASIC_LOCATIONS, EVERDELL_CARD_MAP, JOURNEY_SLOTS } from './data';
 import {
+  canAfford,
   canClaimBasicEvent,
   canClaimSpecialEvent,
   canPlayCard,
   citySpacesUsed,
   CITY_LIMIT,
+  findFreeOccupationCard,
+  hasCardInCity,
 } from './engine';
 import type { EverdellAction, EverdellState, Resource } from './types';
 
@@ -78,7 +81,24 @@ export function chooseEverdellAiAction(state: EverdellState): EverdellAction {
       if (source === 'meadow') val += 0.6;
       if (val > bestCardVal) {
         bestCardVal = val;
-        bestCardAction = { type: 'play-card', source, index: idx };
+        // Make the payment choice explicitly (engine no longer auto-spends).
+        if (def.id === 'fool') {
+          const targets = state.players.filter(
+            (p) => p.id !== player.id && citySpacesUsed(p.city) < CITY_LIMIT && !hasCardInCity(p, 'fool')
+          );
+          targets.sort((a, b) => citySpacesUsed(b.city) - citySpacesUsed(a.city));
+          bestCardAction = { type: 'play-card', source, index: idx, targetOpponentId: targets[0]?.id };
+        } else if (findFreeOccupationCard(player, def)) {
+          bestCardAction = { type: 'play-card', source, index: idx, payOccupied: true };
+        } else {
+          const judgeDisc = hasCardInCity(player, 'judge') ? 1 : 0;
+          let sacrificeUid: string | undefined;
+          if (!canAfford(player.resources, def.cost, judgeDisc, 0)) {
+            if (def.kind === 'construction') sacrificeUid = player.city.find((c) => c.defId === 'crane')?.uid;
+            if (def.kind === 'critter') sacrificeUid = player.city.find((c) => c.defId === 'innkeeper')?.uid;
+          }
+          bestCardAction = { type: 'play-card', source, index: idx, ...(sacrificeUid ? { sacrificeUid } : {}) };
+        }
       }
     });
   };

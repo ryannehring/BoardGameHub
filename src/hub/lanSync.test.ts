@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { subscribeToRoom } from './lanSync';
+import { fetchRoomState, subscribeToRoom, updateLobbyMember } from './lanSync';
 import { getPublicUrl } from './publicUrl';
 
 vi.mock('./publicUrl', () => ({ getPublicUrl: vi.fn() }));
@@ -16,6 +16,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it('echoes the last-seen room instance on lobby writes', async () => {
+  vi.useRealTimers();
+  const payload = {
+    roomId: 'INST1', instanceId: 'incarnation-9', gameType: 'test', phase: 'lobby',
+    version: 1, lobby: null, state: null, seatOwners: {}, connectedClients: 1,
+  };
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(payload))
+    .mockResolvedValueOnce(Response.json({ ...payload, version: 2 }));
+  vi.stubGlobal('fetch', fetcher);
+  await fetchRoomState('inst1');
+  const result = await updateLobbyMember('inst1', 'client-a', { name: 'Renamed' });
+  expect(result.error).toBeUndefined();
+  const sent = JSON.parse(fetcher.mock.calls[1][1].body as string);
+  expect(sent).toMatchObject({ action: 'update_member', instanceId: 'incarnation-9' });
 });
 
 it('keeps LAN subscriptions on the existing event stream', () => {

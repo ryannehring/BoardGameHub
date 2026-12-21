@@ -10,6 +10,7 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { LobbyState } from '../../../hub/lanSync';
 import { useIsTouch } from '../../../hub/useViewport';
@@ -53,7 +54,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   onLeaveLobby,
 }) => {
   const touch = useIsTouch();
-  const [copied, setCopied] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   const me = lobby.members.find((m) => m.clientId === clientId) ?? null;
   const isHost = lobby.hostClientId === clientId;
@@ -63,13 +64,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     lobby.members.every((m) => m.spiritId !== null && m.boardId !== null);
   const allReady = allPicked && lobby.members.every((m) => m.ready);
 
-  const handleCopyLink = () => {
-    const url = buildRoomInviteUrl();
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(url).catch(() => {});
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   return (
@@ -135,8 +133,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               className="btn btn-accent btn-sm"
               onClick={handleCopyLink}
             >
-              {copied ? <Check size={13} /> : <Link2 size={13} />}
-              {copied ? 'Link Copied!' : 'Copy Invite Link'}
+              {linkCopyState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
+              {linkCopyState === 'copied' ? 'Link Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
             </button>
             <button
               type="button"

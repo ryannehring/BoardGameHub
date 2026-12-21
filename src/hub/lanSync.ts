@@ -58,6 +58,18 @@ export function sanitizeRoomCode(raw: string): string {
   return cleaned.slice(0, 24) || 'ROOM1';
 }
 
+// Last-seen room incarnation per code, echoed on lobby writes so a stale tab
+// cannot mutate a new room reusing the same code (server rejects mismatches).
+const knownInstanceIds = new Map<string, string>();
+
+export function rememberRoomInstance(
+  roomId: string | null | undefined,
+  instanceId: string | null | undefined
+): void {
+  if (!roomId || !instanceId) return;
+  knownInstanceIds.set(sanitizeRoomCode(roomId), instanceId);
+}
+
 export function getRoomCodeFromUrl(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -112,6 +124,7 @@ export async function fetchActiveRoomsOrThrow(
   if (!res.ok) throw new Error('Could not refresh the room list.');
   const data = (await res.json()) as { rooms: ActiveRoomSummary[] };
   if (!Array.isArray(data.rooms)) throw new Error('Could not read the room list.');
+  for (const room of data.rooms) rememberRoomInstance(room.roomId, room.instanceId);
   return data.rooms;
 }
 
@@ -146,7 +159,9 @@ export async function fetchRoomState<TState = unknown>(
       { cache: 'no-store' }
     );
     if (!res.ok) return null;
-    return (await res.json()) as RoomSyncPayload<TState>;
+    const payload = (await res.json()) as RoomSyncPayload<TState>;
+    rememberRoomInstance(payload.roomId, payload.instanceId);
+    return payload;
   } catch {
     return null;
   }
@@ -156,13 +171,18 @@ async function postLobbyAction<TState = unknown>(
   roomId: string,
   body: Record<string, unknown>
 ): Promise<{ data?: RoomSyncPayload<TState>; error?: string }> {
+  const code = sanitizeRoomCode(roomId);
+  const outgoing =
+    body.action !== 'create' && !body.instanceId && knownInstanceIds.has(code)
+      ? { ...body, instanceId: knownInstanceIds.get(code) }
+      : body;
   try {
     const res = await fetch(
-      `/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}/lobby`,
+      `/api/rooms/${encodeURIComponent(code)}/lobby`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(outgoing),
       }
     );
     const json = (await res.json()) as RoomSyncPayload<TState> & {
@@ -171,6 +191,7 @@ async function postLobbyAction<TState = unknown>(
     if (!res.ok) {
       return { error: json.error || 'Request failed' };
     }
+    rememberRoomInstance(json.roomId, json.instanceId);
     return { data: json };
   } catch {
     return { error: 'Network error' };
@@ -438,6 +459,7 @@ function pollRoom<TState>(
       if (stopped) return;
       callbacks.onStatusChange(true);
       if ('version' in data) {
+        rememberRoomInstance(data.roomId, data.instanceId);
         callbacks.onSync(data);
         params.set('version', String(data.version));
       } else {
@@ -485,6 +507,7 @@ export function subscribeToRoom<TState = unknown>(
       const data = JSON.parse(
         (evt as MessageEvent).data
       ) as RoomSyncPayload<TState>;
+      rememberRoomInstance(data.roomId, data.instanceId);
       callbacks.onStatusChange(true);
       callbacks.onSync(data);
     } catch {

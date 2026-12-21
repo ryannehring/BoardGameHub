@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Check, Dices, Shuffle } from 'lucide-react';
+import { copyTextToClipboard } from './clipboard';
 import { formatSeed, generateCryptoSeed } from './random';
 
 /**
@@ -10,16 +11,14 @@ export const SeedBadge: React.FC<{
   style?: React.CSSProperties;
   className?: string;
 }> = ({ seed, style, className }) => {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'copied' | 'failed' | null>(null);
   if (seed == null || !Number.isFinite(seed)) return null;
   const text = formatSeed(seed);
 
-  const handleCopy = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {});
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+  const handleCopy = async () => {
+    const ok = await copyTextToClipboard(text);
+    setCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setCopyState(null), 2200);
   };
 
   return (
@@ -45,8 +44,14 @@ export const SeedBadge: React.FC<{
         ...style,
       }}
     >
-      {copied ? <Check size={12} color="#4ade80" /> : <Dices size={12} />}
-      <span>{copied ? 'Seed Copied!' : `Seed #${text}`}</span>
+      {copyState === 'copied' ? <Check size={12} color="#4ade80" /> : <Dices size={12} />}
+      <span>
+        {copyState === 'copied'
+          ? 'Seed Copied!'
+          : copyState === 'failed'
+            ? `Copy failed — Seed #${text}`
+            : `Seed #${text}`}
+      </span>
     </button>
   );
 };
@@ -61,6 +66,7 @@ export const SeedInputRow: React.FC<{
   lightTheme?: boolean;
   style?: React.CSSProperties;
 }> = ({ value, onChange, lightTheme = false, style }) => {
+  const inputId = useId();
   const fg = lightTheme ? '#3b2614' : 'var(--text-primary, #eef4fa)';
   const sub = lightTheme ? '#6b4a2b' : 'var(--text-secondary, #a8bdd4)';
   const inputBg = lightTheme ? '#fffaf0' : 'rgba(9, 17, 26, 0.72)';
@@ -77,6 +83,7 @@ export const SeedInputRow: React.FC<{
       }}
     >
       <label
+        htmlFor={inputId}
         style={{
           fontSize: 11,
           fontWeight: 800,
@@ -92,6 +99,7 @@ export const SeedInputRow: React.FC<{
       </label>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         <input
+          id={inputId}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}

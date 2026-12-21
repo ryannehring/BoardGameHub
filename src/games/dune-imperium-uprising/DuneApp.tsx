@@ -31,6 +31,7 @@ import {
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { generateNumericRoomCode } from '../../hub/lanNetwork';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
@@ -819,7 +820,7 @@ export const DuneApp: React.FC<
                         type="button"
                         className="diu-btn is-primary"
                         onClick={() => {
-                          const code = `DUNE${Math.floor(10 + Math.random() * 89)}`;
+                          const code = generateNumericRoomCode('DUNE', 10, 89);
                           void lan.createLobby(code, lanPlayerName || 'Host');
                         }}
                       >

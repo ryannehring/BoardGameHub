@@ -165,10 +165,6 @@ export function chooseAiAction(state: FateGameState): FateAction {
           orderedUids: sorted.map((c) => c.uid),
         };
       }
-
-      case 'choose-event-target': {
-        return { type: 'DISMISS_CUTSCENE' };
-      }
     }
   }
 

@@ -6,6 +6,7 @@ import {
   nextStateRandom,
   resolveGameSeed,
   shuffleArray,
+  stepMulberry32,
 } from './random';
 import { createArnakGame } from '../games/lost-ruins-of-arnak/engine/arnakEngine';
 import { createHothGame, SCENARIOS } from '../games/battle-of-hoth/hothEngine';
@@ -41,13 +42,19 @@ describe('Hub cryptographic seed & deterministic PRNG across all 10 games', () =
     expect(formatSeed(123456789)).toBe('123456789');
   });
 
-  it('produces identical sequences from createSeededRng and nextStateRandom', () => {
+  it('produces identical sequences from createSeededRng, nextStateRandom, and stepMulberry32', () => {
     const seeded = createSeededRng(987654321);
     const holder = { seed: 987654321, rng: 987654321 };
+    let stepState = 987654321;
     for (let i = 0; i < 20; i++) {
-      expect(nextStateRandom(holder)).toBe(seeded.next());
+      const expected = seeded.next();
+      expect(nextStateRandom(holder)).toBe(expected);
+      const step = stepMulberry32(stepState);
+      expect(step.value).toBe(expected);
+      stepState = step.state;
     }
     expect(holder.rng).toBe(seeded.getState());
+    expect(stepState).toBe(seeded.getState());
 
     const deck = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     const r1 = createSeededRng(777);

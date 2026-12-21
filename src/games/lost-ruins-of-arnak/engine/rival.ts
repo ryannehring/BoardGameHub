@@ -1,7 +1,7 @@
 import { cardDef } from '../data/cards';
 import { RIVAL_TILES, SITE_SLOTS, SITE_TILES, boardSide, researchSpace, rivalTile } from '../data/board';
 import type { ArnakState, Effect, Res } from '../types';
-import { addLog, artifactSlots, freeSpaces, isDiscovered, itemSlots, shuffle, siteEffect, siteName } from './core';
+import { addLog, artifactSlots, emitCutscene, freeSpaces, isDiscovered, itemSlots, shuffle, siteEffect, siteName } from './core';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
@@ -59,7 +59,9 @@ function rivalResearch(state: ArnakState, takeAssistant: boolean): void {
       const s = stacks.length === 2 ? (dir === 'left' ? 1 : 2) : stacks[0];
       state.board.templeStacks[s] -= 1;
       r.templeTiles.push(6);
-      addLog(state, -1, 'The rival takes a 6-point temple tile.');
+      const summary = 'The rival takes a 6-point temple tile.';
+      addLog(state, -1, summary);
+      emitCutscene(state, { kind: 'temple', player: -1, templePoints: 6, summary });
     }
   } else {
     const side = boardSide(state);
@@ -163,7 +165,16 @@ export function rivalTakeTurn(state: ArnakState): void {
       site.tile = state.board.siteStacks[spec.level].shift()!;
       if (spec.guardian) site.guardian = state.board.guardianStack.shift() ?? null;
       const t = SITE_TILES.find((x) => x.id === site.tile);
-      addLog(state, -1, `The rival discovers a level-${spec.level} site${spec.guardian ? ' and awakens a guardian' : ''}${t ? '' : ''}.`);
+      const summary = `The rival discovers a level-${spec.level} site${spec.guardian ? ' and awakens a guardian' : ''}${t ? '' : ''}.`;
+      addLog(state, -1, summary);
+      emitCutscene(state, {
+        kind: site.guardian ? 'guardian_awaken' : 'discover',
+        player: -1,
+        siteIdx: site.index,
+        level: spec.level,
+        ...(site.guardian ? { guardianId: site.guardian } : {}),
+        summary,
+      });
       return;
     }
     case 'item':
@@ -196,9 +207,18 @@ export function rivalTakeTurn(state: ArnakState): void {
       if (sites.length) {
         const topRow = Math.max(...sites.map((s) => SITE_SLOTS[s.index].row));
         const site = pickByArrow(sites.filter((s) => SITE_SLOTS[s.index].row === topRow), (s) => SITE_SLOTS[s.index].col, dir)!;
-        r.guardians.push(site.guardian!);
+        const guardianId = site.guardian!;
+        r.guardians.push(guardianId);
         site.guardian = null;
-        addLog(state, -1, `The rival overcomes the guardian at ${siteName(site)}.`);
+        const summary = `The rival overcomes the guardian at ${siteName(site)}.`;
+        addLog(state, -1, summary);
+        emitCutscene(state, {
+          kind: 'guardian_defeat',
+          player: -1,
+          siteIdx: site.index,
+          guardianId,
+          summary,
+        });
         return;
       }
       rivalResearch(state, false);

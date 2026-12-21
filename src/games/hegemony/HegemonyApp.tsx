@@ -32,7 +32,8 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { buildRoomInviteUrl } from '../../hub/lanNetwork';
+import { copyTextToClipboard } from '../../hub/clipboard';
+import { buildRoomInviteUrl, generateNumericRoomCode } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   CombatCutsceneModal,
@@ -210,7 +211,7 @@ function getCardEffectBadges(card: HegemonyCard): string[] {
 
 const HEGEMONY_HOTKEYS: HotkeySpec[] = [
   { keys: ['1', '–', '7'], label: 'Select Action Card in your Hand' },
-  { keys: ['P'], label: 'Peek Board during Election / Strike cutscene' },
+  { keys: ['P'], label: 'Peek Board during cutscene or Sell confirmation' },
   { keys: ['H'], label: 'Hide / Show Action Card Hand dock' },
   { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
   { keys: ['G'], label: 'Open Rules & Official Player Aids' },
@@ -249,7 +250,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [lanPlayerName, setLanPlayerName] = useState('Citizen');
   const [joinCodeInput, setJoinCodeInput] = useState(initialRoomCode ?? '');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Active turn UI state
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
@@ -264,6 +265,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [assignNote, setAssignNote] = useState<string | null>(null);
   // Desktop Sell a Company: the company waiting for the player's confirmation.
   const [sellUid, setSellUid] = useState<string | null>(null);
+  const [sellPeek, setSellPeek] = useState(false);
   const [eduTargetSkill, setEduTargetSkill] = useState<Industry>('agriculture');
 
   // Election bid state
@@ -282,9 +284,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<HegClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
-  const prevHegLogLenRef = useRef<number | null>(null);
-  const prevHegRoleRef = useRef<RoleId>('working');
-  const clashSeqRef = useRef(0);
+  const lastCutsceneSeqRef = useRef<number | null>(null);
   const hegHotkeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   const lan = useLanRoom<HegemonyState>({
@@ -384,55 +384,28 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setupAnim.isAnimating, setupAnim.skip]);
 
-  // Detect resolved Elections & Strikes/Unions (inspect ALL newly added log lines; ignore mere bill proposals)
+  // Surface structured Election / Strike / Demonstration / Union cutscenes (never parsed from logs)
   useEffect(() => {
     if (!gameState) {
-      prevHegLogLenRef.current = null;
+      lastCutsceneSeqRef.current = null;
       setClashEvent(null);
       setClashPeek(false);
       return;
     }
-    const curRole = getActiveRole(gameState);
-    const prevLen = prevHegLogLenRef.current;
-    const prevRole = prevHegRoleRef.current;
-    prevHegLogLenRef.current = gameState.log.length;
-    prevHegRoleRef.current = curRole;
-    if (prevLen === null || !cutscenesEnabled) return;
+    const ev = gameState.lastCutscene ?? null;
+    const prevSeq = lastCutsceneSeqRef.current;
+    const curSeq = ev?.seq ?? 0;
+    lastCutsceneSeqRef.current = curSeq;
+    if (prevSeq === null || !ev || curSeq <= prevSeq || !cutscenesEnabled) return;
 
-    const addedCount = gameState.log.length - prevLen;
-    if (addedCount <= 0) return;
-    const newlyAdded = gameState.log.slice(0, addedCount);
-
-    const electionLine = newlyAdded.find(
-      (line) =>
-        !/proposed\s+bill/i.test(line) &&
-        /(election|vote|bill).*(passed|rejected|enacted|failed)|\b(passed|rejected)\b\s*\(/i.test(line)
-    );
-    const strikeLine = !electionLine
-      ? newlyAdded.find((line) => /\bstrike\b|demonstrat|formed\s+.*union/i.test(line))
-      : undefined;
-    const matched = electionLine ?? strikeLine;
-    if (!matched) return;
-
-    const inferRoleFromLine = (text: string): RoleId => {
-      if (/working class|player 1/i.test(text) && gameState.players.working.name && text.includes(gameState.players.working.name)) return 'working';
-      for (const r of ['working', 'middle', 'capitalist', 'state'] as const) {
-        if (text.includes(gameState.players[r].name) || text.toLowerCase().includes(ROLE_META[r].name.toLowerCase())) {
-          return r;
-        }
-      }
-      return prevRole;
-    };
-
-    const isElection = Boolean(electionLine);
-    clashSeqRef.current += 1;
+    const isElection = ev.kind === 'election';
     setClashEvent({
-      id: clashSeqRef.current,
+      id: ev.seq,
       title: isElection ? 'Parliamentary Vote Resolved!' : 'Civic Action & Labor Clash!',
-      subtitle: matched,
-      role: inferRoleFromLine(matched),
+      subtitle: ev.summary,
+      role: ev.role,
       badge: isElection ? 'ELECTION RESULT' : 'CIVIC ACTION',
-      round: gameState.round,
+      round: ev.round,
     });
     setClashPeek(false);
   }, [gameState, cutscenesEnabled]);
@@ -466,12 +439,10 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   const { mutateShared } = lan;
 
-  const handleCopyInvite = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
-    }
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyInvite = async () => {
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   const handleStartSolo = () => {
@@ -573,8 +544,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="heg-btn heg-btn-gold" onClick={handleCopyInvite}>
-                {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-                {copiedLink ? 'Invite Copied!' : 'Copy Invite Link'}
+                {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
+                {linkCopyState === 'copied' ? 'Invite Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
               </button>
               <button type="button" className="heg-btn" onClick={handleResetToSetup}>
                 Leave Lobby
@@ -818,7 +789,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   type="button"
                   className="heg-btn heg-btn-gold"
                   onClick={() => {
-                    const code = sanitizeRoomCode(joinCodeInput || `HEG${Math.floor(100 + Math.random() * 900)}`);
+                    const code = sanitizeRoomCode(joinCodeInput || generateNumericRoomCode('HEG', 100, 900));
                     void lan.createLobby(code, lanPlayerName.trim() || 'Host');
                   }}
                 >
@@ -1238,8 +1209,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 if (w) {
                   const mv = meepleAssign(w);
                   return (
-                    <span
+                    <button
                       key={w.id}
+                      type="button"
+                      disabled={!mv.pickable}
+                      aria-pressed={mv.pickable ? selectedWorkerId === w.id : undefined}
                       className={`heg-meeple${w.committed ? ' is-committed' : ''}${mv.queued ? ' is-queued' : ''}`}
                       style={
                         {
@@ -1260,7 +1234,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         className="heg-worker-sprite"
                       />
                       {INDUSTRY_META[w.skill].short}
-                    </span>
+                    </button>
                   );
                 }
                 return (
@@ -1280,7 +1254,10 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               })}
               {co.middleBonusWcSkill && (
                 co.bonusWorker ? (
-                  <span
+                  <button
+                    type="button"
+                    disabled={!bonusMv?.pickable}
+                    aria-pressed={bonusMv?.pickable ? selectedWorkerId === co.bonusWorker.id : undefined}
                     className={`heg-meeple${bonusMv?.queued ? ' is-queued' : ''}`}
                     style={
                       {
@@ -1299,7 +1276,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       className="heg-worker-sprite"
                     />
                     +WC
-                  </span>
+                  </button>
                 ) : (
                   <span style={{ fontSize: 9, color: '#fca5a5', border: '1px dashed #ef4444', borderRadius: 99, padding: '1px 4px' }}>
                     +WC
@@ -1425,10 +1402,17 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
     if (sellTarget) {
-      // The sale confirmation is on top of everything: Esc backs out of it, other keys wait.
+      // The sale confirmation is on top of everything: P peeks at the board,
+      // Esc returns from peek (or backs out), other keys wait.
+      if (e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setSellPeek((v) => !v);
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setSellUid(null);
+        if (sellPeek) setSellPeek(false);
+        else setSellUid(null);
       }
       return;
     }
@@ -1964,11 +1948,15 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                       <span style={{ fontSize: 10, color: '#94a3b8' }}>
                         Cost: {ev.actionCostMoney}₻{ev.actionCostGood ? ` + ${ev.actionCostGood.qty} ${ev.actionCostGood.good}` : ''} · +{ev.rewardVp} VP
                       </span>
-                      {canControlActive && activeRole === 'state' && selectedCard && (
+                      {canControlActive && activeRole === 'state' && selectedCard && (() => {
+                        const evLock = defOf('state_event')?.options.find((o) => o.id === ev.id)?.lock ?? null;
+                        return (
                         <button
                           type="button"
                           className="heg-btn heg-btn-gold"
                           style={{ padding: '2px 7px', fontSize: 10 }}
+                          disabled={Boolean(evLock)}
+                          title={evLock ?? `Resolve ${ev.title}`}
                           onClick={() =>
                             mutateShared((s) =>
                               performBasicAction(s, 'state', selectedCard.id, { kind: 'state_event', eventId: ev.id })
@@ -1977,7 +1965,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                         >
                           Resolve
                         </button>
-                      )}
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}
@@ -2452,20 +2441,24 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                             {queuedPicks.length ? ` (${queuedPicks.length}/3 queued)` : ' (up to 3)'} ↓
                           </button>
                         )}
-                        {activeRole === 'working' && (
+                        {activeRole === 'working' && (() => {
+                          const demoLock = defOf('demonstration')?.options[0]?.lock ?? null;
+                          return (
                           <button
                             type="button"
                             className="heg-btn"
+                            disabled={Boolean(demoLock)}
                             onClick={() =>
                               mutateShared((s) =>
                                 performBasicAction(s, 'working', selectedCard.id, { kind: 'demonstration' })
                               )
                             }
-                            title="Requires 2+ more unemployed WC workers than open slots"
+                            title={demoLock ?? 'Requires 2+ more unemployed WC workers than open slots'}
                           >
                             ✊ Demonstration
                           </button>
-                        )}
+                          );
+                        })()}
                         {activeRole === 'capitalist' && (
                           <button
                             type="button"
@@ -2675,11 +2668,14 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                             {(activeRole === 'capitalist' ? gameState.capitalistMarket : gameState.middleMarket).map((m) => {
                               const budget = activeRole === 'capitalist' ? activePlayer.money + activePlayer.revenue : activePlayer.money;
+                              const buildOpt = defOf('build_company')?.options.find((o) => o.id === m.id);
+                              const buildLock = buildOpt ? buildOpt.lock : budget < m.cost ? `Costs ${m.cost}₻` : null;
                               return (
                                 <button
                                   key={m.id}
                                   type="button"
-                                  disabled={budget < m.cost}
+                                  disabled={Boolean(buildLock)}
+                                  title={buildLock ?? buildOpt?.detail}
                                   className="heg-btn"
                                   style={{ justifyContent: 'space-between', padding: '4px 8px', fontSize: 11 }}
                                   onClick={() =>
@@ -3113,8 +3109,18 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
           : jobs === 1
           ? '1 worker loses their job and becomes unemployed.'
           : `${jobs} workers lose their jobs and become unemployed.`;
-        const close = () => setSellUid(null);
-        const node = (
+        const close = () => {
+          setSellPeek(false);
+          setSellUid(null);
+        };
+        const node = sellPeek ? (
+          <div className="heg-peek-bar">
+            <span>Sell {co.name}?</span>
+            <button type="button" className="heg-btn heg-btn-gold" autoFocus onClick={() => setSellPeek(false)}>
+              Return to Choice (P)
+            </button>
+          </div>
+        ) : (
           <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Sell ${co.name}?`} onClick={close}>
             <div className="heg-modal-card heg-sell-card" onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
@@ -3143,7 +3149,11 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                   </li>
                 </ul>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 14 }}>
+                <button type="button" className="heg-btn" onClick={() => setSellPeek(true)}>
+                  Peek Board (P)
+                </button>
+                <span style={{ display: 'inline-flex', gap: 8 }}>
                 <button type="button" className="heg-btn" autoFocus onClick={close}>
                   Keep {co.name}
                 </button>
@@ -3159,6 +3169,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                 >
                   Sell for {co.cost}₻
                 </button>
+                </span>
               </div>
             </div>
           </div>
@@ -3168,7 +3179,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* DECK / DISCARD INSPECTOR MODAL */}
       {pileModal && (
-        <div className="heg-modal-backdrop" onClick={() => setPileModal(null)}>
+        <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={pileModal === 'deck' ? 'Draw deck viewer' : 'Discard pile viewer'} onClick={() => setPileModal(null)}>
           <div className="heg-modal-card" style={{ width: 'min(620px, 100%)' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong className="font-display" style={{ fontSize: 18, color: viewedRoleMeta.accent }}>

@@ -348,6 +348,8 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
   const [huntPick, setHuntPick] = useState<'ring' | 'guide' | 'random_companion' | 'gollum_reveal' | null>(null);
   const [discardPick, setDiscardPick] = useState<string | null>(null);
   const [glide, setGlide] = useState<{ ids: string[]; anchor?: string; n: number } | null>(null);
+  // Plan-discard guard: holds JSON of the plan whose Cancel was tapped once.
+  const [discardArmedFor, setDiscardArmedFor] = useState<string | null>(null);
 
   const mapRef = useRef<PanZoomHandle>(null);
   const mapBoxRef = useRef<HTMLDivElement>(null);
@@ -378,6 +380,7 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
     setFlow(null);
     setPicks([]);
     setNote(null);
+    setDiscardArmedFor(null);
   }, []);
 
   // Anything half-chosen is dropped when the turn, phase or die changes under it.
@@ -1035,8 +1038,14 @@ export const WotrPhoneTable: React.FC<WotrPhoneTableProps> = ({
           )}
         </>
       );
+      const planKey = JSON.stringify(plan);
+      const discardArmed = plan.length > 0 && discardArmedFor === planKey;
       foot = {
-        back: { label: plan.length ? 'Cancel' : 'Back', run: clearFlow },
+        back: plan.length
+          ? discardArmed
+            ? { label: `Discard ${plural(plan.length, 'move')}?`, run: clearFlow }
+            : { label: 'Cancel', run: () => setDiscardArmedFor(planKey) }
+          : { label: 'Back', run: clearFlow },
         go: plan.length
           ? {
               label: `Move ${plural(plan.length, 'character')}`,

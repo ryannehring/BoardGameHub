@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Flame, Keyboard, Play, Users, Wifi, Zap } from 'lucide-react';
 import { GameMenu } from '../../../hub/GameMenu';
+import { generateNumericRoomCode } from '../../../hub/lanNetwork';
 import { SeedInputRow } from '../../../hub/SeedControls';
 import { resolveGameSeed } from '../../../hub/random';
 import { useCutscenesPreference } from '../../../hub/useTabletopPreferences';
@@ -218,7 +219,7 @@ export const StdApp: React.FC<{ initialRoomCode: string | null; onBackHome: () =
           )}
           {mode === 'lan' && !online && (
             <div className="diu-lan-join-grid">
-              <div className="diu-lan-box"><h3>Create a room</h3><p>For up to four people. The AI plays the open seats.</p><input className="diu-input" aria-label="Your name" value={lanName} onChange={(e) => setLanName(e.target.value)} /><button type="button" className="diu-btn is-primary" onClick={() => void lan.createLobby(`DUNE${Math.floor(10 + Math.random() * 89)}`, lanName || 'Host', { mode: 'std', seats: count, choam })}><Wifi size={15} /> Create room</button></div>
+              <div className="diu-lan-box"><h3>Create a room</h3><p>For up to four people. The AI plays the open seats.</p><input className="diu-input" aria-label="Your name" value={lanName} onChange={(e) => setLanName(e.target.value)} /><button type="button" className="diu-btn is-primary" onClick={() => void lan.createLobby(generateNumericRoomCode('DUNE', 10, 89), lanName || 'Host', { mode: 'std', seats: count, choam })}><Wifi size={15} /> Create room</button></div>
               <div className="diu-lan-box"><h3>Join a room</h3><p>Enter the code from the host’s screen.</p><input className="diu-input" aria-label="Room code" value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} /><button type="button" className="diu-btn is-accent" onClick={() => void lan.joinRoom(joinCode, lanName || 'Guest')}>Join room</button></div>
             </div>
           )}

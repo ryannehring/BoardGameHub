@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { CombatCutsceneModal, HotkeysGuideModal, type HotkeySpec } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
+import { generateNumericRoomCode } from '../../hub/lanNetwork';
 import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
@@ -437,7 +438,7 @@ export const CascadiaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
                     <button type="button" className="cas-btn is-muted" onClick={onBackHome}>
                       Back to Hub
                     </button>
-                    <button type="button" className="cas-btn is-primary" onClick={() => void lan.createLobby(`CAS-${Math.floor(1000 + Math.random() * 9000)}`, lanPlayerName)}>
+                    <button type="button" className="cas-btn is-primary" onClick={() => void lan.createLobby(generateNumericRoomCode('CAS-', 1000, 9000), lanPlayerName)}>
                       Create LAN Room
                     </button>
                   </div>

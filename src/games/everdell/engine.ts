@@ -675,34 +675,43 @@ export function applyEverdellAction(prev: EverdellState, action: EverdellAction)
       refillMeadow(state);
     }
 
-    // Pay via Occupied Token OR resources (with optional Crane/Innkeeper/Judge)
+    // Pay via Occupied Token OR resources — only with explicit choices.
+    // Printed Crane/Innkeeper say "May discard…": never sacrifice or spend an
+    // Occupied token unless the action says so.
     const freeCard = def.id === 'fool' ? null : findFreeOccupationCard(player, def);
     let usedFree = false;
-    if (freeCard && action.payOccupied !== false) {
+    if (action.payOccupied) {
+      if (!freeCard) throw new Error('No unoccupied paired Construction for a free play.');
       freeCard.occupied = true;
       usedFree = true;
     } else {
       let discAny = hasCardInCity(player, 'judge') ? 1 : 0;
       let discBerry = 0;
-      if (def.kind === 'construction' && hasCardInCity(player, 'crane')) {
-        const ci = player.city.findIndex((c) => c.defId === 'crane');
-        if (ci >= 0) { player.city.splice(ci, 1); state.discard.push('crane'); discAny += 3; }
+      if (action.sacrificeUid) {
+        const si = player.city.findIndex((c) => c.uid === action.sacrificeUid);
+        const sacDefId = si >= 0 ? player.city[si].defId : null;
+        if (sacDefId === 'crane' && def.kind === 'construction') {
+          player.city.splice(si, 1); state.discard.push('crane'); discAny += 3;
+        } else if (sacDefId === 'innkeeper' && def.kind === 'critter') {
+          player.city.splice(si, 1); state.discard.push('innkeeper'); discBerry += 3;
+        } else {
+          throw new Error('Choose your Crane (Construction) or Innkeeper (Critter) to discard for the discount.');
+        }
       }
-      if (def.kind === 'critter' && hasCardInCity(player, 'innkeeper')) {
-        const ii = player.city.findIndex((c) => c.defId === 'innkeeper');
-        if (ii >= 0) { player.city.splice(ii, 1); state.discard.push('innkeeper'); discBerry += 3; }
+      if (!canAfford(player.resources, def.cost, discAny, discBerry)) {
+        throw new Error('Not enough resources (choose Occupied, Crane, or Innkeeper if available).');
       }
       payCost(player, def.cost, discAny, discBerry);
     }
 
-    // Place card in city (Fool goes into opponent's city!)
+    // Place card in city (Fool goes into the CHOSEN opponent's city!)
     if (def.id === 'fool') {
-      const opp = state.players.find((p) => p.id === action.targetOpponentId && p.id !== player.id) ??
-        state.players.find((p) => p.id !== player.id && citySpacesUsed(p.city) < CITY_LIMIT);
-      if (opp) {
-        opp.city.push({ uid: `c${state.nextUid++}`, defId: def.id, occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] });
-        pushLog(state, player.id, player.name, `played Fool into ${opp.name}'s city (-2 VP)!`);
-      }
+      const opp = state.players.find(
+        (p) => p.id === action.targetOpponentId && p.id !== player.id && citySpacesUsed(p.city) < CITY_LIMIT && !hasCardInCity(p, 'fool')
+      );
+      if (!opp) throw new Error('Choose an opponent with city space for the Fool.');
+      opp.city.push({ uid: `c${state.nextUid++}`, defId: def.id, occupied: false, resources: emptyBag(), vpTokens: 0, tuckedCount: 0, workers: [] });
+      pushLog(state, player.id, player.name, `played Fool into ${opp.name}'s city (-2 VP)!`);
       advanceActivePlayer(state);
       return state;
     }

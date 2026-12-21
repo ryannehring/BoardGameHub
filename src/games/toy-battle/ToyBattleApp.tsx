@@ -29,6 +29,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { copyTextToClipboard } from '../../hub/clipboard';
 import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
@@ -198,7 +199,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   const [lanConnected, setLanConnected] = useState<boolean>(false);
   const [lanClientsCount, setLanClientsCount] = useState<number>(1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Help card, drawers & overlays
   const [helpContext, setHelpContext] = useState<ToyHelpContext | null>(null);
@@ -793,12 +794,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     mutateShared(() => fresh);
   };
 
-  const handleCopyLink = () => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(buildRoomInviteUrl()).catch(() => {});
-    }
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 1800);
+  const handleCopyLink = async () => {
+    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    setLinkCopyState(ok ? 'copied' : 'failed');
+    window.setTimeout(() => setLinkCopyState(null), 2200);
   };
 
   // === VISUAL TERRAIN PICKER (Setup & LAN Lobby) ===
@@ -916,8 +915,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
               className="tb-btn-ghost"
               onClick={handleCopyLink}
             >
-              {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-              {copiedLink ? 'Link Copied' : 'Invite Link'}
+              {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
+              {linkCopyState === 'copied' ? 'Link Copied' : linkCopyState === 'failed' ? 'Copy failed' : 'Invite Link'}
             </button>
           </div>
 

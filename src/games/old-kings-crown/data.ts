@@ -29,7 +29,7 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     favourSeason: 'spring',
     favourText:
       'Spring: Choose one — Gain 1 Influence, OR for the rest of the Round, your Heirs gain Resilient.',
-    cardSheet: `${ASSET_BASE}/nobility_cards.webp`,
+    cardSheet: `${ASSET_BASE}/sliced/nobility_cards`,
     playerBoard: `${ASSET_BASE}/pboard_nobility.webp`,
   },
   uprising: {
@@ -43,7 +43,7 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     favourSeason: 'spring',
     favourText:
       'Spring: Look at all face-down cards in a Region. You may swap one of your face-down Region cards with an Occupying card or a card from your Hand.',
-    cardSheet: `${ASSET_BASE}/uprising_cards.webp`,
+    cardSheet: `${ASSET_BASE}/sliced/uprising_cards`,
     playerBoard: `${ASSET_BASE}/pboard_uprising.webp`,
   },
   clans: {
@@ -57,7 +57,7 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     favourSeason: 'day',
     favourText:
       'Day: Move your Herald to a Location in the current Region. Move up to two of your Supporters from other Regions to the current Region.',
-    cardSheet: `${ASSET_BASE}/clans_cards.webp`,
+    cardSheet: `${ASSET_BASE}/sliced/clans_cards`,
     playerBoard: `${ASSET_BASE}/pboard_clans.webp`,
   },
   gathering: {
@@ -71,7 +71,7 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     favourSeason: 'autumn',
     favourText:
       'Autumn: Move one of your Active cards in the Region where your Herald is to your Hand.',
-    cardSheet: `${ASSET_BASE}/gathering_cards.webp`,
+    cardSheet: `${ASSET_BASE}/sliced/gathering_cards`,
     playerBoard: `${ASSET_BASE}/pboard_gathering.webp`,
   },
 };

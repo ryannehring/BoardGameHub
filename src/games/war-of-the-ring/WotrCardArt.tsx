@@ -16,12 +16,13 @@ export function isCharacterDeck(deck: EventDeckKind): boolean {
 }
 
 export function spriteBgStyle(sheetUrl: string, spriteIndex: number): React.CSSProperties {
-  const col = spriteIndex % 9;
-  const row = Math.floor(spriteIndex / 9);
+  const base = sheetUrl.endsWith('.webp')
+    ? `/assets/wotr/cards/sliced/${sheetUrl.split('/').pop()!.replace(/\.webp$/, '')}`
+    : sheetUrl;
   return {
-    backgroundImage: `url(${sheetUrl})`,
-    backgroundSize: '900% 500%',
-    backgroundPosition: `${(col / 8) * 100}% ${(row / 4) * 100}%`,
+    backgroundImage: `url('${base}/${spriteIndex}.webp')`,
+    backgroundSize: '100% 100%',
+    backgroundPosition: 'center',
     backgroundRepeat: 'no-repeat',
   };
 }

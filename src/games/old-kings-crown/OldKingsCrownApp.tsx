@@ -121,8 +121,6 @@ export const FactionCardArt: React.FC<{
   title,
 }) => {
   const idx = faceDown ? 19 : sheetIndex;
-  const col = idx % 5;
-  const row = Math.floor(idx / 5);
   const height = Math.round(width * 1.69);
   return (
     <div
@@ -131,8 +129,7 @@ export const FactionCardArt: React.FC<{
       title={title}
       style={{
         ...(fluid ? { width: '100%', aspectRatio: '100 / 169' } : { width, height }),
-        backgroundImage: `url('${FACTIONS[faction].cardSheet}')`,
-        backgroundPosition: `${(col / 4) * 100}% ${(row / 3) * 100}%`,
+        backgroundImage: `url('${ASSET_BASE}/sliced/${faction}_cards/${idx}.webp')`,
         cursor: onClick ? 'pointer' : 'default',
       }}
     />
@@ -152,7 +149,7 @@ export const HqCardArt: React.FC<{
       style={{
         width,
         height,
-        backgroundPosition: `${(sheetIndex / 5) * 100}% 0%`,
+        backgroundImage: `url('${ASSET_BASE}/sliced/hq_cards/${sheetIndex}.webp')`,
         cursor: onClick ? 'pointer' : 'default',
       }}
     />
@@ -165,8 +162,6 @@ export const TacticTileArt: React.FC<{
   exhausted?: boolean;
   onClick?: () => void;
 }> = ({ sheetIndex, width = 136, exhausted = false, onClick }) => {
-  const col = sheetIndex % 4;
-  const row = Math.floor(sheetIndex / 4);
   const height = Math.round(width * 0.68);
   return (
     <div
@@ -175,7 +170,7 @@ export const TacticTileArt: React.FC<{
       style={{
         width,
         height,
-        backgroundPosition: `${(col / 3) * 100}% ${(row / 3) * 100}%`,
+        backgroundImage: `url('${ASSET_BASE}/sliced/tactics/${sheetIndex}.webp')`,
         filter: exhausted ? 'grayscale(0.88) brightness(0.62)' : undefined,
         cursor: onClick ? 'pointer' : 'default',
       }}
@@ -192,17 +187,7 @@ export const KingdomCardArt: React.FC<{
   if (!def) return null;
   const height = Math.round(width * 0.655);
   const isWild = def.expansion === 'wild';
-  const col = isWild ? def.sheetIndex % 4 : def.sheetIndex % 9;
-  const row = isWild
-    ? Math.floor(def.sheetIndex / 4)
-    : Math.floor(def.sheetIndex / 9);
-  const bgSize = isWild ? '400% 400%' : '900% 600%';
-  const bgPos = isWild
-    ? `${(col / 3) * 100}% ${(row / 3) * 100}%`
-    : `${(col / 8) * 100}% ${(row / 5) * 100}%`;
-  const imgUrl = isWild
-    ? `${ASSET_BASE}/wild_kingdom_cards.webp`
-    : `${ASSET_BASE}/kingdom_cards.webp`;
+  const dir = isWild ? 'wild_kingdom_cards' : 'kingdom_cards';
 
   return (
     <div
@@ -211,9 +196,7 @@ export const KingdomCardArt: React.FC<{
       style={{
         width,
         height,
-        backgroundImage: `url('${imgUrl}')`,
-        backgroundSize: bgSize,
-        backgroundPosition: bgPos,
+        backgroundImage: `url('${ASSET_BASE}/sliced/${dir}/${def.sheetIndex}.webp')`,
         cursor: onClick ? 'pointer' : 'default',
       }}
     />

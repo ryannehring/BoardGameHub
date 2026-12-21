@@ -1,13 +1,13 @@
 import type { EventCardDef, EventDeckKind } from './types';
 
 export const DECK_SHEET_URLS: Record<EventDeckKind, { face: string; back: string }> = {
-  fp_strategy: { face: '/assets/wotr/cards/fp_strategy.webp', back: '/assets/wotr/cards/fp_strategy_back.webp' },
-  fp_character: { face: '/assets/wotr/cards/fp_character.webp', back: '/assets/wotr/cards/fp_character_back.webp' },
-  sh_strategy: { face: '/assets/wotr/cards/sh_strategy.webp', back: '/assets/wotr/cards/sh_strategy_back.webp' },
-  sh_character: { face: '/assets/wotr/cards/sh_character.webp', back: '/assets/wotr/cards/sh_character_back.webp' },
+  fp_strategy: { face: '/assets/wotr/cards/sliced/fp_strategy', back: '/assets/wotr/cards/fp_strategy_back.webp' },
+  fp_character: { face: '/assets/wotr/cards/sliced/fp_character', back: '/assets/wotr/cards/fp_character_back.webp' },
+  sh_strategy: { face: '/assets/wotr/cards/sliced/sh_strategy', back: '/assets/wotr/cards/sh_strategy_back.webp' },
+  sh_character: { face: '/assets/wotr/cards/sliced/sh_character', back: '/assets/wotr/cards/sh_character_back.webp' },
 };
 
-export const CHARACTER_SHEET_URL = '/assets/wotr/cards/characters.webp';
+export const CHARACTER_SHEET_URL = '/assets/wotr/cards/sliced/characters';
 export const RING_BEARERS_SPRITE_INDEX = 20;
 
 export const EVENT_CARDS: readonly EventCardDef[] = [

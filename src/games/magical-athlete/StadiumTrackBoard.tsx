@@ -16,11 +16,14 @@ import {
 } from './data';
 import { getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
+import type { HopFrame } from './racerHops';
 import type { ActiveRacer, MagicalAthleteState, TrackSpace } from './types';
 
 interface StadiumTrackBoardProps {
   state: MagicalAthleteState;
   compact?: boolean;
+  /** Racers part-way through a move, drawn hopping space by space (see useRacerHops). */
+  hops?: HopFrame | null;
   onInspectSpace?: (space: TrackSpace, racersHere: ActiveRacer[]) => void;
   onInspectRacer?: (racer: ActiveRacer) => void;
 }
@@ -56,6 +59,7 @@ const VB_H = 306.6;
 export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
   state,
   compact = false,
+  hops = null,
   onInspectSpace,
   onInspectRacer,
 }) => {
@@ -64,16 +68,19 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
   const silverPts = getSilverPointsForRace(state.raceNumber);
   const activeRacerId = state.turn?.activeRacerId ?? null;
 
+  const hopAt = hops?.at ?? null;
   const racersBySpace = useMemo(() => {
     const map = new Map<number, ActiveRacer[]>();
     for (const r of state.activeRacers) {
       if (r.eliminated) continue;
+      // Racers mid-move are drawn by the hop layer below instead.
+      if (hopAt && hopAt[r.instanceId] !== undefined) continue;
       const arr = map.get(r.space) ?? [];
       arr.push(r);
       map.set(r.space, arr);
     }
     return map;
-  }, [state.activeRacers]);
+  }, [state.activeRacers, hopAt]);
 
   return (
     <div className={`ma-board-wrap${compact ? ' is-compact' : ''}`}>
@@ -340,6 +347,35 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
               </div>
             );
           })}
+
+          {/* Racers mid-move: one hop per space, gliding between spaces (pointer-events: none) */}
+          {hops &&
+            Object.entries(hops.at).map(([id, spIndex]) => {
+              const r = state.activeRacers.find((x) => x.instanceId === id);
+              const p = SPACE_COORDS_PCT[spIndex];
+              if (!r || r.eliminated || !p) return null;
+              const owner = getPlayer(state, r.ownerId);
+              const color = owner?.color ?? getRacerDef(r.racerId).primaryColor;
+              const hop = hops.hop[id] ?? 0;
+              return (
+                <div
+                  key={`hop-${id}`}
+                  className="ma-hopper"
+                  style={{ left: `${p.x}%`, top: `${p.y}%`, transitionDuration: `${hops.stepMs}ms` }}
+                >
+                  <div
+                    key={hop}
+                    className={`ma-hopper-bounce${hop > 0 ? ' is-hopping' : ''}${compact ? ' is-compact' : ''}`}
+                    style={{ animationDuration: `${hops.stepMs}ms` }}
+                  >
+                    <div className="ma-standee is-moving">
+                      <RacerArt racerId={r.racerId} isWeremouth={r.isWeremouth} size={compact ? 32 : 50} />
+                      <span className="ma-standee-base" style={{ background: color }} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
         </div>
       </div>
     </div>

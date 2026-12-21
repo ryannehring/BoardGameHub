@@ -253,6 +253,15 @@ function addBronze(s: MagicalAthleteState, playerId: string, amount: number, rea
   }
 }
 
+/**
+ * True once the race has been decided (or the turn is gone). Side effects can end a race in the
+ * middle of resolving something else: a Scoocher hop from notifyPowerTriggered, a Lackey or Party
+ * Pooper step, a Heckler bonus... After any of them, stop before touching `s.turn` again.
+ */
+function raceEnded(s: MagicalAthleteState): boolean {
+  return s.phase !== 'racing' || !s.turn;
+}
+
 function notifyPowerTriggered(
   s: MagicalAthleteState,
   source: ActiveRacer,
@@ -596,10 +605,19 @@ function concludeRace(s: MagicalAthleteState, cancelledBySpoilsportId: string | 
     }
   }
 
-  // Record 1st-place winner for Twin
+  // A Spoilsport cancellation awards no Gold or Silver: revoke any trophies
+  // already banked for this race (1st place is pushed at the finish line).
+  if (cancelledBySpoilsportId) {
+    for (const p of s.players) {
+      p.trophies = p.trophies.filter((t) => t.race !== s.raceNumber);
+    }
+    addLog(s, 'podium', 'Spoilsport cancellation revokes this race’s Gold and Silver trophies.');
+  }
+
+  // Record 1st-place winner for Twin (a cancelled race has no winner)
   const firstRacer = getRacer(s, s.firstPlaceId);
   const secondRacer = getRacer(s, s.secondPlaceId);
-  if (firstRacer && !s.previousWinners.includes(firstRacer.racerId)) {
+  if (!cancelledBySpoilsportId && firstRacer && !s.previousWinners.includes(firstRacer.racerId)) {
     s.previousWinners.push(firstRacer.racerId);
   }
 
@@ -1524,6 +1542,7 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
       notifyPowerTriggered(s, racer, "D'aww");
     }
   }
+  if (raceEnded(s)) return;
 
   // 4. Soulmate auto-warp if within 5 spaces of linked racer
   if (hasPower(s, racer, 'soulmate') && racer.soulmateTargetId) {
@@ -1549,6 +1568,7 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
     }
     addLog(s, 'power', `Party Animal pulled all racers 1 space closer!`);
     notifyPowerTriggered(s, racer, 'Animal Magnetism');
+    if (raceEnded(s)) return;
   }
 
   // 6. Diva auto-swap (if unique target; if tied, offer choice in pre_roll!)
@@ -1568,6 +1588,7 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
         `Diva cried "Quelle Dramatique!" and swapped spaces with ${getRacerDisplayName(s, t)} (${t.space} ↔ ${racer.space})!`
       );
       notifyPowerTriggered(s, racer, 'Quelle Dramatique!');
+      if (raceEnded(s)) return;
     }
   }
 
@@ -1594,6 +1615,7 @@ function runStartOfTurnTriggers(s: MagicalAthleteState): void {
     if (leads.length === 1 && leads[0].instanceId === racer.instanceId) {
       addLog(s, 'power', `Hare naps alone in the lead (Hubris) and skips main move!`);
       notifyPowerTriggered(s, racer, 'Hubris');
+      if (raceEnded(s)) return;
       s.turn.startOfTurnDone = true;
       s.turn.skippedMainMove = true;
       endCurrentTurn(s);
@@ -1655,12 +1677,15 @@ function buildPreRollPrompt(s: MagicalAthleteState, racer: ActiveRacer): Pending
 
 function offerPreRollOrWait(s: MagicalAthleteState): void {
   if (s.phase !== 'racing' || !s.turn) return;
+  // Drop the pre-roll prompt that was just answered first: if the racer is gone (e.g. M.O.U.T.H.
+  // chomped the Cheerleader during Rah Rah), a stale prompt would block the next turn forever and
+  // keep re-offering a power that was already used.
+  s.promptQueue = s.promptQueue.filter((p) => p.kind !== 'pre_roll');
   const racer = getRacer(s, s.turn.activeRacerId);
   if (!racer || racer.eliminated || racer.finishedPlace !== null) {
     endCurrentTurn(s);
     return;
   }
-  s.promptQueue = s.promptQueue.filter((p) => p.kind !== 'pre_roll');
   s.promptQueue.push(buildPreRollPrompt(s, racer));
 }
 
@@ -1716,6 +1741,7 @@ function executeMainMoveRoll(s: MagicalAthleteState, isReroll = false): void {
         if (s.phase !== 'racing') break;
         moveRacer(s, pp, 1, { cause: 'power', triggerScooch: false });
       }
+      if (raceEnded(s)) return;
       roll = rollDieForRacer(s, racer);
     }
   }
@@ -1855,6 +1881,7 @@ function commitMainMoveWithRoll(
       moveRacer(s, lk, 2, { cause: 'power', triggerScooch: false });
     }
   }
+  if (raceEnded(s)) return;
 
   // Icarus rolling a 6 is eliminated!
   if (rawRoll === 6 && hasPower(s, racer, 'icarus')) {
@@ -1900,6 +1927,8 @@ function commitMainMoveWithRoll(
     addLog(s, 'power', `Mush absorbed ${getRacerDef(gained).name}'s power (${getRacerDef(gained).powerName})!`);
     notifyPowerTriggered(s, racer, 'Globster Mash');
   }
+
+  if (raceEnded(s)) return;
 
   // Nemesis reaction check for other racers (auto-resolved deterministically for speed? No — explicit prompt!)
   const nemeses = findActiveRacersWithPower(s, 'nemesis', racer.instanceId);
@@ -1961,6 +1990,7 @@ function commitMainMoveWithRoll(
     finalDist = -finalDist;
     addLog(s, 'power', `Le Saboteur cried "Trois Revoir!" — ${getRacerDisplayName(s, racer)} moves backwards ${Math.abs(finalDist)}!`);
     notifyPowerTriggered(s, saboteurs[0], 'Trois Revoir');
+    if (raceEnded(s)) return;
   }
 
   // Twist #6: No Running by the Scrying Pool (6+ main move eliminates!)

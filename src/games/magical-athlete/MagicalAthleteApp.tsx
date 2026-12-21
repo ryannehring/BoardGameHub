@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bot,
   Check,
+  Dices,
   ExternalLink,
   Film,
   Flag,
@@ -39,11 +40,11 @@ import {
 } from '../../hub/lanNetwork';
 import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
-import { SetupStageToast, useSetupChoreography } from '../../hub/useSetupChoreography';
+import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
-import { useIsTouch } from '../../hub/useViewport';
+import { useIsPhone, useIsTouch, useMediaQuery } from '../../hub/useViewport';
 import { ActionPromptPanel } from './ActionPromptPanel';
 import { runSingleAiStep } from './ai';
 import {
@@ -72,6 +73,8 @@ import { MagicalAthleteHelpCard } from './MagicalAthleteHelpCard';
 import { PhoneControllerView } from './PhoneControllerView';
 import { RacerArt } from './RacerArt';
 import { RacerCard } from './RacerCard';
+import { useRacerHops } from './racerHops';
+import { ROLL_TUMBLE_MS, RollSpotlight, useRollFxPreference, useRollSpotlight } from './RollSpotlight';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
   ActiveRacer,
@@ -96,6 +99,14 @@ const HOTKEYS: HotkeySpec[] = [
   { keys: ['+', '-', '0'], label: 'Zoom Stadium Board in, out, or reset' },
   { keys: ['?'], label: 'Show / close Keyboard Shortcuts guide' },
   { keys: ['Esc'], label: 'Close open modal, drawer, or un-peek cutscene' },
+];
+
+// Race-start setup toast. Keep this a module constant: the setup hook used to restart on every new
+// array, so an inline literal looped forever and froze the AI until Skip was pressed.
+const MA_SETUP_WAVES: readonly SetupWave[] = [
+  { id: 'track', label: 'Preparing Stadium Track & Tokens…', delayMs: 0 },
+  { id: 'racers', label: 'Lining Up Racers at the Starting Gate…', delayMs: 360 },
+  { id: 'go', label: 'On Your Marks — RACE!', delayMs: 740 },
 ];
 
 export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
@@ -172,12 +183,17 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const setupChoreo = useSetupChoreography({
     matchKey: state ? `${state.seed}-${state.raceNumber}-${state.phase === 'racing' ? 'go' : 'wait'}` : null,
     enabled: Boolean(state && state.phase === 'racing' && viewMode !== 'phone'),
-    waves: [
-      { id: 'track', label: 'Preparing Stadium Track & Tokens…', delayMs: 0 },
-      { id: 'racers', label: 'Lining Up Racers at the Starting Gate…', delayMs: 360 },
-      { id: 'go', label: 'On Your Marks — RACE!', delayMs: 740 },
-    ],
+    waves: MA_SETUP_WAVES,
   });
+
+  // Roll pop-ups & hops: every roll pops up big, then the racer hops space by space.
+  const { rollFx, toggleRollFx } = useRollFxPreference();
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const isPhone = useIsPhone();
+  const rollSpot = useRollSpotlight(state, rollFx);
+  const hops = useRacerHops(state, rollFx && !reducedMotion, ROLL_TUMBLE_MS);
+  const spotSize = isPhone ? 'phone' : viewMode === 'screen' ? 'tv' : 'desk';
+  const boardScrollRef = useRef<HTMLDivElement>(null);
 
   const controlledPlayerId = useMemo<string | null>(() => {
     if (!state) return null;
@@ -244,24 +260,42 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     [inLan, lan]
   );
 
+  // `lan` is a new object on every render. Read it through a ref so the AI timer below only
+  // restarts when the game state changes, not on every unrelated re-render.
+  const lanRef = useRef(lan);
+  lanRef.current = lan;
+
   // Host / Solo AI Turn Runner (only runs on Solo OR LAN Host — paused while cutscene active!)
   useEffect(() => {
     if (!state || state.phase === 'game_over' || state.phase === 'race_summary') return;
     if (activeCutscene) return;
     if (inLan && !isLanHost) return;
+    // Let everyone see the die land and the racer hop before the next AI move.
+    if (rollSpot.holding || hops.busy) return;
 
     const actors = getActiveActors(state);
     const hasAi = actors.some((id) => getPlayer(state, id)?.isAi);
     if (!hasAi) return;
 
-    const delay = state.phase === 'draft' ? 420 : state.phase === 'race_select' ? 480 : 620;
+    // With roll pop-ups on, the animations already give each move its moment, so the gaps shrink.
+    const paced = rollFx && state.phase === 'racing';
+    const delay =
+      state.phase === 'draft'
+        ? 420
+        : state.phase === 'race_select'
+        ? 480
+        : paced && state.promptQueue[0]?.kind === 'post_roll'
+        ? 200
+        : paced
+        ? 480
+        : 620;
     const timer = window.setTimeout(() => {
       try {
         const res = runSingleAiStep(state);
         if (!res) return;
         showAiToast(res.summary);
         if (inLan) {
-          lan.mutateShared(
+          lanRef.current.mutateShared(
             (cur) => {
               const step = runSingleAiStep(cur);
               return step ? step.nextState : cur;
@@ -271,13 +305,14 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         } else {
           setLocalState(res.nextState);
         }
-      } catch {
-        // safety guard; engine invariants tested in Vitest
+      } catch (err) {
+        // Engine invariants are covered by Vitest self-play; report anything new instead of hiding it.
+        console.error('Magical Athlete AI step failed', err);
       }
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [state, activeCutscene, inLan, isLanHost, lan, showAiToast]);
+  }, [state, activeCutscene, inLan, isLanHost, showAiToast, rollSpot.holding, hops.busy, rollFx]);
 
   // Keyboard-First Hotkeys (guarded with isTypingInInput)
   useEffect(() => {
@@ -954,7 +989,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           onInspectRacer={inspectRacer}
           onInspectSpace={inspectSpace}
           onOpenRules={() => setShowHelp(true)}
+          hops={hops.frame}
         />
+        {rollSpot.roll && (
+          <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} size="phone" reducedMotion={reducedMotion} />
+        )}
         {showHelp && (
           <MagicalAthleteHelpCard
             inspectedRacerId={inspectedRacerId}
@@ -1051,6 +1090,13 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 onClick: toggleCutscenes,
               },
               {
+                id: 'roll-fx',
+                label: `Roll Pop-ups & Hops: ${rollFx ? 'ON' : 'OFF'}`,
+                icon: <Dices size={14} />,
+                keepOpen: true,
+                onClick: toggleRollFx,
+              },
+              {
                 id: 'rules',
                 label: 'Rules & 72-Racer Almanac (G)',
                 icon: <BookOpen size={14} />,
@@ -1120,10 +1166,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         </div>
 
         {/* Zoomable Full-Bleed Tactile Stadium Track */}
-        <div className="ma-board-scroll">
+        <div className="ma-board-scroll" ref={boardScrollRef}>
           <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top center', transition: 'transform 160ms ease' }}>
             <StadiumTrackBoard
               state={state}
+              hops={hops.frame}
               onInspectSpace={inspectSpace}
               onInspectRacer={(r) => inspectRacer(r.racerId)}
             />
@@ -1264,6 +1311,17 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         <div className="ma-ai-toast" role="status" aria-live="polite">
           <Bot size={14} color="#fde047" /> {aiToast}
         </div>
+      )}
+
+      {/* Big roll pop-up (non-blocking: clicks pass through) */}
+      {rollSpot.roll && !activeCutscene && (
+        <RollSpotlight
+          roll={rollSpot.roll}
+          leaving={rollSpot.leaving}
+          size={spotSize}
+          reducedMotion={reducedMotion}
+          boardRef={boardScrollRef}
+        />
       )}
 
       {/* Active Cutscene Pop-up (with mandatory Peek Board P toggle!) */}

@@ -4,6 +4,7 @@ import { ActionPromptPanel } from './ActionPromptPanel';
 import { getGoldTokenAsset, getSilverTokenAsset } from './assets';
 import { getRacerDef, getTrackDef } from './data';
 import { getPlayer, getStandings } from './engine';
+import type { HopFrame } from './racerHops';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
   ActiveRacer,
@@ -26,6 +27,8 @@ interface PhoneControllerViewProps {
   onInspectRacer: (racerId: RacerId) => void;
   onInspectSpace: (space: TrackSpace, racers: ActiveRacer[]) => void;
   onOpenRules: () => void;
+  /** Racers mid-move, for the hop animation on the Track tab. */
+  hops?: HopFrame | null;
 }
 
 /**
@@ -45,6 +48,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
   onInspectRacer,
   onInspectSpace,
   onOpenRules,
+  hops = null,
 }) => {
   const [tab, setTab] = useState<'play' | 'track' | 'scores'>('play');
   const viewer = getPlayer(state, viewerId);
@@ -163,6 +167,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <StadiumTrackBoard
                 state={state}
+                hops={hops}
                 compact
                 onInspectSpace={onInspectSpace}
                 onInspectRacer={(r) => onInspectRacer(r.racerId)}

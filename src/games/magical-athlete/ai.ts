@@ -209,7 +209,10 @@ export function chooseAiAction(
       if (top.canFlipFlop && top.flipFlopTargets.length > 0) {
         const leaderId = pickBestRacerTarget(state, top.flipFlopTargets, true);
         const leader = getRacer(state, leaderId);
-        if (leader && getTrackProgress(state, leader.space) - myProg >= 6) {
+        // Never swap with a racer that can swap straight back (another Flip Flop, or a Copy Cat that
+        // copies whoever leads): two such racers would trade places forever and the race never ends.
+        const canSwapBack = Boolean(leader && (leader.racerId === 'copy_cat' || hasPower(state, leader, 'flip_flop')));
+        if (leader && !canSwapBack && getTrackProgress(state, leader.space) - myProg >= 6) {
           return { type: 'USE_FLIP_FLOP', playerId: pid, targetInstanceId: leaderId };
         }
       }

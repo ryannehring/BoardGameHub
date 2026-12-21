@@ -327,6 +327,45 @@ describe('Core Movement & Power Invariants', () => {
     expect(getEffectivePowers(s, s.activeRacers[1]).has('legs')).toBe(true);
   });
 
+  it('Spoilsport cancelling after 1st place revokes the Gold trophy', () => {
+    const s = makeRacingSandbox([
+      makeRacer({ instanceId: 'r1', racerId: 'legs', ownerId: 'p_1', space: 28 }),
+      makeRacer({ instanceId: 'r2', racerId: 'spoilsport', ownerId: 'p_2', space: 0 }),
+      makeRacer({ instanceId: 'r3', racerId: 'gunk', ownerId: 'p_3', space: 20 }),
+    ]);
+    // Legs finishes 1st and banks Gold immediately; the race continues for 2nd.
+    moveRacer(s, s.activeRacers[0], 2, { cause: 'main' });
+    expect(s.firstPlaceId).toBe('r1');
+    expect(s.players[0].trophies).toHaveLength(1);
+    expect(s.phase).toBe('racing');
+    // Hand the turn to Gunk (with its pre-roll prompt, as the engine offers),
+    // then let the AI run until Spoilsport's turn starts 20 spaces behind the
+    // only other unfinished racer: Cry Foul must fire.
+    s.turn = { ...s.turn!, activeRacerId: 'r3', startOfTurnDone: true };
+    s.turnCursor = 2;
+    s.promptQueue = [{
+      kind: 'pre_roll', actorPlayerId: 'p_3', racerInstanceId: 'r3',
+      canLegs: false, canMole: false, canFlipFlop: false, flipFlopTargets: [],
+      canCheerleader: false, canHypnotist: false, hypnotistTargets: [],
+      canThirdWheel: false, thirdWheelSpaces: [], canGenius: false, geniusPrediction: null,
+      canKingtripper: false, kingtripperTargets: [], canKraken: false, canTail: false,
+      canCheatah: false, canDivaTie: false, divaTargets: [],
+    }];
+    let state: MagicalAthleteState = s;
+    for (let i = 0; i < 40 && state.phase === 'racing'; i += 1) {
+      const action = chooseAiAction(state);
+      expect(action).not.toBeNull();
+      state = applyAction(state, action!);
+    }
+    expect(state.phase).toBe('race_summary');
+    expect(state.lastRaceSummary?.cancelledBySpoilsportId).toBe('r2');
+    expect(state.lastRaceSummary?.firstPoints).toBe(0);
+    // "No Gold or Silver awarded" must hold in the standings, not just the summary.
+    expect(state.players[0].trophies.filter((t) => t.race === state.raceNumber)).toHaveLength(0);
+    expect(getPlayerTotalPoints(state.players[0])).toBe(state.players[0].bronzePoints);
+    expect(state.previousWinners).not.toContain('legs');
+  });
+
   it('Mastermind immediately finishes 2nd when predicted racer wins 1st', () => {
     const s = makeRacingSandbox([
       makeRacer({ instanceId: 'r1', racerId: 'legs', ownerId: 'p_1', space: 28 }),

@@ -98,15 +98,23 @@ export function useSetupChoreography({
 }: UseSetupChoreographyOptions): SetupChoreographyResult {
   const totalSteps = waves.length;
   const settledIndex = totalSteps;
+  // Key the timers on what the waves say, not on the array's identity. A caller that passes an
+  // inline array literal hands over a new array on every render; keyed on identity, each render
+  // restarted the sequence, so it never settled until Skip (and the constant re-renders starved
+  // other timers, such as an AI turn runner, of the time they needed to fire).
+  const wavesKey = waves.map((w) => `${w.id}@${w.delayMs}`).join('|');
+  const wavesRef = useRef(waves);
+  wavesRef.current = waves;
 
   const [waveIndex, setWaveIndex] = useState<number>(settledIndex);
   const completedKeysRef = useRef<Set<string>>(new Set());
 
   const waveOrderMap = useMemo(() => {
     const map = new Map<string, number>();
-    waves.forEach((w, idx) => map.set(w.id, idx));
+    wavesRef.current.forEach((w, idx) => map.set(w.id, idx));
     return map;
-  }, [waves]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on content (see wavesKey)
+  }, [wavesKey]);
 
   const skip = useCallback(() => {
     if (matchKey) {
@@ -129,6 +137,7 @@ export function useSetupChoreography({
     // Start at wave 0 (base board visible, subsequent waves hidden until their delay)
     setWaveIndex(0);
     const timers: number[] = [];
+    const waves = wavesRef.current;
 
     waves.forEach((wave, idx) => {
       if (idx === 0) return;
@@ -148,7 +157,8 @@ export function useSetupChoreography({
     return () => {
       timers.forEach((t) => window.clearTimeout(t));
     };
-  }, [matchKey, enabled, waves, totalSteps, settledIndex, settleDurationMs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on content (see wavesKey)
+  }, [matchKey, enabled, wavesKey, totalSteps, settledIndex, settleDurationMs]);
 
   const isAnimating = Boolean(matchKey && waveIndex < settledIndex);
   const clampedIdx = Math.min(Math.max(0, waveIndex), Math.max(0, totalSteps - 1));

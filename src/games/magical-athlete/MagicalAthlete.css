@@ -1185,3 +1185,271 @@
   font-weight: 900;
   color: #fef08a;
 }
+
+/* BIG ROLL POP-UP — every roll, centred on screen; pointer-events: none so it never blocks a tap.
+   Above the board, dock and AI toast (35); below cutscene modals (950). */
+.ma-roll-spot {
+  position: fixed;
+  left: 50%;
+  top: 44%;
+  z-index: 900;
+  /* --spot-scale shrinks the card to fit the board's infield (set from JS when the board is in view). */
+  transform: translate(-50%, -50%) scale(var(--spot-scale, 1));
+  pointer-events: none;
+  --spot-accent: #facc15;
+  --spot-glow: rgba(250, 204, 21, 0.45);
+  animation: ma-spot-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+.ma-roll-spot.is-good {
+  --spot-accent: #4ade80;
+  --spot-glow: rgba(74, 222, 128, 0.45);
+}
+
+.ma-roll-spot.is-bad {
+  --spot-accent: #f87171;
+  --spot-glow: rgba(248, 113, 113, 0.45);
+}
+
+.ma-roll-spot.is-chaos {
+  --spot-accent: #c084fc;
+  --spot-glow: rgba(192, 132, 252, 0.5);
+}
+
+.ma-roll-spot.is-leaving {
+  animation: ma-spot-out 240ms ease-in forwards;
+}
+
+.ma-roll-spot-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 26px 16px 18px;
+  border-radius: 22px;
+  background: radial-gradient(circle at 30% 20%, rgba(51, 65, 85, 0.97), rgba(10, 14, 26, 0.97));
+  border: 3px solid var(--spot-accent);
+  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.35), 0 0 36px var(--spot-glow), 0 24px 50px rgba(0, 0, 0, 0.6);
+  color: #f8fafc;
+  max-width: min(92vw, 640px);
+}
+
+.ma-roll-spot-art {
+  flex: none;
+  padding-bottom: 3px;
+  border-bottom: 5px solid var(--owner-color, #facc15);
+  border-radius: 0 0 6px 6px;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.7));
+}
+
+.ma-roll-spot-main {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ma-roll-spot-dice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.ma-roll-spot-num {
+  min-width: 0.65em;
+  font-size: 64px;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  color: var(--spot-accent);
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55), 0 0 18px var(--spot-glow);
+  /* Pops in as the die lands (the tumble is 650ms). */
+  animation: ma-spot-num 260ms cubic-bezier(0.2, 0.9, 0.3, 1.4) 600ms both;
+}
+
+.ma-roll-spot-row {
+  display: flex;
+  gap: 4px;
+}
+
+.ma-roll-spot-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ma-roll-spot-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.ma-roll-spot-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  flex: none;
+}
+
+.ma-roll-spot-name {
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #fef08a;
+  overflow-wrap: break-word;
+}
+
+.ma-roll-spot-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: #e2e8f0;
+  overflow-wrap: break-word;
+}
+
+.ma-roll-spot.is-tv .ma-roll-spot-card {
+  gap: 26px;
+  padding: 22px 34px 22px 24px;
+  max-width: min(92vw, 880px);
+}
+
+.ma-roll-spot.is-tv .ma-roll-spot-num {
+  font-size: 88px;
+}
+
+.ma-roll-spot.is-tv .ma-roll-spot-name {
+  font-size: 32px;
+}
+
+.ma-roll-spot.is-tv .ma-roll-spot-label {
+  font-size: 19px;
+}
+
+.ma-roll-spot.is-phone {
+  top: 40%;
+  width: min(94vw, 390px);
+}
+
+.ma-roll-spot.is-phone .ma-roll-spot-card {
+  gap: 10px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 18px;
+}
+
+.ma-roll-spot.is-phone .ma-roll-spot-dice {
+  gap: 8px;
+}
+
+.ma-roll-spot.is-phone .ma-roll-spot-num {
+  font-size: 40px;
+}
+
+.ma-roll-spot.is-phone .ma-roll-spot-name {
+  font-size: 15.5px;
+}
+
+.ma-roll-spot.is-phone .ma-roll-spot-label {
+  font-size: 12.5px;
+}
+
+.ma-roll-spot.is-phone .ma-roll-spot-owner {
+  font-size: 10.5px;
+}
+
+/* Reduced motion: no pop, no tumble — the result simply appears. */
+.ma-roll-spot.is-still,
+.ma-roll-spot.is-still .ma-roll-spot-num {
+  animation: none;
+}
+
+.ma-roll-spot.is-still.is-leaving {
+  opacity: 0;
+}
+
+@keyframes ma-spot-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(calc(var(--spot-scale, 1) * 0.6));
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(var(--spot-scale, 1));
+  }
+}
+
+@keyframes ma-spot-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(var(--spot-scale, 1));
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(calc(var(--spot-scale, 1) * 0.92));
+  }
+}
+
+@keyframes ma-spot-num {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* HOPPING RACERS — a racer mid-move glides space to space with one bounce per space.
+   Drawn above the standee clusters; pointer-events: none like the clusters. */
+.ma-hopper {
+  position: absolute;
+  width: 0;
+  height: 0;
+  z-index: 9;
+  pointer-events: none;
+  transition-property: left, top;
+  transition-timing-function: linear;
+}
+
+.ma-hopper-bounce {
+  position: absolute;
+  left: 0;
+  top: 0;
+  --hop-h: -26px;
+}
+
+.ma-hopper-bounce.is-compact {
+  --hop-h: -15px;
+}
+
+.ma-hopper-bounce.is-hopping {
+  animation-name: ma-hop;
+  animation-fill-mode: both;
+}
+
+.ma-hopper .ma-standee {
+  pointer-events: none;
+  cursor: default;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 6px #fde047) drop-shadow(0 8px 8px rgba(0, 0, 0, 0.8));
+}
+
+@keyframes ma-hop {
+  0% {
+    transform: translateY(0);
+    animation-timing-function: ease-out;
+  }
+  50% {
+    transform: translateY(var(--hop-h));
+    animation-timing-function: ease-in;
+  }
+  100% {
+    transform: translateY(0);
+  }
+}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import { BookOpen, Moon, Shield, Skull, Smartphone, Tv, Users, X } from 'lucide-react';
 import { getTeamTokenAsset } from './assets';
 import { PLAYER_DISTRIBUTION, SCRIPTS, TEAM_META, TRAVELLER_LIST } from './data';
@@ -35,14 +36,11 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
   }, [onClose]);
 
   return (
-    <div
-      className="botc-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Blood on the Clocktower Script & Rules"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={920}
+      label="Blood on the Clocktower Script & Rules"
+      onDismiss={onClose}
     >
       <div className="botc-help-modal">
         <div className="botc-help-head">
@@ -299,6 +297,6 @@ export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import { BookOpen, Compass, Shield, Sparkles, Swords, Users, X } from 'lucide-react';
 import { DIU_CARD_ASSETS, DIU_LEADER_ASSETS, DIU_TOKEN_ASSETS } from './assets';
 import {
@@ -48,14 +49,11 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note,
   }, [target]);
 
   return (
-    <div
-      className="diu-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Dune: Imperium – Uprising Reference"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={760}
+      label="Dune: Imperium – Uprising Reference"
+      onDismiss={onClose}
     >
       <div className="diu-help-modal">
         <div className="diu-help-head">
@@ -570,6 +568,6 @@ export const DuneHelpCard: React.FC<DuneHelpCardProps> = ({ target, state, note,
           </div>
         )}
       </div>
-    </div>
+    </TableDialog>
   );
 };

@@ -13,6 +13,7 @@ import {
   Swords,
   X,
 } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import { useIsTouch } from '../../hub/useViewport';
 import { FactionEmblem, PlanetOrb } from './CardView';
 import { BASES, CARDS } from './data';
@@ -142,17 +143,13 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
   const contextNotes = target ? extractContextNotes(target) : [];
 
   return (
-    <div
-      className="modal-backdrop sw-help-backdrop"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Galactic Holo-Reference & Card Inspector"
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={960}
+      label="Galactic Holo-Reference & Card Inspector"
+      onDismiss={onClose}
     >
-      <div
-        className={`sw-help-sheet sw-aff-${inspectAffiliation}`}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className={`sw-help-sheet sw-aff-${inspectAffiliation}`}>
         {/* Top Holo Header */}
         <div className="sw-help-header">
           <div className="sw-help-brand">
@@ -678,6 +675,6 @@ export const SwdbHelpCard: React.FC<SwdbHelpCardProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };

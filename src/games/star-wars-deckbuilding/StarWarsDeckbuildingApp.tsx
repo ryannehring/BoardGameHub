@@ -30,6 +30,7 @@ import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
+import { TableDialog } from '../../hub/TableDialog';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
   SetupStageToast,
@@ -438,6 +439,21 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTypingInInput(e)) return;
+      if (e.key === 'Escape' && showHotkeysModal) {
+        e.preventDefault();
+        setShowHotkeysModal(false);
+        return;
+      }
+      if (e.key === 'Escape' && helpOpen) {
+        e.preventDefault();
+        setHelpOpen(false);
+        return;
+      }
+      if (e.key === 'Escape' && pileView) {
+        e.preventDefault();
+        setPileView(null);
+        return;
+      }
       if (setupAnim.isAnimating && (e.key === 'Escape' || e.key === ' ')) {
         e.preventDefault();
         setupAnim.skip();
@@ -1956,11 +1972,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
       {/* === PASS-AND-PLAY PRIVACY HANDOFF CURTAIN === */}
       {privacyHandoffFor && !gameState.winner && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Pass device to ${getPlayer(gameState, privacyHandoffFor).name}`}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={480}
+          label={`Pass device to ${getPlayer(gameState, privacyHandoffFor).name}`}
         >
           <div className="modal-card sw-handoff-modal">
             <FactionEmblem affiliation={seatFaction(gameState, privacyHandoffFor)} size={42} />
@@ -1979,7 +1994,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               Reveal Hand &amp; Begin Turn
             </button>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* === 2-CARD ATTACK & DAMAGE CUTSCENE POP-UP (with Peek Board toggle & Fast Mode off-switch) === */}
@@ -2047,11 +2062,10 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
 
       {/* === VICTORY OVERLAY === */}
       {gameState.winner && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Match Victory"
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Match Victory"
         >
           <div className={`modal-card sw-victory-modal is-${gameState.winner}`}>
             <div className="sw-victory-icon">
@@ -2086,7 +2100,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
     </div>
   );

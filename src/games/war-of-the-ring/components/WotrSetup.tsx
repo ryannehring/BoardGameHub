@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { resolveGameSeed } from '../../../hub/random';
 import { SeedInputRow } from '../../../hub/SeedControls';
+import { TableDialog } from '../../../hub/TableDialog';
 import type { useLanRoom } from '../../../hub/useLanRoom';
 import type { Side, WotrState } from '../types';
 import { WOTR_CUTOUT_ASSETS } from '../wotrCutoutAssets';
@@ -404,18 +405,15 @@ export const WotrSetup: React.FC<WotrSetupProps> = ({
       </div>
 
       {showHotkeysModal && (
-        <div
-          className="modal-backdrop"
-          style={{ zIndex: 215 }}
-          onClick={() => setShowHotkeysModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="War of the Ring Keyboard Hotkeys"
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={520}
+          label="War of the Ring Keyboard Hotkeys"
+          onDismiss={() => setShowHotkeysModal(false)}
         >
           <div
             className="modal-card"
             style={{ maxWidth: 520, borderColor: '#f5d68a' }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h2 className="modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -474,7 +472,7 @@ export const WotrSetup: React.FC<WotrSetupProps> = ({
               ))}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {showRulesModal && (

@@ -632,6 +632,56 @@ P2 upgrades completed and verified (`npx vitest run src/games/fate-of-the-fellow
   - `npx vitest run` — **70/70 test files, 1,256/1,256 tests passed** (`10.50s`; up from `1,241` at `c5c4307`).
   - `npm run build` (`tsc -b && vite build`) — clean (`10.03s`).
 
+## 45. Wave 3 (batch 1) — `TableDialog` wave 2: War of the Ring & Star Wars: DBG + Esc priority fix (2026-12-21)
+
+- **Committed Wave 2 locally as `881bcd1`** (`39 files changed, 6,478 insertions(+), 4,894 deletions(-)`, not pushed).
+- **Migrated 12 more full-modal overlays onto native `<TableDialog className="bgh-dialog-frame">`** (**35 total** migrated across Tracks B + B2):
+  - **War of the Ring (`7` dialogs):**
+    - `src/games/war-of-the-ring/components/WotrModals.tsx` — `WotrZoomModal` (`maxWidth={660}`), `WotrReferenceModal` (`maxWidth={920}`).
+    - `src/games/war-of-the-ring/components/WotrSetup.tsx` — setup hotkeys modal (`maxWidth={520}`).
+    - `src/games/war-of-the-ring/WarOfTheRingApp.tsx` — Hunt damage (`maxWidth={520}`), Hand limit discard (`maxWidth={700}`), Game over (`maxWidth={540}`), Hotkeys (`maxWidth={520}`).
+    - Remaining `role="dialog"` sites (`3`) are intentionally non-centered/custom surfaces (`WotrPhone` sheet, floating `WotrMiniatures` region popup, custom `WotrBattleModal` arena).
+  - **Star Wars: Deckbuilding Game (`5` dialogs — finishes all standard modals to `0`):**
+    - `src/games/star-wars-deckbuilding/components/SwdbPileInspectorModal.tsx` (`maxWidth={820}`).
+    - `src/games/star-wars-deckbuilding/SwdbHelpCard.tsx` (`maxWidth={960}`).
+    - `src/games/star-wars-deckbuilding/SwdbCombatCutsceneModal.tsx` — `SwdbHotkeysModal` (`maxWidth={520}`).
+    - `src/games/star-wars-deckbuilding/StarWarsDeckbuildingApp.tsx` — Pass-and-Play privacy handoff (`maxWidth={480}`), Match victory (`maxWidth={560}`).
+    - Remaining `role="dialog"` sites (`2`) are intentionally custom surfaces (slide-over Chronicle drawer and 2-card Combat Cutscene modal).
+- **Real UX bug caught & fixed live in `StarWarsDeckbuildingApp.tsx`:** Pressing `Escape` while a modal (`Hotkeys`, `Guide`, or `Pile Inspector`) was open during the opening setup animation previously intercepted `Escape` to call `setupAnim.skip()` instead of closing the topmost modal. Moved modal `Escape` checks ahead of `setupAnim.isAnimating`.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit `0`).
+  - `npx vitest run src/hub/tableDialog.test.tsx src/games/war-of-the-ring/ src/games/star-wars-deckbuilding/` — **5/5 test files, 73/73 tests passed** (`4.37s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.14s` pre-Esc fix; re-verified post-fix); `WarOfTheRingApp` chunk `375.82 kB → 375.37 kB` (`-0.45 kB`), `StarWarsDeckbuildingApp` chunk `286.55 kB → 286.28 kB` (`-0.27 kB`).
+  - Live `1440×900` Chromium verification:
+    - `24-wotr-dialog.png`: opened `War of the Ring Keyboard Hotkeys` → `<dialog open>`, `rect === innerRect` (`520×447`), `errs: []`, `nested: 0`, `overflowX: false`, `closedByEsc: true`.
+    - `25-swdb-dialog.png`: opened `Star Wars Deckbuilding Keyboard Hotkeys` → `<dialog open>`, `rect === innerRect` (`520×534`), `errs: []`, `nested: 0`, `overflowX: false`; caught `closedByEsc: false` during setup animation, fixed, and re-verified `{"opened":true,"closedByEsc":true}`.
+- **Next Wave 3 candidates:** remaining `role="dialog"` modal migrations (`dune-imperium-uprising`, `lost-ruins-of-arnak`, `blood-on-the-clocktower`) or remaining `<12`-test suites (`everdell` 9, `feed-the-kraken` 9, `drillers` 10, `rebirth` 10).
+
+## 46. Wave 3 (batch 2) — `TableDialog` wave 3: Dune Uprising, Arnak & Blood on the Clocktower (2026-12-21)
+
+- **Migrated 13 more standard centered modal overlays onto native `<TableDialog className="bgh-dialog-frame">`** (**48 total** migrated across Tracks B + B2 + Wave 3 Batch 2):
+  - **Dune: Imperium – Uprising (`6` dialogs):**
+    - `src/games/dune-imperium-uprising/DuneModals.tsx` — Decision Prompt, Inspect Player, Pile Viewer (all `maxWidth={640}`).
+    - `src/games/dune-imperium-uprising/DuneApp.tsx` — Match Victory Summary (`maxWidth={640}`), Imperium Market Gallery (`maxWidth={980}`).
+    - `src/games/dune-imperium-uprising/DuneHelpCard.tsx` — Reference (`maxWidth={760}`).
+    - *(Left `DuneApp` non-modal Chronicle drawer and `SixApp`/`StdApp` pass-the-screen overlays untouched.)*
+  - **Lost Ruins of Arnak (`4` dialogs):**
+    - `src/games/lost-ruins-of-arnak/components/ArnakModals.tsx` — Expedition Choice (`maxWidth={660}`), Final Scoring (`maxWidth={740}`), Expedition Guide (`maxWidth={740}`).
+    - `src/games/lost-ruins-of-arnak/LostRuinsOfArnakApp.tsx` — Pass Device (`maxWidth={480}`).
+    - *(Left non-modal drawers, phone bottom sheets, and payment focus backdrop untouched.)*
+  - **Blood on the Clocktower (`3` dialogs):**
+    - `src/games/blood-on-the-clocktower/BotcHelpCard.tsx` — Script & Rules (`maxWidth={920}`).
+    - `src/games/blood-on-the-clocktower/BloodOnTheClocktowerApp.tsx` — Seat Inspector (`maxWidth={440}`), Phone Join QR modal (`maxWidth={680}`).
+    - *(Left slide-over Chronicle drawer untouched.)*
+- **Verification:**
+  - `npx tsc --noEmit` — clean on first pass (exit `0`).
+  - `npx vitest run src/hub/tableDialog.test.tsx src/games/dune-imperium-uprising/ src/games/lost-ruins-of-arnak/ src/games/blood-on-the-clocktower/` — **8/8 test files, 162/162 tests passed** (`6.90s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`11.42s`); all 3 chunks shrank: `DuneRoot` `207.41 kB → 207.21 kB` (`-0.20 kB`), `LostRuinsOfArnakApp` `223.05 kB → 222.93 kB` (`-0.12 kB`), `BloodOnTheClocktowerApp` `226.82 kB → 226.68 kB` (`-0.14 kB`).
+  - Live `1440×900` Chromium verification (all 3 matched `rect === innerRect`, `errs: []`, `nested: 0`, `overflowX: false`, `closedByEsc: true`):
+    - `26-dune-dialog.png`: `Dune: Imperium – Uprising Reference` (`760×576`).
+    - `27-arnak-dialog.png`: `Lost Ruins of Arnak — Expedition Guide` (`740×636`).
+    - `28-botc-dialog.png`: `Blood on the Clocktower Script & Rules` (`920×792`).
+
 
 
 

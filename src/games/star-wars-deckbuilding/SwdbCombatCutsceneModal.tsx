@@ -1,5 +1,6 @@
 import React from 'react';
 import { Eye, Keyboard, Shield, Swords, X, Zap } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import { baseImageUrl, cardImageUrl, getBaseDef, getCardDef } from './data';
 import type { GameActionEvent } from './types';
 
@@ -193,18 +194,15 @@ export const SwdbHotkeysModal: React.FC<{ onClose: () => void }> = ({ onClose })
   ];
 
   return (
-    <div
-      className="modal-backdrop"
-      style={{ zIndex: 225 }}
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Star Wars Deckbuilding Keyboard Hotkeys"
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={520}
+      label="Star Wars Deckbuilding Keyboard Hotkeys"
+      onDismiss={onClose}
     >
       <div
         className="modal-card"
         style={{ maxWidth: 520, borderColor: '#facc15' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <h2 className="modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -234,6 +232,6 @@ export const SwdbHotkeysModal: React.FC<{ onClose: () => void }> = ({ onClose })
           ))}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };

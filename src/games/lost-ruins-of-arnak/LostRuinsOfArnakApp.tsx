@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   ArrowLeft,
   BookOpen,
@@ -2045,7 +2046,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
       {/* Seat Claim Modal (LAN mid-match join) */}
       {needsSeatClaim && (
-        <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Pass Device">
+        <TableDialog className="bgh-dialog-frame" maxWidth={480} label="Pass Device">
           <div className="arnak-modal arnak-folio" style={{ maxWidth: 480 }}>
             <h2 className="arnak-title" style={{ color: '#ffe6a8', margin: '0 0 8px' }}>
               Claim Your Expedition Seat
@@ -2067,7 +2068,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
               ))}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* Pending Decision Banner / Folio Dialog */}

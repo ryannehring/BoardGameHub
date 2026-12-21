@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TableDialog } from '../../../hub/TableDialog';
 import { isTypingInInput } from '../../../hub/useTabletopPreferences';
 import { X } from 'lucide-react';
 import {
@@ -216,7 +217,7 @@ export const PendingDecisionPanel: React.FC<{
 
   // All other interactive choices appear in a centered Steam Folio Decision Dialog
   return (
-    <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Choice">
+    <TableDialog className="bgh-dialog-frame" maxWidth={660} label="Expedition Choice">
       <div className="arnak-modal arnak-folio" style={{ maxWidth: 660 }}>
         <div
           className="arnak-title"
@@ -517,7 +518,7 @@ export const PendingDecisionPanel: React.FC<{
         )}
       </div>
       {peekButton}
-    </div>
+    </TableDialog>
   );
 };
 
@@ -729,7 +730,7 @@ export const ScoreModal: React.FC<{
   const soloTie = solo === 'tie';
 
   return (
-    <div className="arnak-modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Complete — Final Scoring">
+    <TableDialog className="bgh-dialog-frame" maxWidth={740} label="Expedition Complete — Final Scoring">
       <div className="arnak-modal arnak-parchment">
         <h2>Expedition Complete — Final Scoring</h2>
         <p style={{ margin: '0 0 14px', fontSize: 14.5, fontWeight: 600 }}>
@@ -863,21 +864,20 @@ export const ScoreModal: React.FC<{
           </button>
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };
 
 // ---------------------------------------------------------------- Rules & Reference Modal
 
 export const RulesModal: React.FC<{ side: BoardSide; onClose: () => void }> = ({ side, onClose }) => (
-  <div
-    className="arnak-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Lost Ruins of Arnak — Expedition Guide"
-    onClick={onClose}
+  <TableDialog
+    className="bgh-dialog-frame"
+    maxWidth={740}
+    label="Lost Ruins of Arnak — Expedition Guide"
+    onDismiss={onClose}
   >
-    <div className="arnak-modal arnak-parchment" onClick={(e) => e.stopPropagation()}>
+    <div className="arnak-modal arnak-parchment">
       <div
         style={{
           display: 'flex',
@@ -962,7 +962,7 @@ export const RulesModal: React.FC<{ side: BoardSide; onClose: () => void }> = ({
         </button>
       </div>
     </div>
-  </div>
+  </TableDialog>
 );
 
 export { BONUS_BACK_URL, CARD_BACK_URL, guardianDef };

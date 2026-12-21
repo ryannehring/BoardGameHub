@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { TableDialog } from '../../../hub/TableDialog';
 import { EVENT_CARD_BY_ID, EVENT_CARDS } from '../cardsData';
 import { COMPANIONS, MINIONS } from '../mapData';
 import type { CompanionId, MinionId } from '../types';
@@ -14,11 +15,15 @@ export const WotrZoomModal: React.FC<{
   onClose: () => void;
 }> = ({ target, onPlayEvent, phonePlay, onClose }) => {
   return (
-    <div className="modal-backdrop wotr-zoom-backdrop" role="dialog" aria-modal="true" aria-label="Card preview" style={{ zIndex: 220 }} onClick={onClose}>
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={660}
+      label="Card preview"
+      onDismiss={onClose}
+    >
       <div
         className="modal-card"
         style={{ maxWidth: 660, display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}
-        onClick={(e) => e.stopPropagation()}
       >
         {target.kind === 'event' ? (
           (() => {
@@ -165,7 +170,7 @@ export const WotrZoomModal: React.FC<{
           </>
         )}
       </div>
-    </div>
+    </TableDialog>
   );
 };
 
@@ -178,11 +183,15 @@ export const WotrReferenceModal: React.FC<{
   onClose: () => void;
 }> = ({ tab, setTab, deckFilter, setDeckFilter, onZoom, onClose }) => {
   return (
-    <div className="modal-backdrop wotr-ref-backdrop" role="dialog" aria-modal="true" aria-label="War of the Ring reference" style={{ zIndex: 210 }} onClick={onClose}>
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={920}
+      label="War of the Ring reference"
+      onDismiss={onClose}
+    >
       <div
         className="modal-card"
         style={{ maxWidth: 920, maxHeight: '86dvh', overflowY: 'auto' }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -310,6 +319,6 @@ export const WotrReferenceModal: React.FC<{
           </div>
         )}
       </div>
-    </div>
+    </TableDialog>
   );
 };

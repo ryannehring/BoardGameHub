@@ -1,5 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { TableDialog } from '../../../hub/TableDialog';
 import { DeckCardView } from '../CardView';
 import { getCardDef } from '../data';
 import { getOpponent, getPlayer } from '../engine';
@@ -50,14 +51,13 @@ export const PileInspectorModal: React.FC<{
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={onClose}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={820}
+      label={title}
+      onDismiss={onClose}
     >
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card">
         <div className="sw-modal-header-row">
           <div>
             <h2 className="modal-title">{title}</h2>
@@ -82,6 +82,6 @@ export const PileInspectorModal: React.FC<{
           </div>
         )}
       </div>
-    </div>
+    </TableDialog>
   );
 };

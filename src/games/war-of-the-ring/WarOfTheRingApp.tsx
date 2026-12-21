@@ -28,6 +28,7 @@ import {
 import { CardHandFan } from '../../hub/CardHandFan';
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedBadge, SeedInputRow } from '../../hub/SeedControls';
+import { TableDialog } from '../../hub/TableDialog';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
@@ -1617,7 +1618,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
 
       {/* === MODAL 1: HUNT DAMAGE RESOLUTION (phones ask in the thumb dock instead) === */}
       {!isPhone && state.phase === 'hunt_damage' && state.pendingHunt && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Hunt damage resolution" style={{ zIndex: 180 }}>
+        <TableDialog className="bgh-dialog-frame" maxWidth={520} label="Hunt damage resolution">
           <div className="modal-card" style={{ maxWidth: 520, borderColor: '#ef4444' }}>
             <h2 className="modal-title" style={{ color: '#fca5a5', marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
               <img
@@ -1685,7 +1686,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* === MODAL 2: ANIMATED TACTICAL BATTLE & SIEGE ARENA (with Miniatures, Dice & Peek Board) === */}
@@ -1734,7 +1735,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
             ? EVENT_CARD_BY_ID[hoveredModalCardId]
             : null;
         return (
-          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Hand limit discard" style={{ zIndex: 185 }}>
+          <TableDialog className="bgh-dialog-frame" maxWidth={700} label="Hand limit discard">
             <div className="modal-card" style={{ maxWidth: 700, borderColor: '#f87171' }}>
               <h2 className="modal-title" style={{ marginTop: 0, color: '#fecaca' }}>
                 Hand Limit (6 Cards) — Choose a Card to Discard ({discardHand.length}/6)
@@ -1817,13 +1818,13 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
                 )}
               </div>
             </div>
-          </div>
+          </TableDialog>
         );
       })()}
 
       {/* === MODAL 4: GAME OVER VICTORY BANNER === */}
       {state.winner && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Game over" style={{ zIndex: 195 }}>
+        <TableDialog className="bgh-dialog-frame" maxWidth={540} label="Game over">
           <div
             className="modal-card"
             style={{
@@ -1863,22 +1864,19 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {showHotkeysModal && (
-        <div
-          className="modal-backdrop"
-          style={{ zIndex: 215 }}
-          onClick={() => setShowHotkeysModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="War of the Ring Keyboard Hotkeys"
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={520}
+          label="War of the Ring Keyboard Hotkeys"
+          onDismiss={() => setShowHotkeysModal(false)}
         >
           <div
             className="modal-card"
             style={{ maxWidth: 520, borderColor: '#f5d68a' }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h2 className="modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1937,7 +1935,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
               ))}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {showRulesModal && (

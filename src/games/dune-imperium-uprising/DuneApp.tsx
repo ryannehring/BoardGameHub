@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   ArrowLeftRight,
   BookOpen,
@@ -1977,7 +1978,7 @@ export const DuneApp: React.FC<
 
       {/* GAME OVER VICTORY MODAL */}
       {gameState.phase === 'game-over' && activeCutsceneId === null && (
-        <div className="diu-modal-backdrop" role="dialog" aria-modal="true" aria-label="Match Victory Summary">
+        <TableDialog className="bgh-dialog-frame" maxWidth={640} label="Match Victory Summary">
           <div className="diu-victory-modal">
             <Trophy size={42} color="#fbbf24" />
             <h2>
@@ -2023,7 +2024,7 @@ export const DuneApp: React.FC<
               </button>
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* CONTEXTUAL INSPECTOR & GUIDE MODAL */}
@@ -2139,14 +2140,11 @@ export const DuneApp: React.FC<
 
       {/* FULL-ART IMPERIUM MARKET GALLERY MODAL (M Hotkey) */}
       {marketExpanded && (
-        <div
-          className="diu-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Imperium Market Gallery"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMarketExpanded(false);
-          }}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={980}
+          label="Imperium Market Gallery"
+          onDismiss={() => setMarketExpanded(false)}
         >
           <div className="diu-market-gallery-modal">
             <div className="diu-help-head">
@@ -2215,7 +2213,7 @@ export const DuneApp: React.FC<
               })}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* DECK / PLAY AREA / DISCARD PILE VIEWER MODAL */}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import { Eye, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { DIU_CARD_ASSETS, DIU_LEADER_ASSETS, DIU_TOKEN_ASSETS } from './assets';
 import {
@@ -50,7 +51,7 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
   }
 
   return (
-    <div className="diu-modal-backdrop" role="dialog" aria-modal="true" aria-label="Decision Prompt">
+    <TableDialog className="bgh-dialog-frame" maxWidth={640} label="Decision Prompt">
       <div className="diu-prompt-card">
         <div className="diu-prompt-head">
           <div>
@@ -443,7 +444,7 @@ export const DunePromptModal: React.FC<PromptModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };
 
@@ -466,14 +467,11 @@ export const RivalInspectorModal: React.FC<RivalInspectorModalProps> = ({
     .map(([f]) => FACTION_META[f].name);
 
   return (
-    <div
-      className="diu-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Inspect ${player.name}`}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={640}
+      label={`Inspect ${player.name}`}
+      onDismiss={onClose}
     >
       <div className="diu-help-modal">
         <div className="diu-help-head">
@@ -581,7 +579,7 @@ export const RivalInspectorModal: React.FC<RivalInspectorModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };
 
@@ -607,14 +605,11 @@ export const DunePileViewerModal: React.FC<PileViewerModalProps> = ({
     : cards;
 
   return (
-    <div
-      className="diu-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={640}
+      label={title}
+      onDismiss={onClose}
     >
       <div className="diu-help-modal">
         <div className="diu-help-head">
@@ -663,6 +658,6 @@ export const DunePileViewerModal: React.FC<PileViewerModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   BookOpen,
   Bot,
@@ -1770,14 +1771,11 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
 
       {/* Seat Inspector Pop-up */}
       {inspectedPlayer && (
-        <div
-          className="botc-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Inspect ${inspectedPlayer.name}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setInspectedPlayerId(null);
-          }}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={440}
+          label={`Inspect ${inspectedPlayer.name}`}
+          onDismiss={() => setInspectedPlayerId(null)}
         >
           <div className="botc-inspect-modal">
             <div className="botc-help-head">
@@ -1878,19 +1876,16 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
                 )}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* Mid-Game Phone Join QR Code Modal */}
       {showQrModal && lan.roomId && (
-        <div
-          className="botc-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Join Room on Phone QR Code"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowQrModal(false);
-          }}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={680}
+          label="Join Room on Phone QR Code"
+          onDismiss={() => setShowQrModal(false)}
         >
           <div className="botc-qr-modal">
             <div className="botc-help-head">
@@ -1916,7 +1911,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
               subtitle="If someone’s phone went to sleep or refreshed, scan this code and tap your name to jump straight back in."
             />
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* Chronicle Slide-over Drawer */}

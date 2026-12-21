@@ -202,7 +202,7 @@ export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
                 <h3>3. Core Keywords</h3>
                 <ul>
                   <li><strong>Main Move:</strong> Your standard roll-and-move action each turn.</li>
-                  <li><strong>Passing:</strong> Starting a move behind a racer and ending that move ahead of them.</li>
+                  <li><strong>Passing:</strong> Starting a move behind a racer and ending that move ahead of them (or, moving backwards, starting ahead and ending behind).</li>
                   <li><strong>Warping:</strong> Instant placement (Whirls, Hypnotist, Tail, Kraken, Soulmate). Not a move, so it never passes anyone, but it <em>does</em> count as stopping on the space.</li>
                   <li><strong>Tripping:</strong> Skip your next main move to stand back up (except Penguin, who doubles!). Powers used before the main move still work.</li>
                   <li><strong>Who goes first:</strong> After race 1, the player whose racer was farthest behind (or first eliminated). With 2–3 players, whoever scored least. Ties roll off.</li>

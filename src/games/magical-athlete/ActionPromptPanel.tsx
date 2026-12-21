@@ -266,7 +266,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
     return (
       <div className="ma-panel ma-action-panel">
         <span className="ma-pill is-gold">TOURNAMENT OVER</span>
-        <h3 style={{ margin: '6px 0 0', fontSize: 20 }}>🏆 {names} win{state.winnerIds.length === 1 ? 's' : ''}!</h3>
+        <h3 style={{ margin: '6px 0 0', fontSize: 20 }}>🏆 {names} win{state.winnerIds.length === 1 && names !== 'You' ? 's' : ''}!</h3>
       </div>
     );
   }
@@ -484,20 +484,24 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
             <div>
               <span className="ma-pill is-gold">YOUR TURN • {rName.toUpperCase()}</span>
               <h3 style={{ margin: '4px 0 0' }}>
-                {top.standUp
+                {top.rollBlocked === 'diva'
+                  ? 'Tied! Choose who Diva swaps spaces with.'
+                  : top.rollBlocked === 'cheatah'
+                  ? `Space ${r?.space ?? 0} — Set your secret die.`
+                  : top.standUp
                   ? `Space ${r?.space ?? 0} — Tripped! Use a power, then stand up.`
                   : r
                   ? `Space ${r.space} — Use a power or roll!`
                   : 'Roll your main move!'}
               </h3>
             </div>
-            <button
+            {!top.rollBlocked && <button
               type="button"
               className="ma-btn is-roll"
               onClick={() => onAction({ type: 'ROLL_MAIN_MOVE', playerId: pid })}
             >
               <Dices size={18} /> {top.standUp ? 'Stand Up (No Move)' : 'Roll Main Move!'}
-            </button>
+            </button>}
           </div>
 
           <div className="ma-power-btn-wrap">
@@ -679,7 +683,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
             )}
             {top.dicemongerAvailable && (
               <button type="button" className="ma-btn is-sm" onClick={() => onAction({ type: 'REROLL_MAIN_MOVE', playerId: pid, source: 'dicemonger' })}>
-                <Dices size={14} /> Dicemonger Reroll (DM +1)
+                <Dices size={14} /> Dicemonger Reroll
               </button>
             )}
           </div>
@@ -748,14 +752,33 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
           </div>
         );
       }
+      const duelTargets = top.reactionKind === 'duelist' ? top.targetOptions ?? [] : [];
       return (
         <div className="ma-panel ma-action-panel">
           <span className="ma-pill is-gold">REACTION: {top.reactionKind.toUpperCase()}</span>
-          <h3 style={{ margin: '4px 0 8px' }}>{top.label}</h3>
+          <h3 style={{ margin: '4px 0 8px' }}>
+            {duelTargets.length > 1 ? 'Shout DUEL! Who do you challenge? (Roll-off for +2, you win ties)' : top.label}
+          </h3>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="ma-btn is-gold" onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: true })}>
-              Yes! Activate
-            </button>
+            {duelTargets.length > 1 ? (
+              duelTargets.map((tid) => {
+                const tr = getRacer(state, tid);
+                return tr ? (
+                  <button
+                    key={tid}
+                    type="button"
+                    className="ma-btn is-gold"
+                    onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: true, targetInstanceId: tid })}
+                  >
+                    Duel {getRacerDisplayName(state, tr)}
+                  </button>
+                ) : null;
+              })
+            ) : (
+              <button type="button" className="ma-btn is-gold" onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: true })}>
+                Yes! Activate
+              </button>
+            )}
             <button type="button" className="ma-btn" onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: false })}>
               Pass
             </button>

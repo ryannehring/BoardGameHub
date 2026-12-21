@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { nextStateRandom } from '../../hub/random';
 import { chooseAiAction } from './ai';
 import {
   getRacerPoolForEdition,
@@ -41,8 +42,6 @@ function makeRacer(
     fixedDieRoll: null,
     replacedOwnPower: false,
     turnStartSpace: 0,
-    duelUsedThisTurn: false,
-    bonusTurnCount: 0,
     ...overrides,
   };
 }
@@ -345,7 +344,7 @@ describe('Core Movement & Power Invariants', () => {
     expect(getEffectivePowers(s, s.activeRacers[1]).has('legs')).toBe(true);
   });
 
-  it('Spoilsport cancelling after 1st place revokes the Gold trophy', () => {
+  it('Spoilsport cancelling after 1st place leaves that racer its Gold', () => {
     const s = makeRacingSandbox([
       makeRacer({ instanceId: 'r1', racerId: 'legs', ownerId: 'p_1', space: 28 }),
       makeRacer({ instanceId: 'r2', racerId: 'spoilsport', ownerId: 'p_2', space: 0 }),
@@ -377,11 +376,11 @@ describe('Core Movement & Power Invariants', () => {
     }
     expect(state.phase).toBe('race_summary');
     expect(state.lastRaceSummary?.cancelledBySpoilsportId).toBe('r2');
-    expect(state.lastRaceSummary?.firstPoints).toBe(0);
-    // "No Gold or Silver awarded" must hold in the standings, not just the summary.
-    expect(state.players[0].trophies.filter((t) => t.race === state.raceNumber)).toHaveLength(0);
-    expect(getPlayerTotalPoints(state.players[0])).toBe(state.players[0].bronzePoints);
-    expect(state.previousWinners).not.toContain('legs');
+    // Rulebook: no points for 1st or 2nd "unless they've finished when this happens".
+    expect(state.lastRaceSummary?.firstPoints).toBe(3);
+    expect(state.lastRaceSummary?.secondPoints).toBe(0);
+    expect(state.players[0].trophies.filter((t) => t.race === state.raceNumber)).toHaveLength(1);
+    expect(state.previousWinners).toContain('legs');
   });
 
   it('Mastermind immediately finishes 2nd when predicted racer wins 1st', () => {
@@ -965,5 +964,307 @@ describe('Who goes first, and players with two racers', () => {
     }
     expect(s.phase).toBe('racing');
     expect(s.turnOrderIds.map((id) => getRacer(s, id)?.racerId)).toEqual(['banana', 'gunk', 'coach', 'hare']);
+  });
+});
+
+describe('Racer powers', () => {
+  /** Fixes the next dice by searching for a random state that rolls them. */
+  const rig = (s: MagicalAthleteState, ...dice: number[]) => {
+    for (let state = 1; ; state += 1) {
+      const holder = { rng: state };
+      if (dice.every((d) => Math.floor(nextStateRandom(holder) * 6) + 1 === d)) {
+        s.rngState = state;
+        return;
+      }
+    }
+  };
+  const racer = (instanceId: string, racerId: RacerId, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
+    makeRacer({ instanceId, racerId, ownerId, space, turnStartSpace: space, ...extra });
+  /** Player 1's first racer rolls its main move with these dice. */
+  const roll = (s: MagicalAthleteState, ...dice: number[]) => {
+    rig(s, ...dice);
+    s.promptQueue = [preRoll('p_1', s.activeRacers[0].instanceId)];
+    return applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+  };
+  const keep = (s: MagicalAthleteState) => applyAction(s, { type: 'CONFIRM_MAIN_MOVE', playerId: 'p_1' });
+  const at = (s: MagicalAthleteState, id: string) => getRacer(s, id)!.space;
+  const race = (...racers: ActiveRacer[]) => makeRacingSandbox(racers);
+
+  describe('Scoocher', () => {
+    it('moves for Gunk, Hare and other powers that change a move', () => {
+      const s = roll(race(racer('a', 'hare', 'p_1', 0), racer('g', 'gunk', 'p_2', 20), racer('sc', 'scoocher', 'p_3', 10)), 3);
+      expect(at(s, 'a')).toBe(4); // 3 + 2 − 1
+      expect(at(s, 'sc')).toBe(12);
+    });
+
+    it('moves for every space Leaptoad jumps over', () => {
+      const s = race(racer('a', 'leaptoad', 'p_1', 0), plain('b', 'p_2', 1), plain('c', 'p_3', 2), racer('sc', 'scoocher', 'p_4', 20));
+      moveRacer(s, getRacer(s, 'a')!, 1, { cause: 'power' });
+      expect(at(s, 'a')).toBe(3);
+      expect(at(s, 'sc')).toBe(22);
+    });
+
+    it('goes round a loop only once', () => {
+      const s = race(racer('a', 'hare', 'p_1', 0), racer('hb', 'huge_baby', 'p_2', 11), racer('sc', 'scoocher', 'p_3', 10));
+      expect(roll(s, 2).phase).toBe('racing');
+    });
+  });
+
+  it('Dicemonger can reroll its own roll, without the +1', () => {
+    let s = roll(race(racer('a', 'dicemonger', 'p_1', 0), plain('b', 'p_2', 20)), 1, 5);
+    expect(s.promptQueue[0]).toMatchObject({ kind: 'post_roll', dicemongerAvailable: true });
+    s = applyAction(s, { type: 'REROLL_MAIN_MOVE', playerId: 'p_1', source: 'dicemonger' });
+    if (s.promptQueue[0]?.kind === 'post_roll') s = keep(s);
+    expect(at(s, 'a')).toBe(5);
+  });
+
+  describe('Party Pooper', () => {
+    it('rerolls its own sixes too, and moves 1', () => {
+      const s = roll(race(racer('a', 'party_pooper', 'p_1', 0), plain('b', 'p_2', 20)), 6, 3);
+      expect(at(s, 'a')).toBe(4);
+    });
+
+    it('rerolls a six in a duel', () => {
+      const s = race(racer('d', 'duelist', 'p_1', 5), plain('b', 'p_2', 1), racer('pp', 'party_pooper', 'p_3', 20));
+      moveRacer(s, getRacer(s, 'b')!, 4, { cause: 'power' });
+      rig(s, 6, 2, 1); // Duelist's 6 becomes a 2, against a 1
+      const out = applyAction(s, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true });
+      expect(at(out, 'pp')).toBe(21);
+      expect(at(out, 'd')).toBe(7);
+    });
+  });
+
+  it('Copy Cat has no power while it leads alone, and its player settles ties on any turn', () => {
+    const alone = race(racer('a', 'copy_cat', 'p_1', 9), racer('b', 'hare', 'p_2', 4));
+    expect(getEffectivePowers(alone, alone.activeRacers[0]).has('hare')).toBe(false);
+
+    const s = roll(
+      race(plain('a', 'p_1', 0), plain('b', 'p_2', 2), racer('cc', 'copy_cat', 'p_3', 1), racer('h', 'hare', 'p_4', 9), racer('g', 'coach', 'p_5', 9)),
+      3
+    );
+    // Player 2's turn is starting, but Copy Cat's player is the one asked.
+    expect(s.turn?.activeRacerId).toBe('b');
+    expect(s.promptQueue[0]).toMatchObject({ kind: 'copy_cat_pick', actorPlayerId: 'p_3', tiedLeaderIds: ['h', 'g'] });
+  });
+
+  it('Heckler counts its own turn', () => {
+    const s = roll(race(racer('a', 'heckler', 'p_1', 0), plain('b', 'p_2', 20)), 1);
+    expect(at(s, 'a')).toBe(3);
+  });
+
+  it('Skipper goes again on its own 1', () => {
+    const s = roll(race(racer('a', 'skipper', 'p_1', 0), plain('b', 'p_2', 20)), 1);
+    expect(at(s, 'a')).toBe(1);
+    expect(s.turn?.activeRacerId).toBe('a');
+  });
+
+  it('Genius keeps going for as long as it predicts right', () => {
+    let s = race(racer('a', 'genius', 'p_1', 0), plain('b', 'p_2', 20));
+    for (let turn = 1; turn <= 3; turn += 1) {
+      s.turn!.geniusPrediction = 2;
+      s = roll(s, 2);
+      expect(at(s, 'a')).toBe(turn * 2);
+      expect(s.turn?.activeRacerId).toBe('a');
+    }
+  });
+
+  it('Magical Athlete takes another turn for every 4', () => {
+    let s = race(racer('a', 'magical_athlete', 'p_1', 0), plain('b', 'p_2', 20));
+    s = roll(roll(s, 4), 4);
+    expect(s.turn?.activeRacerId).toBe('a');
+  });
+
+  it('Magical Athlete trips everyone on the space its 3 warps to', () => {
+    let s = roll(race(racer('a', 'magical_athlete', 'p_1', 0), plain('b', 'p_2', 9), plain('c', 'p_3', 9)), 3);
+    if (s.promptQueue[0]?.kind === 'magical_athlete_target') {
+      s = applyAction(s, { type: 'MAGICAL_ATHLETE_PICK_TARGET', playerId: 'p_1', targetInstanceId: 'b' });
+    }
+    expect(at(s, 'a')).toBe(9);
+    expect(s.log.filter((l) => l.text.endsWith('was tripped!'))).toHaveLength(2);
+  });
+
+  it('a Mastermind that predicts itself takes 1st and 2nd', () => {
+    const s = race(racer('a', 'mastermind', 'p_1', 28, { mastermindPickId: 'a' }), plain('b', 'p_2', 5), plain('c', 'p_3', 5));
+    moveRacer(s, getRacer(s, 'a')!, 2, { cause: 'main' });
+    expect(s.phase).toBe('race_summary');
+    expect([s.firstPlaceId, s.secondPlaceId]).toEqual(['a', 'a']);
+    expect(getPlayer(s, 'p_1')!.trophies.map((t) => t.place)).toEqual([1, 2]);
+  });
+
+  it('Doppelgängster is eliminated if it finishes first itself', () => {
+    const s = race(racer('a', 'doppelgangster', 'p_1', 28), plain('b', 'p_2', 5), plain('c', 'p_3', 5));
+    moveRacer(s, getRacer(s, 'a')!, 2, { cause: 'main' });
+    expect(getRacer(s, 'a')!.eliminated).toBe(true);
+    expect(s.firstPlaceId).toBeNull();
+    expect(s.phase).toBe('racing');
+  });
+
+  it('Gloth still pays out when Spoilsport cancels the race', () => {
+    const s = roll(race(plain('a', 'p_1', 20), racer('sp', 'spoilsport', 'p_2', 0), racer('g', 'gloth', 'p_3', 15)), 2);
+    expect(s.phase).toBe('race_summary');
+    expect(s.lastRaceSummary?.cancelledBySpoilsportId).toBe('sp');
+    expect(getPlayer(s, 'p_3')!.bronzePoints).toBe(3);
+  });
+
+  it('Cheatah cannot skip its power by rolling, and its secret number is not a roll', () => {
+    let s = roll(race(plain('z', 'p_1', 5), racer('ch', 'cheatah', 'p_2', 0), racer('sk', 'skipper', 'p_3', 20), plain('q', 'p_4', 3)), 2);
+    expect(s.promptQueue[0]).toMatchObject({ kind: 'pre_roll', racerInstanceId: 'ch', rollBlocked: 'cheatah', canCheatah: true });
+    expect(applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_2' })).toBe(s);
+    s = applyAction(s, { type: 'START_CHEATAH', playerId: 'p_2' });
+    s = applyAction(s, { type: 'CHEATAH_SECRET_PICK', playerId: 'p_2', value: 1 });
+    const guesser = s.promptQueue[0].actorPlayerId;
+    s = applyAction(s, { type: 'CHEATAH_GUESS', playerId: guesser, value: 5 });
+    expect(at(s, 'ch')).toBe(1);
+    expect(s.log.some((l) => l.text.includes('Salty Dog'))).toBe(false);
+  });
+
+  it('Diva must pick a swap when it is tied before she can roll', () => {
+    const s = roll(race(plain('a', 'p_1', 0), racer('dv', 'diva', 'p_2', 1), plain('c', 'p_3', 9), plain('d', 'p_4', 9)), 2);
+    const top = s.promptQueue[0];
+    expect(top).toMatchObject({ kind: 'pre_roll', racerInstanceId: 'dv', rollBlocked: 'diva', canDivaTie: true });
+    expect(applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_2' })).toBe(s);
+    const target = top.kind === 'pre_roll' ? top.divaTargets[0] : '';
+    const swapped = applyAction(s, { type: 'DIVA_PICK_TARGET', playerId: 'p_2', targetInstanceId: target });
+    expect(swapped).not.toBe(s);
+    expect(swapped.promptQueue[0]).toMatchObject({ kind: 'pre_roll', racerInstanceId: 'dv' });
+    expect(swapped.promptQueue[0]).not.toHaveProperty('rollBlocked');
+  });
+
+  describe('Mr. Dice Guy', () => {
+    it('sets off powers with dice he does not use', () => {
+      let s = roll(
+        race(racer('a', 'mr_dice_guy', 'p_1', 12), racer('lk', 'lackey', 'p_2', 20), racer('ls', 'le_saboteur', 'p_3', 25)),
+        2, 2, 3, 4, 5, 6
+      );
+      s = applyAction(s, { type: 'PICK_MR_DICE_VALUE', playerId: 'p_1', value: 2 });
+      expect(at(s, 'lk')).toBe(22);
+      expect(at(s, 'a')).toBe(10);
+    });
+
+    it('has to reroll sixes with Party Pooper in the race', () => {
+      const s = roll(race(racer('a', 'mr_dice_guy', 'p_1', 0), racer('pp', 'party_pooper', 'p_2', 20)), 6, 1, 1, 2, 3, 4, 5);
+      expect(s.turn?.rawRollDice).toEqual([1, 1, 2, 3, 4, 5]);
+      expect(at(s, 'pp')).toBe(21);
+    });
+  });
+
+  describe('Show-Off', () => {
+    it('can still roll higher after Critic lets the roll stand', () => {
+      let s = roll(race(racer('a', 'show_off', 'p_1', 10), racer('cr', 'critic', 'p_2', 0)), 2);
+      expect(s.promptQueue[0].kind).toBe('critic_interrupt');
+      s = applyAction(s, { type: 'CRITIC_DECIDE', playerId: 'p_2', forceReroll: false });
+      expect(s.promptQueue[0]).toMatchObject({ kind: 'post_roll', canShowOff: true });
+    });
+
+    it('goes backwards its whole total if any of its rolls was a 3', () => {
+      let s = roll(race(racer('a', 'show_off', 'p_1', 12), racer('ls', 'le_saboteur', 'p_2', 25)), 3, 5);
+      s = keep(applyAction(s, { type: 'SHOW_OFF_ROLL_AGAIN', playerId: 'p_1' }));
+      expect(at(s, 'a')).toBe(4);
+    });
+  });
+
+  it('Blunderdog and Le Saboteur: two reversals go forward, and a backwards move is not tripled', () => {
+    const leading = roll(race(racer('a', 'blunderdog', 'p_1', 12), racer('ls', 'le_saboteur', 'p_2', 2)), 3);
+    expect(at(leading, 'a')).toBe(15);
+    const last = roll(race(racer('a', 'blunderdog', 'p_1', 12), racer('ls', 'le_saboteur', 'p_2', 25)), 3);
+    expect(at(last, 'a')).toBe(9);
+  });
+
+  it('Suckerfish can follow any move off its space, not just a main move', () => {
+    let s = race(plain('a', 'p_1', 5), racer('sf', 'suckerfish', 'p_2', 5), plain('c', 'p_3', 20));
+    moveRacer(s, getRacer(s, 'a')!, -2, { cause: 'power' });
+    expect(s.promptQueue[0]).toMatchObject({ reactionKind: 'suckerfish', actorPlayerId: 'p_2' });
+    s = applyAction(s, { type: 'REACTION_DECIDE', playerId: 'p_2', accept: true });
+    expect(at(s, 'sf')).toBe(3);
+  });
+
+  it('Suckerfish and Romantic do not chase each other round an arrow forever', () => {
+    let s = makeRacingSandbox(
+      [racer('ro', 'romantic', 'p_1', 12), racer('sf', 'suckerfish', 'p_2', 12), plain('c', 'p_3', 0)],
+      'wild_wilds'
+    );
+    moveRacer(s, getRacer(s, 'ro')!, 4, { cause: 'power' });
+    let steps = 0;
+    for (; s.promptQueue[0]?.kind === 'reaction_choice' && steps < 100; steps += 1) {
+      s = applyAction(s, { type: 'REACTION_DECIDE', playerId: 'p_2', accept: true });
+    }
+    expect(steps).toBeGreaterThan(0);
+    expect(steps).toBeLessThan(20);
+  });
+
+  it('Duelist picks an opponent, and can duel again in the same turn', () => {
+    let s = race(racer('d', 'duelist', 'p_1', 3), plain('b', 'p_2', 5), plain('c', 'p_3', 5), plain('e', 'p_4', 7));
+    moveRacer(s, getRacer(s, 'd')!, 2, { cause: 'power' });
+    expect(s.promptQueue[0]).toMatchObject({ reactionKind: 'duelist', targetOptions: ['b', 'c'] });
+    rig(s, 5, 2);
+    s = applyAction(s, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'c' });
+    expect(at(s, 'd')).toBe(7);
+    expect(s.promptQueue[0]).toMatchObject({ reactionKind: 'duelist', targetOptions: ['e'] });
+  });
+
+  it('Stepdad takes on a new stepkid when the first is eliminated', () => {
+    const s = race(plain('c', 'p_3', 0), racer('sd', 'stepdad', 'p_1', 10), plain('b', 'p_2', 0, { eliminated: true }));
+    rig(s, 2);
+    s.promptQueue = [preRoll('p_3', 'c')];
+    expect(at(applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_3' }), 'c')).toBe(4);
+  });
+
+  it('Understudy uses a copied before-the-race power', () => {
+    const s = race(racer('u', 'understudy', 'p_1', 0), racer('hk', 'hog_knight', 'p_2', 0), racer('si', 'sisyphus', 'p_3', 0));
+    s.phase = 'pre_race';
+    s.turn = null;
+    s.hogHolderInstanceId = 'hk';
+    s.promptQueue = [{ kind: 'understudy_pick', actorPlayerId: 'p_1', racerInstanceId: 'u', targetInstanceIds: ['hk', 'si'] }];
+    const chips = applyAction(s, { type: 'UNDERSTUDY_PICK', playerId: 'p_1', targetInstanceId: 'si' });
+    expect(getPlayer(chips, 'p_1')!.bronzePoints).toBe(4);
+    const hog = applyAction(s, { type: 'UNDERSTUDY_PICK', playerId: 'p_1', targetInstanceId: 'hk' });
+    expect([hog.hogHolderInstanceId, hog.secondHogHolderId]).toEqual(['hk', 'u']);
+  });
+
+  it('Stickler counts the spaces Leaptoad jumps over', () => {
+    const s = race(racer('a', 'leaptoad', 'p_1', 27), plain('b', 'p_2', 28), racer('st', 'stickler', 'p_3', 0));
+    moveRacer(s, getRacer(s, 'a')!, 3, { cause: 'main' });
+    expect(at(s, 'a')).toBe(27);
+  });
+
+  it('a racer pushed back by Huge Baby has not passed the racer behind her', () => {
+    const s = race(plain('a', 'p_1', 4), racer('b', 'banana', 'p_2', 9), racer('hb', 'huge_baby', 'p_3', 10));
+    moveRacer(s, getRacer(s, 'a')!, 6, { cause: 'main' });
+    expect(at(s, 'a')).toBe(9);
+    expect(getRacer(s, 'a')!.tripped).toBe(false);
+  });
+
+  describe('Passing counts backwards too', () => {
+    it('trips a racer knocked back past Banana, and a Penguin that is passed', () => {
+      const s = race(plain('a', 'p_1', 10), racer('b', 'banana', 'p_2', 8), racer('pg', 'penguin', 'p_3', 7));
+      moveRacer(s, getRacer(s, 'a')!, -4, { cause: 'power' });
+      expect(getRacer(s, 'a')!.tripped).toBe(true);
+      expect(getRacer(s, 'pg')!.tripped).toBe(true);
+    });
+
+    it('does not count a racer that only lands level', () => {
+      const s = race(plain('a', 'p_1', 10), racer('b', 'banana', 'p_2', 8));
+      moveRacer(s, getRacer(s, 'a')!, -2, { cause: 'power' });
+      expect(getRacer(s, 'a')!.tripped).toBe(false);
+    });
+  });
+
+  describe('"The lead racer" and "last place" can be the racer itself', () => {
+    it('gives Kingtripper no target while it leads alone, and the others when tied', () => {
+      const alone = roll(race(plain('a', 'p_1', 0), racer('kt', 'kingtripper', 'p_2', 15), plain('c', 'p_3', 9)), 2);
+      expect(alone.promptQueue[0]).toMatchObject({ racerInstanceId: 'kt', canKingtripper: false });
+      const tied = roll(race(plain('a', 'p_1', 0), racer('kt', 'kingtripper', 'p_2', 15), plain('c', 'p_3', 15)), 2);
+      expect(tied.promptQueue[0]).toMatchObject({ canKingtripper: true, kingtripperTargets: ['c'] });
+    });
+
+    it('sends Magical Athlete back 5 when it leads and rolls a 5', () => {
+      const s = roll(race(racer('a', 'magical_athlete', 'p_1', 15), plain('b', 'p_2', 4)), 5);
+      expect([at(s, 'a'), at(s, 'b')]).toEqual([10, 4]);
+    });
+
+    it('brings nobody when Magical Athlete is last itself and rolls a 2', () => {
+      const s = roll(race(racer('a', 'magical_athlete', 'p_1', 3), plain('b', 'p_2', 9)), 2);
+      expect([at(s, 'a'), at(s, 'b')]).toEqual([3, 9]);
+    });
   });
 });

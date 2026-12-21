@@ -266,7 +266,7 @@ export function chooseAiAction(
         if (top.rerollsLeft > 0) {
           return { type: 'REROLL_MAIN_MOVE', playerId: pid, source: 'magician' };
         }
-        if (top.dicemongerAvailable && top.roll === 1) {
+        if (top.dicemongerAvailable && (top.roll === 1 || (r && hasPower(state, r, 'dicemonger')))) {
           return { type: 'REROLL_MAIN_MOVE', playerId: pid, source: 'dicemonger' };
         }
       }

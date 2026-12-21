@@ -14,7 +14,7 @@ import {
   getTrackDef,
   getTwistDef,
 } from './data';
-import { getPlayer, getRacerDisplayName } from './engine';
+import { countHogs, getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
 import { ROLL_TUMBLE_MS, type HopFrame } from './racerHops';
 import type { ActiveRacer, MagicalAthleteState, TrackSpace } from './types';
@@ -301,7 +301,7 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                 {list.map((r, idx) => {
                   const owner = getPlayer(state, r.ownerId);
                   const isActive = r.instanceId === activeRacerId && state.phase === 'racing';
-                  const hasHog = state.hogHolderInstanceId === r.instanceId;
+                  const hasHog = countHogs(state, r) > 0;
                   const def = getRacerDef(r.racerId);
                   const spread = compact ? 16 : spIndex === 0 ? 28 : 20;
                   const ox = (idx - (list.length - 1) / 2) * spread;

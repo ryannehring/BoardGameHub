@@ -227,10 +227,6 @@ export interface ActiveRacer {
   replacedOwnPower: boolean;
   /** Space where racer started the current turn (for Heckler) */
   turnStartSpace: number;
-  /** Whether racer already used Duelist duel this turn/stop */
-  duelUsedThisTurn: boolean;
-  /** Whether racer already triggered extra turn this turn chain */
-  bonusTurnCount: number;
   /** 1 = first racer eliminated this race, 2 = second, … */
   eliminatedOrder?: number;
 }
@@ -286,6 +282,8 @@ export type PendingPrompt =
       racerInstanceId: string;
       /** The racer is tripped: before-move powers still work, but it stands up instead of moving. */
       standUp?: boolean;
+      /** The racer may not roll: Cheatah sets its die instead, Diva must swap first. */
+      rollBlocked?: 'cheatah' | 'diva';
       canLegs: boolean;
       canMole: boolean;
       canFlipFlop: boolean;
@@ -352,9 +350,11 @@ export type PendingPrompt =
       reactionKind: 'suckerfish' | 'duelist' | 'nemesis' | 'switcharoo';
       sourceInstanceId: string;
       targetInstanceId?: string;
-      /** Switcharoo: every racer the player may swap with (within 1 space), furthest ahead first. */
+      /** Switcharoo: every racer within 1 space, furthest ahead first. Duelist: racers on its space. */
       targetOptions?: string[];
       moveDelta?: number;
+      /** Suckerfish: the space it rides from. */
+      fromSpace?: number;
       matchedRoll?: number;
       label: string;
     }
@@ -397,6 +397,11 @@ export interface TurnContext {
   startOfTurnDone: boolean;
   /** End-of-turn powers (Heckler, The Hose, the escaped monster) already happened this turn. */
   endStepsDone?: boolean;
+  /** Scoocher moves already set off this turn, to spot loops. */
+  scoochSeen?: string[];
+  /** Suckerfish rides already offered this turn, to spot loops. */
+  ridesOffered?: string[];
+  duelsOffered?: number;
   /** Resolved pre-roll optional flags so prompt doesn't re-offer endlessly */
   usedCheerleader: boolean;
   usedHypnotist: boolean;
@@ -520,6 +525,8 @@ export interface MagicalAthleteState {
   turnCursor: number;
   /** Racer currently riding Hog Knight's hog (+2 main move) */
   hogHolderInstanceId: string | null;
+  /** A second hog, if an Understudy copied Hog Knight */
+  secondHogHolderId?: string | null;
   /** Twist deck & active twists */
   twistDeck: TwistId[];
   twistTriggered: boolean;

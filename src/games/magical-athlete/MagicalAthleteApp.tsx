@@ -386,7 +386,8 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         if (top && top.actorPlayerId === controlledPlayerId) {
           if (top.kind === 'pre_roll') {
             e.preventDefault();
-            dispatchAction({ type: 'ROLL_MAIN_MOVE', playerId: controlledPlayerId });
+            if (top.rollBlocked === 'cheatah') dispatchAction({ type: 'START_CHEATAH', playerId: controlledPlayerId });
+            else if (!top.rollBlocked) dispatchAction({ type: 'ROLL_MAIN_MOVE', playerId: controlledPlayerId });
           } else if (top.kind === 'post_roll' && !top.mrDiceChoices) {
             e.preventDefault();
             dispatchAction({ type: 'CONFIRM_MAIN_MOVE', playerId: controlledPlayerId });

@@ -528,6 +528,110 @@ P2 upgrades completed and verified (`npx vitest run src/games/fate-of-the-fellow
   - `npm run build` (`tsc -b && vite build`) — clean (`8.54s`; entry chunk `308.14 kB`).
 - **Long-term refactor roadmap complete (Phases 1–5):** only ongoing physical-rulebook verification on the 5 priority titles (`everdell`, `forest-shuffle`, `dune-imperium-uprising`, `hegemony`, `war-of-the-ring`) remains as future work. All changes remain uncommitted locally (nothing pushed); `src/games/magical-athlete/*` untouched.
 
+## 38. Wave 2 Track A (batch 1) — Wonderland's War decomposition (2026-12-21)
+
+- Committed §22 + Phases 1–5 locally as **`c5c4307`** (not pushed).
+- **Split `src/games/wonderlands-war/WonderlandApp.tsx` from `3,063 → 1,487` lines** (`-51.5%`) with zero behavior change, keeping AI driver, battle draw/bust fx, cutscenes, hotkeys, and `useLanRoom` orchestration in the shell:
+  - `src/games/wonderlands-war/viewHelpers.ts` (231 lines) — `FACTIONS`, `WONDERLAND_SETUP_WAVES`, `ROMAN_ROUND`, `TRACK_LABEL`, `SeatRow`, `BattleFx`, `HandItem`, `freshRows`, `spot`, `ringCell`, `ringPlateStyle`, `ringStandeeStyle`, `touchWords`, `PhoneTab`, `phasePillInfo`, `contextualPrompt`, `randomRoomCode`, `WONDERLAND_HOTKEYS`, `WonderClashEvent`, `chooseRegion`, `describe`.
+  - `src/games/wonderlands-war/components/WonderlandSetup.tsx` (573 lines) — `WonderlandLanLobby` and `WonderlandSetup`.
+  - `src/games/wonderlands-war/components/WonderlandPromptRibbon.tsx` (464 lines) — `PromptRibbon` (contextual prompt, pending choices, Forge chip/track tray, phone Market dock, Quest fan picker).
+  - `src/games/wonderlands-war/components/WonderlandTables.tsx` (543 lines) — `TeaTable`, `WarTable`, `RegionStrip`, `TeaConfirm`, and `ScoreSheet`.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0).
+  - `npx vitest run src/games/wonderlands-war/` — **1/1 test file, 13/13 tests passed** (`668ms`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.34s`); `WonderlandApp` chunk `140.07 KiB → 141.38 KiB` (`+0.9%`, gzip `40.62 KiB → 41.13 KiB`, `+1.3%`; Vite decimal `143.43 kB → 144.77 kB`); entry chunk unchanged (`308.14 kB`).
+  - Live `1440×900` Chromium render verified (`16-wonderland-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`), `hasTeaTable: true`, `hasRegions: 5`, `hasRibbon: true`.
+- **Next Track A candidate:** `eternal-decks/EternalDecksApp.tsx` (2,947 lines).
+
+## 39. Wave 2 Track A (batch 2) — Eternal Decks decomposition (2026-12-21)
+
+- **Split `src/games/eternal-decks/EternalDecksApp.tsx` from `2,947 → 2,238` lines** (`-24.1%`) with zero behavior change, keeping play/jewel handlers, AI partner loop, awakening cutscenes, hotkeys, and `useLanRoom` orchestration in the shell:
+  - `src/games/eternal-decks/viewHelpers.ts` (116 lines) — `GAME_ID`, `ETERNAL_HOTKEYS`, `EternalClashEvent`, `ETERNAL_DECKS_SETUP_WAVES`, `ENERGY`, `FIELD_SHORT_TAG`, `DIFF_CLASS`, `SeatDraft`, `draftsFor`, `nextSignal`, `placedFace`, `getLaneBlockReason`, `shortCurse`.
+  - `src/games/eternal-decks/components/EternalCardVisuals.tsx` (137 lines) — `WoodblockCard` and `EternalCutscene`.
+  - `src/games/eternal-decks/components/EternalModals.tsx` (149 lines) — `EternalModals` (`EternalHelpCard`, shared discard viewer, board zoom modal, Chronicle log drawer).
+  - `src/games/eternal-decks/components/EternalSetup.tsx` (562 lines) — `EternalLanLobby` and `EternalSetup`.
+- **Verification:**
+  - `npx tsc --noEmit` — clean on first pass (exit 0).
+  - `npx vitest run src/games/eternal-decks/` — **2/2 test files, 40/40 tests passed** (`1.71s`: `stages.test.ts` 28/28, `engine.test.ts` 12/12).
+  - `npm run build` (`tsc -b && vite build`) — clean (`8.94s`); `EternalDecksApp` chunk `158.14 KiB → 159.53 KiB` (`+0.9%`, gzip `48.31 KiB → 48.98 KiB`, `+1.4%`; Vite decimal `161.94 kB → 163.36 kB`); entry chunk unchanged (`308.14 kB`).
+  - Live `1440×900` Chromium render verified (`17-eternal-decks-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1433/1440`), `hasRoot: true`, `cardArts: 3`.
+- **Next Track A candidate:** `brass-birmingham/BrassApp.tsx` (2,932 lines).
+
+## 40. Wave 2 Track A (batch 3) — Brass: Birmingham decomposition (2026-12-21)
+
+- **Split `src/games/brass-birmingham/BrassApp.tsx` from `2,932 → 2,306` lines** (`-626` lines, `-21.4%`) with zero behavior change, keeping AI driver, city/link action handlers, hotkeys, and `useLanRoom` orchestration in the shell:
+  - `src/games/brass-birmingham/viewHelpers.ts` (140 lines) — `ActionMode`, `ROMAN`, `HOTKEY_SPECS`, `DEFAULT_SEATS`, `DOCK_INDUSTRY_ORDER`, `shortCardBannerTitle`, `getCardArtUrl`, `getCardBannerColor`, `renderMarketTube` (pure `.ts` using `React.createElement`; imported `marketNextBuyPrice` from `./data`).
+  - `src/games/brass-birmingham/components/BrassSetup.tsx` (249 lines) — `BrassSetupScreen`.
+  - `src/games/brass-birmingham/components/BrassRadialBuild.tsx` (228 lines) — `RadialCityOption` and `BrassRadialBuild` (preserving Coal/Iron source pickers and `Peek Board`).
+  - `src/games/brass-birmingham/components/BrassModals.tsx` (221 lines) — `BrassIndustriesModal`, `BrassIncomeTrackModal`, and `BrassLogDrawer`.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0; fixed 1 import path: `marketNextBuyPrice` from `./data` instead of `./engine`).
+  - `npx vitest run src/games/brass-birmingham/` — **1/1 test file, 16/16 tests passed** (`2.17s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.12s`); `BrassApp` chunk `134.86 KiB → 136.03 KiB` (`+0.9%`, gzip `38.61 KiB → 38.99 KiB`, `+1.0%`; Vite decimal `139.29 kB`, Vite gzip `40.22 kB`); entry chunk unchanged (`308.14 kB` / `300.91 KiB`).
+  - Live `1440×900` Chromium render verified (`18-brass-phase2.png`): `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `hasBoard: true`, `cardImgs: 58`, `hasTopbar: true`; clicked `Start Industrial Era` and visually inspected full-bleed Midlands map, Coal/Iron market tubes, right-side industry dock, `ACTION 1/1` wheel, player cards, and 8-card bottom hand peek.
+- **Next Track A candidate:** `fate-of-the-fellowship/FateApp.tsx` (2,639 lines).
+
+## 41. Wave 2 Track A (batch 4) — Fate of the Fellowship decomposition (2026-12-21)
+
+- **Split `src/games/fate-of-the-fellowship/FateApp.tsx` from `2,639 → 1,793` lines** (`-846` lines, `-32.1%`) with zero behavior change, keeping AI companion loop, targeting/action handlers, hotkeys, and `useLanRoom` orchestration in the shell:
+  - `src/games/fate-of-the-fellowship/viewHelpers.ts` (66 lines) — `BATTLE_DIE_IMAGES`, `SEARCH_DIE_IMAGES`, `HOTKEYS`, `TargetingMode`, `SetupSeatDraft`, `makeDefaultSeats`, `randomRoomCode`.
+  - `src/games/fate-of-the-fellowship/components/FateSetup.tsx` (278 lines) — `FateSetupScreen` (banner, LAN lobby wait card, mode/difficulty/seed controls, hero roster customization).
+  - `src/games/fate-of-the-fellowship/components/FateHandDock.tsx` (171 lines) — `FateHandDock` (tuckable hand & tokens dock, flat upright cards with sibling inspect icons).
+  - `src/games/fate-of-the-fellowship/components/FateModals.tsx` (602 lines) — `FateOverlays` (Chronicle drawer, online wait/AI toasts, `FateSeatDialog`, Battle/Search/Major Event cutscenes, Discard to hand limit, Mirror of Galadriel reorder, `FateHelpCard`, `HotkeysGuideModal`).
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0; fixed `useLanRoom<FateGameState>` single-generic type arg and `ShadowEventReport | null`).
+  - `npx vitest run src/games/fate-of-the-fellowship/` — **2/2 test files, 17/17 tests passed** (`lobby.test.ts` 5/5, `engine.test.ts` 12/12).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.04s`); `FateApp` chunk `163.18 KiB → 165.02 KiB` (`+1.1%`, gzip `45.49 KiB → 46.48 KiB`, `+2.2%`; Vite decimal `167.10 kB → 168.98 kB`, Vite gzip `46.82 kB → 47.85 kB`); entry chunk unchanged (`308.14 kB` / `300.91 KiB`).
+  - Live `1440×900` Chromium render verified (`19-fate-phase2.png`): clicked `Begin the Quest`, `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `imgCount: 32`, `hasBoard: true`, `hasDock: true`; visually verified Middle-earth map, HUD bars, right sidebar objectives/seats, and bottom `FateHandDock`.
+
+## 42. Wave 2 Track A (batch 5) — Patchwork decomposition (2026-12-21)
+
+- **Split `src/games/patchwork/PatchworkApp.tsx` from `2,617 → 1,946` lines** (`-671` lines, `-25.6%`) with zero behavior change, keeping placement/touch gesture handlers, AI/Automa driver, hotkeys, and `useLanRoom` orchestration in the shell:
+  - `src/games/patchwork/viewHelpers.ts` (24 lines) — `SETUP_WAVES`, `PATCHWORK_HOTKEYS`, `SetupMode`.
+  - `src/games/patchwork/components/PatchworkSetup.tsx` (532 lines) — `PatchworkSetupScreen` (mode tabs, seat config, Automa deck/level selector, seed input, LAN lobby).
+  - `src/games/patchwork/components/PatchworkCutscene.tsx` (266 lines) — `PatchworkCutscene` (`seven-by-seven`, `automa-bonus`, `income-harvest`, and `game-finished` cutscenes).
+  - `src/games/patchwork/components/PatchworkChronicle.tsx` (45 lines) — `PatchworkChronicle` slide-over drawer.
+- **Verification:**
+  - `npx tsc --noEmit` — clean on first pass (exit 0).
+  - `npx vitest run src/games/patchwork/` — **2/2 test files, 41/41 tests passed** (`engine.test.ts` 13/13, `automa.test.ts` 28/28).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.04s`); `PatchworkApp` chunk `113.34 KiB → 114.30 KiB` (`+0.8%`, gzip `33.13 KiB → 33.49 KiB`, `+1.1%`; Vite decimal `116.06 kB → 117.05 kB`, Vite gzip `34.17 kB → 34.49 kB`); entry chunk unchanged (`308.14 kB` / `300.91 KiB`).
+  - Live `1440×900` Chromium render verified (`20-patchwork-phase2.png`): clicked `Start Quilting Match`, `errs: []`, `nested: 0`, `brokenImgs: []`, `overflowX: false` (`1440/1440`), `imgCount: 16`, `hasBoard: true`, `quilts: 2`, `marketCards: 3`; visually verified 3-column wood tabletop, both linen 9×9 quilts, spiral time track, Next 3 market cards, milestones card, and clockwise ring queue.
+- **Wave 2 Track A complete:** All 5 target monoliths decomposed (`14,198 → 9,770` shell lines, **`-4,428` lines / `-31.2%`** across `WonderlandApp`, `EternalDecksApp`, `BrassApp`, `FateApp`, `PatchworkApp`).
+
+## 43. Wave 2 Track B — `TableDialog` adoption & top-level CSS deduplication (2026-12-21)
+
+- **Shared primitive (`src/hub/modalPrimitives.css`):** Added frameless native `<dialog>` wrapper `.bgh-dialog-frame` (`::backdrop`, `:focus-visible`, `prefers-reduced-motion`) so existing themed modal cards gain native top-layer stacking, focus trapping, inert background, `Esc` dismiss, and focus restoration with zero visual redesign.
+- **Migrated 23 bespoke modal `<div role="dialog">` wrappers onto `TableDialog` (`src/hub/TableDialog.tsx`):**
+  - `eternal-decks` (**3 dialogs**): `EternalModals.tsx` (`showDiscard` `maxWidth={660}`, `zoomBoard` `maxWidth={860}`) and `EternalHelpCard.tsx` (`maxWidth={860}`).
+  - `wonderlands-war` (**2 dialogs**): `WonderlandVisuals.tsx` (reference/card gallery viewer) and `WonderlandHelpCard.tsx`.
+  - `star-wars-deckbuilding` (**18 dialogs**): all 17 `<div className="modal-backdrop">` prompt dialogs in `SwdbPromptModal.tsx` plus `PickPromptDialog` in `ExpansionUI.tsx`.
+- **Top-level CSS deduplication (`0` duplicates remain across all 4 largest stylesheets):**
+  - `src/games/wonderlands-war/wonderland.css`: merged **2** duplicate top-level selectors (`.ww-plate.is-empty`, `.ww-region.is-target`) → `510` top-level rules, **`0` duplicates**.
+  - `src/games/star-wars-deckbuilding/starWarsDeckbuilding.css`: merged **8** duplicate top-level selectors (`.sw-zone-row`, `.sw-base-title-group`, `.sw-card.sw-aff-neutral`, `.sw-card-targetable`, `.sw-pilot-stack-wrap`, `.sw-kbd`, `.sw-base-badges`, `.sw-galaxy-slot`) → `589` top-level rules, **`0` duplicates**.
+  - Confirmed `bloodOnTheClocktower.css` (`330` top-level rules) and `eternal.css` (`310` top-level rules) already had **`0` duplicate top-level selectors**.
+- **Verification:**
+  - `npx tsc --noEmit` — clean (exit 0; re-verified after `maxWidth` polish on Eternal Decks).
+  - `npx vitest run src/hub/tableDialog.test.tsx src/games/eternal-decks/ src/games/wonderlands-war/ src/games/star-wars-deckbuilding/` — **6/6 test files, 93/93 tests passed** (`4.37s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`8.92s`); shared `TableDialog` chunk `1.39 kB` (`gzip 0.77 kB`) **reduced** every migrated chunk: `StarWarsDeckbuildingApp` `287.26 kB → 286.55 kB` (`-0.71 kB`), `WonderlandApp` `144.77 kB → 144.65 kB` (`-0.12 kB`), `EternalDecksApp` `163.36 kB → 163.23 kB` (`-0.13 kB`), `SpiritIslandApp` `520.35 kB → 519.14 kB` (`-1.21 kB`).
+  - Live `1440×900` Chromium verification:
+    - `21-eternal-dialog.png`: opened `Field & Eternal Guide` → `<dialog open>`, `errs: []`, `nested: 0`, `overflowX: false`, `closedByEsc: true` (added `maxWidth={860}` / `maxWidth={660}` afterward so backdrop click-to-dismiss hugs the card edge instead of `1408px`).
+    - `22-wonderland-dialog.png`: opened `Official TTS Reference Sheets` → `<dialog open>`, `rect === innerRect` (`1080×828`), `errs: []`, `nested: 0`, `overflowX: false`, `closedByEsc: true`.
+    - `23-swdb-trackb.png`: launched `Launch Galactic Conflict` → active board renders cleanly post-CSS-dedup (`errs: []`, `nested: 0`, `overflowX: false`).
+- **Remaining Track B candidates (optional):** `blood-on-the-clocktower` modals (`3` in `BloodOnTheClocktowerApp.tsx`, `1` in `BotcHelpCard.tsx`) and `StarWarsDeckbuildingApp.tsx` non-prompt overlays (`3`).
+
+## 44. Wave 2 Track C — Thinnest test suites & rulebook edge-case coverage (2026-12-21)
+
+- **Added +15 deterministic rulebook & edge-case tests** across the 5 thinnest single-file game suites (confirmed `spirit-island` actually has `137` tests across `14` nested files via `rglob`):
+  - `src/games/forest-shuffle/engine.test.ts` (**`7 → 10`**, +3): 3P (`123`) & 4P (`127`) official deck sizing + 3 Winter cards, 10-card Clearing overflow flush & `clearing-flush` event, standard Cave `+1 VP/card` scoring.
+  - `src/games/toy-battle/toyBattleEngine.test.ts` (**`7 → 10`**, +3): Enemy HQ instant-win capture along `hq_b → b14 → b12 → b7 → b3 → b1 → hq_r`, medal-goal instant victory, deterministic AI seed replay & illegal disconnected deploy rejection.
+  - `src/games/cascadia/engine.test.ts` (**`8 → 11`**, +3): Nature Token decouple (rejects mismatch without token; stays active through the turn), Nature Token market wipe (rejects with `0` tokens, returns wiped tokens to bag), 2P habitat majority bonuses & tie-split (`+2/0` and `+1/+1`).
+  - `src/games/old-kings-crown/oldKingsCrown.test.ts` (**`8 → 11`**, +3): rejects duplicate Spring bids by the same player (simultaneous bidding), deterministic full 4-player AI seed replay, non-negative supporter & influence invariants across full AI match.
+  - `src/games/puerto-rico/puertoRicoEngine.test.ts` (**`9 → 12`**, +3): active Office duplicate-good sale stacked with Large Market (`+2`) + Trader Chooser privilege (`+1`) = `7`, 12/12 City Spaces triggering `endGameTriggered`, Captain spoilage returning excess non-warehoused barrels to supply.
+- **Full-repo verification (Tracks A + B + C combined):**
+  - `npx tsc --noEmit` — clean (exit `0`).
+  - `npx vitest run` — **70/70 test files, 1,256/1,256 tests passed** (`10.50s`; up from `1,241` at `c5c4307`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`10.03s`).
+
 
 
 

@@ -86,132 +86,24 @@ import type {
 } from './types';
 import './brass.css';
 
-type ActionMode = 'idle' | 'build' | 'network' | 'develop' | 'sell' | 'loan' | 'scout' | 'pass';
-
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
-
-const HOTKEY_SPECS: HotkeySpec[] = [
-  { keys: ['H'], label: 'Pop up / Pin Hand of illustrated cards (or hover bottom edge)' },
-  { keys: ['1–8'], label: 'Select card in hand (pops hand up cleanly)' },
-  { keys: ['B'], label: 'Build industry mode (click any glowing city)' },
-  { keys: ['N'], label: 'Network mode (click glowing green track ovals)' },
-  { keys: ['D'], label: 'Develop 1–2 tiles from your Industries mat' },
-  { keys: ['S'], label: 'Sell goods to connected Merchants' },
-  { keys: ['O'], label: 'Take £30 Loan (-3 Income levels)' },
-  { keys: ['C'], label: 'Scout (discard 3 cards for 2 Wilds)' },
-  { keys: ['X'], label: 'Pass action (discard selected card)' },
-  { keys: ['M'], label: 'Open Illustrated Courtyard Industries Mat' },
-  { keys: ['T'], label: 'Open Income Track & Standings overview' },
-  { keys: ['L'], label: 'Toggle Game Log Chronicle drawer' },
-  { keys: ['G'], label: 'Open Rules & 45-Tile Compendium' },
-  { keys: ['← / → / Tab'], label: 'Cycle legal board targets' },
-  { keys: ['Enter'], label: 'Confirm focused target or action' },
-  { keys: ['P'], label: 'Peek Board during Cutscene or Choice modal' },
-  { keys: ['Esc'], label: 'Cancel mode / Close modal / Un-peek' },
-  { keys: ['+ / - / 0'], label: 'Zoom map In / Out / Reset' },
-  { keys: ['?'], label: 'Open Keyboard Hotkeys guide' },
-];
-
-const DEFAULT_SEATS: PlayerSetupConfig[] = [
-  { id: 'p1', name: 'Eleanor Coade', ai: false },
-  { id: 'p2', name: 'Brunel AI', ai: true },
-  { id: 'p3', name: 'Wedgwood AI', ai: true },
-  { id: 'p4', name: 'Arkwright AI', ai: true },
-];
-
-const DOCK_INDUSTRY_ORDER: readonly IndustryType[] = [
-  'brewery',
-  'coal',
-  'iron',
-  'cotton',
-  'manufacturer',
-  'pottery',
-];
-
-function shortCardBannerTitle(card: CardDef): string {
-  if (card.kind === 'wild-location') return 'WILD CITY';
-  if (card.kind === 'wild-industry') return 'WILD IND.';
-  if (card.industryMatch === 'cotton-manufacturer') return 'COTTON/MFG';
-  if (card.industryMatch === 'iron') return 'IRON WORKS';
-  if (card.industryMatch === 'coal') return 'COAL MINE';
-  if (card.industryMatch === 'brewery') return 'BREWERY';
-  if (card.industryMatch === 'pottery') return 'POTTERY';
-  if (card.name === 'Stoke-on-Trent') return 'STOKE';
-  if (card.name === 'Burton-on-Trent') return 'BURTON';
-  if (card.name === 'Wolverhampton') return 'WOLVERH.';
-  if (card.name === 'Coalbrookdale') return 'COALBRK.';
-  if (card.name === 'Kidderminster') return 'KIDDERM.';
-  return card.name.toUpperCase();
-}
-
-function getCardArtUrl(card: CardDef): string {
-  if (card.kind === 'wild-location') return BRASS_ASSETS.cards.wildLocation;
-  if (card.kind === 'wild-industry') return BRASS_ASSETS.cards.wildIndustry;
-  if (card.kind === 'location' && card.locationId) {
-    const loc = LOCATION_BY_ID[card.locationId];
-    if (loc) return BRASS_ASSETS.cards.region[loc.region];
-  }
-  // Industry cards use authentic industrial art
-  if (card.industryMatch === 'coal') return BRASS_ASSETS.cards.region.teal;
-  if (card.industryMatch === 'iron') return BRASS_ASSETS.cards.region.red;
-  if (card.industryMatch === 'brewery') return BRASS_ASSETS.cards.region.yellow;
-  if (card.industryMatch === 'pottery') return BRASS_ASSETS.cards.region.blue;
-  return BRASS_ASSETS.cards.region.purple;
-}
-
-function getCardBannerColor(card: CardDef): string {
-  if (card.kind === 'wild-location' || card.kind === 'wild-industry') return '#7d5a17';
-  if (card.kind === 'location' && card.locationId) {
-    const r = LOCATION_BY_ID[card.locationId]?.region;
-    if (r === 'blue') return '#22476e';
-    if (r === 'teal') return '#1e544f';
-    if (r === 'red') return '#72282a';
-    if (r === 'yellow') return '#7c5918';
-    return '#532d6b';
-  }
-  return '#2d261e';
-}
-
-function renderMarketTube(
-  label: string,
-  cubes: number,
-  maxCubes: number,
-  overflowPrice: number,
-  iconUrl: string,
-  tone: 'coal' | 'iron'
-) {
-  const tiers = maxCubes / 2;
-  const buyNow = marketNextBuyPrice(cubes, maxCubes, overflowPrice);
-  const rows: Array<{ price: number; filled: number }> = [];
-  for (let price = tiers; price >= 1; price--) {
-    const cubesNeeded = (tiers - price) * 2;
-    const filled = Math.max(0, Math.min(2, cubes - cubesNeeded));
-    rows.push({ price, filled });
-  }
-
-  return (
-    <div className="bb-tube" title={`${label} Market · Next buy: £${buyNow} · ${cubes}/${maxCubes} cubes`}>
-      <div className={`bb-tube-cap${cubes === 0 ? ' is-active' : ''}`}>
-        <span>{overflowPrice}</span>
-      </div>
-      <div className="bb-tube-body">
-        {rows.map((r) => (
-          <div key={r.price} className={`bb-tube-row${buyNow === r.price ? ' is-next' : ''}`}>
-            <span className="bb-tube-price">{r.price}</span>
-            <span className="bb-tube-sockets">
-              {[0, 1].map((idx) => (
-                <span key={idx} className={`bb-tube-socket tone-${tone}${idx < r.filled ? ' is-filled' : ''}`}>
-                  {idx < r.filled && <img src={iconUrl} alt="" className="bb-tube-cube-img" draggable={false} />}
-                </span>
-              ))}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="bb-tube-label">{label}</div>
-    </div>
-  );
-}
+import {
+  DEFAULT_SEATS,
+  DOCK_INDUSTRY_ORDER,
+  getCardArtUrl,
+  getCardBannerColor,
+  HOTKEY_SPECS,
+  renderMarketTube,
+  ROMAN,
+  shortCardBannerTitle,
+  type ActionMode,
+} from './viewHelpers';
+import { BrassSetupScreen } from './components/BrassSetup';
+import { BrassRadialBuild } from './components/BrassRadialBuild';
+import {
+  BrassIncomeTrackModal,
+  BrassIndustriesModal,
+  BrassLogDrawer,
+} from './components/BrassModals';
 
 export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   // Setup state
@@ -1040,209 +932,24 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
   // ---------------------------------------------------------------------------
   if (!state) {
     return (
-      <div
-        className="bb-shell bb-setup-screen"
-        style={{ backgroundImage: `url(${BRASS_ASSETS.playmat})` }}
-      >
-        <div className="bb-setup-card">
-          <div className="bb-setup-banner">
-            <img src={BRASS_ASSETS.cover} alt="Brass: Birmingham" className="bb-setup-cover-img" />
-            <div className="bb-setup-banner-overlay">
-              <button type="button" className="bb-back-pill" onClick={onBackHome}>
-                <ArrowLeft size={14} /> Board Game Hub
-              </button>
-              <span className="bb-era-badge">ROXLEY · MARTIN WALLACE · 1770–1870</span>
-              <h1>Brass: Birmingham</h1>
-              <p>
-                Build cotton mills, coal mines, iron works, potteries, and breweries across the
-                West Midlands through the Canal and Rail Eras.
-              </p>
-            </div>
-          </div>
-
-          {lan.roomId && lan.lobby ? (
-            <div className="bb-setup-body">
-              <div className="bb-lan-head">
-                <div>
-                  <h3>
-                    <Wifi size={16} /> LAN Room <strong>{lan.roomId}</strong>
-                  </h3>
-                  <p className="bb-muted">
-                    {lan.connected ? `${lan.clientsCount} connected` : 'Reconnecting…'} · Share the URL or room code to invite rivals.
-                  </p>
-                </div>
-                <button type="button" className="bb-btn" onClick={lan.leaveRoom}>
-                  Leave Room
-                </button>
-              </div>
-              <div className="bb-seat-list">
-                {lan.lobby.members.map((m, idx) => (
-                  <div key={m.clientId} className="bb-seat-row">
-                    <span className="bb-order-badge" style={{ borderColor: PLAYER_PALETTES[idx % 4].color }}>
-                      {idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : '4th'}
-                    </span>
-                    <img src={BRASS_ASSETS.portraits[idx % 4]} alt="" className="bb-setup-portrait" />
-                    <strong style={{ flex: 1 }}>{m.name}</strong>
-                    <span className="bb-pill">Human</span>
-                  </div>
-                ))}
-              </div>
-              <div className="bb-setup-row">
-                <label className="bb-label">Total Seats (empty filled with AI):</label>
-                <div className="bb-count-pills">
-                  {([2, 3, 4] as const).map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={`bb-count-pill${playerCount === n ? ' is-active' : ''}`}
-                      onClick={() => setPlayerCount(n)}
-                      disabled={!isLanHost}
-                    >
-                      {n} Players
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-              {lan.error && <div className="bb-error-banner">{lan.error}</div>}
-              {isLanHost ? (
-                <button type="button" className="bb-btn is-primary is-lg" onClick={handleStartLanGame}>
-                  Launch LAN Match
-                </button>
-              ) : (
-                <p className="bb-muted">Waiting for host to start the Industrial Revolution…</p>
-              )}
-            </div>
-          ) : (
-            <div className="bb-setup-body">
-              <div className="bb-setup-row">
-                <label className="bb-label">Player Count (scales deck, merchants &amp; rounds):</label>
-                <div className="bb-count-pills">
-                  {([2, 3, 4] as const).map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      className={`bb-count-pill${playerCount === n ? ' is-active' : ''}`}
-                      onClick={() => setPlayerCount(n)}
-                    >
-                      {n}P · {n === 2 ? '40 cards / 10 rds' : n === 3 ? '54 cards / 9 rds' : '64 cards / 8 rds'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bb-seat-list">
-                {seats.slice(0, playerCount).map((seat, idx) => {
-                  const pal = PLAYER_PALETTES[idx];
-                  return (
-                    <div key={idx} className="bb-seat-row">
-                      <span className="bb-order-badge" style={{ borderColor: pal.color, color: pal.color }}>
-                        {idx === 0 ? '1st' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : '4th'}
-                      </span>
-                      <img
-                        src={BRASS_ASSETS.portraits[idx]}
-                        alt=""
-                        className="bb-setup-portrait"
-                        style={{ borderColor: pal.color }}
-                      />
-                      <input
-                        type="text"
-                        className="bb-name-input"
-                        value={seat.name}
-                        aria-label={`Player ${idx + 1} name`}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setSeats((prev) =>
-                            prev.map((s, i) => (i === idx ? { ...s, name: val } : s))
-                          );
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className={`bb-role-toggle${seat.ai ? ' is-ai' : ''}`}
-                        onClick={() =>
-                          setSeats((prev) =>
-                            prev.map((s, i) => (i === idx ? { ...s, ai: !s.ai } : s))
-                          )
-                        }
-                      >
-                        {seat.ai ? 'AI Rival' : 'Human'}
-                      </button>
-                      {idx < playerCount - 1 && (
-                        <button
-                          type="button"
-                          className="bb-swap-btn"
-                          title="Swap seat order"
-                          onClick={() => swapSeats(idx, idx + 1)}
-                        >
-                          ⇄
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-
-              <div className="bb-setup-actions">
-                <button type="button" className="bb-btn is-primary is-lg" onClick={handleStartLocal}>
-                  <Factory size={16} /> Start Industrial Era
-                </button>
-                <button
-                  type="button"
-                  className="bb-btn"
-                  onClick={() => {
-                    setSeats((prev) => {
-                      const slice = [...prev.slice(0, playerCount)];
-                      slice.push(slice.shift()!);
-                      return [...slice, ...prev.slice(playerCount)];
-                    });
-                  }}
-                >
-                  <Shuffle size={14} /> Rotate Seats
-                </button>
-              </div>
-
-              <div className="bb-lan-divider">
-                <span>OR PLAY OVER LAN</span>
-              </div>
-
-              <div className="bb-lan-bar">
-                <input
-                  type="text"
-                  className="bb-name-input"
-                  placeholder="Your name"
-                  value={lanPlayerName}
-                  onChange={(e) => setLanPlayerName(e.target.value)}
-                />
-                <input
-                  type="text"
-                  className="bb-name-input"
-                  placeholder="Room code (e.g. BRASS1)"
-                  value={lanRoomInput}
-                  onChange={(e) => setLanRoomInput(e.target.value.toUpperCase())}
-                />
-                <button
-                  type="button"
-                  className="bb-btn"
-                  onClick={() => lan.createLobby(lanRoomInput || 'BRASS1', lanPlayerName)}
-                >
-                  Create LAN
-                </button>
-                <button
-                  type="button"
-                  className="bb-btn"
-                  onClick={() => lan.joinRoom(lanRoomInput || 'BRASS1', lanPlayerName)}
-                >
-                  Join LAN
-                </button>
-              </div>
-              {lan.error && <div className="bb-error-banner">{lan.error}</div>}
-            </div>
-          )}
-        </div>
-      </div>
+      <BrassSetupScreen
+        lan={lan}
+        isLanHost={isLanHost}
+        playerCount={playerCount}
+        setPlayerCount={setPlayerCount}
+        seats={seats}
+        setSeats={setSeats}
+        seedInput={seedInput}
+        setSeedInput={setSeedInput}
+        lanPlayerName={lanPlayerName}
+        setLanPlayerName={setLanPlayerName}
+        lanRoomInput={lanRoomInput}
+        setLanRoomInput={setLanRoomInput}
+        onSwapSeats={swapSeats}
+        onStartLocal={handleStartLocal}
+        onStartLanGame={handleStartLanGame}
+        onBackHome={onBackHome}
+      />
     );
   }
 
@@ -2123,379 +1830,46 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
         </section>
       )}
 
-      {/* 8. STEAM-EDITION RADIAL CITY BUILD OVERLAY (Screenshots #3 & #4!) */}
-      {radialBuildCityId && activePlayer && selectedCard &&
-        (choicePeekBoard ? (
-          <div className="bb-choice-peek-bar" role="status" aria-live="polite">
-            <span>Inspecting board for {LOCATION_BY_ID[radialBuildCityId]?.name}…</span>
-            <button
-              type="button"
-              className="bb-btn is-primary is-sm"
-              onClick={() => setChoicePeekBoard(false)}
-            >
-              <Eye size={13} /> Return to Build <kbd>P</kbd>
-            </button>
-          </div>
-        ) : (
-          <div
-            className="bb-radial-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Build in ${LOCATION_BY_ID[radialBuildCityId]?.name}`}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setRadialBuildCityId(null);
-            }}
-          >
-            <div className="bb-radial-stage">
-              <div className="bb-radial-topbar">
-                <div>
-                  <span className="bb-help-kicker">SELECT INDUSTRY TO BUILD</span>
-                  <h2>{LOCATION_BY_ID[radialBuildCityId]?.name.toUpperCase()}</h2>
-                </div>
-                <div className="bb-choice-head-btns">
-                  <button type="button" className="bb-btn is-sm" onClick={() => setChoicePeekBoard(true)}>
-                    <Eye size={13} /> Peek Board <kbd>P</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    className="bb-icon-close"
-                    onClick={() => setRadialBuildCityId(null)}
-                    aria-label="Close city build overlay"
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
+      {/* 8. STEAM-EDITION RADIAL CITY BUILD OVERLAY */}
+      {radialBuildCityId && activePlayer && selectedCard && (
+        <BrassRadialBuild
+          radialBuildCityId={radialBuildCityId}
+          activePlayer={activePlayer}
+          selectedCard={selectedCard}
+          radialCityOptions={radialCityOptions}
+          choicePeekBoard={choicePeekBoard}
+          setChoicePeekBoard={setChoicePeekBoard}
+          setRadialBuildCityId={setRadialBuildCityId}
+          setPreferredCoalKey={setPreferredCoalKey}
+          setPreferredIronKey={setPreferredIronKey}
+          parsedCoalPref={parsedCoalPref}
+          parsedIronPref={parsedIronPref}
+          onCommitAction={commitAction}
+        />
+      )}
 
-              <div className="bb-radial-cards-grid">
-                {radialCityOptions.map((opt) => {
-                  const def = opt.tileDef;
-                  const canBuild = opt.check.ok;
-                  return (
-                    <div
-                      key={opt.key}
-                      className={`bb-radial-card${canBuild ? ' is-legal' : ' is-blocked'}`}
-                    >
-                      <div className="bb-rc-head">
-                        {INDUSTRY_META[opt.industry].label.toUpperCase()}
-                      </div>
-                      <div className="bb-rc-mid">
-                        <div className="bb-rc-col-left">
-                          <span className="bb-dock-cost">{opt.check.totalCost || def?.cost || 0}</span>
-                          {def && def.coalCost > 0 && (
-                            <img src={BRASS_ASSETS.tokens.coal} alt="Coal" className="bb-dock-res" />
-                          )}
-                          {def && def.ironCost > 0 && (
-                            <img src={BRASS_ASSETS.tokens.iron} alt="Iron" className="bb-dock-res" />
-                          )}
-                        </div>
-                        <div
-                          className="bb-rc-tile-box"
-                          style={{ background: activePlayer.color }}
-                        >
-                          <img
-                            src={BRASS_ASSETS.industries[opt.industry]}
-                            alt={INDUSTRY_META[opt.industry].label}
-                            className="bb-rc-emblem"
-                          />
-                          <span className="bb-rc-roman">
-                            {def ? ROMAN[def.level] : '—'}
-                          </span>
-                        </div>
-                        <div className="bb-rc-col-right">
-                          <span className="bb-dock-vp">{def?.vp ?? 0}</span>
-                          <span className="bb-dock-inc">{def?.incomeSteps ?? 0}</span>
-                        </div>
-                      </div>
-
-                      {canBuild && (opt.check.coalPlan?.hasTie || opt.check.ironPlan?.hasChoice) && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%', fontSize: 11 }}>
-                          {opt.check.coalPlan?.hasTie && opt.check.coalPlan.candidates && (() => {
-                            const minDist = opt.check.coalPlan.candidates[0].dist;
-                            const tied = opt.check.coalPlan.candidates.filter((c) => c.dist === minDist);
-                            const activeKey = `${opt.check.coalPlan.mineSources[0]?.locationId}:${opt.check.coalPlan.mineSources[0]?.slotIndex}`;
-                            return (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-                                <strong>Coal:</strong>
-                                {tied.map((c) => {
-                                  const k = `${c.locationId}:${c.slotIndex}`;
-                                  const picked = k === activeKey;
-                                  return (
-                                    <button
-                                      key={k}
-                                      type="button"
-                                      onClick={() => setPreferredCoalKey(k)}
-                                      style={{
-                                        padding: '2px 6px',
-                                        borderRadius: 6,
-                                        border: picked ? '1.5px solid #fbbf24' : '1px solid rgba(255,255,255,0.28)',
-                                        background: picked ? 'rgba(251,191,36,0.24)' : 'rgba(0,0,0,0.35)',
-                                        color: '#fef3c7',
-                                        cursor: 'pointer',
-                                        fontSize: 10.5,
-                                      }}
-                                    >
-                                      {LOCATION_BY_ID[c.locationId]?.name ?? c.locationId} ({c.available})
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
-                          {opt.check.ironPlan?.hasChoice && opt.check.ironPlan.candidates && (() => {
-                            const activeKey = `${opt.check.ironPlan.worksSources[0]?.locationId}:${opt.check.ironPlan.worksSources[0]?.slotIndex}`;
-                            return (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
-                                <strong>Iron:</strong>
-                                {opt.check.ironPlan.candidates.map((c) => {
-                                  const k = `${c.locationId}:${c.slotIndex}`;
-                                  const picked = k === activeKey;
-                                  return (
-                                    <button
-                                      key={k}
-                                      type="button"
-                                      onClick={() => setPreferredIronKey(k)}
-                                      style={{
-                                        padding: '2px 6px',
-                                        borderRadius: 6,
-                                        border: picked ? '1.5px solid #fb923c' : '1px solid rgba(255,255,255,0.28)',
-                                        background: picked ? 'rgba(251,146,60,0.24)' : 'rgba(0,0,0,0.35)',
-                                        color: '#ffedd5',
-                                        cursor: 'pointer',
-                                        fontSize: 10.5,
-                                      }}
-                                    >
-                                      {LOCATION_BY_ID[c.locationId]?.name ?? c.locationId} ({c.available})
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      )}
-
-                      {canBuild ? (
-                        <button
-                          type="button"
-                          className="bb-parchment-cta is-build"
-                          onClick={() =>
-                            commitAction({
-                              type: 'build',
-                              playerId: activePlayer.id,
-                              cardId: opt.cardToUse.id,
-                              locationId: radialBuildCityId,
-                              slotIndex: opt.slotIndex,
-                              industryType: opt.industry,
-                              ...(parsedCoalPref ? { coalSources: parsedCoalPref } : {}),
-                              ...(parsedIronPref ? { ironSources: parsedIronPref } : {}),
-                            })
-                          }
-                        >
-                          Build (£{opt.check.totalCost}
-                          {opt.cardToUse.id !== selectedCard.id ? ` · ${shortCardBannerTitle(opt.cardToUse)}` : ''})
-                        </button>
-                      ) : (
-                        <div className="bb-rc-blocked-reason">
-                          {(opt.check.reason ?? 'Cannot build here').toUpperCase()}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        ))}
-
-      {/* 9. FULL ILLUSTRATED COURTYARD `INDUSTRIES` MODAL (Exact Screenshots #2 & #5!) */}
+      {/* 9. FULL ILLUSTRATED COURTYARD `INDUSTRIES` MODAL */}
       {showIndustriesModal && matPlayer && (
-        <div
-          className="bb-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Industries Player Mat"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowIndustriesModal(false);
-          }}
-        >
-          <div
-            className="bb-courtyard-modal"
-            style={{ backgroundImage: `url(${BRASS_ASSETS.matCourtyard})` }}
-          >
-            <div className="bb-courtyard-head">
-              <div className="bb-courtyard-title-tab">INDUSTRIES · {matPlayer.name.toUpperCase()}</div>
-              <div className="bb-courtyard-tabs">
-                {state.players.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`bb-cy-player-tab${matPlayer.id === p.id ? ' is-active' : ''}`}
-                    style={{ ['--p-color' as string]: p.color }}
-                    onClick={() => setMatTabPlayerId(p.id)}
-                  >
-                    <span className="bb-swatch" style={{ background: p.color }} />
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="bb-icon-close"
-                onClick={() => setShowIndustriesModal(false)}
-                aria-label="Close Industries Mat"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            <div className="bb-courtyard-tracks">
-              {DOCK_INDUSTRY_ORDER.map((ind) => {
-                const lowest = getLowestTileDef(matPlayer, ind);
-                return (
-                  <div key={ind} className="bb-cy-track-row">
-                    <div className="bb-cy-track-name">{INDUSTRY_META[ind].label.toUpperCase()}</div>
-                    <div className="bb-cy-stack-strip">
-                      {INDUSTRY_TILES[ind].map((def, i) => {
-                        const rem = matPlayer.mat[ind][i]?.remaining ?? 0;
-                        const isNext = lowest?.id === def.id;
-                        return (
-                          <div
-                            key={def.id}
-                            className={`bb-cy-tile${rem === 0 ? ' is-empty' : ''}${isNext ? ' is-next' : ''}`}
-                          >
-                            <div className="bb-cy-tile-meta">
-                              <span className="bb-dock-cost">{def.cost}</span>
-                              <span className="bb-dock-vp">{def.vp}★</span>
-                            </div>
-                            <div
-                              className="bb-cy-tile-square"
-                              style={{ background: rem > 0 ? matPlayer.color : '#221e1a' }}
-                            >
-                              <img src={BRASS_ASSETS.industries[ind]} alt="" className="bb-cy-emblem" />
-                              <span className="bb-cy-roman">{ROMAN[def.level]}</span>
-                              {rem > 0 && <span className="bb-cy-qty">×{rem}</span>}
-                            </div>
-                            <div className="bb-cy-tile-sub">
-                              +{def.incomeSteps} inc {def.cannotDevelop ? '💡' : def.canalOnly ? '· C' : def.railOnly ? '· R' : ''}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <BrassIndustriesModal
+          players={state.players}
+          matPlayer={matPlayer}
+          setMatTabPlayerId={setMatTabPlayerId}
+          onClose={() => setShowIndustriesModal(false)}
+        />
       )}
 
-      {/* 10. INCOME TRACK & VP STANDINGS MODAL (`T` / `INCOME TRACK` Ribbon) */}
+      {/* 10. INCOME TRACK & VP STANDINGS MODAL */}
       {showIncomeModal && (
-        <div
-          className="bb-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Income Track and Standings"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowIncomeModal(false);
-          }}
-        >
-          <div className="bb-help-modal">
-            <div className="bb-help-head">
-              <div>
-                <span className="bb-help-kicker">WEST MIDLANDS LEDGER</span>
-                <h2>Income Track &amp; Era VP Standings</h2>
-              </div>
-              <button
-                type="button"
-                className="bb-icon-close"
-                onClick={() => setShowIncomeModal(false)}
-                aria-label="Close Income Track"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="bb-help-body">
-              <table className="bb-tile-table">
-                <thead>
-                  <tr>
-                    <th>Turn Order</th>
-                    <th>Money</th>
-                    <th>Income Lv</th>
-                    <th>Track Space</th>
-                    <th>Scored VP</th>
-                    <th>Projected Era VP</th>
-                    <th>Spent</th>
-                    <th>Links</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.turnOrder.map((pid, idx) => {
-                    const p = state.players.find((pl) => pl.id === pid)!;
-                    const inc = getIncomeBracketProgress(p.incomeSpace);
-                    const est = eraProjections[p.id] ?? { linkVp: 0, industryVp: 0, total: 0 };
-                    return (
-                      <tr key={p.id}>
-                        <td>
-                          <strong>{idx + 1}.</strong>{' '}
-                          <span className="bb-swatch" style={{ background: p.color, marginRight: 6 }} />
-                          <strong>{p.name}</strong>
-                        </td>
-                        <td>£{p.money}</td>
-                        <td><strong>{inc.level >= 0 ? `+£${inc.level}` : `-£${-inc.level}`}</strong></td>
-                        <td>
-                          {inc.space}/99{' '}
-                          {inc.nextLevel !== null ? `(${inc.stepsToNext} to Lv ${inc.nextLevel})` : '(MAX)'}
-                        </td>
-                        <td><strong>{p.vp}★</strong></td>
-                        <td>+{est.total} ({est.linkVp}L + {est.industryVp}I)</td>
-                        <td>£{p.spentThisRound}</td>
-                        <td>{p.linksRemaining}/14</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <BrassIncomeTrackModal
+          state={state}
+          eraProjections={eraProjections}
+          onClose={() => setShowIncomeModal(false)}
+        />
       )}
 
-      {/* 11. SLIDE-OVER GAME LOG CHRONICLE DRAWER (`L`) */}
+      {/* 11. SLIDE-OVER GAME LOG CHRONICLE DRAWER */}
       {showLogDrawer && (
-        <aside
-          className="bb-log-drawer"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Brass: Birmingham Game Log"
-        >
-          <div className="bb-help-head">
-            <div>
-              <span className="bb-help-kicker">INDUSTRIAL CHRONICLE</span>
-              <h3>Game Log</h3>
-            </div>
-            <button
-              type="button"
-              className="bb-icon-close"
-              onClick={() => setShowLogDrawer(false)}
-              aria-label="Close Game Log"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="bb-drawer-list">
-            {state.log.map((entry) => (
-              <div key={entry.id} className={`bb-log-item tone-${entry.tone}`}>
-                <span className="bb-log-tag">
-                  {entry.era === 'canal' ? 'C' : 'R'}·R{entry.round}
-                </span>
-                <span>{entry.text}</span>
-              </div>
-            ))}
-          </div>
-        </aside>
+        <BrassLogDrawer log={state.log} onClose={() => setShowLogDrawer(false)} />
       )}
 
       {/* 12. OTHER EXPLICIT CHOICE MODALS (Double Rail Beer, Merchant Sale, Gloucester Develop) */}

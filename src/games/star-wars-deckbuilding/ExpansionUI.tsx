@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import { DeckCardView, FactionEmblem } from './CardView';
 import { baseImageUrl, cardImageUrl, getBaseDef, getCardDef } from './data';
 import { FACTION_HERO, FACTION_STARTING_BASE } from './expansionData';
@@ -168,7 +169,7 @@ export const PickPromptDialog: React.FC<{
   const enabledCount = prompt.options.filter((o) => !o.disabled).length;
   const nothingToChoose = enabledCount === 0;
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={label}>
+    <TableDialog className="bgh-dialog-frame" label={label}>
       <div className="modal-card sw-pick-modal">
         <div className="sw-modal-head-row">
           <h2 className="modal-title">{prompt.title}</h2>
@@ -248,7 +249,7 @@ export const PickPromptDialog: React.FC<{
           )}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };
 

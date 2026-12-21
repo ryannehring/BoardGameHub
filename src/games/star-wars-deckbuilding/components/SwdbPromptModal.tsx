@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Coins, Crosshair, Eye, Shield, Sparkles, Swords, X, ZoomIn } from 'lucide-react';
+import { TableDialog } from '../../../hub/TableDialog';
 import { isTypingInInput } from '../../../hub/useTabletopPreferences';
 import { useIsTouch } from '../../../hub/useViewport';
 import { BaseCardView, DeckCardView, PlanetOrb } from '../CardView';
@@ -158,7 +159,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
 
   if (prompt.type === 'choose-base') {
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 920 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Choose Your Next Base</h2>
@@ -213,14 +214,14 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             })}
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'choice-inquisitor') {
     const amt = prompt.amount;
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 540 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.cardName}</h2>
@@ -251,7 +252,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -259,7 +260,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
     const baseDamage = player.activeBase?.damage ?? 0;
     const canRepair = Boolean(player.activeBase && baseDamage > 0);
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 540 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.cardName}</h2>
@@ -292,7 +293,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -303,7 +304,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
         ? `${prompt.cardName} gains +2 Attack`
         : `${getPlayer(state, prompt.sourceFaction).name} gains +1 Force`;
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 560 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">
@@ -333,13 +334,13 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'discard-from-hand') {
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Discard {prompt.count} Card{prompt.count > 1 ? 's' : ''}</h2>
@@ -378,7 +379,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -388,7 +389,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
       ? multiSelectUids.length === prompt.exactCount
       : multiSelectUids.length > 0;
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">
@@ -452,7 +453,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -473,7 +474,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
           : 'FREE → Hand'
         : 'FREE → Discard';
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Free Acquisition</h2>
@@ -522,13 +523,13 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'coruscant-scry') {
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 580 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Coruscant Imperial Intelligence</h2>
@@ -550,7 +551,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             ))}
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -566,7 +567,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
         ? 'Enemy card revealed → Discard it to the Galaxy Discard pile!'
         : 'Neutral card revealed → Returned to top of Galaxy Deck (no bonus).';
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 460 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Galaxy Deck Intel</h2>
@@ -590,13 +591,13 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'jerjerrod-scry') {
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 820 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Moff Jerjerrod: Top of Galaxy Deck</h2>
@@ -641,13 +642,13 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'peek-opponent-hand') {
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 780 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Opponent&apos;s Hand</h2>
@@ -688,14 +689,14 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'recover-discard') {
     const candidates = getRecoverCandidates(player, prompt.filter);
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}</h2>
@@ -739,7 +740,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -753,7 +754,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
       );
     });
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}</h2>
@@ -819,14 +820,14 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'choose-damage-target') {
     const oppBaseDefModal = opp.activeBase ? getBaseDef(opp.activeBase.defId) : null;
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 680 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">
@@ -887,7 +888,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -897,7 +898,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
       return canSeatBuyAffiliation(state, prompt.faction, d.affiliation);
     });
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName ?? 'Jawa Scavenger'}: Buy from Galaxy Discard</h2>
@@ -944,13 +945,13 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'exile-galaxy-row') {
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card">
           <div className="sw-modal-head-row">
             <h2 className="modal-title">{prompt.sourceName}: Discard Galaxy Row Card</h2>
@@ -987,14 +988,14 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
   if (prompt.type === 'tatooine-swap') {
     const rebelDiscards = state.galaxyDiscard.filter((c) => getCardDef(c.defId).affiliation === 'rebel');
     return (
-      <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={promptLabel}>
+      <TableDialog className="bgh-dialog-frame" label={promptLabel}>
         <div className="modal-card" style={{ maxWidth: 860 }}>
           <div className="sw-modal-head-row">
             <h2 className="modal-title">Tatooine Revealed (+1 Resource)</h2>
@@ -1060,7 +1061,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 

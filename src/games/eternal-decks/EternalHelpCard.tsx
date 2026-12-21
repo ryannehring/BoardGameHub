@@ -13,6 +13,7 @@ import {
   Waves,
   X,
 } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   COLOR_HEX,
   COLOR_NAME,
@@ -699,14 +700,13 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
   );
 
   return (
-    <div
-      className="ed-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Eternal Decks Reference Guide"
-      onClick={onClose}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={860}
+      label="Eternal Decks Reference Guide"
+      onDismiss={onClose}
     >
-      <div className="ed-modal-card ed-help-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="ed-modal-card ed-help-modal">
         <div className="ed-help-header">
           <div className="ed-help-header-title">
             <BookOpen size={17} color="#f2d48a" />
@@ -787,6 +787,6 @@ export const EternalHelpCard: React.FC<EternalHelpCardProps> = ({
         {target.kind === 'guide' && target.tab === 'eternals' && renderEternalsGallery()}
         {target.kind === 'guide' && target.tab === 'fields' && renderFieldsAndRecipes()}
       </div>
-    </div>
+    </TableDialog>
   );
 };

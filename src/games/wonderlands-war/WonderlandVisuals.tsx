@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, Shield, Sparkles, Swords, X, ZoomIn } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   ALLY_CARD_ART,
   CASTLE_TOWER_ART,
@@ -383,8 +384,8 @@ export const ZoomReaderModal: React.FC<{
   }
 
   return (
-    <div className="ww-modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={activeTitle}>
-      <div className="ww-modal-card" onClick={(e) => e.stopPropagation()}>
+    <TableDialog className="bgh-dialog-frame" label={activeTitle} onDismiss={onClose}>
+      <div className="ww-modal-card">
         <header className="ww-modal-head">
           <div>
             <h3>{activeTitle}</h3>
@@ -461,7 +462,7 @@ export const ZoomReaderModal: React.FC<{
           ) : null}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };
 

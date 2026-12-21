@@ -81,27 +81,14 @@ import type {
 } from './types';
 import './patchwork.css';
 
-const SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'boards', label: 'Unrolling linen quilt boards…', delayMs: 0 },
-  { id: 'time', label: 'Placing 5 leather patches on spiral track…', delayMs: 260 },
-  { id: 'market', label: 'Arranging 33 fabric patches around Neutral Spool…', delayMs: 540 },
-];
-
-const PATCHWORK_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '2', '3'], label: 'Select Patch #1, #2, or #3 from market' },
-  { keys: ['A'], label: 'Advance ahead of opponent & collect buttons' },
-  { keys: ['R'], label: 'Rotate selected patch 90° clockwise (or Right-Click)' },
-  { keys: ['F'], label: 'Flip / mirror selected patch horizontally' },
-  { keys: ['Arrows'], label: 'Move placement cursor on your 9×9 quilt' },
-  { keys: ['Enter'], label: 'Stitch selected patch or 1×1 leather patch' },
-  { keys: ['Esc'], label: 'Cancel placement or close dialog / drawer' },
-  { keys: ['P'], label: 'Peek Board during a cutscene pop-up' },
-  { keys: ['G'], label: 'Open Rules, Track & 33-Patch Catalog' },
-  { keys: ['L'], label: 'Toggle Chronicle log drawer' },
-  { keys: ['?'], label: 'Show Keyboard Hotkeys guide' },
-];
-
-type SetupMode = 'vs-ai' | 'local-2p' | 'lan' | 'ai-vs-ai';
+import {
+  PATCHWORK_HOTKEYS,
+  SETUP_WAVES,
+  type SetupMode,
+} from './viewHelpers';
+import { PatchworkSetupScreen } from './components/PatchworkSetup';
+import { PatchworkCutscene } from './components/PatchworkCutscene';
+import { PatchworkChronicle } from './components/PatchworkChronicle';
 
 export const PatchworkApp: React.FC<GameAppProps> = ({
   initialRoomCode,
@@ -729,690 +716,59 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
   // ─── Cutscene Renderer Helper ──────────────────────────────────────
   const renderCutscene = () => {
     if (!activeCutscene || !gameState) return null;
-
-    const closeCutscene = () => {
-      setPeekBoard(false);
-      setActiveCutscene(null);
-    };
-
-    if (activeCutscene.kind === 'seven-by-seven') {
-      const claimant = gameState.players[activeCutscene.playerId];
-      const opponent = gameState.players[getOpponentId(activeCutscene.playerId)];
-      const left: CombatantPanelData = {
-        roleLabel: 'MASTER QUILTER',
-        name: claimant.name,
-        sublabel: `Completed 7×7 square at ${String.fromCharCode(65 + activeCutscene.anchor.col)}${activeCutscene.anchor.row + 1}`,
-        accentColor: claimant.color,
-        imageUrl:
-          claimant.id === 'p1'
-            ? PATCHWORK_ASSETS.tokens.tokenP1
-            : PATCHWORK_ASSETS.tokens.tokenP2,
-        stats: [
-          { label: 'Bonus', value: `+${BONUS_7X7_POINTS} pts`, tone: 'gold' },
-          { label: 'Buttons', value: String(claimant.buttons), tone: 'good' },
-        ],
-        stamp: { text: '7×7 CLAIMED', tone: 'gold' },
-      };
-      const right: CombatantPanelData = {
-        roleLabel: 'SPECIAL BONUS TILE',
-        name: '7×7 Prize Rosette',
-        sublabel: `Worth +${BONUS_7X7_POINTS} buttons at final scoring`,
-        accentColor: '#e11d48',
-        imageUrl: PATCHWORK_ASSETS.tokens.bonus7x7,
-        stats: [
-          { label: 'Rival', value: opponent.name, tone: 'neutral' },
-          gameState.automa?.playerId === opponent.id
-            ? { label: 'Automa marker', value: 'Removed', tone: 'neutral' }
-            : {
-                label: 'Rival Filled',
-                value: `${computeScoreBreakdown(opponent).filledSpaces}/81`,
-                tone: 'neutral',
-              },
-        ],
-      };
-      return (
-        <CombatCutsceneModal
-          kicker="SPECIAL BONUS TILE"
-          title={`${claimant.name} Claims the 7×7 Bonus!`}
-          subtitle="First tailor to fill a contiguous 7×7 quilt square earns +7 end-game buttons."
-          accentColor="#f59e0b"
-          peekBoard={peekBoard}
-          onTogglePeek={() => setPeekBoard((p) => !p)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={closeCutscene}
-          leftSide={left}
-          rightSide={right}
-          centerBadge={{ primary: '+7 PTS', secondary: 'ROSETTE', tone: 'gold' }}
-        />
-      );
-    }
-
-    if (activeCutscene.kind === 'automa-bonus') {
-      const bot = gameState.players[activeCutscene.playerId];
-      const human = gameState.players[getOpponentId(activeCutscene.playerId)];
-      const cardNo = gameState.automa?.lastDecision?.cardNumber ?? null;
-      return (
-        <CombatCutsceneModal
-          kicker="SPECIAL BONUS TILE"
-          title={`${bot.name} Takes the 7×7 Tile`}
-          subtitle={`${bot.name} reached the marker on Space ${activeCutscene.markerSpace} before ${human.name === 'You' ? 'you' : human.name} covered a 7×7 square.`}
-          accentColor="#f59e0b"
-          peekBoard={peekBoard}
-          onTogglePeek={() => setPeekBoard((p) => !p)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={closeCutscene}
-          leftSide={{
-            roleLabel: 'AUTOMA',
-            name: bot.name,
-            sublabel: `Space ${bot.timePos} / ${TRACK_LAST_SPACE}`,
-            accentColor: bot.color,
-            imageUrl: cardNo ? automaCardFace(cardNo) : PATCHWORK_ASSETS.tokens.tokenP2,
-            stats: [
-              { label: 'Bonus', value: `+${BONUS_7X7_POINTS} pts`, tone: 'gold' },
-              { label: 'Marker', value: `Space ${activeCutscene.markerSpace}`, tone: 'neutral' },
-            ],
-            stamp: { text: '7×7 TAKEN', tone: 'gold' },
-          }}
-          rightSide={{
-            roleLabel: 'SPECIAL BONUS TILE',
-            name: '7×7 Prize Rosette',
-            sublabel: `Worth +${BONUS_7X7_POINTS} points to ${bot.name} at the end`,
-            accentColor: '#e11d48',
-            imageUrl: PATCHWORK_ASSETS.tokens.bonus7x7,
-            stats: [
-              {
-                label: `${human.name === 'You' ? 'Your' : `${human.name}'s`} quilt`,
-                value: `${computeScoreBreakdown(human).filledSpaces}/81`,
-                tone: 'neutral',
-              },
-            ],
-          }}
-          centerBadge={{ primary: '+7 PTS', secondary: 'AUTOMA', tone: 'gold' }}
-        />
-      );
-    }
-
-    if (activeCutscene.kind === 'income-harvest') {
-      const earner = gameState.players[activeCutscene.playerId];
-      const earnerIsAutoma = gameState.automa?.playerId === earner.id;
-      const automaCardNo = earnerIsAutoma ? gameState.automa?.lastDecision?.cardNumber ?? null : null;
-      const left: CombatantPanelData = {
-        roleLabel: 'TAILOR',
-        name: earner.name,
-        sublabel: `Space ${earner.timePos} / ${TRACK_LAST_SPACE}`,
-        accentColor: earner.color,
-        imageUrl:
-          earner.id === 'p1'
-            ? PATCHWORK_ASSETS.tokens.tokenP1
-            : PATCHWORK_ASSETS.tokens.tokenP2,
-        stats: [
-          earnerIsAutoma
-            ? {
-                label: 'Card income',
-                value: `+${activeCutscene.incomeEarned / Math.max(1, activeCutscene.triggersCrossed)}/marker`,
-                tone: 'gold',
-              }
-            : { label: 'Income Rate', value: `+${earner.buttonIncome}/trigger`, tone: 'gold' },
-          { label: 'Purse', value: `${activeCutscene.totalButtons} buttons`, tone: 'good' },
-        ],
-      };
-      if (automaCardNo) left.imageUrl = automaCardFace(automaCardNo);
-      const right: CombatantPanelData = {
-        roleLabel: 'BUTTON HARVEST',
-        name: `+${activeCutscene.incomeEarned} Buttons Collected`,
-        sublabel:
-          activeCutscene.triggersCrossed > 1
-            ? `${activeCutscene.triggersCrossed} button markers crossed`
-            : earnerIsAutoma
-            ? `Automa card #${automaCardNo ?? '?'} pays out`
-            : 'Sewn quilt buttons paid out',
-        accentColor: '#3b82f6',
-        imageUrl: PATCHWORK_ASSETS.tokens.button5,
-        stamp: { text: `+${activeCutscene.incomeEarned} BUTTONS`, tone: 'gold' },
-      };
-      return (
-        <CombatCutsceneModal
-          kicker="BUTTON INCOME HARVEST"
-          title={`${earner.name} Harvests +${activeCutscene.incomeEarned} Buttons!`}
-          subtitle={
-            earnerIsAutoma
-              ? "Automa's income is the number at the bottom right of its current card."
-              : 'Every button sewn onto your quilt pays out when crossing a button marker.'
-          }
-          accentColor="#60a5fa"
-          peekBoard={peekBoard}
-          onTogglePeek={() => setPeekBoard((p) => !p)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={closeCutscene}
-          leftSide={left}
-          rightSide={right}
-          centerBadge={{
-            primary: `+${activeCutscene.incomeEarned}`,
-            secondary: 'BUTTONS',
-            tone: 'info',
-          }}
-        />
-      );
-    }
-
-    if (activeCutscene.kind === 'game-finished') {
-      const p1 = gameState.players.p1;
-      const p2 = gameState.players.p2;
-      const s1 = activeCutscene.scores.p1;
-      const s2 = activeCutscene.scores.p2;
-      const winner = gameState.players[activeCutscene.winnerId];
-
-      const makeSide = (pid: PlayerId): CombatantPanelData => {
-        const pl = gameState.players[pid];
-        const sc = activeCutscene.scores[pid];
-        const won = activeCutscene.winnerId === pid;
-        if (sc.automa) {
-          return {
-            roleLabel: won ? 'AUTOMA WINS' : 'AUTOMA',
-            name: pl.name,
-            sublabel: `Level ${ROMAN[sc.automa.level]} · ${sc.automa.patchesWithButtons} patches with buttons`,
-            accentColor: pl.color,
-            imageUrl: PATCHWORK_ASSETS.tokens.tokenP2,
-            stats: [
-              { label: '7×7 Tile', value: `+${sc.sevenBySevenBonus}`, tone: 'gold' },
-              { label: 'Buttons', value: `+${sc.automa.buttonPoints}`, tone: 'good' },
-              {
-                label: 'Patches',
-                value: `+${sc.automa.patchPoints + sc.automa.patchButtonPoints}`,
-                tone: 'good',
-              },
-              { label: 'Final Score', value: `${sc.finalScore} pts`, tone: won ? 'gold' : 'neutral' },
-            ],
-            stamp: won ? { text: 'VICTORY', tone: 'victory' } : undefined,
-          };
-        }
-        return {
-          roleLabel: won ? 'GRAND QUILTER' : 'CHALLENGER',
-          name: pl.name,
-          sublabel: `${sc.filledSpaces}/81 quilt squares stitched`,
-          accentColor: pl.color,
-          imageUrl:
-            pid === 'p1'
-              ? PATCHWORK_ASSETS.tokens.tokenP1
-              : PATCHWORK_ASSETS.tokens.tokenP2,
-          stats: [
-            { label: 'Buttons', value: `+${sc.buttons}`, tone: 'good' },
-            { label: '7×7 Bonus', value: `+${sc.sevenBySevenBonus}`, tone: 'gold' },
-            { label: `Empty (${sc.emptySpaces})`, value: `−${sc.emptyPenalty}`, tone: 'bad' },
-            { label: 'Final Score', value: `${sc.finalScore} pts`, tone: won ? 'gold' : 'neutral' },
-          ],
-          stamp: won ? { text: 'VICTORY', tone: 'victory' } : undefined,
-        };
-      };
-
-      return (
-        <CombatCutsceneModal
-          kicker="FINAL QUILT SCORING"
-          title={winner.name === 'You' ? 'You Win Patchwork!' : `${winner.name} Wins Patchwork!`}
-          subtitle={
-            activeCutscene.tiebreakerUsed
-              ? `Tied at ${s1.finalScore} pts — ${winner.name} wins the tiebreaker by reaching Space 53 first!`
-              : `Final score: ${p1.name} ${s1.finalScore} pts vs ${p2.name} ${s2.finalScore} pts.`
-          }
-          accentColor="#f59e0b"
-          peekBoard={peekBoard}
-          onTogglePeek={() => setPeekBoard((p) => !p)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={closeCutscene}
-          continueLabel="View Final Quilts"
-          leftSide={makeSide('p1')}
-          rightSide={makeSide('p2')}
-          centerBadge={{
-            primary: `${s1.finalScore} : ${s2.finalScore}`,
-            secondary: 'FINAL SCORE',
-            tone: 'gold',
-          }}
-        />
-      );
-    }
-
-    return null;
+    return (
+      <PatchworkCutscene
+        gameState={gameState}
+        activeCutscene={activeCutscene}
+        peekBoard={peekBoard}
+        setPeekBoard={setPeekBoard}
+        setCutscenesEnabled={setCutscenesEnabled}
+        onClose={() => {
+          setPeekBoard(false);
+          setActiveCutscene(null);
+        }}
+      />
+    );
   };
 
   // ═══════════════════════════════════════════════════════════════════
   // SETUP / LAN LOBBY VIEW
   // ═══════════════════════════════════════════════════════════════════
   if (!gameState) {
-    const lanStartId: PlayerId =
-      (lan.lobby?.settings?.startingPlayerId as PlayerId | undefined) ?? 'p1';
-    // Automa rules: you always take the first turn.
-    const soloAutoma = setupMode === 'vs-ai' && useAutoma;
-    const setupStartId: PlayerId = soloAutoma ? 'p1' : startingPlayerId;
-    const pickOpponent = (automaOn: boolean, diff?: AiDifficulty) => {
-      setUseAutoma(automaOn);
-      if (diff) setP2Diff(diff);
-      if (automaOn && (p2Name.trim() === '' || p2Name === 'Tailor Bot')) setP2Name('Automa');
-      if (!automaOn && p2Name === 'Automa') setP2Name('Tailor Bot');
-    };
-
     return (
-      <div
-        className="pw-root pw-setup-screen"
-        style={{ backgroundImage: `url(${PATCHWORK_ASSETS.tabletopBg})` }}
-      >
-        <div className="pw-setup-shell">
-          <div className="pw-setup-hero">
-            <img
-              src={PATCHWORK_ASSETS.hubCover}
-              alt="Patchwork handcrafted tabletop"
-              className="pw-setup-banner"
-            />
-            <div className="pw-setup-hero-scrim" />
-            <div className="pw-setup-hero-content">
-              <div className="pw-setup-toprow">
-                <span className="pw-kicker-pill">
-                  UWE ROSENBERG · 2-PLAYER POLYOMINO DUEL
-                </span>
-                <button
-                  type="button"
-                  className="pw-ghost-btn"
-                  onClick={onBackHome}
-                >
-                  ← Back to Hub
-                </button>
-              </div>
-              <h1>Patchwork</h1>
-              <p>
-                Draft 33 unique fabric polyominoes around the Neutral Spool, manage buttons
-                and time on the 54-space spiral track, race for 5 leather patches, and stitch
-                the richest 9×9 quilt.
-              </p>
-            </div>
-          </div>
-
-          <div className="pw-setup-body">
-            <div className="pw-mode-tabs" role="tablist" aria-label="Game mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'vs-ai'}
-                className={`pw-mode-tab ${setupMode === 'vs-ai' ? 'is-active' : ''}`}
-                onClick={() => {
-                  setSetupMode('vs-ai');
-                  setP1Name('You');
-                  setP2Name(useAutoma ? 'Automa' : 'Tailor Bot');
-                }}
-              >
-                <Bot size={15} /> Solo vs AI
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'local-2p'}
-                className={`pw-mode-tab ${setupMode === 'local-2p' ? 'is-active' : ''}`}
-                onClick={() => {
-                  setSetupMode('local-2p');
-                  setP1Name('Emerald Tailor');
-                  setP2Name('Amber Tailor');
-                }}
-              >
-                <Users size={15} /> Local 2P
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'lan'}
-                className={`pw-mode-tab ${setupMode === 'lan' ? 'is-active' : ''}`}
-                onClick={() => setSetupMode('lan')}
-              >
-                <Wifi size={15} /> LAN 2P Room
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={setupMode === 'ai-vs-ai'}
-                className={`pw-mode-tab ${setupMode === 'ai-vs-ai' ? 'is-active' : ''}`}
-                onClick={() => {
-                  setSetupMode('ai-vs-ai');
-                  setP1Name('Master Weaver');
-                  setP2Name('Stitch Automaton');
-                }}
-              >
-                <Sparkles size={15} /> AI vs AI
-              </button>
-            </div>
-
-            {setupMode !== 'lan' ? (
-              <div className="pw-setup-panel">
-                <div className="pw-seats-grid">
-                  {/* Seat 1 */}
-                  <div className="pw-seat-card is-p1">
-                    <div className="pw-seat-head">
-                      <img
-                        src={PATCHWORK_ASSETS.tokens.tokenP1}
-                        alt="Emerald token"
-                        className="pw-token-md"
-                      />
-                      <div>
-                        <span className="pw-seat-order">
-                          {setupStartId === 'p1' ? '1st · Top Token' : '2nd'}
-                        </span>
-                        <strong>Emerald Quilter</strong>
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={p1Name}
-                      onChange={(e) => setP1Name(e.target.value)}
-                      placeholder="Player 1 name"
-                      aria-label="Player 1 name"
-                    />
-                    {setupMode === 'ai-vs-ai' && (
-                      <div className="pw-diff-row">
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${p1Diff === 'casual' ? 'is-active' : ''}`}
-                          onClick={() => setP1Diff('casual')}
-                        >
-                          Casual AI
-                        </button>
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${p1Diff === 'master' ? 'is-active' : ''}`}
-                          onClick={() => setP1Diff('master')}
-                        >
-                          Master AI
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Swap 1st/2nd Order */}
-                  <div className="pw-swap-col">
-                    <button
-                      type="button"
-                      className="pw-swap-btn"
-                      disabled={soloAutoma}
-                      onClick={() =>
-                        setStartingPlayerId((prev) => (prev === 'p1' ? 'p2' : 'p1'))
-                      }
-                      title={
-                        soloAutoma
-                          ? 'Automa rules: you always take the first turn'
-                          : 'Swap which tailor starts on top at Space 0'
-                      }
-                    >
-                      <ArrowLeftRight size={15} />
-                      <span>{soloAutoma ? 'You go first' : 'Swap 1st / 2nd'}</span>
-                    </button>
-                  </div>
-
-                  {/* Seat 2 */}
-                  <div className="pw-seat-card is-p2">
-                    <div className="pw-seat-head">
-                      <img
-                        src={PATCHWORK_ASSETS.tokens.tokenP2}
-                        alt="Amber token"
-                        className="pw-token-md"
-                      />
-                      <div>
-                        <span className="pw-seat-order">
-                          {setupStartId === 'p2' ? '1st · Top Token' : '2nd'}
-                        </span>
-                        <strong>{soloAutoma ? 'Automa (solo)' : 'Amber Quilter'}</strong>
-                      </div>
-                    </div>
-                    <input
-                      type="text"
-                      value={p2Name}
-                      onChange={(e) => setP2Name(e.target.value)}
-                      placeholder="Player 2 name"
-                      aria-label="Player 2 name"
-                    />
-                    {setupMode === 'ai-vs-ai' && (
-                      <div className="pw-diff-row">
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${p2Diff === 'casual' ? 'is-active' : ''}`}
-                          onClick={() => setP2Diff('casual')}
-                        >
-                          Casual AI
-                        </button>
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${p2Diff === 'master' ? 'is-active' : ''}`}
-                          onClick={() => setP2Diff('master')}
-                        >
-                          Master AI
-                        </button>
-                      </div>
-                    )}
-                    {setupMode === 'vs-ai' && (
-                      <div className="pw-diff-row is-three" role="group" aria-label="Opponent">
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${!useAutoma && p2Diff === 'casual' ? 'is-active' : ''}`}
-                          aria-pressed={!useAutoma && p2Diff === 'casual'}
-                          onClick={() => pickOpponent(false, 'casual')}
-                        >
-                          Casual AI
-                        </button>
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${!useAutoma && p2Diff === 'master' ? 'is-active' : ''}`}
-                          aria-pressed={!useAutoma && p2Diff === 'master'}
-                          onClick={() => pickOpponent(false, 'master')}
-                        >
-                          Master AI
-                        </button>
-                        <button
-                          type="button"
-                          className={`pw-diff-btn ${useAutoma ? 'is-active' : ''}`}
-                          aria-pressed={useAutoma}
-                          onClick={() => pickOpponent(true)}
-                          title="Official Patchwork Automa solo deck (Lookout / Automa Factory)"
-                        >
-                          Automa
-                        </button>
-                      </div>
-                    )}
-                    {soloAutoma && (
-                      <div className="pw-automa-setup">
-                        <div className="pw-diff-row" role="group" aria-label="Automa deck">
-                          <button
-                            type="button"
-                            className={`pw-diff-btn ${automaDeck === 'normal' ? 'is-active' : ''}`}
-                            aria-pressed={automaDeck === 'normal'}
-                            onClick={() => setAutomaDeck('normal')}
-                            title="Cards 1–12, plain backs"
-                          >
-                            Normal deck
-                          </button>
-                          <button
-                            type="button"
-                            className={`pw-diff-btn ${automaDeck === 'tactical' ? 'is-active' : ''}`}
-                            aria-pressed={automaDeck === 'tactical'}
-                            onClick={() => setAutomaDeck('tactical')}
-                            title="Cards 13–24: the next card's buttons show on its back"
-                          >
-                            Tactical deck
-                          </button>
-                        </div>
-                        <div className="pw-automa-levels" role="group" aria-label="Automa level">
-                          {AUTOMA_LEVELS.map((l) => (
-                            <button
-                              key={l.level}
-                              type="button"
-                              className={`pw-diff-btn ${automaLevel === l.level ? 'is-active' : ''}`}
-                              aria-pressed={automaLevel === l.level}
-                              onClick={() => setAutomaLevel(l.level)}
-                              title={`${l.name}: 7×7 marker ${l.spacesFromEnd} space${l.spacesFromEnd === 1 ? '' : 's'} from the end`}
-                            >
-                              {ROMAN[l.level]}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="pw-automa-setup-note">
-                          {(() => {
-                            const l = AUTOMA_LEVELS[automaLevel - 1];
-                            const scores = [
-                              '7×7 tile',
-                              l.scoresButtons ? 'buttons' : null,
-                              l.scoresPatchesWithButtons ? 'patches with buttons' : null,
-                              l.scoresButtonsOnPatches ? 'buttons on patches' : null,
-                            ].filter(Boolean);
-                            return `${l.name}: 7×7 marker on Space ${53 - l.spacesFromEnd}. Scores ${scores.join(', ')}.`;
-                          })()}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <SeedInputRow value={seedInput} onChange={setSeedInput} />
-
-                <div className="pw-setup-footer">
-                  <button
-                    type="button"
-                    className="pw-secondary-btn"
-                    onClick={() => setHelpTarget({ kind: 'rules' })}
-                  >
-                    <BookOpen size={15} /> Rules & 33 Patches
-                  </button>
-                  <button
-                    type="button"
-                    className="pw-primary-btn"
-                    onClick={handleStartLocalMatch}
-                  >
-                    <Play size={16} /> Start Quilting Match
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="pw-setup-panel">
-                {!lan.roomId ? (
-                  <div className="pw-lan-entry">
-                    <div className="pw-lan-fields">
-                      <label>
-                        Your Tailor Name
-                        <input
-                          type="text"
-                          value={lanPlayerName}
-                          onChange={(e) => setLanPlayerName(e.target.value)}
-                          placeholder="Tailor name"
-                        />
-                      </label>
-                      <label>
-                        Room Code
-                        <input
-                          type="text"
-                          value={lanRoomCode}
-                          onChange={(e) => setLanRoomCode(e.target.value.toUpperCase())}
-                          placeholder="QUILT-101"
-                        />
-                      </label>
-                    </div>
-                    {lan.error && <div className="pw-error-banner">{lan.error}</div>}
-                    <div className="pw-lan-actions">
-                      <button
-                        type="button"
-                        className="pw-primary-btn"
-                        onClick={() =>
-                          lan.createLobby(lanRoomCode, lanPlayerName, {
-                            startingPlayerId,
-                            seedInput,
-                          })
-                        }
-                      >
-                        Create LAN Room
-                      </button>
-                      <button
-                        type="button"
-                        className="pw-secondary-btn"
-                        onClick={() => lan.joinRoom(lanRoomCode, lanPlayerName)}
-                      >
-                        Join Existing Room
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="pw-lan-lobby">
-                    <div className="pw-lan-lobby-head">
-                      <div>
-                        <strong>Room {lan.roomId}</strong>
-                        <span>
-                          {lan.connected
-                            ? `${lan.clientsCount} connected`
-                            : 'Reconnecting…'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="pw-ghost-btn"
-                        onClick={() => lan.leaveRoom()}
-                      >
-                        Leave Lobby
-                      </button>
-                    </div>
-                    <div className="pw-lan-members">
-                      {(lan.lobby?.members ?? []).map((m, idx) => {
-                        const pid: PlayerId = idx === 0 ? 'p1' : 'p2';
-                        return (
-                          <div key={m.clientId} className="pw-lan-member-row">
-                            <img
-                              src={
-                                pid === 'p1'
-                                  ? PATCHWORK_ASSETS.tokens.tokenP1
-                                  : PATCHWORK_ASSETS.tokens.tokenP2
-                              }
-                              alt={pid}
-                              className="pw-token-sm"
-                            />
-                            <strong>{m.name}</strong>
-                            <span className="pw-seat-order">
-                              {lanStartId === pid ? '1st · Top Token' : '2nd'}
-                            </span>
-                            {m.clientId === lan.lobby?.hostClientId && (
-                              <span className="pw-host-badge">Host</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {(lan.lobby?.members.length ?? 0) < 2 && (
-                        <div className="pw-lan-waiting">
-                          Share <code>{buildRoomInviteUrl()}</code> or start now against Master AI!
-                        </div>
-                      )}
-                    </div>
-                    {isLanHost && (
-                      <div className="pw-setup-footer">
-                        <button
-                          type="button"
-                          className="pw-secondary-btn"
-                          onClick={() =>
-                            lan.updateSettings({
-                              ...(lan.lobby?.settings ?? {}),
-                              startingPlayerId: lanStartId === 'p1' ? 'p2' : 'p1',
-                            })
-                          }
-                        >
-                          <ArrowLeftRight size={15} /> Swap 1st / 2nd
-                        </button>
-                        <button
-                          type="button"
-                          className="pw-primary-btn"
-                          onClick={handleLanStart}
-                        >
-                          <Play size={16} /> Launch LAN Match
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {helpTarget && (
-          <PatchworkHelpCard target={helpTarget} onClose={() => setHelpTarget(null)} />
-        )}
-      </div>
+      <PatchworkSetupScreen
+        lan={lan}
+        isLanHost={isLanHost}
+        setupMode={setupMode}
+        setSetupMode={setSetupMode}
+        p1Name={p1Name}
+        setP1Name={setP1Name}
+        p2Name={p2Name}
+        setP2Name={setP2Name}
+        p1Diff={p1Diff}
+        setP1Diff={setP1Diff}
+        p2Diff={p2Diff}
+        setP2Diff={setP2Diff}
+        useAutoma={useAutoma}
+        setUseAutoma={setUseAutoma}
+        automaDeck={automaDeck}
+        setAutomaDeck={setAutomaDeck}
+        automaLevel={automaLevel}
+        setAutomaLevel={setAutomaLevel}
+        startingPlayerId={startingPlayerId}
+        setStartingPlayerId={setStartingPlayerId}
+        seedInput={seedInput}
+        setSeedInput={setSeedInput}
+        lanRoomCode={lanRoomCode}
+        setLanRoomCode={setLanRoomCode}
+        lanPlayerName={lanPlayerName}
+        setLanPlayerName={setLanPlayerName}
+        helpTarget={helpTarget}
+        setHelpTarget={setHelpTarget}
+        onStartLocalMatch={handleStartLocalMatch}
+        onLanStart={handleLanStart}
+        onBackHome={onBackHome}
+      />
     );
   }
 
@@ -2545,37 +1901,10 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
 
       {/* ─── CHRONICLE SLIDE-OVER DRAWER ──────────────────────────── */}
       {showChronicle && (
-        <aside
-          className="pw-chronicle-drawer"
-          role="dialog"
-          aria-modal="false"
-          aria-label="Patchwork Chronicle Log"
-        >
-          <div className="pw-chronicle-head">
-            <strong>
-              <ScrollText size={15} /> Stitch Chronicle
-            </strong>
-            <button
-              type="button"
-              className="pw-icon-close"
-              onClick={() => setShowChronicle(false)}
-              aria-label="Close chronicle log"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="pw-chronicle-list">
-            {[...gameState.log].reverse().map((entry) => (
-              <div
-                key={entry.id}
-                className={`pw-log-entry tone-${entry.tone ?? 'normal'}`}
-              >
-                <span className="pw-log-turn">T{entry.turn}</span>
-                <p>{entry.text}</p>
-              </div>
-            ))}
-          </div>
-        </aside>
+        <PatchworkChronicle
+          log={gameState.log}
+          onClose={() => setShowChronicle(false)}
+        />
       )}
 
       {/* ─── NON-BLOCKING BOTTOM-RIGHT AI SPOTLIGHT TOAST ─────────── */}

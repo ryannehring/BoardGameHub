@@ -130,236 +130,22 @@ import type {
 } from './types';
 import './eternal.css';
 
-const GAME_ID = 'eternal-decks';
-
-const ETERNAL_HOTKEYS: HotkeySpec[] = [
-  { keys: ['1', '–', '9'], label: 'Select / deselect card in your Hand' },
-  { keys: ['P'], label: 'Peek Board during Eternal Awakening / Gem cutscene' },
-  { keys: ['L'], label: 'Toggle Chronicle Log drawer' },
-  { keys: ['G'], label: 'Open Field & Eternal Guide' },
-  { keys: ['C'], label: 'Toggle Action Cutscenes ON / OFF' },
-  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
-  { keys: ['Esc'], label: 'Close modals, log, or clear selected card' },
-];
-
-/** One play can cause several events; they share one cutscene. */
-interface EternalClashEvent {
-  lead: GameEvent;
-  events: GameEvent[];
-}
-
-const ETERNAL_DECKS_SETUP_WAVES: readonly SetupWave[] = [
-  { id: 'board', label: 'Unfolding Ouroboros Table & Revival Altar…', delayMs: 0 },
-  { id: 'lanes', label: 'Laying 3 Woodblock Field Lanes…', delayMs: 380 },
-  { id: 'eternals', label: 'Placing Sleeping Eternals & Flowing River…', delayMs: 940 },
-  { id: 'hand', label: 'Dealing Opening Woodblock Hand…', delayMs: 1520 },
-];
-
-const ENERGY: Record<Color, string> = {
-  red: 'Passion',
-  blue: 'Calm',
-  green: 'Harmony',
-  yellow: 'Challenge',
-  purple: 'Inspiration',
-};
-
-const FIELD_SHORT_TAG: Record<FieldRule, string> = {
-  mountain: '↑ 1→9',
-  cave: '↓ 9→1',
-  camp: '◎ Open',
-  valley: 'Evens 2·4·6·8',
-  riverbank: 'Odds 1·3·5·7·9',
-  forest: 'No neighbours ±1',
-  desert: 'Steps of 1',
-  grassland: '1–4 & 8–9',
-  labyrinth: 'Mirror 8·5·5·8',
-  lake: 'R→B→G→Y',
-  swamp: 'R→B→G→Y, 1–5',
-  castle: '↑ one colour',
-  fog: 'One number',
-  'lost-forest': 'One colour, 3 apart',
-  festival: 'Open, 1–2 cards',
-};
-
-const DIFF_CLASS: Record<StagePresetId, string> = {
-  beginner: 'is-intro',
-  valleys: 'is-standard',
-  wilds: 'is-tactical',
-  labyrinth: 'is-expert',
-};
-
-interface SeatDraft {
-  name: string;
-  ai: boolean;
-}
-
-function draftsFor(count: number): SeatDraft[] {
-  if (count === 1) return [{ name: 'You', ai: false }];
-  return Array.from({ length: count }, (_, index) => ({
-    name: `Player ${index + 1}`,
-    ai: index > 0,
-  }));
-}
-
-function nextSignal(at: Signal): Signal {
-  const order: Signal[] = [null, 'top', 'mid', 'bot', 'river'];
-  return order[(order.indexOf(at) + 1) % order.length] ?? null;
-}
-
-function placedFace(slot: PlacedCard): Face {
-  if (slot.card.kind !== 'number') return 'a';
-  const [first, second] = suitColors(slot.card.suit);
-  return slot.left === second && first !== second ? 'b' : 'a';
-}
-
-/** Why the selected card cannot enter this row, in a few words. */
-function getLaneBlockReason(state: EternalState, card: Card, rowId: RowId): string | null {
-  const blocked = twoCardProblem(state);
-  if (blocked) return blocked;
-  const problems = (['a', 'b'] as Face[]).map((face) => placeProblem(state, card, rowId, face));
-  return problems.includes(null) ? null : problems[0]!;
-}
-
-/** Compact curse summary for small phone chips, e.g. "No 5s · 7s" or "No Red · R/G". */
-function shortCurse(et: EternalDef): string {
-  if (et.power) return et.family === 'E' ? 'Once only' : 'Helps';
-  if (et.curseRare) return 'No Rares';
-  if (et.curseNumbers.length) return `No ${et.curseNumbers.map((n) => `${n}s`).join(' · ')}`;
-  return `No ${et.curseSuits
-    .map((suit) => (suit === 'red-green' ? 'R/G' : suit === 'blue-yellow' ? 'B/Y' : COLOR_NAME[suit]))
-    .join(' · ')}`;
-}
-
-function WoodblockCard({
-  card,
-  face = 'a',
-  wild,
-  compact,
-  short,
-}: {
-  card: Card;
-  face?: Face;
-  wild?: boolean;
-  compact?: boolean;
-  /** Phone lanes: a letter-and-number badge that stays readable on a narrow card. */
-  short?: boolean;
-}) {
-  const isRare = Boolean(wild || card.kind === 'rare');
-  const isDual = card.kind === 'number' && suitColors(card.suit)[0] !== suitColors(card.suit)[1];
-  const imgSrc = cardImage(card);
-
-  const [cA, cB]: [Color, Color] =
-    card.kind === 'number' ? suitColors(card.suit) : ['yellow', 'yellow'];
-  const leftC: Color = face === 'b' ? cB : cA;
-  const rightC: Color = face === 'b' ? cA : cB;
-
-  return (
-    <div
-      className={`ed-card-art${isDual && face === 'b' ? ' is-flipped' : ''}`}
-      title={
-        card.kind === 'ability'
-          ? `${ETERNAL_BY_ID[card.eternal].name} Ability — ${ETERNAL_BY_ID[card.eternal].abilityDesc}`
-          : card.kind === 'special'
-          ? `${SPECIAL_TEXT[card.power].name} — ${SPECIAL_TEXT[card.power].text}`
-          : isRare
-          ? 'Rare Card — Wild color & number!'
-          : cardTitle(card)
-      }
-    >
-      <img
-        src={imgSrc}
-        alt={card.kind === 'number' ? `${card.suit} ${card.n}` : card.kind}
-        draggable={false}
-      />
-      {!compact && short && (
-        <span className="ed-card-badge is-short">
-          {wild || card.kind === 'rare'
-            ? 'Wild'
-            : card.kind !== 'number'
-            ? card.kind === 'ability'
-              ? ETERNAL_BY_ID[card.eternal].name
-              : card.kind === 'skull'
-              ? 'Skull'
-              : 'Key'
-            : isDual
-            ? `${COLOR_NAME[leftC][0]}|${COLOR_NAME[rightC][0]} ${card.n}`
-            : `${COLOR_NAME[leftC][0]} ${card.n}`}
-        </span>
-      )}
-      {!compact && !short && (
-        <span className="ed-card-badge">
-          {card.kind === 'ability'
-            ? wild
-              ? `${ETERNAL_BY_ID[card.eternal].name} (Wild)`
-              : ETERNAL_BY_ID[card.eternal].name
-            : card.kind === 'skull' || card.kind === 'special'
-            ? cardTitle(card)
-            : isRare || card.kind !== 'number'
-            ? 'RARE (Wild)'
-            : isDual
-            ? `${COLOR_NAME[leftC][0]}|${COLOR_NAME[rightC][0]} · ${card.n}`
-            : `${COLOR_NAME[leftC]} ${card.n}`}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function EternalCutscene({
-  game,
-  clash,
-  peek,
-  footer,
-  onPeek,
-  onDisable,
-  onClose,
-}: {
-  game: EternalState;
-  clash: EternalClashEvent;
-  peek: boolean;
-  footer: string;
-  onPeek: () => void;
-  onDisable: () => void;
-  onClose: () => void;
-}) {
-  const { lead, events } = clash;
-  const player = lead.seat != null ? game.players[lead.seat] : undefined;
-  const accent = player ? COLOR_HEX[player.color] : COLOR_HEX.purple;
-  return (
-    <CombatCutsceneModal
-      kicker={`ETERNAL DECKS · ${EVENT_BADGE[lead.kind]}`}
-      title={lead.title}
-      subtitle={lead.text}
-      accentColor={accent}
-      peekBoard={peek}
-      onTogglePeek={onPeek}
-      onDisableCutscenes={onDisable}
-      onClose={onClose}
-      leftSide={
-        player
-          ? {
-              roleLabel: 'SEEKER',
-              name: player.name,
-              sublabel: COLOR_NAME[player.color],
-              accentColor: accent,
-              imageUrl: ED_ASSETS.tokens.disc[player.color],
-              imageFit: 'contain',
-            }
-          : { roleLabel: 'OPPONENT', name: 'Gate Keeper', accentColor: accent, imageUrl: ED_ASSETS.gatekeeper, imageFit: 'contain' }
-      }
-      rightSide={{
-        roleLabel: EVENT_BADGE[lead.kind],
-        name: lead.eternal ? ETERNAL_BY_ID[lead.eternal].name : lead.title,
-        accentColor: '#f59e0b',
-        imageUrl: eventImage(lead, game),
-        imageFit: 'contain',
-      }}
-      centerBadge={{ primary: EVENT_BADGE[lead.kind], secondary: footer, tone: lead.seat == null ? 'danger' : 'gold' }}
-    >
-      <EventDetails events={events} lead={lead} />
-    </CombatCutsceneModal>
-  );
-}
+import {
+  draftsFor,
+  ENERGY,
+  ETERNAL_DECKS_SETUP_WAVES,
+  ETERNAL_HOTKEYS,
+  GAME_ID,
+  getLaneBlockReason,
+  nextSignal,
+  placedFace,
+  shortCurse,
+  type EternalClashEvent,
+  type SeatDraft,
+} from './viewHelpers';
+import { EternalCutscene, WoodblockCard } from './components/EternalCardVisuals';
+import { EternalModals } from './components/EternalModals';
+import { EternalLanLobby, EternalSetup } from './components/EternalSetup';
 
 export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   const [setupMode, setSetupMode] = useState<'local' | 'lan'>(initialRoomCode ? 'lan' : 'local');
@@ -702,218 +488,36 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   // MODALS & SLIDE-OVER DRAWERS
   // ============================================================================
   const renderModals = () => (
-    <>
-      {helpTarget && (
-        <EternalHelpCard
-          target={helpTarget}
-          game={game}
-          onSelectTarget={setHelpTarget}
-          onClose={() => setHelpTarget(null)}
-        />
-      )}
-
-      {showDiscard && game && (
-        <div
-          className="ed-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Shared discard pile"
-          onClick={() => setShowDiscard(false)}
-        >
-          <div className="ed-modal-card" style={{ width: 'min(660px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="ed-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>
-                Shared Discard Pile ({game.discard.length} cards)
-              </strong>
-              <button type="button" className="ed-btn ed-modal-close" aria-label="Close discard pile" onClick={() => setShowDiscard(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            {game.discard.length === 0 ? (
-              <div style={{ fontSize: 13, color: '#94a3b8' }}>No cards have been discarded yet.</div>
-            ) : (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {[...game.discard].reverse().map((card) => (
-                  <button
-                    key={card.id}
-                    type="button"
-                    className="ed-discard-card"
-                    style={{ width: 82, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
-                    onClick={() => {
-                      setShowDiscard(false);
-                      setHelpTarget({ kind: 'card', card });
-                    }}
-                  >
-                    <WoodblockCard card={card} />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {zoomBoard && (
-        <div
-          className="ed-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Official Eternal Decks Ouroboros Board"
-          onClick={() => setZoomBoard(false)}
-        >
-          <div className="ed-modal-card" style={{ width: 'min(860px, 100%)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="ed-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <strong className="font-display" style={{ fontSize: 19, color: '#f2d48a' }}>
-                Official Eternal Decks Ouroboros Board
-              </strong>
-              <button type="button" className="ed-btn ed-modal-close" aria-label="Close board preview" onClick={() => setZoomBoard(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            <img
-              src={ED_ASSETS.board}
-              alt="Eternal Decks Official Board"
-              style={{ width: '100%', maxHeight: '76dvh', objectFit: 'contain', borderRadius: 8 }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* SLIDE-OVER RIGHT-HAND CHRONICLE LOG DRAWER */}
-      {showLog && game && (
-        <div
-          className="ed-drawer-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Table Chronicle Log"
-          onClick={() => setShowLog(false)}
-        >
-          <aside className="ed-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="ed-drawer-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <ScrollText size={16} color="#f2d48a" />
-                <strong className="font-display" style={{ fontSize: 17, color: '#f2d48a' }}>
-                  Table Chronicle
-                </strong>
-                <span className="ed-log-count">{game.log.length}</span>
-              </div>
-              <button
-                type="button"
-                className="ed-btn ed-modal-close"
-                aria-label="Close chronicle log"
-                onClick={() => setShowLog(false)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <div className="ed-drawer-list">
-              {game.log.map((line, i) => (
-                <div key={i} className={`ed-log-entry${i === 0 ? ' is-latest' : ''}`}>
-                  <span className="ed-log-index" style={{ fontSize: 10, fontWeight: 800, color: '#94a3b8', marginRight: 6 }}>
-                    #{game.log.length - i}
-                  </span>
-                  {line}
-                </div>
-              ))}
-            </div>
-          </aside>
-        </div>
-      )}
-    </>
+    <EternalModals
+      game={game}
+      helpTarget={helpTarget}
+      setHelpTarget={setHelpTarget}
+      showDiscard={showDiscard}
+      setShowDiscard={setShowDiscard}
+      zoomBoard={zoomBoard}
+      setZoomBoard={setZoomBoard}
+      showLog={showLog}
+      setShowLog={setShowLog}
+    />
   );
 
   // ============================================================================
   // LAN LOBBY SCREEN
   // ============================================================================
   if (lan.roomId && lan.phase === 'lobby' && lan.lobby) {
-    const isHost = lan.lobby.hostClientId === lan.clientId;
-    const canStart = lan.lobby.members.length >= 2 && lan.lobby.members.length <= 4;
     return (
-      <div className="ed" data-testid="ed-root">
-        <div className="ed-setup-wrap">
-          <div className="ed-hero" style={{ backgroundImage: `url(${ED_ASSETS.cover})` }}>
-            <div style={{ fontSize: 11, fontWeight: 900, color: '#f2d48a', letterSpacing: '0.14em' }}>
-              LAN CO-OP LOBBY · ROOM {lan.roomId}
-            </div>
-            <h1 className="font-display" style={{ margin: '4px 0', fontSize: 30 }}>
-              Eternal Decks
-            </h1>
-            <p style={{ margin: 0, fontSize: 13, color: '#d8d2c6' }}>
-              Private hands on every device · Coordinate with Communication Discs
-            </p>
-            {isHost && (
-              <p style={{ margin: '4px 0 0', fontSize: 13, color: '#f2d48a', fontWeight: 700 }}>
-                {stage ? stageTitle(stage, layoutOptions().mode) : presetById(preset).name}
-              </p>
-            )}
-          </div>
-          <div
-            className="ed-panel"
-            style={{
-              padding: 14,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 10,
-            }}
-          >
-            <span style={{ color: '#86efac', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Wifi size={15} /> {lan.lobby.members.length}/4 Players ({lan.clientsCount} online)
-            </span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="ed-btn ed-btn-gold"
-                onClick={async () => {
-                  const ok = await copyTextToClipboard(buildRoomInviteUrl());
-                  setLinkCopyState(ok ? 'copied' : 'failed');
-                  if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
-                  copyTimerRef.current = window.setTimeout(() => setLinkCopyState(null), 2200);
-                }}
-              >
-                {linkCopyState === 'copied' ? <Check size={14} /> : <Link2 size={14} />}
-                {linkCopyState === 'copied' ? 'Invite Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Invite Link'}
-              </button>
-              <button type="button" className="ed-btn" onClick={handleResetToSetup}>
-                Leave Lobby
-              </button>
-            </div>
-          </div>
-          <div className="ed-panel" style={{ padding: 16 }}>
-            <div className="ed-section-label" style={{ marginBottom: 10 }}>
-              SEATED PLAYERS
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
-              {lan.lobby.members.map((m, idx) => (
-                <div
-                  key={m.clientId}
-                  style={{
-                    padding: 10,
-                    borderRadius: 8,
-                    background: 'rgba(10,14,22,0.8)',
-                    border: `1.5px solid ${COLOR_HEX[['red', 'blue', 'green', 'yellow'][idx] as Color]}`,
-                  }}
-                >
-                  <div style={{ fontSize: 11, color: '#e6c982', fontWeight: 800 }}>Seat {idx + 1}</div>
-                  <div style={{ fontSize: 14, fontWeight: 800 }}>{m.name}</div>
-                </div>
-              ))}
-            </div>
-            {lan.error && <p style={{ color: '#fca5a5', marginTop: 10, fontSize: 12.5 }}>{lan.error}</p>}
-            <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-              {isHost ? (
-                <button type="button" className="ed-btn ed-btn-gold" disabled={!canStart} onClick={startLanMatch}>
-                  <Play size={14} /> Launch Co-op Table
-                </button>
-              ) : (
-                <span style={{ fontSize: 12.5, color: '#94a3b8' }}>Waiting for host to start...</span>
-              )}
-            </div>
-          </div>
-        </div>
-        {renderModals()}
-      </div>
+      <EternalLanLobby
+        lan={lan}
+        stage={stage}
+        stageMode={stageMode}
+        preset={preset}
+        linkCopyState={linkCopyState}
+        setLinkCopyState={setLinkCopyState}
+        copyTimerRef={copyTimerRef}
+        onResetToSetup={handleResetToSetup}
+        onStartLanMatch={startLanMatch}
+        renderModals={renderModals}
+      />
     );
   }
 
@@ -922,351 +526,38 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
   // ============================================================================
   if (!game) {
     return (
-      <div className="ed" data-testid="ed-root">
-        <div className="ed-setup-wrap">
-          <div className="ed-setup-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="ed-btn" data-testid="ed-back" onClick={onBackHome}>
-              <ArrowLeft size={14} /> Back to Board Game Hub
-            </button>
-            <div className="ed-setup-top-tools" style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="ed-btn" onClick={() => setHelpTarget({ kind: 'guide', tab: 'rules' })}>
-                <BookOpen size={14} /> Field &amp; Eternal Guide
-              </button>
-              <button type="button" className="ed-btn" onClick={() => setZoomBoard(true)}>
-                <MapIcon size={14} /> Ouroboros Board
-              </button>
-            </div>
-          </div>
-
-          <div className="ed-hero" style={{ backgroundImage: `url(${ED_ASSETS.cover})` }}>
-            <div className="ed-hero-kicker" style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: '0.14em', color: '#f2d48a', textTransform: 'uppercase' }}>
-              Cooperative Japanese Woodblock Card Placement
-            </div>
-            <h1 className="font-display" style={{ margin: '4px 0 4px', fontSize: 32, color: '#fff' }}>
-              Eternal Decks
-            </h1>
-            <div className="ed-hero-badges">
-              <span className="ed-hero-badge">★ Six Stages, A to F</span>
-              <span className="ed-hero-badge">🎴 23 Printed Eternals</span>
-              <span className="ed-hero-badge">💎 Forge Jewels to Seal Curses</span>
-              <span className="ed-hero-badge">👥 1–4 Players · AI · LAN</span>
-            </div>
-          </div>
-
-          {/* Field layout: the custom presets, or the official Stage Setup Table */}
-          <div className="ed-panel ed-preset-panel" style={{ padding: 14 }}>
-            <div className="ed-section-label" style={{ marginBottom: 10 }}>
-              <div className="ed-layout-tabs" role="group" aria-label="Field layout">
-                <button type="button" className={`ed-btn${stage ? '' : ' ed-btn-gold'}`} aria-pressed={!stage} onClick={() => setStage(null)}>
-                  Stage A layouts
-                </button>
-                <button
-                  type="button"
-                  className={`ed-btn${stage ? ' ed-btn-gold' : ''}`}
-                  aria-pressed={!!stage}
-                  data-testid="ed-official"
-                  onClick={() => setStage((current) => current ?? 'A')}
-                >
-                  Official stages A–F
-                </button>
-              </div>
-              <button
-                type="button"
-                className="ed-btn ed-inspect-all"
-                style={{ padding: '3px 8px', fontSize: 10.5 }}
-                onClick={() => setHelpTarget({ kind: 'guide', tab: 'fields' })}
-              >
-                <ZoomIn size={12} /> Inspect All Field Cards
-              </button>
-            </div>
-            {stage ? (
-              <StagePicker stage={stage} mode={stageMode} onStage={setStage} onMode={setStageMode} />
-            ) : (
-            <div className="ed-preset-grid">
-              {STAGE_PRESETS.map((p) => {
-                const isSel = preset === p.id;
-                const shortTitle = p.name.replace(/^Stage A · /, '');
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`ed-preset-card${isSel ? ' is-selected' : ''}`}
-                    aria-pressed={isSel}
-                    onClick={() => setPreset(p.id)}
-                  >
-                    <div className="ed-preset-head">
-                      <div>
-                        <div className="ed-preset-kicker" style={{ fontSize: 9.5, fontWeight: 800, color: '#94a3b8', letterSpacing: '0.08em' }}>
-                          STAGE A
-                        </div>
-                        <div className="ed-preset-title">{shortTitle}</div>
-                      </div>
-                      <span className={`ed-diff-badge ${DIFF_CLASS[p.id]}`}>{p.difficulty}</span>
-                    </div>
-
-                    {/* Visual Trio of Woodblock Field Cards */}
-                    <div className="ed-preset-trio">
-                      {ROW_IDS.map((rid) => {
-                        const rule = p.lanes[rid];
-                        return (
-                          <div key={rid} className="ed-preset-field-tile">
-                            <img src={ED_ASSETS.field(rule)} alt={FIELD_NAME[rule]} draggable={false} />
-                            <span>{FIELD_NAME[rule]}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Concise 1-line Rule Highlights */}
-                    <div className="ed-preset-highlights">
-                      {ROW_IDS.map((rid) => {
-                        const rule = p.lanes[rid];
-                        return (
-                          <span key={rid} className="ed-preset-chip">
-                            {FIELD_SHORT_TAG[rule]}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-            )}
-          </div>
-
-          {/* Mode Tabs */}
-          <div className="ed-mode-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <button
-              type="button"
-              className="ed-panel ed-mode-tab"
-              onClick={() => setSetupMode('local')}
-              style={{
-                padding: '10px 14px',
-                textAlign: 'left',
-                cursor: 'pointer',
-                borderColor: setupMode === 'local' ? '#fde047' : 'rgba(218,185,114,0.24)',
-                color: '#f3ece0',
-              }}
-            >
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 7, color: setupMode === 'local' ? '#fde68a' : '#f3ece0' }}>
-                <Bot size={16} /> Solo vs AI / Local Hotseat
-              </strong>
-              <span style={{ fontSize: 11.5, color: '#a8a29e' }}>1–4 seats on this device with AI partners</span>
-            </button>
-            <button
-              type="button"
-              className="ed-panel ed-mode-tab"
-              onClick={() => setSetupMode('lan')}
-              style={{
-                padding: '10px 14px',
-                textAlign: 'left',
-                cursor: 'pointer',
-                borderColor: setupMode === 'lan' ? '#fde047' : 'rgba(218,185,114,0.24)',
-                color: '#f3ece0',
-              }}
-            >
-              <strong style={{ display: 'flex', alignItems: 'center', gap: 7, color: setupMode === 'lan' ? '#fde68a' : '#f3ece0' }}>
-                <Wifi size={16} /> LAN Co-op Multiplayer
-              </strong>
-              <span style={{ fontSize: 11.5, color: '#a8a29e' }}>2–4 players across devices with private hands</span>
-            </button>
-          </div>
-
-          {setupMode === 'local' ? (
-            <div className="ed-panel ed-seats-panel" style={{ padding: 15, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                <span className="ed-section-label">SEATS</span>
-                <div className="ed-seat-count" style={{ display: 'flex', gap: 6 }} role="group" aria-label="How many seats">
-                  {[1, 2, 3, 4].map((seatCount) => (
-                    <button
-                      key={seatCount}
-                      type="button"
-                      className={`ed-btn${!golems && count === seatCount ? ' ed-btn-gold' : ''}`}
-                      aria-pressed={!golems && count === seatCount}
-                      onClick={() => setSeatCount(seatCount)}
-                    >
-                      {seatCount === 1 ? 'Solo (+2 AI)' : `${seatCount} Players`}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className={`ed-btn${golems ? ' ed-btn-gold' : ''}`}
-                    aria-pressed={golems}
-                    data-testid="ed-golems"
-                    onClick={() => setGolems(true)}
-                  >
-                    Solo (3 Golems)
-                  </button>
-                </div>
-              </div>
-
-              {golems && (
-                <p className="ed-stage-goal" style={{ margin: 0 }}>
-                  You play three Golems with open hands, using the 3-player rules. The first refills to 3 cards, the others
-                  to 2. Each has two discs that draw 1 extra card at any time.
-                </p>
-              )}
-              {!golems && count === 2 && stage !== 'F' && (
-                <div className="ed-stage-goal" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span>
-                    Second colours: {drafts[0]?.name || 'Seat 1'} {swapSecond ? 'Yellow' : 'Green'}, {drafts[1]?.name || 'Seat 2'}{' '}
-                    {swapSecond ? 'Green' : 'Yellow'}. Two cards of it go under your deck.
-                  </span>
-                  <button type="button" className="ed-btn" onClick={() => setSwapSecond((on) => !on)}>
-                    Swap
-                  </button>
-                </div>
-              )}
-
-              <div className="ed-seat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
-                {!golems && drafts.map((row, index) => {
-                  const col = (['red', 'blue', 'green', 'yellow'] as Color[])[index] ?? 'red';
-                  return (
-                    <div
-                      key={index}
-                      style={{
-                        padding: 10,
-                        borderRadius: 8,
-                        background: 'rgba(10,14,22,0.8)',
-                        border: `1.5px solid ${COLOR_HEX[col]}`,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <img src={ED_ASSETS.tokens.disc[col]} alt={col} style={{ width: 20, height: 20 }} />
-                        <span style={{ fontSize: 11.5, fontWeight: 800, color: '#f2d48a' }}>
-                          {count === 1 ? 'Your Seat' : `Seat ${index + 1}`} ({COLOR_NAME[col]})
-                        </span>
-                      </div>
-                      <input
-                        type="text"
-                        value={row.name}
-                        aria-label={count === 1 ? 'Your name' : `Seat ${index + 1} name`}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setDrafts((current) =>
-                            current.map((seat, seatIndex) => (seatIndex === index ? { ...seat, name: value } : seat))
-                          );
-                        }}
-                        style={{
-                          padding: '6px 8px',
-                          borderRadius: 6,
-                          border: '1px solid rgba(255,255,255,0.2)',
-                          background: '#0a0e16',
-                          color: '#fff',
-                          fontSize: 12.5,
-                        }}
-                      />
-                      {count > 1 && (
-                        <label className="ed-ai-label" style={{ fontSize: 11.5, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={row.ai}
-                            onChange={(event) => {
-                              const ai = event.target.checked;
-                              setDrafts((current) =>
-                                current.map((seat, seatIndex) => (seatIndex === index ? { ...seat, ai } : seat))
-                              );
-                            }}
-                          />
-                          AI Partner controls seat
-                        </label>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <SeedInputRow value={seedInput} onChange={setSeedInput} />
-
-              {note && <p style={{ color: '#fca5a5', margin: 0, fontSize: 12.5 }}>{note}</p>}
-
-              <div className="ed-sit-row" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  className="ed-btn ed-btn-gold"
-                  data-testid="ed-sit"
-                  style={{ padding: '10px 22px', fontSize: 14 }}
-                  onClick={sit}
-                >
-                  <Play size={16} /> Sit at the Table
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="ed-panel ed-lan-panel" style={{ padding: 15, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="ed-section-label">HOST OR JOIN A LAN CO-OP ROOM</div>
-              <div className="ed-lan-row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <input
-                  value={lanPlayerName}
-                  onChange={(e) => setLanPlayerName(e.target.value)}
-                  placeholder="Your display name"
-                  style={{
-                    padding: '7px 10px',
-                    borderRadius: 7,
-                    border: '1px solid rgba(218,185,114,0.35)',
-                    background: '#0a0e16',
-                    color: '#fff',
-                    fontSize: 13,
-                  }}
-                />
-                <button
-                  type="button"
-                  className="ed-btn ed-btn-gold"
-                  onClick={() => {
-                    const code = sanitizeRoomCode(joinCodeInput || generateNumericRoomCode('ETD', 100, 900));
-                    void lan.createLobby(code, lanPlayerName.trim() || 'Host');
-                  }}
-                >
-                  <Radio size={14} /> Host New Room
-                </button>
-                <input
-                  value={joinCodeInput}
-                  onChange={(e) => setJoinCodeInput(sanitizeRoomCode(e.target.value))}
-                  placeholder="ROOM CODE"
-                  style={{
-                    padding: '7px 10px',
-                    borderRadius: 7,
-                    border: '1px solid rgba(218,185,114,0.35)',
-                    background: '#0a0e16',
-                    color: '#fff',
-                    fontSize: 13,
-                    width: 125,
-                    textTransform: 'uppercase',
-                  }}
-                />
-                <button
-                  type="button"
-                  className="ed-btn"
-                  disabled={!joinCodeInput}
-                  onClick={() => void lan.joinRoom(joinCodeInput, lanPlayerName.trim() || 'Player')}
-                >
-                  Join Room
-                </button>
-              </div>
-              {activeRooms.length > 0 && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {activeRooms.map((r) => (
-                    <button
-                      key={r.roomId}
-                      type="button"
-                      className="ed-btn"
-                      onClick={() => void lan.joinRoom(r.roomId, lanPlayerName.trim() || 'Player')}
-                    >
-                      Join {r.roomId} ({r.memberCount}/4)
-                    </button>
-                  ))}
-                </div>
-              )}
-              {lan.error && <p style={{ color: '#fca5a5', margin: 0, fontSize: 12.5 }}>{lan.error}</p>}
-            </div>
-          )}
-        </div>
-        {renderModals()}
-      </div>
+      <EternalSetup
+        setupMode={setupMode}
+        setSetupMode={setSetupMode}
+        stage={stage}
+        setStage={setStage}
+        stageMode={stageMode}
+        setStageMode={setStageMode}
+        preset={preset}
+        setPreset={setPreset}
+        golems={golems}
+        setGolems={setGolems}
+        count={count}
+        setSeatCount={setSeatCount}
+        drafts={drafts}
+        setDrafts={setDrafts}
+        swapSecond={swapSecond}
+        setSwapSecond={setSwapSecond}
+        seedInput={seedInput}
+        setSeedInput={setSeedInput}
+        note={note}
+        lan={lan}
+        lanPlayerName={lanPlayerName}
+        setLanPlayerName={setLanPlayerName}
+        joinCodeInput={joinCodeInput}
+        setJoinCodeInput={setJoinCodeInput}
+        activeRooms={activeRooms}
+        setHelpTarget={setHelpTarget}
+        setZoomBoard={setZoomBoard}
+        onBackHome={onBackHome}
+        onSit={sit}
+        renderModals={renderModals}
+      />
     );
   }
 

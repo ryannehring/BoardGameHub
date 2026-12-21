@@ -807,12 +807,6 @@
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
-.ww-plate.is-empty {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  z-index: 2;
-}
-
 .ww-plate.is-r1 {
   background: linear-gradient(160deg, rgba(29, 79, 145, 0.94), rgba(16, 44, 86, 0.96));
   border-color: #82b5f2;
@@ -853,6 +847,9 @@
 }
 
 .ww-plate.is-empty {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
   width: 58px;
   min-height: 44px;
   align-items: center;
@@ -1402,11 +1399,6 @@
 .ww-region.is-now {
   border-color: var(--brass);
   box-shadow: 0 0 0 1px var(--brass);
-}
-
-.ww-region.is-target {
-  border-color: #f3d280;
-  box-shadow: 0 0 16px rgba(222, 184, 102, 0.35);
 }
 
 .ww-region.is-target:hover {
@@ -2695,6 +2687,7 @@
 
 .ww-region.is-target {
   border-color: #ffe699;
+  box-shadow: 0 0 16px rgba(222, 184, 102, 0.35);
   animation: ww-glow-pulse 2s ease-in-out infinite;
 }
 

@@ -13,6 +13,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   ALLY_CARD_ART,
   FACTION_BOARD_ART,
@@ -182,14 +183,12 @@ export const WonderlandHelpCard: React.FC<WonderlandHelpCardProps> = ({
   })();
 
   return (
-    <div
-      className="ww-modal-backdrop ww-help-backdrop"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={headerTitle}
+    <TableDialog
+      className="bgh-dialog-frame"
+      label={headerTitle}
+      onDismiss={onClose}
     >
-      <div className="ww-modal-card ww-help-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="ww-modal-card ww-help-modal">
         <header className="ww-modal-head ww-help-head">
           <div className="ww-help-head-copy">
             <span className="ww-kicker">Storybook Reference</span>
@@ -526,7 +525,7 @@ export const WonderlandHelpCard: React.FC<WonderlandHelpCardProps> = ({
           ) : null}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };
 

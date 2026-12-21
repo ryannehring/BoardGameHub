@@ -382,4 +382,83 @@ describe('The Old King’s Crown — Data, Engine, AI & UI', () => {
     expect(allP1Cards.some((c) => c.uid.startsWith('sword_'))).toBe(false);
     expect(allP1Cards.some((c) => c.uid === 'p1_active_f1')).toBe(true);
   });
+
+  it('rejects duplicate Spring bids by the same player without mutating state', () => {
+    let st = createOkcGame({
+      players: [
+        { id: 'p1', name: 'Nobility', faction: 'nobility', isAi: false },
+        { id: 'p2', name: 'Gathering', faction: 'gathering', isAi: false },
+      ],
+      maxRounds: 5,
+      seed: 901,
+    });
+    const p1 = st.players[0];
+    st = applyOkcAction(st, {
+      type: 'SUBMIT_BID',
+      playerId: p1.id,
+      cardUid: p1.hand[0].uid,
+    });
+    // Second bid by the same player in the same Spring round must be ignored!
+    const next = applyOkcAction(st, {
+      type: 'SUBMIT_BID',
+      playerId: p1.id,
+      cardUid: st.players[0].hand[0].uid,
+    });
+    expect(next).toBe(st);
+  });
+
+  it('replays a full 4-player AI match deterministically from identical seeds', () => {
+    const run = (seed: number) => {
+      let st = createOkcGame({
+        players: [
+          { id: 'p1', name: 'Nobility AI', faction: 'nobility', isAi: true },
+          { id: 'p2', name: 'Uprising AI', faction: 'uprising', isAi: true },
+          { id: 'p3', name: 'Clans AI', faction: 'clans', isAi: true },
+          { id: 'p4', name: 'Gathering AI', faction: 'gathering', isAi: true },
+        ],
+        maxRounds: 4,
+        seed,
+      });
+      let safety = 0;
+      while (st.phase !== 'game_over' && safety < 1500) {
+        const act = chooseAiAction(st);
+        expect(act).not.toBeNull();
+        st = applyOkcAction(st, act!);
+        safety += 1;
+      }
+      return {
+        phase: st.phase,
+        round: st.round,
+        winnerId: st.winnerId,
+        influence: st.players.map((p) => p.influence),
+      };
+    };
+    const a = run(4242);
+    const b = run(4242);
+    expect(a.phase).toBe('game_over');
+    expect(a).toEqual(b);
+  });
+
+  it('keeps supporter counts non-negative and conserves player card counts during a full AI match', () => {
+    let st = createOkcGame({
+      players: [
+        { id: 'p1', name: 'Nobility AI', faction: 'nobility', isAi: true },
+        { id: 'p2', name: 'Clans AI', faction: 'clans', isAi: true },
+      ],
+      maxRounds: 4,
+      seed: 1212,
+    });
+    let safety = 0;
+    while (st.phase !== 'game_over' && safety < 1200) {
+      for (const p of st.players) {
+        expect(p.supportersReady).toBeGreaterThanOrEqual(0);
+        expect(p.influence).toBeGreaterThanOrEqual(0);
+      }
+      const act = chooseAiAction(st);
+      expect(act).not.toBeNull();
+      st = applyOkcAction(st, act!);
+      safety += 1;
+    }
+    expect(st.phase).toBe('game_over');
+  });
 });

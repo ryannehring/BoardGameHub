@@ -51,9 +51,43 @@
   line-height: 1.3;
 }
 
+/* Frameless native <dialog> wrapper: preserves an existing game modal card's theme styling
+   while giving it top-layer stacking, focus trapping, inert background, and Esc/P handling. */
+.bgh-dialog-frame {
+  padding: 0;
+  margin: auto;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  color: inherit;
+  width: min(calc(100vw - 32px), 1080px);
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+}
+
+.bgh-dialog-frame > * {
+  margin-inline: auto;
+}
+
+.bgh-dialog-frame.is-hug {
+  width: fit-content;
+}
+
+.bgh-dialog-frame::backdrop {
+  background: rgba(5, 8, 14, 0.8);
+  backdrop-filter: blur(5px);
+}
+
+.bgh-dialog-frame :is(button, a[href], input, select, textarea):focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bgh-dialog,
-  .bgh-dialog::backdrop {
+  .bgh-dialog::backdrop,
+  .bgh-dialog-frame,
+  .bgh-dialog-frame::backdrop {
     transition: none !important;
     animation: none !important;
   }

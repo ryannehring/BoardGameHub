@@ -175,4 +175,73 @@ describe('Cascadia data & rules', () => {
       expect(scoreCascadiaGame(st).every((s) => s.total > 20)).toBe(true);
     }
   });
+
+  it('spends a Nature Token to decouple any tile and token slot from the market', () => {
+    const seats: CascadiaSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: false, aiDifficulty: 'casual' },
+    ];
+    let st = createCascadiaGame(seats, 71, 'starterA');
+    st.players[0].natureTokens = 2;
+    const expectedTile = st.market[0].tileDefId;
+    const expectedToken = st.market[3].token;
+
+    // Without decouple, mismatched tile/token slots must throw
+    expect(() => applyCascadiaAction(st, { type: 'draft-pair', tileSlot: 0, tokenSlot: 3 })).toThrow();
+
+    st = applyCascadiaAction(st, { type: 'use-nature-decouple' });
+    expect(st.natureDecoupleActive).toBe(true);
+    expect(st.players[0].natureTokens).toBe(1);
+
+    st = applyCascadiaAction(st, { type: 'draft-pair', tileSlot: 0, tokenSlot: 3 });
+    expect(st.draftedTileDefId).toBe(expectedTile);
+    expect(st.draftedToken).toBe(expectedToken);
+    expect(st.turnStep).toBe('place-tile');
+    // Nature decouple remains flagged through the active turn until cleared at end of turn
+    expect(st.natureDecoupleActive).toBe(true);
+  });
+
+  it('spends a Nature Token to wipe selected market tokens and rejects wipe with 0 tokens', () => {
+    const seats: CascadiaSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+    ];
+    let st = createCascadiaGame(seats, 72, 'starterA');
+    expect(() => applyCascadiaAction(st, { type: 'use-nature-wipe', slots: [0, 1] })).toThrow();
+
+    st.players[0].natureTokens = 1;
+    const bagBefore = st.tokenBag.length;
+    st = applyCascadiaAction(st, { type: 'use-nature-wipe', slots: [0, 2] });
+    expect(st.players[0].natureTokens).toBe(0);
+    expect(st.tokenBag.length).toBe(bagBefore); // wiped tokens returned after replacement
+    expect(st.market[0].token).not.toBeNull();
+    expect(st.market[2].token).not.toBeNull();
+  });
+
+  it('awards habitat majority bonuses accurately across ties and clear leads (2P & 3P)', () => {
+    const seats2: CascadiaSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: false, aiDifficulty: 'casual' },
+    ];
+    const st2 = createCascadiaGame(seats2, 73, 'starterA');
+    st2.players[0].board = boardOf([
+      makeTile(0, 0, null, ['forest', 'forest', 'forest', 'forest', 'forest', 'forest']),
+      makeTile(1, 0, null, ['forest', 'forest', 'forest', 'forest', 'forest', 'forest']),
+    ]);
+    st2.players[1].board = boardOf([
+      makeTile(0, 0, null, ['forest', 'forest', 'forest', 'forest', 'forest', 'forest']),
+    ]);
+    const sc2 = scoreCascadiaGame(st2);
+    // 2P: largest habitat gets +2, second gets 0
+    expect(sc2[0].habitats.forest.majorityBonus).toBe(2);
+    expect(sc2[1].habitats.forest.majorityBonus).toBe(0);
+
+    // 2P tie for largest splits 1 VP each
+    st2.players[1].board = boardOf([
+      makeTile(0, 0, null, ['forest', 'forest', 'forest', 'forest', 'forest', 'forest']),
+      makeTile(1, 0, null, ['forest', 'forest', 'forest', 'forest', 'forest', 'forest']),
+    ]);
+    const sc2Tie = scoreCascadiaGame(st2);
+    expect(sc2Tie[0].habitats.forest.majorityBonus).toBe(1);
+    expect(sc2Tie[1].habitats.forest.majorityBonus).toBe(1);
+  });
 });

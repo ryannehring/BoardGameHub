@@ -139,4 +139,48 @@ describe('Forest Shuffle data & engine', () => {
     };
     expect(run()).toEqual(run());
   });
+
+  it('scales official base deck removals for 3P (20) and 4P (10) plus 3 Winter cards', () => {
+    const mk = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `p${i}`, name: `P${i}`, color: '#22c55e', isAi: false, aiDifficulty: 'casual' as const,
+      }));
+    const s3 = createForestShuffleGame(mk(3), 101, { alpine: false, woodland: false, collectorsCaves: false });
+    const s4 = createForestShuffleGame(mk(4), 102, { alpine: false, woodland: false, collectorsCaves: false });
+    // 158 - 20 - 18 + 3 = 123; 158 - 10 - 24 + 3 = 127
+    expect(s3.deck.length).toBe(123);
+    expect(s3.deck.filter((c) => c.startsWith('WINTER:')).length).toBe(3);
+    expect(s4.deck.length).toBe(127);
+    expect(s4.deck.filter((c) => c.startsWith('WINTER:')).length).toBe(3);
+  });
+
+  it('flushes the entire Clearing when it reaches 10 cards at end of turn', () => {
+    const seats: ForestSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: false, aiDifficulty: 'casual' },
+    ];
+    let st = createForestShuffleGame(seats, 202, { alpine: false, woodland: false, collectorsCaves: false });
+    const filler = FOREST_CARDS.filter((c) => c.kind === 'tree')[0]!;
+    // Pre-fill clearing with 9 cards and hand with a 2-cost tree paid with 2 cards -> 11 cards (>= 10 flush!)
+    st.clearing = Array.from({ length: 9 }, () => filler.id);
+    const pricey = FOREST_CARDS.find((c) => c.kind === 'tree' && (c.cost ?? 0) === 2)!;
+    st.players[0].hand = [pricey.id, filler.id, filler.id];
+    st = applyForestAction(st, { type: 'play-tree', handIndex: 0, paymentIndices: [1, 2] });
+    expect(st.clearing).toHaveLength(0);
+    expect(st.removed.length).toBeGreaterThanOrEqual(10);
+    expect(st.lastEvent?.kind).toBe('clearing-flush');
+  });
+
+  it('scores standard Cave cards at +1 VP each', () => {
+    const seats: ForestSeatConfig[] = [
+      { id: 'p0', name: 'A', color: '#22c55e', isAi: false, aiDifficulty: 'sharp' },
+      { id: 'p1', name: 'B', color: '#f59e0b', isAi: false, aiDifficulty: 'casual' },
+    ];
+    const st = createForestShuffleGame(seats, 303, { alpine: false, woodland: false, collectorsCaves: false });
+    const baseTotal = scoreForestShuffle(st)[0].total;
+    st.players[0].caveCards = [FOREST_CARDS[0].id, FOREST_CARDS[1].id, FOREST_CARDS[2].id];
+    const withCave = scoreForestShuffle(st)[0];
+    expect(withCave.cave).toBe(3);
+    expect(withCave.total).toBe(baseTotal + 3);
+  });
 });

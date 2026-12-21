@@ -291,4 +291,81 @@ describe('Toy Battle Official 8-Terrain Engine', () => {
       southCourtyard.borderBaseIds = originalBorder;
     }
   });
+
+  it('ends the match immediately when a player captures the opponent HQ', () => {
+    let state = createToyBattleGame(
+      {
+        terrainId: 'castle',
+        players: [{ name: 'Blue' }, { name: 'Red' }],
+        startingPlayerIndex: 0,
+        specialBasesEnabled: false,
+      },
+      makeRng(120)
+    );
+    // Build a connected Blue line up to b1 (adjacent to Red HQ 'hq_r'):
+    // hq_b -> b14 -> b12 -> b7 -> b3 -> b1 -> hq_r
+    for (const id of ['b14', 'b12', 'b7', 'b3', 'b1']) {
+      state.baseStacks[id].push({ id: `b_${id}`, kind: 'star', ownerIndex: 0 });
+    }
+    const hqTroop = { id: 'b_hq_win', kind: 'star' as const, ownerIndex: 0 as const };
+    state.players[0].rack = [hqTroop];
+    expect(getValidTargetBaseIds(state, 0, hqTroop)).toContain('hq_r');
+
+    state = deployTroop(state, hqTroop.id, 'hq_r', makeRng(121));
+    expect(state.winnerIndex).toBe(0);
+    expect(getTopTile(state, 'hq_r')?.id).toBe('b_hq_win');
+  });
+
+  it('ends the match immediately upon reaching the terrain medal goal', () => {
+    let state = createToyBattleGame(
+      {
+        terrainId: 'castle',
+        players: [{ name: 'Blue' }, { name: 'Red' }],
+        startingPlayerIndex: 0,
+        specialBasesEnabled: false,
+      },
+      makeRng(130)
+    );
+    // Set medals 1 below goal, then claim South Courtyard (or any border region)
+    const reg = TERRAINS.castle.regions[0];
+    state.players[0].medals = state.medalGoal - reg.medals;
+    const border = reg.borderBaseIds;
+    for (let i = 0; i < border.length - 1; i++) {
+      state.baseStacks[border[i]].push({ id: `b_m_${i}`, kind: 'roxy', ownerIndex: 0 });
+    }
+    // Ensure final border base is connected via own HQ path using Hook (ignores supply line!)
+    const hook = { id: 'b_hook_win', kind: 'hook' as const, ownerIndex: 0 as const };
+    state.players[0].rack = [hook];
+    state = deployTroop(state, hook.id, border[border.length - 1], makeRng(131));
+    expect(state.players[0].medals).toBeGreaterThanOrEqual(state.medalGoal);
+    expect(state.winnerIndex).toBe(0);
+  });
+
+  it('replays deterministic AI games identically from the same seed and ignores illegal deploys', () => {
+    const play = (seed: number) => {
+      let s = createToyBattleGame(
+        { terrainId: 'castle', players: [{ name: 'A', isAi: true }, { name: 'B', isAi: true }] },
+        makeRng(seed)
+      );
+      for (let i = 0; i < 12 && s.winnerIndex === null; i++) {
+        s = takeAiTurn(s, makeRng(seed + 100 + i));
+      }
+      return { medals: s.players.map((p) => p.medals), winner: s.winnerIndex, logLen: s.log.length };
+    };
+    expect(play(444)).toEqual(play(444));
+
+    const st = createToyBattleGame(
+      { terrainId: 'castle', players: [{ name: 'Blue' }, { name: 'Red' }], startingPlayerIndex: 0 },
+      makeRng(445)
+    );
+    const skully = { id: 's_illegal', kind: 'skully' as const, ownerIndex: 0 as const };
+    st.players[0].rack = [skully];
+    // b1 is disconnected from Blue HQ on turn 1 -> deploy must be rejected (returns same state or throws)
+    try {
+      const next = deployTroop(st, skully.id, 'b1', makeRng(446));
+      expect(next).toBe(st);
+    } catch (err) {
+      expect(err).toBeInstanceOf(Error);
+    }
+  });
 });

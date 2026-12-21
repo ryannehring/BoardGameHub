@@ -564,13 +564,6 @@
   border-color: rgba(232, 193, 112, 0.36);
 }
 
-.sw-zone-row {
-  display: grid;
-  grid-template-columns: 295px 1fr;
-  gap: 10px;
-  align-items: stretch;
-}
-
 .sw-strip-header {
   display: flex;
   align-items: center;
@@ -786,15 +779,6 @@
   gap: 4px 6px;
 }
 
-.sw-base-title-group {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  flex: 1 1 auto;
-  min-width: 78px;
-}
-
 .sw-base-body-hit {
   display: flex;
   flex-direction: column;
@@ -886,11 +870,6 @@
   background: linear-gradient(180deg, #13283d 0%, #0e1928 100%);
 }
 
-.sw-card.sw-aff-neutral {
-  border-color: rgba(232, 193, 112, 0.45);
-  background: linear-gradient(180deg, #2b2518 0%, #171613 100%);
-}
-
 .sw-card-clickable {
   cursor: pointer;
 }
@@ -905,11 +884,6 @@
   border-color: #facc15 !important;
   box-shadow: 0 0 16px rgba(250, 204, 21, 0.45);
   transform: translateY(-2px);
-}
-
-.sw-card-targetable {
-  border-color: #f87171 !important;
-  box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
 }
 
 .sw-card-exhausted {
@@ -2091,12 +2065,6 @@ button.sw-base-choice-card:hover {
   color: #6ee7b7;
 }
 
-.sw-pilot-stack-wrap {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-
 .sw-pilot-remaining-badge {
   position: absolute;
   top: 5px;
@@ -2114,7 +2082,10 @@ button.sw-base-choice-card:hover {
 
 /* Base Card real artwork */
 .sw-zone-row {
+  display: grid;
   grid-template-columns: 340px 1fr;
+  gap: 10px;
+  align-items: stretch;
 }
 
 .sw-base-visual {
@@ -2812,20 +2783,6 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   flex-wrap: wrap;
 }
 
-.sw-kbd {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: rgba(7, 13, 23, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.5;
-  color: #fde68a;
-}
-
 .is-ready-pulse {
   box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
   animation: swReadyPulse 1.8s infinite;
@@ -2892,6 +2849,7 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 
 .sw-card-targetable {
   border-color: #f87171 !important;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
   cursor: crosshair;
   animation: swCrimsonTargetPulse 1.65s ease-in-out infinite;
 }
@@ -2980,12 +2938,6 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 .sw-base-card.is-direct-target:hover {
   transform: translateY(-2px);
   border-color: #fecaca !important;
-}
-
-.sw-base-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 
 .sw-hoth-shield-badge {
@@ -3726,14 +3678,6 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   color: #fef08a;
 }
 
-.sw-galaxy-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-}
-
 .sw-galaxy-slot > .sw-card {
   width: 100%;
   min-width: 0;
@@ -3763,6 +3707,8 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 
 .sw-pilot-stack-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
   border-left: 1px dashed rgba(148, 163, 184, 0.36);
   padding-left: 8px;
 }
@@ -4208,6 +4154,10 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
 }
 
 .sw-base-title-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
   flex: 1 1 auto;
   min-width: 78px;
 }
@@ -4516,15 +4466,16 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  margin-left: 4px;
   padding: 1px 5px;
   border-radius: 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10.5px;
   font-weight: 800;
+  line-height: 1.5;
   background: rgba(15, 23, 42, 0.72);
   border: 1px solid rgba(250, 204, 21, 0.45);
   color: #fde68a;
-  margin-left: 4px;
 }
 
 .sw-kbd.is-lg {
@@ -6940,6 +6891,11 @@ button.sw-faction-visual-card:hover:not(:disabled) .sw-fv-hero-img {
    so the row keeps its height */
 .sw-galaxy-slot {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
 }
 
 .sw-row-extra-actions {

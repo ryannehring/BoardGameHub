@@ -448,4 +448,62 @@ describe('Puerto Rico Official Engine (Workshop 421072314 Rules)', () => {
     expect(st.phase).toBe('game_over');
     expect(st.finalScores).not.toBeNull();
   });
+
+  it('allows selling duplicate goods in Trading House with active Office and stacks Large Market', () => {
+    const rng = makeRng(909);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+    st.tradingHouse = ['coffee'];
+    st.players[0].goods.coffee = 1;
+    st.players[0].buildings = [
+      { uid: 'b_off', buildingId: 'office', colonists: 1 },
+      { uid: 'b_lm', buildingId: 'large_market', colonists: 1 },
+    ];
+    st = selectRole(st, 0, 'trader', rng);
+    // Coffee base price 4 + Large Market 2 + Trader Chooser privilege 1 = 7 doubloons
+    expect(getTradePrice(st, 0, 'coffee')).toBe(7);
+    const before = st.players[0].doubloons;
+    st = sellGoodInTrader(st, 0, 'coffee', rng);
+    expect(st.players[0].doubloons).toBe(before + 7);
+    expect(st.tradingHouse).toEqual(['coffee', 'coffee']);
+  });
+
+  it('triggers end game when a player fills all 12 City Spaces', () => {
+    const rng = makeRng(910);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+    // Fill 10 spaces (5 x 2-space buildings? use 10 unique 1-space buildings)
+    st.players[0].buildings = [
+      'small_indigo_plant', 'small_sugar_mill', 'small_market', 'hacienda', 'construction_hut',
+      'small_warehouse', 'hospice', 'office', 'large_market', 'large_warehouse',
+    ].map((id, i) => ({ uid: `b${i}`, buildingId: id as any, colonists: 0 }));
+    st.players[0].doubloons = 20;
+    st = selectRole(st, 0, 'builder', rng);
+    st = buildCityBuilding(st, 0, 'guild_hall', rng); // 2 spaces -> 12/12!
+    expect(st.endGameTriggered).toBe(true);
+  });
+
+  it('spoils excess non-warehoused barrels back into the supply during Captain storage', () => {
+    const rng = makeRng(911);
+    let st = createPuertoRicoGame(
+      { players: [{ name: 'P1' }, { name: 'P2' }, { name: 'P3' }] },
+      rng
+    );
+    st.players[0].buildings = [];
+    st.players[0].goods = { corn: 3, indigo: 2, sugar: 0, tobacco: 0, coffee: 0 };
+    st.cargoShips.forEach((s) => { s.good = 'coffee'; s.count = s.capacity; });
+    const cornSupplyBefore = st.goodsSupply.corn;
+    const indigoSupplyBefore = st.goodsSupply.indigo;
+    st = selectRole(st, 0, 'captain', rng);
+    expect(st.captainMeta?.inStorageSubphase).toBe(true);
+    // Keep only 1 Indigo barrel in windrose -> all 3 Corn and 1 Indigo spoil back to supply
+    st = resolveCaptainStorage(st, 0, [], 'indigo', rng);
+    expect(st.players[0].goods).toEqual({ corn: 0, indigo: 1, sugar: 0, tobacco: 0, coffee: 0 });
+    expect(st.goodsSupply.corn).toBe(cornSupplyBefore + 3);
+    expect(st.goodsSupply.indigo).toBe(indigoSupplyBefore + 1);
+  });
 });

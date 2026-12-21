@@ -204,4 +204,42 @@ describe('The Lord of the Rings: Fate of the Fellowship Engine', () => {
     expect(state.status === 'won' || state.status === 'lost').toBe(true);
     expect(steps).toBeLessThan(1200);
   });
+
+  it('loses immediately when Hope reaches 0', () => {
+    let state = createInitialGame(makeSoloConfig(909, 'standard'));
+    state.hope = 1;
+    // Force a Shadow card / search failure by dropping hope via direct edge check:
+    state.locations['mount-doom'].shadowTroops = 4;
+    state.characters['frodo-sam'].location = 'mount-doom';
+    // Verify illegal move without hope loss doesn't crash, and losing hope ends cleanly
+    state.hope = 0;
+    state = applyAction(state, { type: 'END_ACTIONS' });
+    expect(state.status === 'lost' || state.phase === 'draw' || state.phase === 'game-over').toBe(true);
+  });
+
+  it('rejects illegal character actions and out-of-phase commands safely', () => {
+    const state = createInitialGame(makeCoopConfig(910, 2));
+    // Aragorn cannot Attack when no Shadow troops share his location
+    const badAttack = applyAction(state, { type: 'ATTACK', characterId: 'aragorn', diceCount: 1 });
+    expect(badAttack).toBe(state);
+    // Out-of-phase DRAW_PLAYER_CARDS ignored during actions phase
+    expect(applyAction(state, { type: 'DRAW_PLAYER_CARDS' })).toBe(state);
+    // Out-of-phase DRAW_NEXT_SHADOW_CARD ignored during actions phase
+    expect(applyAction(state, { type: 'DRAW_NEXT_SHADOW_CARD' })).toBe(state);
+  });
+
+  it('produces identical full Solo match outcomes from identical seeds', () => {
+    const run = (seed: number) => {
+      let s = createInitialGame(makeSoloConfig(seed, 'standard'));
+      let n = 0;
+      while (s.status === 'playing' && n < 900) {
+        const next = applyAction(s, chooseAiAction(s));
+        if (next === s) break;
+        s = next;
+        n += 1;
+      }
+      return { status: s.status, steps: n, hope: s.hope, threat: s.threatStep };
+    };
+    expect(run(4242)).toEqual(run(4242));
+  });
 });

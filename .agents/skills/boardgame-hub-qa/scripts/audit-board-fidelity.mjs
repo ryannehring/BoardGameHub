@@ -31,6 +31,13 @@ const ASSET_DIR_ALIAS = {
  * Updated whenever a game's physical board surface is upgraded.
  */
 const BOARD_PROFILES = {
+  'blood-on-the-clocktower': {
+    tier: 1,
+    material: 'Illustrated Ravenswood Bluff Town Square circular board (`town-square-board.webp`) + 9 custom WebP role/shroud/ghost-vote tokens',
+    liveBoardPattern: /town-square-board\.webp|townSquareBoard/,
+    piecePattern: /token-townsfolk|token-shroud|drop-shadow/,
+    upgradeNote: 'Upgraded — illustrated gothic town square board, wooden clock/shroud/ghost tokens, Grimoire storyteller table.',
+  },
   'pax-pamir': {
     tier: 1,
     material: 'Embroidered cream silk-linen cloth (`cloth-map-silk.webp`) + Persian floral border',
@@ -275,7 +282,7 @@ const t1 = results.filter((r) => r.tier === 1);
 const t2 = results.filter((r) => r.tier === 2);
 const t3 = results.filter((r) => r.tier === 3);
 
-console.log('# BoardGameHub 17-Game Physical Board Materiality & Tactile Fidelity Audit\n');
+console.log(`# BoardGameHub ${games.length}-Game Physical Board Materiality & Tactile Fidelity Audit\n`);
 console.log('| Game | Tier | Playmat | Tactile Surface | 3D Pieces | Current Board Material |');
 console.log('| :--- | :---: | :---: | :---: | :---: | :--- |');
 for (const r of results) {
@@ -285,7 +292,7 @@ for (const r of results) {
   );
 }
 console.log(
-  `\nSummary: ${t1.length}/17 Tier 1 (Authentic Tactile Board) | ${t2.length}/17 Tier 2 (Upgradeable Surface) | ${t3.length}/17 Tier 3 (CSS/Schematic — Priority Upgrades)`
+  `\nSummary: ${t1.length}/${games.length} Tier 1 (Authentic Tactile Board) | ${t2.length}/${games.length} Tier 2 (Upgradeable Surface) | ${t3.length}/${games.length} Tier 3 (CSS/Schematic — Priority Upgrades)`
 );
 console.log('\n## Priority Tier 3 Upgrade Targets:');
 for (const r of t3) {

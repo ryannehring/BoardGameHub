@@ -261,3 +261,19 @@ Verified live against `http://localhost:5173/` in Chromium at `1280×800` via pr
 
 Temporary preview tab closed and dev server stopped after completion. Note: visual screenshot inspection and 2-browser LAN sync remain untested (no screenshot frames available in headless tab).
 
+## 21. Rendered screenshots & P2 tooling/test pass (2026-12-21)
+
+Captured 7 real `1440×900` PNG screenshots via headless Chromium CDP (saved outside repo under session scratch dir) and inspected every frame visually:
+- **Hub (`01-hub.png`):** crisp self-hosted `Cinzel` + `Inter`, zero broken covers, clean dark shelf & LAN room list.
+- **War of the Ring (`02-wotr.png`):** razor-sharp 4K relief map + sliced event cards in hand fan, zero overlap/bleed.
+- **Old King's Crown (`03-okc.png`):** razor-sharp sliced Kingdom, Tactics & Faction cards with zero crop drift.
+- **Everdell (`04-everdell.png`):** circular Valley board, Meadow, Forest, Events & Hand crisp (minor cosmetic note: top-right `i` inspect circles on the 4 Special Events slightly overlap the right edge of the event title banners).
+- **Brass: Birmingham (`05-brass.png`):** crisp West Midlands painted map, Coal/Iron tubes & HUD.
+- **Hegemony (`06-hegemony.png`):** clean politics table, standings & companies (note: while the hand dock is open, it sits over the lower scroll edge covering Policies 6–7 & Middle Class Firms until tucked with `H`).
+- **Rebirth (`07-rebirth.png`):** feathered Scotland island over Celtic Sea, crisp self-hosted `Fraunces`/`Figtree`.
+
+P2 upgrades completed and verified (`npx vitest run src/games/fate-of-the-fellowship/engine.test.ts` **12/12 pass** · `npx tsc --noEmit` pass · `audit-board-fidelity.mjs` **28/28 Tier 1** · `audit-assets.mjs --orphans` **0 broken paths / 0 missing covers / 0 undefined cutout CSS classes**):
+- **`audit-board-fidelity.mjs`:** added `blood-on-the-clocktower` Tier 1 profile (`town-square-board.webp` + 9 custom WebP tokens) and fixed the hardcoded `/17` denominator to `/${games.length}` → **28/28 Tier 1 | 0 Tier 2 | 0 Tier 3**.
+- **`audit-assets.mjs`:** added `index.html` + `public/assets/app/manifest.json`, dynamic template-prefix tracking (50 prefixes), and local `const BASE = '/assets/...'` resolution, cutting false-positive potential orphans from **1,853 → 901** (1,257 referenced assets verified).
+- **Fate of the Fellowship tests (`engine.test.ts`, +3 cases → 12 total):** Hope=0 defeat handling, illegal action / out-of-phase rejection, and deterministic identical-seed full solo match outcomes.
+

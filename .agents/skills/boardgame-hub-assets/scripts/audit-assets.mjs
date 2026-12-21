@@ -31,12 +31,33 @@ function walk(dir) {
 }
 
 const srcFiles = walk(path.join(root, 'src')).filter((f) => /\.(ts|tsx|css)$/.test(f));
+const extraManifestFiles = [
+  path.join(root, 'index.html'),
+  path.join(root, 'public/assets/app/manifest.json'),
+].filter((f) => fs.existsSync(f));
 const brokenPaths = [];
 const allReferenced = new Set();
+const templatePrefixes = new Set();
 
-for (const file of srcFiles) {
+for (const file of [...srcFiles, ...extraManifestFiles]) {
   const relFile = path.relative(root, file);
-  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const text = fs.readFileSync(file, 'utf8');
+  const lines = text.split('\n');
+  // Resolve local base-path constants like `const BASE = '/assets/cob'` and `${BASE}/foo/...`
+  const localBases = new Map();
+  for (const m of text.matchAll(/(?:const|let|var)\s+([A-Z_][A-Z0-9_]*)\s*=\s*['"`](\/assets\/[A-Za-z0-9_.\-/]+)['"`]/g)) {
+    localBases.set(m[1], m[2].replace(/\/$/, ''));
+  }
+  for (const [name, base] of localBases.entries()) {
+    for (const m of text.matchAll(new RegExp(`\\$\\{${name}\\}(\\/[A-Za-z0-9_./-]*)`, 'g'))) {
+      const resolved = base + m[1];
+      if (/\.(?:webp|png|jpg|jpeg|svg)$/.test(resolved)) {
+        allReferenced.add(resolved);
+      } else {
+        templatePrefixes.add(resolved.endsWith('/') ? resolved : resolved + '/');
+      }
+    }
+  }
   lines.forEach((line, idx) => {
     for (const m of line.matchAll(/\/assets\/[A-Za-z0-9_.\-/]+\.(?:webp|png|jpg|jpeg|svg)/g)) {
       const ref = m[0];
@@ -45,6 +66,10 @@ for (const file of srcFiles) {
       if (!fs.existsSync(disk)) {
         brokenPaths.push({ file: relFile, line: idx + 1, ref });
       }
+    }
+    // Track dynamic template prefixes (e.g. `/assets/wotr/cards/sliced/${...}` or `/assets/arnak/artifacts/`)
+    for (const m of line.matchAll(/\/assets\/[A-Za-z0-9_.\-/]+\/(?=\$\{|['"`])/g)) {
+      templatePrefixes.add(m[0]);
     }
   });
 }
@@ -119,7 +144,15 @@ if (showOrphans) {
     .filter((f) => /\.(webp|png|jpg|jpeg)$/i.test(f))
     .map((f) => '/' + path.relative(path.join(root, 'public'), f).replace(/\\/g, '/'));
   const srcBlob = srcFiles.map((f) => fs.readFileSync(f, 'utf8')).join('\n');
-  const orphans = diskAssets.filter((a) => !allReferenced.has(a) && !srcBlob.includes(path.basename(a)));
+  const prefixes = Array.from(templatePrefixes);
+  const isTemplateMatched = (assetPath) => {
+    const dir = assetPath.slice(0, assetPath.lastIndexOf('/') + 1);
+    return prefixes.some((p) => dir === p || dir.startsWith(p));
+  };
+  const orphans = diskAssets.filter(
+    (a) => !allReferenced.has(a) && !srcBlob.includes(path.basename(a)) && !isTemplateMatched(a)
+  );
+  report.templatePrefixesTracked = prefixes.length;
   report.potentialOrphansCount = orphans.length;
   report.potentialOrphans = orphans.slice(0, 50);
 }

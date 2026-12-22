@@ -682,6 +682,29 @@ P2 upgrades completed and verified (`npx vitest run src/games/fate-of-the-fellow
     - `27-arnak-dialog.png`: `Lost Ruins of Arnak — Expedition Guide` (`740×636`).
     - `28-botc-dialog.png`: `Blood on the Clocktower Script & Rules` (`920×792`).
 
+## 47. Wave 4 — `TableDialog` wave 4: Toy Battle, Drillers & Hegemony (2026-12-21)
+
+- **Committed Wave 3 locally as `554b2d3`** (`15 files changed, 200 insertions(+), 151 deletions(-)`, not pushed).
+- **Migrated 18 more standard centered modal overlays onto native `<TableDialog className="bgh-dialog-frame">`** (**66 total** across 11 games):
+  - **Toy Battle (`7` dialogs):**
+    - `src/games/toy-battle/ToyBattleHelpCard.tsx` — Troop Card (`maxWidth={560}`), Base Stack (`maxWidth={560}`), Reference Guide (`maxWidth={880}`).
+    - `src/games/toy-battle/ToyBattleApp.tsx` — Discard Pile, Pass Device Privacy Shield, Claim Squad Seat, Match Victory (all `maxWidth={560}`).
+    - *(Left non-modal slide-over Battle Chronicle drawer untouched.)*
+  - **Drillers (`7` dialogs — finishes all bespoke `role="dialog"` modals to `0`):**
+    - `src/games/drillers/DrillersApp.tsx` — Card Zoom (`maxWidth={680}`), Deck & Discard Piles (`maxWidth={780}`), Battery Flip (`maxWidth={620}`), Overflow Storage (`maxWidth={620}`), Final Scoreboard (`maxWidth={860}`), Repair & Remove (`maxWidth={820}`), Rules Guide (`maxWidth={880}`).
+  - **Hegemony (`4` dialogs — finishes all bespoke desktop modals to `0`):**
+    - `src/games/hegemony/HegemonyApp.tsx` — Rules & Official Player Aids (`maxWidth={820}`), Asset Zoom (`maxWidth={920}`).
+    - `src/games/hegemony/components/HegModals.tsx` — Sell Company (`maxWidth={460}`), Deck/Discard Pile Viewer (`maxWidth={620}`).
+    - *(Left `HegemonyPhone` mobile sheets untouched.)*
+- **Verification:**
+  - `npx tsc --noEmit` — clean on first pass (exit `0`).
+  - `npx vitest run src/hub/tableDialog.test.tsx src/games/toy-battle/ src/games/drillers/ src/games/hegemony/` — **5/5 test files, 39/39 tests passed** (`5.16s`).
+  - `npm run build` (`tsc -b && vite build`) — clean (`9.60s`); all 3 chunks shrank: `ToyBattleApp` `103.34 kB → 103.05 kB` (`-0.29 kB`), `DrillersApp` `122.62 kB → 122.29 kB` (`-0.33 kB`), `HegemonyApp` `212.62 kB → 212.41 kB` (`-0.21 kB`).
+  - Live `1440×900` Chromium verification (all 3 matched `rect === innerRect`, `errs: []`, `nested: 0`, `overflowX: false`, `closedByEsc: true`):
+    - `29-toybattle-dialog.png`: `Toy Battle Reference Guide` (`880×588`).
+    - `30-drillers-dialog.png`: `Drillers Rules and Mechanics Guide` (`880×427`).
+    - `31-hegemony-dialog.png`: `Hegemony Rules and Official Player Aids` (`820×350`).
+
 
 
 

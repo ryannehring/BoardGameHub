@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   AlertTriangle,
   ArrowDown,
@@ -2005,14 +2006,13 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === CARD ZOOM INSPECTOR MODAL (Spirit Island CardReader style) === */}
       {zoomedCard && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Inspect ${zoomedCard.name}`}
-          onClick={() => setZoomedCard(null)}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={680}
+          label={`Inspect ${zoomedCard.name}`}
+          onDismiss={() => setZoomedCard(null)}
         >
-          <div className="modal-card dr-zoom-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card dr-zoom-modal">
             <div className="dr-modal-head">
               <div>
                 <h2 className="modal-title">{zoomedCard.name}</h2>
@@ -2055,19 +2055,18 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
             <p className="dr-zoom-desc">{zoomedCard.description}</p>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* === DISCARD & PLAYED PILES MODAL === */}
       {showPilesModal && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Deck and Discard Piles"
-          onClick={() => setShowPilesModal(false)}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={780}
+          label="Deck and Discard Piles"
+          onDismiss={() => setShowPilesModal(false)}
         >
-          <div className="modal-card" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ maxWidth: 780 }}>
             <div className="dr-modal-head">
               <div>
                 <h2 className="modal-title">
@@ -2124,7 +2123,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               )}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* === REPAIR MODAL === */}
@@ -2146,14 +2145,13 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === BATTERY TILE PICKER MODAL (Advanced Shop) === */}
       {pendingBatteryBuy && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Flip Battery Progress Tile"
-          onClick={() => setPendingBatteryBuy(null)}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={620}
+          label="Flip Battery Progress Tile"
+          onDismiss={() => setPendingBatteryBuy(null)}
         >
-          <div className="modal-card dr-picker-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card dr-picker-modal">
             <div className="dr-modal-head">
               <div>
                 <h2 className="modal-title">Flip 1 Battery Progress Tile</h2>
@@ -2201,19 +2199,18 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               })}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* === SLAG REACTOR OVERFLOW MINERAL PICKER MODAL === */}
       {pendingOverflowCard && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${pendingOverflowCard.cardName} — Select Storage Mineral`}
-          onClick={() => setPendingOverflowCard(null)}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={620}
+          label={`${pendingOverflowCard.cardName} — Select Storage Mineral`}
+          onDismiss={() => setPendingOverflowCard(null)}
         >
-          <div className="modal-card dr-picker-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card dr-picker-modal">
             <div className="dr-modal-head">
               <div>
                 <h2 className="modal-title">{pendingOverflowCard.cardName} — Select Storage Mineral</h2>
@@ -2254,7 +2251,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               ))}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {(() => {
@@ -2354,7 +2351,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {/* === FINAL SCOREBOARD === */}
       {gameState.finished && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Expedition Final Scoreboard">
+        <TableDialog className="bgh-dialog-frame" maxWidth={860} label="Expedition Final Scoreboard">
           <div className="modal-card" style={{ maxWidth: 860 }}>
             <div style={{ textAlign: 'center', marginBottom: 14 }}>
               <Trophy size={44} color="#fbbf24" />
@@ -2423,7 +2420,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
               </button>
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
     </div>
   );
@@ -2446,14 +2443,13 @@ const RepairPickerModal: React.FC<{
   ];
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Repair and Remove Card"
-      onClick={onClose}
+    <TableDialog
+      className="bgh-dialog-frame"
+      maxWidth={820}
+      label="Repair and Remove Card"
+      onDismiss={onClose}
     >
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card">
         <div className="dr-modal-head">
           <div>
             <h2 className="modal-title">Repair &amp; Remove Card</h2>
@@ -2490,20 +2486,19 @@ const RepairPickerModal: React.FC<{
             )
         )}
       </div>
-    </div>
+    </TableDialog>
   );
 };
 
 /* === RULES MODAL === */
 const DrillersRulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <div
-    className="modal-backdrop"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Drillers Rules and Mechanics Guide"
-    onClick={onClose}
+  <TableDialog
+    className="bgh-dialog-frame"
+    maxWidth={880}
+    label="Drillers Rules and Mechanics Guide"
+    onDismiss={onClose}
   >
-    <div className="modal-card" style={{ maxWidth: 880 }} onClick={(e) => e.stopPropagation()}>
+    <div className="modal-card" style={{ maxWidth: 880 }}>
       <div className="dr-modal-head">
         <h2 className="modal-title">Drillers — Rules &amp; Mechanics Guide</h2>
         <button
@@ -2552,5 +2547,5 @@ const DrillersRulesModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
         </div>
       </div>
     </div>
-  </div>
+  </TableDialog>
 );

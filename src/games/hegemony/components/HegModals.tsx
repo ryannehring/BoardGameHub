@@ -1,4 +1,5 @@
 import React from 'react';
+import { TableDialog } from '../../../hub/TableDialog';
 import { createPortal } from 'react-dom';
 import { Trophy, Vote, X } from 'lucide-react';
 import { HEGEMONY_CUTOUT_ASSETS } from '../cutoutAssets';
@@ -90,8 +91,8 @@ export const HegModals: React.FC<HegModalsProps> = ({
             </button>
           </div>
         ) : (
-          <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={`Sell ${co.name}?`} onClick={close}>
-            <div className="heg-modal-card heg-sell-card" onClick={(e) => e.stopPropagation()}>
+          <TableDialog className="bgh-dialog-frame" maxWidth={460} label={`Sell ${co.name}?`} onDismiss={close}>
+            <div className="heg-modal-card heg-sell-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
                 <div>
                   <div style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: '0.1em', color: '#e8c170' }}>
@@ -141,15 +142,15 @@ export const HegModals: React.FC<HegModalsProps> = ({
                 </span>
               </div>
             </div>
-          </div>
+          </TableDialog>
         );
         return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
       })()}
 
       {/* DECK / DISCARD INSPECTOR MODAL */}
       {pileModal && (
-        <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={pileModal === 'deck' ? 'Draw deck viewer' : 'Discard pile viewer'} onClick={() => setPileModal(null)}>
-          <div className="heg-modal-card" style={{ width: 'min(620px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+        <TableDialog className="bgh-dialog-frame" maxWidth={620} label={pileModal === 'deck' ? 'Draw deck viewer' : 'Discard pile viewer'} onDismiss={() => setPileModal(null)}>
+          <div className="heg-modal-card" style={{ width: 'min(620px, 100%)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong className="font-display" style={{ fontSize: 18, color: viewedRoleMeta.accent }}>
                 {viewedPlayer.name} — {pileModal === 'deck' ? `Draw Deck (${viewedPlayer.deck.length})` : `Discard Pile (${viewedPlayer.discard.length})`}
@@ -195,7 +196,7 @@ export const HegModals: React.FC<HegModalsProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* INTERACTIVE PARLIAMENTARY ELECTION MODAL */}

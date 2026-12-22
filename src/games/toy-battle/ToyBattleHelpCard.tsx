@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import { BookOpen, Layers, Map as MapIcon, Shield, Sparkles, Swords, X } from 'lucide-react';
 import {
   getTroopImageUrl,
@@ -79,8 +80,8 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
     const matchup = getTroopMatchupSummary(context.kind);
 
     return (
-      <div className="tb-modal-backdrop" onClick={close} role="dialog" aria-modal="true" aria-label={`${def.name} Troop Card`}>
-        <div className="tb-help-card tb-help-troop" onClick={(e) => e.stopPropagation()}>
+      <TableDialog className="bgh-dialog-frame" maxWidth={560} label={`${def.name} Troop Card`} onDismiss={close}>
+        <div className="tb-help-card tb-help-troop">
           <div className="tb-help-header">
             <div className="tb-help-title-row">
               <span className={`tb-faction-chip ${isBlue ? 'is-blue' : 'is-red'}`}>
@@ -188,7 +189,7 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
             </button>
           </div>
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -197,8 +198,8 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
     const { base, stack, specialBasesEnabled } = context;
 
     return (
-      <div className="tb-modal-backdrop" onClick={close} role="dialog" aria-modal="true" aria-label={`${base.label} Base Stack`}>
-        <div className="tb-help-card tb-help-stack" onClick={(e) => e.stopPropagation()}>
+      <TableDialog className="bgh-dialog-frame" maxWidth={560} label={`${base.label} Base Stack`} onDismiss={close}>
+        <div className="tb-help-card tb-help-stack">
           <div className="tb-help-header">
             <div className="tb-help-title-row">
               <Layers size={16} color="#fde047" />
@@ -281,7 +282,7 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </TableDialog>
     );
   }
 
@@ -290,8 +291,8 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
   const activeTerrainId = context.terrainId;
 
   return (
-    <div className="tb-modal-backdrop" onClick={close} role="dialog" aria-modal="true" aria-label="Toy Battle Reference Guide">
-      <div className="tb-help-card tb-help-guide" onClick={(e) => e.stopPropagation()}>
+    <TableDialog className="bgh-dialog-frame" maxWidth={880} label="Toy Battle Reference Guide" onDismiss={close}>
+      <div className="tb-help-card tb-help-guide">
         <div className="tb-help-header">
           <div className="tb-help-title-row">
             <img src={MEDAL_IMAGE_URL} alt="Medal" className="tb-header-medal" />
@@ -427,6 +428,6 @@ export const ToyBattleHelpCard: React.FC<ToyBattleHelpCardProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </TableDialog>
   );
 };

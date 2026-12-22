@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -481,8 +482,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
   function renderGuideModal() {
     const node = (
-      <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label="Hegemony Rules and Official Player Aids" onClick={() => setShowGuide(false)}>
-        <div className="heg-modal-card" style={{ width: 'min(820px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+      <TableDialog className="bgh-dialog-frame" maxWidth={820} label="Hegemony Rules and Official Player Aids" onDismiss={() => setShowGuide(false)}>
+        <div className="heg-modal-card" style={{ width: 'min(820px, 100%)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <strong className="font-display" style={{ fontSize: 19, color: '#fde68a' }}>
               Hegemony — Official Rules &amp; Class Player Aids
@@ -563,7 +564,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             </div>
           )}
         </div>
-      </div>
+      </TableDialog>
     );
     return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
   }
@@ -575,8 +576,8 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       return typeof document !== 'undefined' ? createPortal(picture, document.body) : picture;
     }
     const node = (
-      <div className="heg-modal-backdrop" role="dialog" aria-modal="true" aria-label={zoomAsset.title} onClick={() => setZoomAsset(null)}>
-        <div className="heg-modal-card" style={{ width: 'min(920px, 96vw)' }} onClick={(e) => e.stopPropagation()}>
+      <TableDialog className="bgh-dialog-frame" maxWidth={920} label={zoomAsset.title} onDismiss={() => setZoomAsset(null)}>
+        <div className="heg-modal-card" style={{ width: 'min(920px, 96vw)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <strong style={{ color: '#fde68a' }}>{zoomAsset.title}</strong>
             <button type="button" className="heg-btn" aria-label={`Close ${zoomAsset.title}`} onClick={() => setZoomAsset(null)}>
@@ -598,7 +599,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
             }}
           />
         </div>
-      </div>
+      </TableDialog>
     );
     return typeof document !== 'undefined' ? createPortal(node, document.body) : node;
   }

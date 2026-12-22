@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { TableDialog } from '../../hub/TableDialog';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -2134,16 +2135,15 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
       {/* DISCARD PILE INSPECTOR MODAL */}
       {discardViewerPlayer !== null && (
-        <div
-          className="tb-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Face-Up Discard Pile"
-          onClick={() => setDiscardViewerPlayer(null)}
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Face-Up Discard Pile"
+          onDismiss={() => setDiscardViewerPlayer(null)}
         >
           <div
             className="tb-help-card tb-discard-modal"
-            onClick={(e) => e.stopPropagation()}
+           
           >
             <div className="tb-help-header">
               <div className="tb-help-title-row">
@@ -2211,16 +2211,15 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* HOT-SEAT PASS & PLAY PRIVACY SHIELD */}
       {showHotSeatShield && (
-        <div
-          className="tb-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pass Device Privacy Shield"
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Pass Device Privacy Shield"
         >
           <div className="tb-help-card tb-center-modal">
             <EyeOff size={34} color="#fde047" />
@@ -2238,16 +2237,15 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
               <Eye size={15} /> Reveal {currentPlayer.name}&apos;s Rack
             </button>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* LAN SEAT CLAIM MODAL */}
       {needsSeatClaim && (
-        <div
-          className="tb-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Claim Your Squad Seat"
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Claim Your Squad Seat"
         >
           <div className="tb-help-card tb-center-modal">
             <h2 className="font-display tb-help-h2">Claim Your Squad Seat</h2>
@@ -2266,16 +2264,15 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
               ))}
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* VICTORY MODAL */}
       {state.winnerIndex !== null && (
-        <div
-          className="tb-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Match Victory"
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Match Victory"
         >
           <div className="tb-help-card tb-center-modal tb-victory-modal">
             <img
@@ -2313,7 +2310,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </TableDialog>
       )}
 
       {/* TROOP CLASH / HQ / MEDAL REGION CUTSCENE POP-UP */}

@@ -12,7 +12,7 @@ export interface HopFrame {
   at: Record<string, number>;
   /** instanceId → running hop count; changes on every space so the bounce restarts. */
   hop: Record<string, number>;
-  /** How long one hop takes, in ms. */
+  /** How long one hop takes, in ms, including the short stop on the space. */
   stepMs: number;
 }
 
@@ -25,10 +25,15 @@ export function hopPath(from: number, to: number): number[] {
   return path;
 }
 
-/** One hop per space: short moves hop at a readable pace, long ones speed up to stay near a second. */
+/** One hop per space: a normal roll touches down on every space; long moves speed up to stay watchable. */
 export function hopStepMs(longestPath: number): number {
   if (longestPath <= 0) return 0;
-  return Math.max(85, Math.min(200, Math.round(1000 / longestPath)));
+  return Math.max(110, Math.min(400, Math.round(2600 / longestPath)));
+}
+
+/** The part of a hop spent in the air, sliding to the next space. The rest is a short stop on it. */
+export function hopTravelMs(stepMs: number): number {
+  return Math.round(stepMs * 0.68);
 }
 
 /** Hop paths from where racers are drawn now to where the new state puts them. */
@@ -46,10 +51,10 @@ export function planHops(
   return paths;
 }
 
-/** How long the die tumbles. */
-export const ROLL_TUMBLE_MS = 650;
+/** How long the die tumbles, slowing down, before its number is revealed. */
+export const ROLL_TUMBLE_MS = 1400;
 /** The beat after the die lands, before the racer moves or anything else happens. */
-export const ROLL_PAUSE_MS = 1000;
+export const ROLL_PAUSE_MS = 900;
 /** From the roll to the first hop. The AI, cutscenes and action buttons wait this long too. */
 export const ROLL_HOLD_MS = ROLL_TUMBLE_MS + ROLL_PAUSE_MS;
 

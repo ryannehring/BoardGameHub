@@ -16,7 +16,7 @@ import {
 } from './data';
 import { countHogs, getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
-import { ROLL_TUMBLE_MS, type HopFrame } from './racerHops';
+import { hopTravelMs, ROLL_TUMBLE_MS, type HopFrame } from './racerHops';
 import type { ActiveRacer, MagicalAthleteState, TrackSpace } from './types';
 
 interface StadiumTrackBoardProps {
@@ -365,12 +365,12 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                 <div
                   key={`hop-${id}`}
                   className="ma-hopper"
-                  style={{ left: `${p.x}%`, top: `${p.y}%`, transitionDuration: `${hops.stepMs}ms` }}
+                  style={{ left: `${p.x}%`, top: `${p.y}%`, transitionDuration: `${hopTravelMs(hops.stepMs)}ms` }}
                 >
                   <div
                     key={hop}
                     className={`ma-hopper-bounce${hop > 0 ? ' is-hopping' : ''}${compact ? ' is-compact' : ''}`}
-                    style={{ animationDuration: `${hops.stepMs}ms` }}
+                    style={{ animationDuration: `${hopTravelMs(hops.stepMs)}ms` }}
                   >
                     <div className="ma-standee is-moving">
                       <RacerArt racerId={r.racerId} isWeremouth={r.isWeremouth} size={compact ? 32 : 50} />

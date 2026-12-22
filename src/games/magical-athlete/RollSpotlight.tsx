@@ -46,7 +46,8 @@ const LEAVE_MS = 240;
 
 /**
  * Pops up every new roll. Returns the roll on show (null when none), whether it is on its way out,
- * and `holding` — true for the first ROLL_HOLD_MS (tumble + pause), which the game waits on.
+ * `holding` — true for the first ROLL_HOLD_MS (tumble + pause), which the game waits on — and
+ * `tumbling`, true until the die lands, so nothing else on screen gives the result away.
  * `keepOpen` leaves the pop-up on show past its normal time (the phone keeps it until the hops end).
  * The roll that is already there when a game is opened or joined is not replayed.
  */
@@ -54,10 +55,11 @@ export function useRollSpotlight(
   state: MagicalAthleteState | null,
   enabled: boolean,
   keepOpen = false
-): { roll: SpotlightRoll | null; leaving: boolean; holding: boolean } {
+): { roll: SpotlightRoll | null; leaving: boolean; holding: boolean; tumbling: boolean } {
   const [roll, setRoll] = useState<SpotlightRoll | null>(null);
   const [expired, setExpired] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [tumbling, setTumbling] = useState(false);
   const seenRef = useRef<string | null | undefined>(undefined);
   const timersRef = useRef<number[]>([]);
   const stateRef = useRef(state);
@@ -73,6 +75,7 @@ export function useRollSpotlight(
       setRoll(null);
       setExpired(false);
       setHolding(false);
+      setTumbling(false);
     };
     if (!hasGame) {
       seenRef.current = undefined;
@@ -96,7 +99,9 @@ export function useRollSpotlight(
     if (!key || !current) return;
     setRoll(describeLatestRoll(current));
     setHolding(true);
+    setTumbling(true);
     timersRef.current.push(
+      window.setTimeout(() => setTumbling(false), ROLL_TUMBLE_MS),
       window.setTimeout(() => setHolding(false), ROLL_HOLD_MS),
       window.setTimeout(() => setExpired(true), SHOW_MS)
     );
@@ -120,7 +125,7 @@ export function useRollSpotlight(
     []
   );
 
-  return { roll, leaving, holding };
+  return { roll, leaving, holding, tumbling };
 }
 
 const ROLL_FX_STORAGE_KEY = 'bgh.rollfx.magical-athlete';
@@ -148,8 +153,11 @@ export function useRollFxPreference(): { rollFx: boolean; toggleRollFx: () => vo
 interface RollSpotlightProps {
   roll: SpotlightRoll;
   leaving: boolean;
+  /** The die is still in the air: the result stays hidden. */
+  tumbling: boolean;
   /** 'phone' → compact, 'tv' → largest (shared iPad / TV screen), otherwise desktop. */
   size: 'phone' | 'desk' | 'tv';
+  /** Drops the pop-up's own zoom. The die still tumbles: "Roll Pop-ups & Hops" turns that off. */
   reducedMotion: boolean;
   /** Element holding the stadium board: the pop-up sits in the board's infield when it fits. */
   boardRef?: React.RefObject<HTMLElement | null>;
@@ -180,7 +188,7 @@ const SIZES = {
 } as const;
 
 /** Big, non-blocking roll pop-up (clicks pass through it). */
-export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, size, reducedMotion, boardRef, children }) => {
+export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, tumbling, size, reducedMotion, boardRef, children }) => {
   const px = SIZES[size];
   const isFace = roll.value >= 1 && roll.value <= 6;
   const cardRef = useRef<HTMLDivElement>(null);
@@ -197,11 +205,11 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
     : undefined;
   return (
     <div
-      className={`ma-roll-spot is-${roll.tone} is-${size}${leaving ? ' is-leaving' : ''}${reducedMotion ? ' is-still' : ''}`}
+      className={`ma-roll-spot is-${roll.tone} is-${size}${leaving ? ' is-leaving' : ''}${reducedMotion ? ' is-still' : ''}${tumbling ? ' is-tumbling' : ''}`}
       style={style}
       role="status"
       aria-live="polite"
-      aria-label={`${roll.rollerName}: ${roll.label}`}
+      aria-label={tumbling ? `${roll.rollerName} is rolling` : `${roll.rollerName}: ${roll.label}`}
     >
       <div className="ma-roll-spot-card" ref={cardRef}>
         {roll.racerId && (
@@ -215,7 +223,7 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
               <RollingDie
                 key={roll.key}
                 value={roll.value as DieValue}
-                rollKey={reducedMotion ? undefined : roll.key}
+                rollKey={roll.key}
                 durationMs={ROLL_TUMBLE_MS}
                 size={px.die}
               />
@@ -242,7 +250,10 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
             </span>
           )}
           <strong className="ma-roll-spot-name">{roll.rollerName}</strong>
-          <span className="ma-roll-spot-label">{roll.label}</span>
+          <span className="ma-roll-spot-result">
+            <span className="ma-roll-spot-label">{roll.label}</span>
+            <span className="ma-roll-spot-wait" aria-hidden="true">Rolling…</span>
+          </span>
         </div>
       </div>
       {children}

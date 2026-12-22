@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMagicalAthleteGame } from './engine';
-import { hopLeadInMs, hopPath, hopStepMs, planHops, ROLL_HOLD_MS, ROLL_TUMBLE_MS } from './racerHops';
+import { hopLeadInMs, hopPath, hopStepMs, hopTravelMs, planHops, ROLL_HOLD_MS, ROLL_TUMBLE_MS } from './racerHops';
 import { describeLatestRoll } from './RollSpotlight';
 import type { ActiveRacer } from './types';
 
@@ -11,17 +11,19 @@ describe('racer hops', () => {
     expect(hopPath(5, 5)).toEqual([]);
   });
 
-  it('keeps short moves readable and long moves close to a second', () => {
+  it('stops on every space of a normal roll and speeds up long moves', () => {
     expect(hopStepMs(0)).toBe(0);
-    expect(hopStepMs(1)).toBe(200);
-    expect(hopStepMs(5)).toBe(200);
-    expect(hopStepMs(10)).toBe(100);
-    expect(hopStepMs(30)).toBe(85);
+    expect(hopStepMs(1)).toBe(400);
+    expect(hopStepMs(6)).toBe(400);
+    expect(hopStepMs(10)).toBe(260);
+    expect(hopStepMs(30)).toBe(110);
+    // Part of every hop is spent standing on the space.
+    expect(hopTravelMs(400)).toBe(272);
   });
 
-  it('waits a full second after the die lands before the first hop', () => {
+  it('waits a beat after the die lands before the first hop', () => {
     const readyAt = 5000 + ROLL_HOLD_MS;
-    expect(ROLL_HOLD_MS - ROLL_TUMBLE_MS).toBe(1000);
+    expect(ROLL_HOLD_MS - ROLL_TUMBLE_MS).toBe(900);
     expect(hopLeadInMs(5000, readyAt, false, 200)).toBe(ROLL_HOLD_MS);
     // The same state arriving again part-way (LAN echo) does not cut the pause short.
     expect(hopLeadInMs(5300, readyAt, true, 200)).toBe(ROLL_HOLD_MS - 300);

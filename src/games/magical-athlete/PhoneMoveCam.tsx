@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { SPACE_COORDS_PCT, StadiumTrackBoard } from './StadiumTrackBoard';
-import type { HopFrame } from './racerHops';
+import { hopTravelMs, type HopFrame } from './racerHops';
 import type { MagicalAthleteState } from './types';
 
 /** Width the board is drawn at behind the window: big enough to follow one racer on a phone. */
@@ -30,7 +30,7 @@ export const PhoneMoveCam: React.FC<{ state: MagicalAthleteState; hops: HopFrame
         style={{
           width: BOARD_PX,
           transform: `translate(${-x}px, ${-y}px)`,
-          transitionDuration: `${hops.stepMs}ms`,
+          transitionDuration: `${hopTravelMs(hops.stepMs)}ms`,
         }}
       >
         <StadiumTrackBoard state={state} hops={hops} compact />

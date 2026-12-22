@@ -34,6 +34,10 @@ interface PhoneControllerViewProps {
   onTab: (tab: PhoneTab) => void;
   /** A die is landing or a racer is hopping: action buttons wait. */
   settling: boolean;
+  /** The die is still in the air: nothing here may show its result yet. */
+  tumbling: boolean;
+  /** Log entries to show: a roll and its move are held back until they have played out. */
+  log: MagicalAthleteState['log'];
   /** No TV or iPad in this room: the Play tab also shows the track, twists and latest events. */
   boardless: boolean;
   onOpenLog: () => void;
@@ -62,6 +66,8 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
   tab,
   onTab: setTab,
   settling,
+  tumbling,
+  log,
   boardless,
   onOpenLog,
 }) => {
@@ -70,7 +76,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
   const standings = getStandings(state);
 
   return (
-    <div className="ma-phone-shell">
+    <div className={`ma-phone-shell${tumbling ? ' is-tumbling' : ''}`}>
       <div className="ma-phone-head">
         <div>
           <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -177,7 +183,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
             );
           })}
 
-          {tab === 'play' && boardless && state.log.length > 0 && (
+          {tab === 'play' && boardless && log.length > 0 && (
             <div className="ma-panel ma-phone-log">
               <div className="ma-phone-log-head">
                 <strong>Latest</strong>
@@ -185,7 +191,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
                   <ScrollText size={13} /> Full Log
                 </button>
               </div>
-              {state.log.slice(-4).reverse().map((entry) => (
+              {log.slice(-4).reverse().map((entry) => (
                 <div key={entry.id} className={`ma-log-item is-${entry.kind}`}>{entry.text}</div>
               ))}
             </div>

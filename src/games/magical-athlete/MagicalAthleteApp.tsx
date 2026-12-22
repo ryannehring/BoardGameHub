@@ -203,17 +203,28 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     waves: MA_SETUP_WAVES,
   });
 
-  // Roll pop-ups & hops: every roll pops up big, then the racer hops space by space.
+  // Roll pop-ups & hops: every roll pops up big, then the racer hops space by space. A device's
+  // reduced-motion setting (battery savers set it too) only calms the pop-up and the phone camera:
+  // without the tumble and hops, players can't follow the race. The menu setting turns them off.
   const { rollFx, toggleRollFx } = useRollFxPreference();
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const isPhone = useIsPhone();
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('play');
-  const hops = useRacerHops(state, rollFx && !reducedMotion, ROLL_HOLD_MS);
+  const hops = useRacerHops(state, rollFx, ROLL_HOLD_MS);
   // Phones show the move in a close-up under the roll, except on the Track tab (board already there).
   const phoneCam = viewMode === 'phone' && phoneTab !== 'track' ? hops.frame : null;
   const rollSpot = useRollSpotlight(state, rollFx, phoneCam !== null);
   // The die is landing, pausing on its result, or racers are still hopping: nothing moves on yet.
   const settling = rollSpot.holding || hops.busy;
+  // The log names the roll and the move, so new entries wait until both have been seen. The short
+  // delay lets a fresh roll switch `settling` on first.
+  const fullLog = state?.log;
+  const [seenLog, setSeenLog] = useState(fullLog);
+  useEffect(() => {
+    if (settling) return;
+    const timer = window.setTimeout(() => setSeenLog(fullLog), 60);
+    return () => window.clearTimeout(timer);
+  }, [fullLog, settling]);
   const spotSize = isPhone ? 'phone' : viewMode === 'screen' ? 'tv' : 'desk';
   const boardScrollRef = useRef<HTMLDivElement>(null);
 
@@ -1095,7 +1106,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           </button>
         </div>
         <div className="ma-log-list">
-          {[...state.log].reverse().map((entry) => (
+          {[...(seenLog ?? state.log)].reverse().map((entry) => (
             <div key={entry.id} className={`ma-log-item is-${entry.kind}`}>
               <span className="ma-log-race">R{entry.race}</span>
               <span>{entry.text}</span>
@@ -1111,7 +1122,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   // ========================================================================
   if (viewMode === 'phone') {
     return (
-      <div className="ma-root">
+      <div className={`ma-root${boardless && phoneTab === 'play' ? ' ma-phone-boardless' : ''}`}>
         <PhoneControllerView
           state={state}
           roomId={lan.roomId}
@@ -1133,12 +1144,14 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           tab={phoneTab}
           onTab={setPhoneTab}
           settling={settling}
+          tumbling={rollSpot.tumbling}
+          log={seenLog ?? state.log}
           boardless={boardless}
           onOpenLog={() => setShowChronicle(true)}
         />
         {chronicleDrawer}
         {rollSpot.roll ? (
-          <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} size="phone" reducedMotion={reducedMotion}>
+          <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} tumbling={rollSpot.tumbling} size="phone" reducedMotion={reducedMotion}>
             {phoneCam && <PhoneMoveCam state={state} hops={phoneCam} />}
           </RollSpotlight>
         ) : (
@@ -1175,7 +1188,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     : undefined;
 
   return (
-    <div className={`ma-root ma-mode-${viewMode}`}>
+    <div className={`ma-root ma-mode-${viewMode}${rollSpot.tumbling ? ' is-tumbling' : ''}`}>
       <header className="ma-topbar">
         <div className="ma-brand">
           <Flag size={18} color="#fde047" />
@@ -1220,7 +1233,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
             <BookOpen size={13} /> Rules
           </button>
           <button type="button" className="ma-btn is-sm" onClick={() => setShowChronicle((v) => !v)}>
-            <ScrollText size={13} /> Log ({state.log.length})
+            <ScrollText size={13} /> Log ({(seenLog ?? state.log).length})
           </button>
           {viewMode === 'screen' && (
             <button type="button" className="ma-btn is-sm" onClick={toggleFullscreen}>
@@ -1485,7 +1498,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       </main>
 
       {/* Non-blocking Bottom-Right AI Spotlight Toast (suppressed behind open Chronicle drawer) */}
-      {aiToast && !showChronicle && (
+      {aiToast && !showChronicle && !rollSpot.tumbling && (
         <div className="ma-ai-toast" role="status" aria-live="polite">
           <Bot size={14} color="#fde047" /> {aiToast}
         </div>
@@ -1496,6 +1509,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         <RollSpotlight
           roll={rollSpot.roll}
           leaving={rollSpot.leaving}
+          tumbling={rollSpot.tumbling}
           size={spotSize}
           reducedMotion={reducedMotion}
           boardRef={boardScrollRef}

@@ -39,6 +39,8 @@ export interface ActiveRoomSummary {
   turn: number;
   connectedClients: number;
   memberCount: number;
+  /** The room was opened from a shared TV / iPad board. */
+  hostAsDisplay?: boolean;
 }
 
 export interface RoomSyncPayload<TState = unknown> {

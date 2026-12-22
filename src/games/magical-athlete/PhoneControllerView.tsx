@@ -1,10 +1,11 @@
 import React from 'react';
-import { BookOpen, Gamepad2, Map as MapIcon, Smartphone, Trophy, Wifi, WifiOff } from 'lucide-react';
+import { BookOpen, Gamepad2, Map as MapIcon, ScrollText, Smartphone, Trophy, Wifi, WifiOff } from 'lucide-react';
 import { ActionPromptPanel } from './ActionPromptPanel';
-import { getGoldTokenAsset, getSilverTokenAsset } from './assets';
-import { getRacerDef, getTrackDef } from './data';
+import { getGoldTokenAsset, getSilverTokenAsset, getTwistCardUrl } from './assets';
+import { getRacerDef, getTrackDef, getTwistDef } from './data';
 import { getPlayer, getStandings, isSittingOutFinale } from './engine';
 import type { HopFrame } from './racerHops';
+import { SeatClaimPanel } from './SeatClaimPanel';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
   ActiveRacer,
@@ -33,6 +34,9 @@ interface PhoneControllerViewProps {
   onTab: (tab: PhoneTab) => void;
   /** A die is landing or a racer is hopping: action buttons wait. */
   settling: boolean;
+  /** No TV or iPad in this room: the Play tab also shows the track, twists and latest events. */
+  boardless: boolean;
+  onOpenLog: () => void;
 }
 
 export type PhoneTab = 'play' | 'track' | 'scores';
@@ -58,6 +62,8 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
   tab,
   onTab: setTab,
   settling,
+  boardless,
+  onOpenLog,
 }) => {
   const viewer = getPlayer(state, viewerId);
   const track = getTrackDef(state.trackId);
@@ -87,7 +93,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
             <BookOpen size={13} />
           </button>
           <button type="button" className="ma-btn is-sm" onClick={onSwitchToScreen}>
-            Board
+            {boardless ? 'Full Table' : 'Board'}
           </button>
           <button type="button" className="ma-btn is-sm" onClick={onLeave}>
             Exit
@@ -96,32 +102,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
       </div>
 
       {!viewer ? (
-        <div className="ma-panel">
-          <h3 style={{ margin: '0 0 6px', color: '#fde047' }}>Claim Your Racer Seat</h3>
-          <p style={{ margin: '0 0 10px', fontSize: 12.5, color: '#cbd5e1' }}>
-            Tap your name to reconnect your phone controller:
-          </p>
-          <div className="ma-target-grid">
-            {state.players
-              .filter((p) => !p.isAi)
-              .map((p) => {
-                const taken = Boolean(seatOwners[p.id]);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="ma-target-btn"
-                    onClick={() => onClaimSeat(p.id, true)}
-                  >
-                    <strong>{p.emblem} {p.name}</strong>
-                    <span style={{ color: taken ? '#fde68a' : '#86efac' }}>
-                      {taken ? 'Reclaim Seat' : 'Open Seat'}
-                    </span>
-                  </button>
-                );
-              })}
-          </div>
-        </div>
+        <SeatClaimPanel state={state} seatOwners={seatOwners} onClaimSeat={onClaimSeat} />
       ) : (
         <>
           <div className="ma-phone-player-bar" style={{ borderColor: viewer.color }}>
@@ -161,6 +142,16 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
             </button>
           </div>
 
+          {tab === 'play' && boardless && state.activeRacers.length > 0 && (
+            <StadiumTrackBoard
+              state={state}
+              hops={hops}
+              compact
+              onInspectSpace={onInspectSpace}
+              onInspectRacer={(r) => onInspectRacer(r.racerId)}
+            />
+          )}
+
           {tab === 'play' && (
             <fieldset className="ma-settle" disabled={settling}>
               <ActionPromptPanel
@@ -171,6 +162,33 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
                 compact
               />
             </fieldset>
+          )}
+
+          {tab === 'play' && boardless && state.activeTwists.map((tid, idx) => {
+            const twist = getTwistDef(tid);
+            return (
+              <div key={`${tid}-${idx}`} className="ma-panel ma-phone-twist" style={{ borderColor: twist.accentColor }}>
+                <img src={getTwistCardUrl(tid)} alt="" />
+                <div>
+                  <strong>{twist.name}</strong>
+                  <div>{twist.fullText}</div>
+                </div>
+              </div>
+            );
+          })}
+
+          {tab === 'play' && boardless && state.log.length > 0 && (
+            <div className="ma-panel ma-phone-log">
+              <div className="ma-phone-log-head">
+                <strong>Latest</strong>
+                <button type="button" className="ma-btn is-sm" onClick={onOpenLog}>
+                  <ScrollText size={13} /> Full Log
+                </button>
+              </div>
+              {state.log.slice(-4).reverse().map((entry) => (
+                <div key={entry.id} className={`ma-log-item is-${entry.kind}`}>{entry.text}</div>
+              ))}
+            </div>
           )}
 
           {tab === 'track' && (

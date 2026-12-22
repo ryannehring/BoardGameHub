@@ -84,7 +84,8 @@ export function buildRoomInviteUrl(source = window.location.href): string {
 export function buildJackboxJoinUrl(options: {
   gameType: string;
   roomId: string;
-  view?: JackboxViewMode;
+  /** null leaves the view out of the link, so each device picks its own layout. */
+  view?: JackboxViewMode | null;
   lanHostOverride?: string | null;
 }): string {
   const { gameType, roomId, view = 'phone', lanHostOverride } = options;
@@ -105,9 +106,10 @@ export function buildJackboxJoinUrl(options: {
     }
     url.searchParams.set('game', gameType);
     url.searchParams.set('room', code);
-    url.searchParams.set('view', view);
+    if (view) url.searchParams.set('view', view);
+    else url.searchParams.delete('view');
     return url.toString();
   } catch {
-    return `/?game=${encodeURIComponent(gameType)}&room=${encodeURIComponent(code)}&view=${view}`;
+    return `/?game=${encodeURIComponent(gameType)}&room=${encodeURIComponent(code)}${view ? `&view=${view}` : ''}`;
   }
 }

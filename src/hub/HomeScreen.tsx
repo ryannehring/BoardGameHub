@@ -358,7 +358,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                     </div>
                     <div className="lan-room-actions">
                       {(r.gameType === 'blood-on-the-clocktower' ||
-                        r.gameType === 'magical-athlete' ||
+                        (r.gameType === 'magical-athlete' && r.hostAsDisplay) ||
                         r.gameType === 'feed-the-kraken') && (
                         <button
                           type="button"
@@ -379,7 +379,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                             r.gameType,
                             r.roomId,
                             r.gameType === 'blood-on-the-clocktower' ||
-                              r.gameType === 'magical-athlete' ||
+                              (r.gameType === 'magical-athlete' && r.hostAsDisplay) ||
                               r.gameType === 'feed-the-kraken'
                               ? 'screen'
                               : null
@@ -388,7 +388,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                       >
                         <Wifi size={13} aria-hidden="true" />
                         {r.gameType === 'blood-on-the-clocktower' ||
-                        r.gameType === 'magical-athlete' ||
+                        (r.gameType === 'magical-athlete' && r.hostAsDisplay) ||
                         r.gameType === 'feed-the-kraken'
                           ? 'Open Shared Board'
                           : r.phase === 'lobby'

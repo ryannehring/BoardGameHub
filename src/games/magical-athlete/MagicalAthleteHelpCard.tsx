@@ -210,7 +210,11 @@ export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
                 </ul>
               </div>
               <div className="ma-rule-box">
-                <h3>4. iPad / TV Board + Phones Mode</h3>
+                <h3>4. Playing Together</h3>
+                <p>
+                  <strong>No TV needed:</strong> choose <strong>Everyone on Their Own Screen</strong> and send the invite
+                  link. Each phone or computer shows the track, your own cards and your dice.
+                </p>
                 <p>
                   Host the room on an iPad, laptop, or TV in <strong>Shared Board Mode</strong>. Friends scan the QR code or
                   type the 4-letter Room Code on their phones for secret picks, big dice rolls, and private prompts like <em>Cheatah</em>!

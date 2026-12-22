@@ -43,6 +43,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { fetchRoomState } from '../../hub/lanSync';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useIsPhone, useIsTouch, useMediaQuery } from '../../hub/useViewport';
 import { ActionPromptPanel } from './ActionPromptPanel';
@@ -53,6 +54,7 @@ import {
   getTwistCardUrl,
   MA_ASSETS,
 } from './assets';
+import { BoardlessLobby } from './BoardlessLobby';
 import {
   DEFAULT_AI_NAMES,
   EDITION_META,
@@ -70,6 +72,7 @@ import {
   getStandings,
   isSittingOutFinale,
 } from './engine';
+import { aiRunnerDelay, buildLobbySeats } from './lobbySeats';
 import { MagicalAthleteHelpCard } from './MagicalAthleteHelpCard';
 import { PhoneMoveCam } from './PhoneMoveCam';
 import { type PhoneTab, PhoneControllerView } from './PhoneControllerView';
@@ -77,6 +80,7 @@ import { RacerArt } from './RacerArt';
 import { RacerCard } from './RacerCard';
 import { ROLL_HOLD_MS, useRacerHops } from './racerHops';
 import { RollSpotlight, useRollFxPreference, useRollSpotlight } from './RollSpotlight';
+import { SeatClaimPanel } from './SeatClaimPanel';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
   ActiveRacer,
@@ -96,7 +100,7 @@ const HOTKEYS: HotkeySpec[] = [
   { keys: ['G'], label: 'Open Rules & 72-Racer Almanac' },
   { keys: ['L'], label: 'Toggle Race Chronicle log drawer' },
   { keys: ['H'], label: 'Tuck / expand player action dock' },
-  { keys: ['Q'], label: 'Show / hide Phone Join QR code (Shared Board)' },
+  { keys: ['Q'], label: 'Show / hide the room QR code' },
   { keys: ['F'], label: 'Toggle Fullscreen iPad / TV mode' },
   { keys: ['+', '-', '0'], label: 'Zoom Stadium Board in, out, or reset' },
   { keys: ['?'], label: 'Show / close Keyboard Shortcuts guide' },
@@ -111,14 +115,15 @@ const MA_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'go', label: 'On Your Marks — RACE!', delayMs: 740 },
 ];
 
+/** Phones get the controller layout; anything wider gets the whole table. */
+const isPhoneWidth = () => typeof window !== 'undefined' && window.innerWidth <= 768;
+
 export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [viewMode, setViewMode] = useState<PresentationMode>(() => {
     const uv = getViewModeFromUrl();
     if (uv === 'screen') return 'screen';
     if (uv === 'phone') return 'phone';
-    if (initialRoomCode && typeof window !== 'undefined' && window.innerWidth <= 768) {
-      return 'phone';
-    }
+    if (initialRoomCode && isPhoneWidth()) return 'phone';
     return 'tabletop';
   });
 
@@ -132,6 +137,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   // Phone join inputs
   const [joinCodeInput, setJoinCodeInput] = useState<string>(initialRoomCode ?? '');
   const [phoneName, setPhoneName] = useState<string>('');
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [phoneColorId, setPhoneColorId] = useState<string>(PLAYER_COLORS[0].id);
 
   // Shared TV / iPad lobby settings
@@ -180,7 +186,16 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const state = localState;
   const inLan = Boolean(lan.roomId);
   const isDisplayHost = Boolean(lan.lobby?.hostAsDisplay && lan.lobby.hostClientId === lan.clientId);
-  const isLanHost = Boolean(lan.lobby && lan.lobby.hostClientId === lan.clientId);
+  // Everyone plays from their own phone or computer, the host included. No TV or iPad.
+  const boardless = Boolean(inLan && lan.lobby && !lan.lobby.hostAsDisplay);
+  const aiDelay = inLan
+    ? aiRunnerDelay({
+        clientId: lan.clientId,
+        hostClientId: lan.lobby?.hostClientId ?? '',
+        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay),
+        seatOwners: lan.seatOwners,
+      })
+    : 0;
 
   const setupChoreo = useSetupChoreography({
     matchKey: state ? `${state.seed}-${state.raceNumber}-${state.phase === 'racing' ? 'go' : 'wait'}` : null,
@@ -273,17 +288,35 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const lanRef = useRef(lan);
   lanRef.current = lan;
 
-  // Host / Solo AI Turn Runner (only runs on Solo OR LAN Host — paused while cutscene active!)
+  // While this device stands in for a quiet host: the last bot turn it saw, the last one it ran,
+  // and whether it is currently the one moving the bots.
+  const aiBackupRef = useRef<{
+    due: MagicalAthleteState | null;
+    ran: MagicalAthleteState | null;
+    leading: boolean;
+  }>({ due: null, ran: null, leading: false });
+
+  // AI Turn Runner: solo, or the LAN host. Without a shared board the other players' devices stand
+  // by in case the host's phone locks. Paused while a cutscene is active.
   useEffect(() => {
     if (!state || state.phase === 'game_over' || state.phase === 'race_summary') return;
     if (activeCutscene) return;
-    if (inLan && !isLanHost) return;
+    if (aiDelay === null) return;
     // Let everyone see the die land and the racer hop before the next AI move.
     if (settling) return;
 
     const actors = getActiveActors(state);
     const hasAi = actors.some((id) => getPlayer(state, id)?.isAi);
     if (!hasAi) return;
+
+    const backup = aiBackupRef.current;
+    if (backup.due !== state) {
+      // Someone else moved the last bot, so the host is back: stand by again.
+      if (backup.due && backup.ran !== backup.due) backup.leading = false;
+      backup.due = state;
+    }
+    // Once standing in, keep a normal pace, but stay slower than a returning host.
+    const standby = aiDelay === 0 ? 0 : backup.leading ? 900 : aiDelay;
 
     // With roll pop-ups on, the animations already give each move its moment, so the gaps shrink.
     const paced = rollFx && state.phase === 'racing';
@@ -302,7 +335,12 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         const res = runSingleAiStep(state);
         if (!res) return;
         showAiToast(res.summary);
-        if (inLan) {
+        if (aiDelay > 0) {
+          backup.ran = state;
+          backup.leading = true;
+          // Never replay on a newer board: if the host moved the bot first, drop this move.
+          lanRef.current.mutateShared((cur) => runSingleAiStep(cur)?.nextState ?? cur);
+        } else if (inLan) {
           lanRef.current.mutateShared(
             (cur) => {
               const step = runSingleAiStep(cur);
@@ -317,10 +355,10 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         // Engine invariants are covered by Vitest self-play; report anything new instead of hiding it.
         console.error('Magical Athlete AI step failed', err);
       }
-    }, delay);
+    }, delay + standby);
 
     return () => window.clearTimeout(timer);
-  }, [state, activeCutscene, inLan, isLanHost, showAiToast, settling, rollFx]);
+  }, [state, activeCutscene, inLan, aiDelay, showAiToast, settling, rollFx]);
 
   // Keyboard-First Hotkeys (guarded with isTypingInInput)
   useEffect(() => {
@@ -365,7 +403,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       } else if (k === 'h') {
         e.preventDefault();
         setHandTucked((v) => !v);
-      } else if (k === 'q' && viewMode === 'screen' && inLan) {
+      } else if (k === 'q' && inLan) {
         e.preventDefault();
         setShowQrModal((v) => !v);
       } else if (k === 'f' && viewMode === 'screen') {
@@ -444,14 +482,28 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     );
   };
 
-  const handleJoinAsPhone = async () => {
+  const handleHostBoardless = async () => {
+    const view = isPhoneWidth() ? 'phone' : null;
+    setViewMode(view ?? 'tabletop');
+    setViewModeParam(view);
+    await lan.createLobby(
+      generateShortRoomCode(),
+      phoneName.trim() || 'Host',
+      { edition: tvEdition, aiBots: 0 }
+    );
+  };
+
+  const handleJoinRoom = async () => {
     const code = joinCodeInput.trim().toUpperCase();
     if (!code) {
-      lan.setError('Enter the 4-letter Room Code shown on the iPad / TV screen.');
+      lan.setError('Enter the 4-letter Room Code from the host.');
       return;
     }
-    setViewMode('phone');
-    setViewModeParam('phone');
+    // With a shared board every player holds a controller. Without one, a computer gets the full table.
+    const room = await fetchRoomState(code);
+    const view = isPhoneWidth() || !room || room.lobby?.hostAsDisplay ? 'phone' : null;
+    setViewMode(view ?? 'tabletop');
+    setViewModeParam(view);
     await lan.joinRoom(code, phoneName.trim() || 'Sprinter');
   };
 
@@ -482,43 +534,21 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  const handleStartTvMatch = async () => {
+  const handleStartRoom = async (edition: EditionMode, bots: number) => {
     if (!lan.lobby) return;
-    const humans = lan.lobby.members;
-    const bots = Math.max(0, Math.min(MAX_PLAYERS - humans.length, tvAiBots));
-    const total = humans.length + bots;
-    if (total < MIN_PLAYERS) {
-      lan.setError(`Magical Athlete needs at least ${MIN_PLAYERS} racers (${total} right now). Add a bot or scan the QR!`);
+    const seats = buildLobbySeats(lan.lobby.members, bots);
+    if (seats.length < MIN_PLAYERS) {
+      lan.setError(`Magical Athlete needs at least ${MIN_PLAYERS} racers (${seats.length} right now). Add a bot or invite a friend!`);
       return;
     }
-    const seed = resolveGameSeed(seedInput);
     const seatOwners: Record<string, string> = {};
-    const players: Array<{ id: string; name: string; isAi: boolean; colorId: string }> = [];
-
-    humans.forEach((m, idx) => {
-      const pid = `p_${idx + 1}`;
-      seatOwners[pid] = m.clientId;
-      players.push({
-        id: pid,
-        name: m.name || `Player ${idx + 1}`,
-        isAi: false,
-        colorId: typeof m.meta?.colorId === 'string' ? m.meta.colorId : PLAYER_COLORS[idx % PLAYER_COLORS.length].id,
-      });
-    });
-    for (let b = 0; b < bots; b++) {
-      const idx = players.length;
-      players.push({
-        id: `p_${idx + 1}`,
-        name: `${DEFAULT_AI_NAMES[b % DEFAULT_AI_NAMES.length]} (AI)`,
-        isAi: true,
-        colorId: PLAYER_COLORS[idx % PLAYER_COLORS.length].id,
-      });
+    for (const seat of seats) {
+      if (seat.clientId) seatOwners[seat.id] = seat.clientId;
     }
-
     const initial = createMagicalAthleteGame({
-      players,
-      edition: tvEdition,
-      seed,
+      players: seats.map(({ id, name, isAi, colorId }) => ({ id, name, isAi, colorId })),
+      edition,
+      seed: resolveGameSeed(seedInput),
     });
     setDismissedCutsceneId(0);
     await lan.startGame(initial, seatOwners);
@@ -531,6 +561,9 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     setViewModeParam(null);
     setDismissedCutsceneId(0);
     setPeekBoard(false);
+    setNameDraft(null);
+    setShowQrModal(false);
+    setShowChronicle(false);
   };
 
   const inspectRacer = (rid: RacerId) => {
@@ -552,6 +585,36 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   if (inLan && lan.phase === 'lobby' && lan.lobby && !state) {
     const members = lan.lobby.members;
     const meInLobby = members.find((m) => m.clientId === lan.clientId);
+
+    if (boardless) {
+      const settings = lan.lobby.settings ?? {};
+      const edition: EditionMode =
+        settings.edition === 'original' || settings.edition === 'second_wind' ? settings.edition : 'combined';
+      const bots = typeof settings.aiBots === 'number' ? settings.aiBots : 0;
+      return (
+        <BoardlessLobby
+          roomId={lan.roomId!}
+          lobby={lan.lobby}
+          clientId={lan.clientId}
+          connected={lan.connected}
+          error={lan.error}
+          edition={edition}
+          bots={bots}
+          name={nameDraft ?? meInLobby?.name ?? ''}
+          onName={(name) => {
+            setNameDraft(name);
+            void lan.updateMember({ name });
+          }}
+          onColor={(colorId) => void lan.updateMember({ meta: { colorId } })}
+          onReady={(ready) => void lan.updateMember({ ready })}
+          onSettings={(next) => void lan.updateSettings(next)}
+          onKick={(id) => void lan.kickMember(id)}
+          onStart={() => void handleStartRoom(edition, bots)}
+          onLeave={handleLeaveOrReset}
+        />
+      );
+    }
+
     const showTvLobby = viewMode === 'screen' || isDisplayHost;
 
     if (showTvLobby) {
@@ -709,7 +772,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                   className="ma-btn is-gold"
                   style={{ padding: '12px 18px', fontSize: 15, marginTop: 'auto' }}
                   disabled={total < MIN_PLAYERS}
-                  onClick={handleStartTvMatch}
+                  onClick={() => handleStartRoom(tvEdition, tvAiBots)}
                 >
                   <Flag size={16} /> Start Tournament ({total} Players)
                 </button>
@@ -788,7 +851,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   }
 
   // ========================================================================
-  // RENDER 2: LAUNCH / SETUP SCREEN (3 Modes)
+  // RENDER 2: LAUNCH / SETUP SCREEN (4 Modes)
   // ========================================================================
   if (!state) {
     return (
@@ -815,7 +878,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
               <h1 style={{ margin: '6px 0 4px', fontSize: 34, color: '#fef08a' }}>Magical Athlete</h1>
               <p style={{ margin: 0, maxWidth: 620, color: '#f1f5f9', fontSize: 14.5 }}>
                 All <strong>72 rule-breaking racers</strong>, <strong>4 chaotic tracks</strong>, and{' '}
-                <strong>13 Twist cards</strong>! Put the stadium board on an iPad or TV while everyone drafts and rolls from their phone — or play solo vs AI right here.
+                <strong>13 Twist cards</strong>! Play together from your own phones and computers, put the stadium board on an iPad or TV, or race the AI solo.
               </p>
             </div>
           </div>
@@ -827,10 +890,39 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           )}
 
           <div className="ma-mode-grid">
-            {/* Mode 1: Shared iPad / TV Board + Phone Controllers */}
+            {/* Mode 1: everyone on their own device, no shared board */}
+            <section className="ma-panel ma-mode-card" style={{ borderColor: 'rgba(74,222,128,0.65)' }}>
+              <div className="ma-pill is-gold">
+                <Users size={13} /> NO TV NEEDED
+              </div>
+              <h2 style={{ margin: '6px 0 4px' }}>Everyone on Their Own Screen</h2>
+              <p style={{ margin: '0 0 10px', fontSize: 13, color: '#cbd5e1' }}>
+                Play from this phone or computer and send friends a link. Everyone sees the track, their cards and
+                their dice on their own device.
+              </p>
+              <input
+                type="text"
+                className="ma-input"
+                maxLength={20}
+                placeholder="Your Name"
+                aria-label="Your name as host"
+                value={phoneName}
+                onChange={(e) => setPhoneName(e.target.value)}
+              />
+              <button
+                type="button"
+                className="ma-btn is-gold"
+                style={{ marginTop: 'auto', padding: '11px 16px' }}
+                onClick={handleHostBoardless}
+              >
+                <Smartphone size={16} /> Host From This Device
+              </button>
+            </section>
+
+            {/* Mode 2: Shared iPad / TV Board + Phone Controllers */}
             <section className="ma-panel ma-mode-card" style={{ borderColor: 'rgba(250,204,21,0.65)' }}>
               <div className="ma-pill is-gold">
-                <Tv size={13} /> RECOMMENDED FOR GROUPS
+                <Tv size={13} /> TV NIGHT
               </div>
               <h2 style={{ margin: '6px 0 4px' }}>iPad / TV Shared Board + Phones</h2>
               <p style={{ margin: '0 0 10px', fontSize: 13, color: '#cbd5e1' }}>
@@ -858,14 +950,14 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
               </button>
             </section>
 
-            {/* Mode 2: Join From Phone */}
+            {/* Mode 3: Join a Room */}
             <section className="ma-panel ma-mode-card" style={{ borderColor: 'rgba(56,189,248,0.65)' }}>
               <div className="ma-pill is-phone">
-                <Smartphone size={13} /> PLAYER CONTROLLER
+                <Smartphone size={13} /> HAVE A ROOM CODE?
               </div>
-              <h2 style={{ margin: '6px 0 4px' }}>Join From Your Phone</h2>
+              <h2 style={{ margin: '6px 0 4px' }}>Join a Room</h2>
               <p style={{ margin: '0 0 10px', fontSize: 13, color: '#cbd5e1' }}>
-                Enter the 4-letter Room Code shown on the shared iPad or TV screen.
+                Enter the 4-letter Room Code from the host, on a phone or a computer.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <input
@@ -889,13 +981,13 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 type="button"
                 className="ma-btn is-power"
                 style={{ marginTop: 'auto', padding: '11px 16px' }}
-                onClick={handleJoinAsPhone}
+                onClick={handleJoinRoom}
               >
-                <Smartphone size={16} /> Join Room on Phone
+                <Smartphone size={16} /> Join Room
               </button>
             </section>
 
-            {/* Mode 3: Solo / Tabletop vs AI */}
+            {/* Mode 4: Solo / Tabletop vs AI */}
             <section className="ma-panel ma-mode-card">
               <div className="ma-pill">
                 <Users size={13} /> SOLO VS AI
@@ -978,6 +1070,42 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     );
   }
 
+  // Chronicle Slide-over Drawer
+  const chronicleDrawer = showChronicle && (
+    <div className="ma-drawer-backdrop" onClick={() => setShowChronicle(false)}>
+      <aside
+        className="ma-chronicle-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Race Chronicle Log"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ma-modal-head">
+          <h2 style={{ margin: 0, fontSize: 17 }}>
+            <ScrollText size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+            Race Chronicle
+          </h2>
+          <button
+            type="button"
+            className="ma-btn is-sm"
+            aria-label="Close Chronicle log"
+            onClick={() => setShowChronicle(false)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+        <div className="ma-log-list">
+          {[...state.log].reverse().map((entry) => (
+            <div key={entry.id} className={`ma-log-item is-${entry.kind}`}>
+              <span className="ma-log-race">R{entry.race}</span>
+              <span>{entry.text}</span>
+            </div>
+          ))}
+        </div>
+      </aside>
+    </div>
+  );
+
   // ========================================================================
   // RENDER 3: PHONE CONTROLLER IN-GAME
   // ========================================================================
@@ -992,8 +1120,9 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           seatOwners={lan.seatOwners}
           onClaimSeat={(pid, force) => lan.claimSeat(pid, force)}
           onSwitchToScreen={() => {
-            setViewMode('screen');
-            setViewModeParam('screen');
+            // Without a shared board the full table still plays your seat; `screen` only watches.
+            setViewMode(boardless ? 'tabletop' : 'screen');
+            setViewModeParam(boardless ? null : 'screen');
           }}
           onLeave={handleLeaveOrReset}
           onAction={dispatchAction}
@@ -1004,7 +1133,10 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           tab={phoneTab}
           onTab={setPhoneTab}
           settling={settling}
+          boardless={boardless}
+          onOpenLog={() => setShowChronicle(true)}
         />
+        {chronicleDrawer}
         {rollSpot.roll ? (
           <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} size="phone" reducedMotion={reducedMotion}>
             {phoneCam && <PhoneMoveCam state={state} hops={phoneCam} />}
@@ -1039,7 +1171,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const topPrompt = state.promptQueue[0];
   const promptOwner = topPrompt ? getPlayer(state, topPrompt.actorPlayerId) : null;
   const phoneUrl = inLan && lan.roomId
-    ? buildJackboxJoinUrl({ gameType: 'magical-athlete', roomId: lan.roomId, view: 'phone' })
+    ? buildJackboxJoinUrl({ gameType: 'magical-athlete', roomId: lan.roomId, view: boardless ? null : 'phone' })
     : undefined;
 
   return (
@@ -1051,7 +1183,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           <span className="ma-pill is-gold">
             RACE {state.raceNumber}/{state.totalRaces} • {track.name.toUpperCase()}
           </span>
-          {viewMode === 'screen' && lan.roomId && (
+          {(viewMode === 'screen' || boardless) && lan.roomId && (
             <button
               type="button"
               className="ma-btn is-sm is-gold"
@@ -1104,6 +1236,19 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 : null
             }
             actions={[
+              ...(boardless
+                ? [
+                    {
+                      id: 'phone-view',
+                      label: 'Switch to Phone Layout',
+                      icon: <Smartphone size={14} />,
+                      onClick: () => {
+                        setViewMode('phone');
+                        setViewModeParam('phone');
+                      },
+                    },
+                  ]
+                : []),
               {
                 id: 'cutscenes',
                 label: `Cutscenes: ${cutscenesEnabled ? 'ON' : 'OFF'}`,
@@ -1136,7 +1281,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 : []),
             ]}
             onNewGame={handleLeaveOrReset}
-            newGameLabel={inLan ? 'Close Room' : 'New Match'}
+            newGameLabel={boardless ? 'Leave Room' : inLan ? 'Close Room' : 'New Match'}
             onBackHome={onBackHome}
           />
         </div>
@@ -1317,7 +1462,14 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                   {handTucked ? 'Show Controls (H)' : 'Hide Controls (H)'}
                 </button>
               </div>
-              {!handTucked && (
+              {!handTucked && inLan && !controlledPlayerId && (
+                <SeatClaimPanel
+                  state={state}
+                  seatOwners={lan.seatOwners}
+                  onClaimSeat={(pid, force) => void lan.claimSeat(pid, force)}
+                />
+              )}
+              {!handTucked && !(inLan && !controlledPlayerId) && (
                 <fieldset className="ma-settle" disabled={settling}>
                   <ActionPromptPanel
                     state={state}
@@ -1417,7 +1569,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
             onClick={(e) => e.stopPropagation()}
           >
             <div className="ma-modal-head">
-              <h2 style={{ margin: 0, fontSize: 18 }}>Reconnect or Add Phone</h2>
+              <h2 style={{ margin: 0, fontSize: 18 }}>{boardless ? 'Invite or Reconnect a Player' : 'Reconnect or Add Phone'}</h2>
               <button
                 type="button"
                 className="ma-btn is-sm"
@@ -1430,7 +1582,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
             <JackboxJoinCard
               gameType="magical-athlete"
               roomId={lan.roomId}
-              view="phone"
+              view={boardless ? null : 'phone'}
               qrSize={200}
               compact
             />
@@ -1438,41 +1590,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         </div>
       )}
 
-      {/* Chronicle Slide-over Drawer */}
-      {showChronicle && (
-        <div className="ma-drawer-backdrop" onClick={() => setShowChronicle(false)}>
-          <aside
-            className="ma-chronicle-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Race Chronicle Log"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="ma-modal-head">
-              <h2 style={{ margin: 0, fontSize: 17 }}>
-                <ScrollText size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-                Race Chronicle
-              </h2>
-              <button
-                type="button"
-                className="ma-btn is-sm"
-                aria-label="Close Chronicle log"
-                onClick={() => setShowChronicle(false)}
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div className="ma-log-list">
-              {[...state.log].reverse().map((entry) => (
-                <div key={entry.id} className={`ma-log-item is-${entry.kind}`}>
-                  <span className="ma-log-race">R{entry.race}</span>
-                  <span>{entry.text}</span>
-                </div>
-              ))}
-            </div>
-          </aside>
-        </div>
-      )}
+      {chronicleDrawer}
 
       {/* Rules & 72-Racer Almanac */}
       {showHelp && (

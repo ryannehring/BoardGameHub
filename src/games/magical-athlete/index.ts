@@ -15,11 +15,12 @@ export const magicalAthleteModule: GameModule = {
   coverImage: '/assets/hub/cover-magical-athlete.webp',
   architectureSummary:
     'Shared iPad/TV Stadium Board + QR Phone Controllers (hostAsDisplay), painted folding stadium oval, all 72 Original + Second Wind racers, 4 tracks, 13 Twist cards, and tactical AI.',
-  playersLabel: '2–6 Players · Shared Board & Phones',
+  playersLabel: '2–6 Players · Phones, Computers or Shared Board',
   description:
-    'The chaotic fantasy track-and-field draft-and-race game — featuring both the Original Base Game and Second Wind expansion! Host the stadium track on an iPad or TV while players pick racers and roll from their phones.',
+    'The chaotic fantasy track-and-field draft-and-race game — featuring both the Original Base Game and Second Wind expansion! Play together from your own phones and computers, or put the stadium track on an iPad or TV.',
   features: [
-    'iPad/TV Shared Board + Phone QR Play',
+    'Play on Phones & Computers, No TV Needed',
+    'Optional iPad/TV Shared Board',
     'All 72 Racers (Original + Second Wind)',
     '4 Tracks & 13 Twist Cards',
     '2P Double-Racer & 6P AI Support',

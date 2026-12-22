@@ -14,7 +14,8 @@ import './jackbox.css';
 export interface JackboxJoinCardProps {
   gameType: string;
   roomId: string;
-  view?: JackboxViewMode;
+  /** null makes a link for any device (no shared board), so phones and computers each get their own layout. */
+  view?: JackboxViewMode | null;
   qrSize?: number;
   compact?: boolean;
   title?: string;
@@ -93,7 +94,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
 
       <div className="bgh-jb-details">
         <div className="bgh-jb-kicker">
-          <Tv size={13} /> JACKBOX TV ROOM
+          {view ? <Tv size={13} /> : <Smartphone size={13} />} {view ? 'JACKBOX TV ROOM' : 'PLAY FROM ANY DEVICE'}
         </div>
         <h3 className="bgh-jb-title">{title}</h3>
         {!compact && <p className="bgh-jb-sub">{subtitle}</p>}
@@ -113,10 +114,10 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
             type="button"
             className="bgh-jb-copy-btn"
             onClick={copyLink}
-            title="Copy phone join link"
+            title={view ? 'Copy phone join link' : 'Copy invite link'}
           >
             {linkCopyState === 'copied' ? <Check size={14} /> : <Copy size={14} />}
-            <span>{linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : 'Copy Phone Link'}</span>
+            <span>{linkCopyState === 'copied' ? 'Copied!' : linkCopyState === 'failed' ? 'Copy failed' : view ? 'Copy Phone Link' : 'Copy Invite Link'}</span>
           </button>
         </div>
 

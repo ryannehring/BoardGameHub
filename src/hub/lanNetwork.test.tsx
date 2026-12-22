@@ -86,3 +86,12 @@ it('keeps the original port and selected Wi-Fi address in LAN mode', () => {
     lanHostOverride: '192.168.1.123',
   })).toBe('http://192.168.1.123:5173/?game=feed-the-kraken&room=SAIL&view=phone');
 });
+
+it('leaves the view out of an invite for any device', () => {
+  localBrowser(publicUrl);
+  const invite = `${publicUrl}/?game=magical-athlete&room=RACE`;
+  expect(buildJackboxJoinUrl({ gameType: 'magical-athlete', roomId: 'RACE', view: null })).toBe(invite);
+  const card = renderToStaticMarkup(<JackboxJoinCard gameType="magical-athlete" roomId="RACE" view={null} />);
+  expect(card).toContain(`title="${invite.replaceAll('&', '&amp;')}"`);
+  expect(card).toContain('Copy Invite Link');
+});

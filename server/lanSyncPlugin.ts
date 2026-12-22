@@ -440,6 +440,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             turn: r.turn,
             connectedClients: getClientCount(r.roomId),
             memberCount: r.lobby.members.length,
+            hostAsDisplay: Boolean(r.lobby.hostAsDisplay),
           }));
         sendJson(res, 200, { rooms: active });
         return;

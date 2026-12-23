@@ -24,6 +24,7 @@ import { buildRoomInviteUrl } from '../../hub/lanNetwork';
 import {
   ActiveRoomSummary,
   fetchActiveRooms,
+  type LobbyMember,
   sanitizeRoomCode,
   setUrlParams,
 } from '../../hub/lanSync';
@@ -40,6 +41,7 @@ import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
+import { TvLobby, TvStartButton, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -72,6 +74,7 @@ import {
   SupplyAssistantsBox,
 } from './components/ArnakModals';
 import { ArnakPhoneTable, siteRewardText } from './components/ArnakPhone';
+import { ArnakTvTable } from './components/ArnakTvTable';
 import {
   ExpeditionTent,
   FocusActionOverlay,
@@ -138,6 +141,16 @@ const ARNAK_HOTKEYS: HotkeySpec[] = [
   { keys: ['Esc'], label: 'Close modals, drawers, or clear focus' },
 ];
 
+const ARNAK_TV_HOTKEYS: HotkeySpec[] = [
+  { keys: ['Q'], label: 'Show the join code' },
+  { keys: ['F'], label: 'Full screen' },
+  { keys: ['V'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['P'], label: 'Peek at the board during a cutscene' },
+  { keys: ['G'], label: 'Open Quick Guide & Rules' },
+  { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
+  { keys: ['Esc'], label: 'Close popups' },
+];
+
 interface ArnakClashEvent {
   id: number;
   kind: 'guardian_awaken' | 'guardian_defeat' | 'discover' | 'temple';
@@ -159,6 +172,13 @@ const ARNAK_SETUP_WAVES: readonly SetupWave[] = [
 
 const lobbySide = (settings?: Record<string, unknown>): BoardSide =>
   settings?.boardSide === 'snake' ? 'snake' : 'bird';
+
+/** The color each lobby member plays: their pick, or the first one nobody picked. */
+function lobbyColors(members: LobbyMember[]): PlayerColor[] {
+  const picks = members.map((m) => ALL_COLORS.find((c) => c === m.meta?.color));
+  const free = ALL_COLORS.filter((c) => !picks.includes(c));
+  return picks.map((c) => c ?? free.shift()!);
+}
 
 /** Bird Temple or Snake Temple, with a picture of each temple. */
 const BoardSidePicker: React.FC<{ value: BoardSide; onPick?: (side: BoardSide) => void }> = ({ value, onPick }) => (
@@ -184,6 +204,23 @@ const BoardSidePicker: React.FC<{ value: BoardSide; onPick?: (side: BoardSide) =
     </div>
   </div>
 );
+
+/** Keeps what is typed here: the room answers later, and would undo fast typing. */
+const LobbyNameInput: React.FC<{ name: string; onRename: (name: string) => void }> = ({ name, onRename }) => {
+  const [draft, setDraft] = useState(name);
+  return (
+    <input
+      className="arnak-input"
+      style={{ padding: '5px 8px', fontSize: 13 }}
+      aria-label="Your name"
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onRename(e.target.value);
+      }}
+    />
+  );
+};
 
 type PayCallback = (pay: PaymentSpec) => void;
 
@@ -252,6 +289,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   // Phones get a fixed shell with tabs, a pinch / drag map and tap-to-confirm sheets.
   const isPhone = useIsPhone();
   const isTouch = useIsTouch();
+  const tv = useTvView(ARNAK_GAME_ID, isPhone);
+  const [showJoin, setShowJoin] = useState(false);
   const [phoneCardId, setPhoneCardId] = useState<string | null>(null);
   const [scoresHidden, setScoresHidden] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -283,6 +322,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     gameType: ARNAK_GAME_ID,
     initialRoomCode,
     maxPlayers: 4,
+    spectatorAutoJoin: tv.openedAsScreen,
     setLocalState: setGameState,
     onStateSync: (synced, payload, isInitial) => {
       if (synced) {
@@ -301,6 +341,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       }
     },
   });
+
+  const { sharedBoard, isTv, isHandheld, inviteUrl } = tv.roleIn(lan);
 
   // Poll active LAN rooms while in setup
   useEffect(() => {
@@ -326,7 +368,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         : null,
     waves: ARNAK_SETUP_WAVES,
     enabled: Boolean(
-      gameState && lan.phase !== 'lobby' && gameState.round === 1 && !gameState.gameOver
+      gameState && lan.phase !== 'lobby' && gameState.round === 1 && !gameState.gameOver && !isHandheld
     ),
     settleDurationMs: 560,
   });
@@ -397,7 +439,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     const prevSeq = lastCutsceneSeqRef.current;
     const curSeq = ev?.seq ?? 0;
     lastCutsceneSeqRef.current = curSeq;
-    if (prevSeq === null || !ev || curSeq <= prevSeq || !cutscenesEnabled) return;
+    if (prevSeq === null || !ev || curSeq <= prevSeq || !cutscenesEnabled || isHandheld) return;
 
     const p =
       (ev.player >= 0 ? gameState.players[ev.player] : null) ??
@@ -438,7 +480,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         : ARNAK_DELUXE_ASSETS.resources3d.compass,
     });
     setClashPeek(false);
-  }, [gameState, cutscenesEnabled]);
+  }, [gameState, cutscenesEnabled, isHandheld]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {
@@ -452,6 +494,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+
+  useTvHotkeys(isTv && Boolean(gameState), () => setShowJoin(true), {
+    v: toggleCutscenes,
+    g: () => setShowRules(true),
+    '?': () => setShowHotkeys(true),
+    '/': () => setShowHotkeys(true),
+  });
 
   // Auto-step AI or Solo Rival (paused while setup choreography or cutscene is active)
   useEffect(() => {
@@ -515,6 +564,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   // === SETUP HANDLERS ===
   const handleStartSolo = () => {
+    tv.clearView();
     const fresh = createArnakGame({
       players: [{ name: soloName.trim() || 'Explorer', color: soloColor, isAi: false }],
       soloDifficulty: soloDiff,
@@ -528,6 +578,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   };
 
   const handleStartVsAi = () => {
+    tv.clearView();
     const aiNames = ['Dr. Helena Vance', 'Lord Montague', 'Captain Renata'];
     const availColors = ALL_COLORS.filter((c) => c !== aiHumanColor);
     const fresh = createArnakGame({
@@ -549,6 +600,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   };
 
   const handleStartLocal = () => {
+    tv.clearView();
     const fresh = createArnakGame({
       players: localPlayers.slice(0, localCount).map((p, i) => ({
         name: p.name.trim() || `Explorer ${i + 1}`,
@@ -569,20 +621,12 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       lan.setError('Need at least 2 explorers in the lobby to start.');
       return;
     }
-    const used = new Set<PlayerColor>();
-    const players = lan.lobby.members.map((m, i) => {
-      const wanted = m.meta?.color as PlayerColor | undefined;
-      const color =
-        wanted && ALL_COLORS.includes(wanted) && !used.has(wanted)
-          ? wanted
-          : ALL_COLORS.find((c) => !used.has(c)) ?? 'red';
-      used.add(color);
-      return {
-        name: m.name.trim() || `Explorer ${i + 1}`,
-        color,
-        isAi: false,
-      };
-    });
+    const colors = lobbyColors(lan.lobby.members);
+    const players = lan.lobby.members.map((m, i) => ({
+      name: m.name.trim() || `Explorer ${i + 1}`,
+      color: colors[i],
+      isAi: false,
+    }));
     const lobbySeed = lan.lobby.settings?.seed;
     const fresh = createArnakGame({
       players,
@@ -602,6 +646,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
   const handleExitToSetup = async () => {
     if (lan.roomId) await lan.leaveRoom();
+    tv.clearView();
+    setShowJoin(false);
     setGameState(null);
     setPayModal(null);
     setFocusTarget(null);
@@ -609,8 +655,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     setPhoneCardId(null);
   };
 
+  const handleJoinRoom = (code: string) => {
+    tv.clearView();
+    void lan.joinRoom(code, lanName);
+  };
+
   const handleCopyLink = async () => {
-    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    const ok = await copyTextToClipboard(buildRoomInviteUrl(inviteUrl));
     setLinkCopyState(ok ? 'copied' : 'failed');
     setTimeout(() => setLinkCopyState(null), 2200);
   };
@@ -633,7 +684,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   }, [gameState, lan.roomId, lan.controlledPlayerId]);
 
   const needsSeatClaim = Boolean(
-    lan.roomId && lan.phase === 'playing' && !lan.controlledPlayerId
+    lan.roomId && lan.phase === 'playing' && !lan.controlledPlayerId && !isTv
   );
 
   const canAct = Boolean(
@@ -969,7 +1020,41 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
   if (lan.roomId && lan.phase === 'lobby' && lan.lobby) {
     const me = lan.lobby.members.find((m) => m.clientId === lan.clientId) ?? null;
     const isHost = lan.lobby.hostClientId === lan.clientId;
-    const myColor = (me?.meta?.color as PlayerColor | undefined) ?? 'red';
+    const colors = lobbyColors(lan.lobby.members);
+
+    if (isTv) {
+      return (
+        <div className="arnak-shell">
+          <TvLobby
+            gameType={ARNAK_GAME_ID}
+            roomId={lan.roomId}
+            lobby={lan.lobby}
+            isHost={isHost}
+            seats={4}
+            minPlayers={2}
+            error={lan.error}
+            background={ARNAK_DELUXE_ASSETS.tabletopBg}
+            accent="#e7c273"
+            describe={(_, i) => ({
+              image: ARNAK_DELUXE_ASSETS.archaeologists[colors[i]],
+              color: PLAYER_COLOR_HEX[colors[i]],
+              detail: `${colors[i][0].toUpperCase()}${colors[i].slice(1)} camp`,
+            })}
+            options={
+              <BoardSidePicker
+                value={lobbySide(lan.lobby.settings)}
+                onPick={isHost ? (s) => void lan.updateSettings({ boardSide: s }) : undefined}
+              />
+            }
+            onKick={(target) => void lan.kickMember(target)}
+            onStart={handleStartLanGame}
+            onLeave={handleExitToSetup}
+          />
+        </div>
+      );
+    }
+
+    const myColor = me && colors[lan.lobby.members.indexOf(me)];
     const takenColors = new Set(
       lan.lobby.members
         .filter((m) => m.clientId !== lan.clientId)
@@ -1047,7 +1132,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
               <div className="arnak-party-grid">
                 {lan.lobby.members.map((m, idx) => {
                   const isMe = m.clientId === lan.clientId;
-                  const c = (m.meta?.color as PlayerColor | undefined) ?? ALL_COLORS[idx] ?? 'red';
+                  const c = colors[idx];
                   return (
                     <div key={m.clientId} className={`arnak-party-card ${isMe ? 'parch' : ''}`}>
                       <div
@@ -1058,12 +1143,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                         <ExpeditionTent color={c} active={m.ready} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           {isMe ? (
-                            <input
-                              className="arnak-input"
-                              style={{ padding: '5px 8px', fontSize: 13 }}
-                              value={m.name}
-                              onChange={(e) => lan.updateMember({ name: e.target.value })}
-                            />
+                            <LobbyNameInput name={m.name} onRename={(name) => void lan.updateMember({ name })} />
                           ) : (
                             <strong style={{ fontSize: 14 }}>{m.name}</strong>
                           )}
@@ -1113,7 +1193,8 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                   <Check size={14} /> {me.ready ? 'Unready' : 'Ready Up'}
                 </button>
               )}
-              {isHost && (
+              {sharedBoard && <p style={{ margin: 0, flex: 1 }}>When everyone is in, start the game on the TV.</p>}
+              {isHost && !sharedBoard && (
                 <button
                   type="button"
                   className="arnak-btn emerald"
@@ -1502,6 +1583,14 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                 className="arnak-lan-grid"
                 style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, flex: 1 }}
               >
+                <TvStartButton
+                  className="arnak-tv-start"
+                  onClick={() =>
+                    void tv.openTvRoom((code) =>
+                      lan.createLobby(code, 'Arnak Table', { boardSide: boardChoice }, { hostAsDisplay: true })
+                    )
+                  }
+                />
                 <div className="arnak-party-card">
                   <span className="arnak-field-label">Active LAN Rooms</span>
                   {activeRooms.length === 0 ? (
@@ -1529,7 +1618,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                           <button
                             type="button"
                             className="arnak-btn small teal"
-                            onClick={() => lan.joinRoom(r.roomId, lanName)}
+                            onClick={() => handleJoinRoom(r.roomId)}
                           >
                             Join
                           </button>
@@ -1570,14 +1659,17 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
                       type="button"
                       className="arnak-btn emerald small"
                       style={{ flex: 1 }}
-                      onClick={() => lan.createLobby(roomCodeInput, lanName, { boardSide: boardChoice })}
+                      onClick={() => {
+                        tv.clearView();
+                        void lan.createLobby(roomCodeInput, lanName, { boardSide: boardChoice });
+                      }}
                     >
                       <Play size={13} /> Host ({sanitizeRoomCode(roomCodeInput)})
                     </button>
                     <button
                       type="button"
                       className="arnak-btn teal small"
-                      onClick={() => lan.joinRoom(roomCodeInput, lanName)}
+                      onClick={() => handleJoinRoom(roomCodeInput)}
                     >
                       Join
                     </button>
@@ -1654,19 +1746,27 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
               roomId: lan.roomId,
               connected: lan.connected,
               clientsCount: lan.clientsCount,
+              url: inviteUrl,
             }
           : null
       }
       seed={gameState.seed}
       actions={[
-        {
-          id: 'cutscenes',
-          label: 'Action Cutscenes',
-          icon: <Swords size={15} />,
-          badge: cutscenesEnabled ? 'ON' : 'OFF',
-          keepOpen: true,
-          onClick: toggleCutscenes,
-        },
+        ...(isHandheld
+          ? []
+          : [
+              {
+                id: 'cutscenes',
+                label: 'Action Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+            ]),
+        ...(isTv && gameState.gameOver
+          ? [{ id: 'scores', label: 'Final Scores', icon: <Crown size={15} />, onClick: () => setScoresHidden(false) }]
+          : []),
         ...(isTouch
           ? []
           : [
@@ -1697,6 +1797,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     />
   );
 
+  const phoneLayout = isPhone && !isTv;
   // Phones always show the player's own camp and hand; opponents open in a sheet from the top bar.
   const phoneMeIdx = myPlayerIdx ?? viewedPlayerIdx;
   const soleLocalHuman = gameState.players.filter((p) => !p.isAi).length === 1;
@@ -1705,7 +1806,9 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
     : !gameState.players[phoneMeIdx].isAi && (soleLocalHuman || phoneMeIdx === activeIdx);
 
   return (
-    <div className={`arnak-shell ${isPhone ? 'arnak-phone' : 'arnak-game'}`}>
+    <div
+      className={`arnak-shell ${isTv ? 'arnak-tv' : isPhone ? `arnak-phone${isHandheld ? ' is-handheld' : ''}` : 'arnak-game'}`}
+    >
       <SetupStageToast setup={setupAnim} />
 
       {/* Lush Atmospheric Arnak Tabletop Backdrop */}
@@ -1715,8 +1818,23 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
 
       {toast && <div className="arnak-toast">{toast}</div>}
 
-      {isPhone && (
+      {isTv && lan.roomId && (
+        <ArnakTvTable
+          gameType={ARNAK_GAME_ID}
+          roomId={lan.roomId}
+          connected={lan.connected}
+          menu={gameMenu}
+          showJoin={showJoin}
+          onShowJoin={setShowJoin}
+          state={gameState}
+          freshSite={freshSite}
+          waveClass={setupAnim.waveClass}
+        />
+      )}
+
+      {phoneLayout && (
         <ArnakPhoneTable
+          handheld={isHandheld}
           state={gameState}
           meIdx={phoneMeIdx}
           canAct={canAct}
@@ -1745,7 +1863,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
         />
       )}
 
-      {!isPhone && (
+      {!isPhone && !isTv && (
         <>
       {/* Slim Obsidian Top Status Bar (ss_0 & ss_1) */}
       <header className="arnak-topbar">
@@ -2072,7 +2190,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       )}
 
       {/* Pending Decision Banner / Folio Dialog */}
-      {!isPhone && canAct && gameState.pending && activePlayer && (
+      {!phoneLayout && canAct && gameState.pending && activePlayer && (
         <PendingDecisionPanel
           state={gameState}
           player={activePlayer}
@@ -2105,7 +2223,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       )}
 
       {/* Steam Celestial Focus Action Overlay (ss_3 & ss_4) */}
-      {!isPhone && focusTarget && activePlayer && !payModal && (
+      {!phoneLayout && focusTarget && activePlayer && !payModal && (
         <FocusActionOverlay
           state={gameState}
           player={viewedPlayer}
@@ -2139,23 +2257,23 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
           onConfirm={payModal.onConfirm}
           onCancel={() => setPayModal(null)}
           onAction={dispatchAction}
-          phone={isPhone}
+          phone={phoneLayout}
         />
       )}
 
-      {gameState.gameOver && !(isPhone && scoresHidden) && (
+      {gameState.gameOver && !scoresHidden && (
         <ScoreModal
           state={gameState}
           onNewGame={handleExitToSetup}
           onBackHome={onBackHome}
-          phone={isPhone}
-          onViewBoard={isPhone ? () => setScoresHidden(true) : undefined}
+          phone={phoneLayout}
+          onViewBoard={isPhone || isTv ? () => setScoresHidden(true) : undefined}
         />
       )}
 
       {(() => {
         arnakHotkeyRef.current = (e: KeyboardEvent) => {
-          if (isTypingInInput(e)) return;
+          if (isTv || isTypingInInput(e)) return;
           if (e.ctrlKey || e.metaKey || e.altKey) return;
           if (setupAnim.isAnimating || clashEvent || showHotkeys) return;
           const k = e.key.toLowerCase();
@@ -2185,7 +2303,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
             dispatchAction({ t: 'endTurn' });
             return;
           }
-          if (/^[1-9]$/.test(k) && viewedPlayer) {
+          if (/^[1-9]$/.test(k) && canSeeHand) {
             const card = viewedPlayer.hand[Number(k) - 1];
             if (card) {
               e.preventDefault();
@@ -2259,9 +2377,13 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       {showHotkeys && (
         <HotkeysGuideModal
           title="Lost Ruins of Arnak — Keyboard Hotkeys"
-          subtitle="Play cards, end turns, inspect the Journal, and toggle Discovery Cutscenes."
+          subtitle={
+            isTv
+              ? 'Moves are made on the phones.'
+              : 'Play cards, end turns, inspect the Journal, and toggle Discovery Cutscenes.'
+          }
           accentColor="#f59e0b"
-          shortcuts={ARNAK_HOTKEYS}
+          shortcuts={isTv ? ARNAK_TV_HOTKEYS : ARNAK_HOTKEYS}
           onClose={() => setShowHotkeys(false)}
         />
       )}

@@ -32,6 +32,7 @@ import { GOODS_META } from '../data';
 import type { CobGameState, CobPlayerState } from '../types';
 import {
   COB_HOTKEYS,
+  COB_TV_HOTKEYS,
   type CobClashEvent,
   type PendingStorageWarn,
   type PieceAction,
@@ -39,6 +40,7 @@ import {
 } from '../viewHelpers';
 
 export interface CobModalsProps {
+  isTv: boolean;
   gameState: CobGameState;
   activePlayer: CobPlayerState;
   actingPlayer: CobPlayerState;
@@ -74,6 +76,7 @@ export interface CobModalsProps {
 }
 
 export const CobModals: React.FC<CobModalsProps> = ({
+  isTv,
   gameState,
   activePlayer,
   actingPlayer,
@@ -344,7 +347,7 @@ export const CobModals: React.FC<CobModalsProps> = ({
       {/* ENDGAME SCORE BREAKDOWN MODAL */}
       {gameState.gameOver && gameState.finalScores && (
         <div className="modal-backdrop" style={{ zIndex: 118 }}>
-          <div className="cob-parchment-panel" style={{ width: '94%', maxWidth: 740, padding: 22 }}>
+          <div className="cob-parchment-panel cob-final" style={{ width: '94%', maxWidth: 740, padding: 22 }}>
             <div className="cob-burgundy-ribbon" style={{ padding: '14px 18px', textAlign: 'center', marginBottom: 16 }}>
               <Trophy size={32} color="#fde047" style={{ marginBottom: 4 }} />
               <h2 className="font-display" style={{ margin: '0 0 4px', fontSize: 26 }}>
@@ -532,9 +535,13 @@ export const CobModals: React.FC<CobModalsProps> = ({
       {showHotkeys && (
         <HotkeysGuideModal
           title="Castles of Burgundy — Keyboard Hotkeys"
-          subtitle="Select action dice, finish turns, open the Icon Guide, and toggle Cutscenes."
+          subtitle={
+            isTv
+              ? 'Players make their moves on their phones.'
+              : 'Select action dice, finish turns, open the Icon Guide, and toggle Cutscenes.'
+          }
           accentColor="#d97706"
-          shortcuts={COB_HOTKEYS}
+          shortcuts={isTv ? COB_TV_HOTKEYS : COB_HOTKEYS}
           onClose={() => setShowHotkeys(false)}
         />
       )}

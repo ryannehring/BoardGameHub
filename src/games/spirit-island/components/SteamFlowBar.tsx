@@ -20,11 +20,13 @@ import {
   Shield,
   Star,
   Swords,
+  Timer,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { copyTextToClipboard } from '../../../hub/clipboard';
+import { setCutsceneAutoClose, useCutsceneAutoClose } from '../../../hub/autoCloseCutscenes';
 import { buildRoomInviteUrl } from '../../../hub/lanNetwork';
 import { SeedBadge } from '../../../hub/SeedControls';
 import {
@@ -404,6 +406,7 @@ export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
   onBackHome,
 }) => {
   const menuRef = useRef<HTMLDetailsElement>(null);
+  const autoClose = useCutsceneAutoClose();
   const [roomCopyState, setRoomCopyState] = useState<'copied' | 'failed' | null>(null);
 
   useEffect(() => {
@@ -489,6 +492,18 @@ export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
             <span className={`si-menu-badge ${cutscenesEnabled ? 'is-on' : 'is-off'}`}>
               {cutscenesEnabled ? 'ON' : 'OFF'}
             </span>
+          </button>
+        )}
+        {onToggleCutscenes && (
+          <button
+            type="button"
+            className="si-menu-action"
+            onClick={() => setCutsceneAutoClose(!autoClose)}
+            aria-pressed={autoClose}
+          >
+            <Timer size={15} />
+            <span style={{ flex: 1 }}>Auto-close cutscenes</span>
+            <span className={`si-menu-badge ${autoClose ? 'is-on' : 'is-off'}`}>{autoClose ? 'ON' : 'OFF'}</span>
           </button>
         )}
         {onShowHotkeys && (

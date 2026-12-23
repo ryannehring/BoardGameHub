@@ -36,6 +36,16 @@ export const COB_HOTKEYS: HotkeySpec[] = [
   { keys: ['Esc'], label: 'Close modals or inspectors' },
 ];
 
+export const COB_TV_HOTKEYS: HotkeySpec[] = [
+  { keys: ['Q'], label: 'Show the join code' },
+  { keys: ['F'], label: 'Full screen' },
+  { keys: ['V'], label: 'Toggle Action Cutscenes ON / OFF' },
+  { keys: ['P'], label: 'Peek at the board during a cutscene' },
+  { keys: ['G'], label: 'Open Icon & Rules Guide' },
+  { keys: ['?'], label: 'Open or close this list' },
+  { keys: ['Esc'], label: 'Close popups' },
+];
+
 export interface CobClashEvent {
   id: number;
   title: string;

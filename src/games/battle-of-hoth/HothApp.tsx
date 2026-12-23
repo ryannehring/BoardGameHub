@@ -64,6 +64,7 @@ import { HothBoard, ScenarioMiniMap } from './HothBoard';
 import { HothHelpCard } from './HothHelpCard';
 import { HothPhoneTable } from './HothPhone';
 import { useIsPhone } from '../../hub/useViewport';
+import { useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import {
   airReady,
   attackUnit,
@@ -135,6 +136,7 @@ import {
   evaluateHothRollDice,
   HOTH_HOTKEYS,
   HOTH_SETUP_WAVES,
+  HOTH_TV_HOTKEYS,
   isReversibleTransition,
   isScenarioId,
   rollSnapshotSig,
@@ -146,13 +148,19 @@ import {
 import { HothLanLobby, HothScenarioSelector } from './components/HothSetup';
 import { HothHandDock } from './components/HothHandDock';
 import { HothModals } from './components/HothModals';
+import { HothPlayerLobby, HothSeatClaim } from './components/HothPlayerLobby';
+import { HothTvLobby, HothTvTable } from './components/HothTv';
+import { seatsBySide } from './tvStatus';
 
 export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome }) => {
   const [state, setState] = useState<HothState | null>(null);
   const [setupRunSeq, setSetupRunSeq] = useState<number>(0);
+  const isPhone = useIsPhone();
+  const tv = useTvView('battle-of-hoth', isPhone);
   const lan = useLanRoom<HothState>({
     gameType: 'battle-of-hoth',
     initialRoomCode,
+    spectatorAutoJoin: tv.openedAsScreen,
     maxPlayers: 2,
     setLocalState: setState,
     onStateSync: (nextState, payload) => {
@@ -172,6 +180,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     setError: setErrorMsg,
     mutateShared,
   } = lan;
+  const { sharedBoard, isTv, isHandheld, inviteUrl } = tv.roleIn(lan);
+  const [showJoin, setShowJoin] = useState(false);
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [setupMode, setSetupMode] = useState<'local' | 'ai' | 'lan'>('ai');
   const [scenarioId, setScenarioId] = useState<ScenarioId>('scout-mission');
@@ -206,10 +216,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const [hoveredCard, setHoveredCard] = useState<{ side: Side; uid: string } | null>(null);
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [undoStack, setUndoStack] = useState<HothState[]>([]);
-  const { cutscenesEnabled, setCutscenesEnabled, toggleCutscenes } =
+  const { cutscenesEnabled: cutscenesOn, setCutscenesEnabled, toggleCutscenes } =
     useCutscenesPreference('battle-of-hoth');
+  const cutscenesEnabled = cutscenesOn && !isHandheld;
   const [showHotkeys, setShowHotkeys] = useState(false);
-  const isPhone = useIsPhone();
   const [showSupportPicker, setShowSupportPicker] = useState(false);
   const [clashDismissedSig, setClashDismissedSig] = useState<string | null>(null);
   const [clashPeekBoard, setClashPeekBoard] = useState(false);
@@ -344,7 +354,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   const setupAnim = useSetupChoreography({
     matchKey: state ? `${state.seed}-${setupRunSeq}` : null,
     waves: HOTH_SETUP_WAVES,
-    enabled: Boolean(state && state.turn === 1 && state.phase !== 'over'),
+    enabled: Boolean(state && state.turn === 1 && state.phase !== 'over' && !isHandheld),
     settleDurationMs: 560,
   });
 
@@ -369,6 +379,13 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setupAnim.isAnimating, setupAnim.skip]);
+
+  useTvHotkeys(isTv && Boolean(state), () => setShowJoin(true), {
+    v: toggleCutscenes,
+    g: () => setShowHelp(true),
+    '?': () => setShowHotkeys(true),
+    '/': () => setShowHotkeys(true),
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => hothHotkeyRef.current(e);
@@ -473,7 +490,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   }, [state, undoStack, mutateShared]);
 
   useEffect(() => {
-    if (!state || state.phase === 'over') return;
+    if (!state || state.phase === 'over' || isTv) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         const tag = (e.target as HTMLElement | null)?.tagName;
@@ -489,9 +506,10 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [state, lanRoomId, controlled, undoStack.length, handleUndo]);
+  }, [state, isTv, lanRoomId, controlled, undoStack.length, handleUndo]);
 
   const startLocal = () => {
+    tv.clearView();
     void lan.leaveRoom();
     setErrorMsg(null);
     setRevealedKey('');
@@ -516,24 +534,30 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     );
   };
 
-  const handleCreateLobby = async () => {
-    const code = sanitizeRoomCode(roomCodeInput);
-    await lan.createLobby(
-      code,
-      myName.trim() || 'Commander 1',
-      {
-        scenarioId,
-        rebelLeader,
-        empireLeader,
-        campaignEnabled,
-        rebelCampaignIds,
-        empireCampaignIds,
-      },
-      { useBlightedIslandCard: false }
-    );
+  const lobbySettings = {
+    scenarioId,
+    rebelLeader,
+    empireLeader,
+    campaignEnabled,
+    rebelCampaignIds,
+    empireCampaignIds,
   };
 
+  const handleCreateLobby = async () => {
+    tv.clearView();
+    const code = sanitizeRoomCode(roomCodeInput);
+    await lan.createLobby(code, myName.trim() || 'Commander 1', lobbySettings, {
+      useBlightedIslandCard: false,
+    });
+  };
+
+  const handleCreateTvRoom = () =>
+    tv.openTvRoom((code) =>
+      lan.createLobby(code, 'Battle of Hoth Table', lobbySettings, { hostAsDisplay: true })
+    );
+
   const handleJoinRoom = async (roomId: string) => {
+    tv.clearView();
     await lan.joinRoom(roomId, myName.trim() || '');
   };
 
@@ -543,7 +567,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
       setErrorMsg('Battle of Hoth needs two players in the room.');
       return;
     }
-    const [first, second] = lobbyState.members;
+    const { rebel: first, empire: second } = seatsBySide(lobbyState.members);
+    if (!first || !second) return;
     const settings = lobbyState.settings ?? {};
     const picked = settings.scenarioId;
     const scenario: ScenarioId = isScenarioId(picked) ? picked : scenarioId;
@@ -577,6 +602,8 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
   };
 
   const handleLeave = async () => {
+    tv.clearView();
+    setShowJoin(false);
     await lan.leaveRoom();
     setState(null);
     setUndoStack([]);
@@ -681,7 +708,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           </button>
         </div>
 
-        {isPhone && campaignEnabled && (
+        {(isPhone || isTv) && campaignEnabled && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -692,7 +719,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             {showSupportPicker ? 'Hide the cards' : readOnly ? 'See the cards' : 'See or change the cards'}
           </button>
         )}
-        {campaignEnabled && (!isPhone || showSupportPicker) && (
+        {campaignEnabled && (!(isPhone || isTv) || showSupportPicker) && (
           <div className="hoth-campaign-sides">
             {(
               [
@@ -801,12 +828,46 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         onSetSeedInput={setSeedInput}
         onStartLocal={startLocal}
         onCreateLobby={handleCreateLobby}
+        onCreateTvRoom={handleCreateTvRoom}
         onJoinRoom={handleJoinRoom}
       />
     );
   }
 
   // === VIEW 2: LAN LOBBY ===
+  if (!state && lanPhase === 'lobby' && lobbyState && lanRoomId && isTv) {
+    const isHost = lobbyState.hostClientId === clientId;
+    return (
+      <HothTvLobby
+        roomId={lanRoomId}
+        lobby={lobbyState}
+        isHost={isHost}
+        error={errorMsg}
+        scenarioId={scenarioId}
+        leaders={{ rebel: rebelLeader, empire: empireLeader }}
+        supportCards={renderCampaignSelector(!isHost)}
+        onSettings={(patch) => void lan.updateSettings(patch)}
+        onKick={(target) => void lan.kickMember(target)}
+        onStart={handleStartLobby}
+        onLeave={handleLeave}
+      />
+    );
+  }
+
+  if (!state && lanPhase === 'lobby' && lobbyState && lanRoomId && sharedBoard) {
+    return (
+      <HothPlayerLobby
+        roomId={lanRoomId}
+        lobby={lobbyState}
+        clientId={clientId}
+        error={errorMsg}
+        scenarioId={scenarioId}
+        onUpdateMe={(patch) => void lan.updateMember(patch)}
+        onLeave={handleLeave}
+      />
+    );
+  }
+
   if (!state && lanPhase === 'lobby' && lobbyState) {
     return (
       <HothLanLobby
@@ -1246,7 +1307,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
 
   // Keep global keyboard hotkeys wired to fresh render state
   hothHotkeyRef.current = (e: KeyboardEvent) => {
-    if (isTypingInInput(e)) return;
+    if (isTv || isTypingInInput(e)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (setupAnim.isAnimating || showBattleClashCutscene || showHotkeys) return;
 
@@ -1315,6 +1376,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
               roomId: lanRoomId,
               connected: lanConnected,
               clientsCount: lanClientsCount,
+              url: inviteUrl,
             }
           : null
       }
@@ -1327,14 +1389,18 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         },
       ]}
       actions={[
-        {
-          id: 'cutscenes',
-          label: 'Combat Cutscenes',
-          icon: <Swords size={15} />,
-          badge: cutscenesEnabled ? 'ON' : 'OFF',
-          keepOpen: true,
-          onClick: toggleCutscenes,
-        },
+        ...(isHandheld
+          ? []
+          : [
+              {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+            ]),
         ...(isPhone
           ? []
           : [
@@ -1359,14 +1425,31 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     />
   );
 
+  const boardFx = {
+    activeRollPulse,
+    unitsWaveClass: setupAnim.waveClass('units', 'drop'),
+    unitsItemStyle: (idx: number) => setupAnim.itemStyle('units', idx, 45),
+  };
+
   return (
     <div
-      className="hoth-shell hoth-shell-live"
+      className={`hoth-shell hoth-shell-live${isTv ? ' is-tv' : ''}`}
       style={{ '--hoth-tabletop-bg': `url(${HOTH_DELUXE_ASSETS.tabletopBg})` } as React.CSSProperties}
     >
-      {!isPhone && <SetupStageToast setup={setupAnim} />}
-      {isPhone ? (
+      {!isPhone && !isTv && <SetupStageToast setup={setupAnim} />}
+      {isTv && lanRoomId ? (
+        <HothTvTable
+          state={state}
+          roomId={lanRoomId}
+          connected={lanConnected}
+          menu={gameMenu}
+          boardFx={boardFx}
+          showJoin={showJoin}
+          onShowJoin={setShowJoin}
+        />
+      ) : isPhone ? (
         <HothPhoneTable
+          handheld={isHandheld}
           state={state}
           menu={gameMenu}
           viewer={viewerPlayer}
@@ -1401,11 +1484,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
           onLeave={handleLeave}
           leaveLabel={lanRoomId ? 'Leave room' : 'Change mission'}
           campaignReady={(uid) => campaignReady(state, uid)}
-          boardFx={{
-            activeRollPulse,
-            unitsWaveClass: setupAnim.waveClass('units', 'drop'),
-            unitsItemStyle: (idx) => setupAnim.itemStyle('units', idx, 45),
-          }}
+          boardFx={boardFx}
         />
       ) : (
       <>
@@ -1533,9 +1612,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
             selectedId={selectedUnitId}
             hoveredHexKey={hoveredHexKey}
             inspectedHexKey={showHelpPopover ? pinnedHexKey : null}
-            activeRollPulse={activeRollPulse}
-            unitsWaveClass={setupAnim.waveClass('units', 'drop')}
-            unitsItemStyle={(idx) => setupAnim.itemStyle('units', idx, 45)}
+            {...boardFx}
             onHoverHex={setHoveredHexKey}
             onHex={onHex}
           />
@@ -2113,6 +2190,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         activeDieIdx={activeDieIdx}
         fullRollAnimKey={fullRollAnimKey}
         showHotkeys={showHotkeys}
+        hotkeys={isTv ? HOTH_TV_HOTKEYS : HOTH_HOTKEYS}
         showHelp={showHelp}
         helpTab={helpTab}
         renderCommandCardTile={renderCommandCardTile}
@@ -2130,6 +2208,16 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
         onCloseHelp={() => setShowHelp(false)}
         onSetHelpTab={setHelpTab}
       />
+
+      {sharedBoard && !isTv && controlled === null && (
+        <HothSeatClaim
+          state={state}
+          seatOwners={seatOwners}
+          error={errorMsg}
+          onClaim={(playerId, force) => void lan.claimSeat(playerId, force)}
+          onLeave={handleLeave}
+        />
+      )}
     </div>
   );
 };

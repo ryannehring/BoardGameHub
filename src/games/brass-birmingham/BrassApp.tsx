@@ -2176,6 +2176,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       {/* 15. VISUAL ERA SCORING & MERCHANT SALE CUTSCENE (`CombatCutsceneModal` with `Peek Board` P) */}
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'era-scoring'}
           kicker={
             activeCutscene.kind === 'era-scoring'
               ? activeCutscene.era === 'canal'

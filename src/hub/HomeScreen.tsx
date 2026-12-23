@@ -49,7 +49,7 @@ function sameRoomSnapshot(a: ActiveRoomSummary, b: ActiveRoomSummary): boolean {
 const hasSharedBoard = (room: ActiveRoomSummary) =>
   room.gameType === 'blood-on-the-clocktower' ||
   room.gameType === 'feed-the-kraken' ||
-  (Boolean(room.hostAsDisplay) && (room.gameType === 'magical-athlete' || room.gameType === 'spirit-island'));
+  Boolean(room.hostAsDisplay);
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const publicUrl = getPublicUrl();

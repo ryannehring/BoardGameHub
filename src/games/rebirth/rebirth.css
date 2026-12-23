@@ -162,7 +162,8 @@
   border-color: var(--meadow);
 }
 
-.rb-btn.is-on {
+.rb-btn.is-on,
+.rb-btn.is-on:hover {
   background: var(--meadow);
   color: #091d12;
   border-color: var(--meadow);

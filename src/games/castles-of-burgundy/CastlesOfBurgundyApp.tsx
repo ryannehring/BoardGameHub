@@ -39,6 +39,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { GameAppProps } from '../../hub/types';
+import { useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
   SetupStageToast,
@@ -136,6 +137,10 @@ import {
 } from './viewHelpers';
 import { CobLanLobby, CobSetup } from './components/CobSetup';
 import { CobModals } from './components/CobModals';
+import { CobTvLobby } from './components/CobTvLobby';
+import { CobTvTable } from './components/CobTvTable';
+import { phoneViewAfter } from './tvStatus';
+import './cobPhone.css';
 
 export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   initialRoomCode,
@@ -212,9 +217,16 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const lastAnimatedRoundKeyRef = useRef<string | null>(null);
   const flightOriginRef = useRef<HTMLDivElement | null>(null);
 
+  const tv = useTvView(GAME_ID, isPhone);
+  const [showJoin, setShowJoin] = useState(false);
+  /** Handheld: the Estate space tapped for the next placement, waiting for its confirm button */
+  const [pickedHexId, setPickedHexId] = useState<string | null>(null);
+  const handheldPrevRef = useRef<CobGameState | null>(null);
+
   const lan = useLanRoom<CobGameState>({
     gameType: GAME_ID,
     initialRoomCode,
+    spectatorAutoJoin: tv.openedAsScreen,
     setLocalState: setGameState,
     maxPlayers: 4,
     onStateSync: (syncedState, payload, isInitial) => {
@@ -230,6 +242,14 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         setGameState(null);
       }
     },
+  });
+
+  const { isTv, isHandheld, inviteUrl } = tv.roleIn(lan);
+  const tvPlaying = isTv && lan.phase === 'playing' && Boolean(gameState);
+  useTvHotkeys(tvPlaying, () => setShowJoin(true), {
+    v: toggleCutscenes,
+    g: () => setShowHelp(true),
+    '?': () => setShowHotkeys(true),
   });
 
   // Poll active LAN rooms while on setup screen
@@ -257,6 +277,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     waves: COB_SETUP_WAVES,
     enabled: Boolean(
       gameState &&
+        !isHandheld &&
         lan.phase !== 'lobby' &&
         gameState.phaseIndex === 0 &&
         gameState.roundInPhase === 1 &&
@@ -316,7 +337,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     if (setupAnim.isAnimating) return;
     if (lastAnimatedRoundKeyRef.current === currentRoundKey) return;
     lastAnimatedRoundKeyRef.current = currentRoundKey;
-    if (!cutscenesEnabled) {
+    if (!cutscenesEnabled || isHandheld) {
       setRoundAnim(null);
       return;
     }
@@ -408,7 +429,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       if (rafId1 !== null) cancelAnimationFrame(rafId1);
       if (rafId2 !== null) cancelAnimationFrame(rafId2);
     };
-  }, [currentRoundKey, gameState?.gameOver, setupAnim.isAnimating, cutscenesEnabled]);
+  }, [currentRoundKey, gameState?.gameOver, setupAnim.isAnimating, cutscenesEnabled, isHandheld]);
 
   // Detect major Estate Region Completion / Goods Sale bursts (unshift order: log[0] is newest)
   useEffect(() => {
@@ -419,7 +440,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       setClashPeek(false);
       return;
     }
-    if (!cutscenesEnabled || !prev) return;
+    if (!cutscenesEnabled || isHandheld || !prev) return;
     const latest = gameState.log[0];
     if (!latest || latest.id === prev.log[0]?.id) return;
 
@@ -453,7 +474,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       badge: isSold ? 'GOODS SOLD' : 'ESTATE BONUS',
     });
     setClashPeek(false);
-  }, [gameState, cutscenesEnabled]);
+  }, [gameState, cutscenesEnabled, isHandheld]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {
@@ -517,7 +538,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     const key = pending ? `${pending.type}:${pending.playerId}` : null;
     if (key === lastPendingKeyRef.current) return;
     lastPendingKeyRef.current = key;
-    if (!isPhone || !gameState || !pending) return;
+    if (!isPhone || isHandheld || !gameState || !pending) return;
     if (getPlayer(gameState, pending.playerId).isAi) return;
     if (lan.roomId && lan.controlledPlayerId !== pending.playerId) return;
     if (pending.type === 'building_take_tile' || pending.type === 'ship_choose_depot') {
@@ -529,7 +550,22 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     ) {
       setPhoneTab('estate');
     }
-  }, [gameState, isPhone, lan.roomId, lan.controlledPlayerId]);
+  }, [gameState, isPhone, isHandheld, lan.roomId, lan.controlledPlayerId]);
+
+  // Handheld: the Depots pop up for a choice made there and close again once the player's move is done
+  useEffect(() => {
+    const playerId = lan.controlledPlayerId;
+    if (!isHandheld || !gameState || !playerId) {
+      handheldPrevRef.current = null;
+      return;
+    }
+    const view = phoneViewAfter(handheldPrevRef.current, gameState, playerId);
+    handheldPrevRef.current = gameState;
+    if (!view) return;
+    setPhoneTab(view);
+    setViewedPlayerId(playerId);
+    setPickedHexId(null);
+  }, [gameState, isHandheld, lan.controlledPlayerId]);
 
   // Phone: the Chronicle log sits on its own view, so what another seat (AI or remote player) just did,
   // and each new round's White Die, also surfaces as a short-lived toast above the dock.
@@ -579,6 +615,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   };
 
   const handleStartSoloAi = () => {
+    tv.clearView();
     const aiNames = ['Baroness Claire', 'Count Henri', 'Marquis Luc'];
     const aiEstates = ['estate_1', 'estate_2', 'estate_3'];
     const players = [
@@ -597,6 +634,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   };
 
   const handleStartLocal = () => {
+    tv.clearView();
     const fresh = createCobGame({
       players: localPlayers.slice(0, localCount).map((p, i) => ({
         name: p.name.trim() || `Player ${i + 1}`,
@@ -640,6 +678,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
   const handleExitToSetup = async () => {
     if (lan.roomId) await lan.leaveRoom();
+    tv.clearView();
+    setShowJoin(false);
+    setPickedHexId(null);
     setGameState(null);
     setSelectedDieId(null);
     setSelectedStorageIdx(null);
@@ -649,6 +690,9 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   };
 
   // === LAN LOBBY SCREEN (DIGIDICED PARCHMENT STYLE) ===
+  if (isTv && lan.phase === 'lobby') {
+    return <CobTvLobby lan={lan} onStart={handleStartLanGame} onLeave={handleExitToSetup} />;
+  }
   if (lan.roomId && lan.phase === 'lobby' && lan.lobby) {
     return (
       <CobLanLobby
@@ -694,6 +738,19 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         setLanName={setLanName}
         roomCodeInput={roomCodeInput}
         setRoomCodeInput={setRoomCodeInput}
+        onJoinRoom={(roomId) => {
+          tv.clearView();
+          void lan.joinRoom(roomId, lanName);
+        }}
+        onCreateLobby={() => {
+          tv.clearView();
+          void lan.createLobby(roomCodeInput, lanName, { totalPhases, expansions: { ...expansions } });
+        }}
+        onOpenTvRoom={() =>
+          tv.openTvRoom((code) =>
+            lan.createLobby(code, 'Burgundy Table', { totalPhases, expansions: { ...expansions } }, { hostAsDisplay: true })
+          )
+        }
       />
     );
   }
@@ -702,12 +759,13 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
   const activePlayer = getActivePlayer(gameState);
   const phaseLetter = getPhaseLetter(gameState);
   const needsSeatClaim = Boolean(
-    lan.roomId && lan.phase === 'playing' && !lan.controlledPlayerId
+    lan.roomId && lan.phase === 'playing' && !lan.controlledPlayerId && !isTv
   );
 
   const actingPlayerId = gameState.pending ? gameState.pending.playerId : activePlayer.id;
   const actingPlayer = getPlayer(gameState, actingPlayerId);
   const canControlNow =
+    !isTv &&
     !gameState.gameOver &&
     !setupAnim.isAnimating &&
     !actingPlayer.isAi &&
@@ -979,13 +1037,25 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     ? humanSeats[0].id
     : null;
 
+  const openPhoneTab = (tab: PhoneTab) => {
+    // Going to the Depots drops a placement that was only half made
+    if (isHandheld && tab === 'market') setSelectedStorageIdx(null);
+    setPhoneTab(tab);
+  };
+
   /** Phone: opening another player's Duchy from the list also brings its Estate into view. */
   const viewPlayer = (pid: string) => {
     setViewedPlayerId(pid);
     if (isPhone) setPhoneTab('estate');
   };
 
+  const pickedCost = pickedHexId !== null ? validHexCosts[pickedHexId] : undefined;
+
   const handleEstateHexClick = (hexId: string) => {
+    if (isHandheld && hexId !== pickedHexId) {
+      setPickedHexId(hexId);
+      return;
+    }
     if (isStartCastle) {
       mutateShared((s) => chooseStartCastle(s, actingPlayer.id, hexId));
       return;
@@ -1041,6 +1111,10 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     setTouchPick(null);
   };
 
+  // A handheld is the player's own hand, so its dice and supplies are theirs even while others play
+  const dockPlayer =
+    (isHandheld && gameState.players.find((p) => p.id === localSeatId)) || activePlayer;
+
   // Knowledge #6 toggle: in the top bar on desktop, beside the Black Market on phones
   const openMarketsToggle =
     canBuyBlackMarket && hasOpenMarkets ? (
@@ -1082,6 +1156,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         phonePromptText = `Open your own Estate to place ${tileName}.`;
       } else if (!activeDie) {
         phonePromptText = `Both dice are spent — ${tileName} waits in storage.`;
+      } else if (pickedCost !== undefined) {
+        phonePromptText = `Place ${tileName} on the marked hex?`;
       } else if (Object.keys(validHexCosts).length > 0) {
         phonePromptText = `${tileName} · Die ${activeDie.value}: tap a glowing hex to place it.`;
       } else {
@@ -1089,6 +1165,8 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       }
     } else if (buyWithSilverMode) {
       phonePromptText = `${lead}Open Markets: tap any depot tile to buy it for 2 Silverlings.`;
+    } else if (activeDie && isHandheld && phoneTab === 'market') {
+      phonePromptText = `Die ${activeDie.value}: tap a tile to take it.`;
     } else if (activeDie) {
       phonePromptText = `${lead}Die ${activeDie.value}: take a depot tile, place a stored tile, sell Goods or take Workers.`;
     } else if (canBuyBlackMarket) {
@@ -1097,6 +1175,17 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       phonePromptText = `${lead}Both dice are spent — end the turn.`;
     }
   }
+  /** Handheld: what the button that opens the Depots says, when there is something to do there */
+  const depotsLabel =
+    !isHandheld || !canControlNow || phoneTab === 'market' || pickedCost !== undefined
+      ? null
+      : isShipDepot
+      ? 'Choose a Depot'
+      : isBuildingTake || isCastleFree || (dieOpen && activeDie)
+      ? 'Take a tile'
+      : canBuyBlackMarket
+      ? 'Black Market'
+      : null;
   const phoneAttentionTab: PhoneTab | null = !canControlNow
     ? null
     : isBuildingTake || isShipDepot
@@ -1105,8 +1194,109 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
     ? 'estate'
     : null;
 
+  const menu = (
+    <GameMenu
+      theme="burgundy"
+      lan={
+        lan.roomId
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+              url: inviteUrl,
+            }
+          : null
+      }
+      seed={gameState.seed}
+      actions={[
+        {
+          id: 'cutscenes',
+          label: 'Action Cutscenes',
+          icon: <Swords size={15} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: toggleCutscenes,
+        },
+        {
+          id: 'hotkeys',
+          label: 'Keyboard Hotkeys',
+          icon: <Keyboard size={15} />,
+          badge: '?',
+          onClick: () => setShowHotkeys(true),
+        },
+        {
+          id: 'guide',
+          label: 'Icon & Rules Guide',
+          icon: <HelpCircle size={15} />,
+          onClick: () => setShowHelp(true),
+        },
+      ].filter((a) => !(isTouch && a.id === 'hotkeys') && !(isHandheld && a.id === 'cutscenes'))}
+      onNewGame={handleExitToSetup}
+      newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
+      onBackHome={onBackHome}
+    />
+  );
+  const modals = (
+    <CobModals
+      isTv={isTv}
+      gameState={gameState}
+      activePlayer={activePlayer}
+      actingPlayer={actingPlayer}
+      canControlNow={canControlNow}
+      notYourTurnReason={notYourTurnReason}
+      mutateShared={mutateShared}
+      storageFullWarn={storageFullWarn}
+      setStorageFullWarn={setStorageFullWarn}
+      isStorageReplace={isStorageReplace}
+      clashEvent={clashEvent}
+      setClashEvent={setClashEvent}
+      clashPeek={clashPeek}
+      setClashPeek={setClashPeek}
+      cutscenesEnabled={cutscenesEnabled}
+      setCutscenesEnabled={setCutscenesEnabled}
+      choosingShieldPlayer={choosingShieldPlayer}
+      setChoosingShieldPlayer={setChoosingShieldPlayer}
+      shieldPick={shieldPick}
+      setShieldPick={setShieldPick}
+      needsSeatClaim={needsSeatClaim}
+      lan={lan}
+      handleExitToSetup={handleExitToSetup}
+      onBackHome={onBackHome}
+      roundAnim={roundAnim}
+      flightOriginRef={flightOriginRef}
+      showHotkeys={showHotkeys}
+      setShowHotkeys={setShowHotkeys}
+      showHelp={showHelp}
+      setShowHelp={setShowHelp}
+      inspectorTarget={inspectorTarget}
+      closeInspector={closeInspector}
+      touchAction={touchAction}
+    />
+  );
+
+  if (isTv && lan.roomId) {
+    cobHotkeyRef.current = () => {};
+    return (
+      <div className="cob-shell cob-tv">
+        <CobTvTable
+          state={gameState}
+          roomId={lan.roomId}
+          connected={lan.connected}
+          menu={menu}
+          setup={setupAnim}
+          roundAnim={roundAnim}
+          rollKey={currentRoundKey}
+          showJoin={showJoin}
+          onShowJoin={setShowJoin}
+        />
+        <SetupStageToast setup={setupAnim} />
+        {modals}
+      </div>
+    );
+  }
+
   return (
-    <div className="cob-shell cob-match" data-ptab={isPhone ? phoneTab : undefined}>
+    <div className={`cob-shell cob-match${isHandheld ? ' is-handheld' : ''}`} data-ptab={isPhone ? phoneTab : undefined}>
       <SetupStageToast setup={setupAnim} />
 
       {/* 1. CARVED WOOD TOP UTILITY BAR */}
@@ -1164,49 +1354,19 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
 
         <div className="cob-topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {!isPhone && openMarketsToggle}
-          <GameMenu
-            theme="burgundy"
-            lan={
-              lan.roomId
-                ? {
-                    roomId: lan.roomId,
-                    connected: lan.connected,
-                    clientsCount: lan.clientsCount,
-                  }
-                : null
-            }
-            seed={gameState.seed}
-            actions={[
-              {
-                id: 'cutscenes',
-                label: 'Action Cutscenes',
-                icon: <Swords size={15} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: toggleCutscenes,
-              },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
-              {
-                id: 'guide',
-                label: 'Icon & Rules Guide',
-                icon: <HelpCircle size={15} />,
-                onClick: () => setShowHelp(true),
-              },
-            ].filter((a) => !(isTouch && a.id === 'hotkeys'))}
-            onNewGame={handleExitToSetup}
-            newGameLabel={lan.roomId ? 'Leave room' : 'New game'}
-            onBackHome={onBackHome}
-          />
+          {menu}
         </div>
 
         {/* Phone: one view at a time — the player switches, never the game */}
-        {isPhone && (
+        {isHandheld && phoneTab === 'market' && (
+          <div className="cob-sheet-head">
+            <h2>Depots &amp; Black Market</h2>
+            <button type="button" className="cob-btn-parchment" onClick={() => setPhoneTab('estate')}>
+              <X size={16} /> Close
+            </button>
+          </div>
+        )}
+        {isPhone && !(isHandheld && phoneTab === 'market') && (
           <nav className="cob-ptabs" role="tablist" aria-label="Match views">
             {PHONE_TABS.map((t) => (
               <button
@@ -1218,7 +1378,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                   phoneAttentionTab === t.id && phoneTab !== t.id ? ' needs-you' : ''
                 }`}
                 data-cob-flight-fallback={t.id === 'market' ? '' : undefined}
-                onClick={() => setPhoneTab(t.id)}
+                onClick={() => openPhoneTab(t.id)}
               >
                 {t.label}
               </button>
@@ -1628,12 +1788,12 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             !gameState.gameOver && (
               <span
                 className="cob-pprompt-res"
-                aria-label={`${activePlayer.name}: ${activePlayer.workers} Workers, ${activePlayer.silverlings} Silverlings`}
+                aria-label={`${dockPlayer.name}: ${dockPlayer.workers} Workers, ${dockPlayer.silverlings} Silverlings`}
               >
                 <WorkerTokenIcon size={18} title="Workers" />
-                <b>{activePlayer.workers}</b>
+                <b>{dockPlayer.workers}</b>
                 <SilverlingTokenIcon size={16} title="Silverlings" />
-                <b>{activePlayer.silverlings}</b>
+                <b>{dockPlayer.silverlings}</b>
               </span>
             )
           )}
@@ -1962,6 +2122,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             isActiveTurn={displayedPlayer.id === activePlayer.id && !gameState.gameOver}
             validHexCosts={validHexCosts}
             onHexClick={handleEstateHexClick}
+            pickedHexId={pickedCost !== undefined ? pickedHexId : null}
             onInspectTile={(t) => setInspectedTile(t)}
             onInspectResource={(kind) => setInspectorTarget({ kind })}
             onOpenHelp={() => setShowHelp(true)}
@@ -2010,7 +2171,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                 {activePlayer.name === 'You' ? 'YOUR DICE' : `${activePlayer.name.toUpperCase()}'S DICE`}
               </span>
               <div className="cob-dice-row">
-                {activePlayer.dice.map((die, dIdx) => {
+                {dockPlayer.dice.map((die, dIdx) => {
                   const isSel = activeDie?.id === die.id;
                   return (
                     <button
@@ -2035,7 +2196,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                     >
                       <DieFaceSvg
                         value={die.value}
-                        color={activePlayer.color}
+                        color={dockPlayer.color}
                         size={isPhone ? 38 : 46}
                         used={die.used}
                         selected={isSel}
@@ -2050,6 +2211,25 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
             </div>
 
             <div className="cob-dice-actions">
+              {pickedHexId !== null && pickedCost !== undefined && (
+                <button
+                  type="button"
+                  className="cob-btn-burgundy cob-endturn-btn"
+                  onClick={() => handleEstateHexClick(pickedHexId)}
+                >
+                  <Check size={16} /> Place here
+                  {pickedCost > 0 && ` (${pickedCost} ${pickedCost === 1 ? 'Worker' : 'Workers'})`}
+                </button>
+              )}
+              {depotsLabel && (
+                <button
+                  type="button"
+                  className="cob-btn-burgundy cob-endturn-btn"
+                  onClick={() => openPhoneTab('market')}
+                >
+                  {depotsLabel}
+                </button>
+              )}
               {canControlNow && canBuyWorkers(gameState, activePlayer.id) && (
                 <button
                   type="button"
@@ -2161,6 +2341,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
                             if (displayedPlayer.id === actingPlayer.id && canControlNow) {
                               setSelectedStorageIdx(isSel ? null : idx);
                               setBuyWithSilverMode(false);
+                              setPickedHexId(null);
                               // Phone: the tile is placed on the Estate, so the player's own tap opens it
                               if (isPhone && !isSel) setPhoneTab('estate');
                             } else {
@@ -2461,40 +2642,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
         return null;
       })()}
 
-      <CobModals
-        gameState={gameState}
-        activePlayer={activePlayer}
-        actingPlayer={actingPlayer}
-        canControlNow={canControlNow}
-        notYourTurnReason={notYourTurnReason}
-        mutateShared={mutateShared}
-        storageFullWarn={storageFullWarn}
-        setStorageFullWarn={setStorageFullWarn}
-        isStorageReplace={isStorageReplace}
-        clashEvent={clashEvent}
-        setClashEvent={setClashEvent}
-        clashPeek={clashPeek}
-        setClashPeek={setClashPeek}
-        cutscenesEnabled={cutscenesEnabled}
-        setCutscenesEnabled={setCutscenesEnabled}
-        choosingShieldPlayer={choosingShieldPlayer}
-        setChoosingShieldPlayer={setChoosingShieldPlayer}
-        shieldPick={shieldPick}
-        setShieldPick={setShieldPick}
-        needsSeatClaim={needsSeatClaim}
-        lan={lan}
-        handleExitToSetup={handleExitToSetup}
-        onBackHome={onBackHome}
-        roundAnim={roundAnim}
-        flightOriginRef={flightOriginRef}
-        showHotkeys={showHotkeys}
-        setShowHotkeys={setShowHotkeys}
-        showHelp={showHelp}
-        setShowHelp={setShowHelp}
-        inspectorTarget={inspectorTarget}
-        closeInspector={closeInspector}
-        touchAction={touchAction}
-      />
+      {modals}
     </div>
   );
 };

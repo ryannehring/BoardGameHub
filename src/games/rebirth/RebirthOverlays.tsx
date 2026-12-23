@@ -12,6 +12,7 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { AutoCloseSwitch, useAutoCloseCutscene } from '../../hub/autoCloseCutscenes';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   AID_TIES_ART,
@@ -236,6 +237,8 @@ export const RebirthCutsceneModal: React.FC<{
 }) => {
   const isPhone = useIsPhone();
   const actor = game.players[event.actorSeat]!;
+  const sceneKey = `${event.kind}|${event.title}`;
+  useAutoCloseCutscene(peekBoard ? null : sceneKey, onClose);
   const rival = event.rivalSeat !== undefined ? game.players[event.rivalSeat] : null;
 
   if (peekBoard) {
@@ -430,6 +433,7 @@ export const RebirthCutsceneModal: React.FC<{
           >
             Prefer faster play? Turn Cutscenes Off
           </button>
+          <AutoCloseSwitch sceneKey={sceneKey} />
           {isPhone ? (
             <button type="button" className="rb-btn" onClick={onTogglePeek}>
               <Eye size={15} /> Peek Board
@@ -663,9 +667,24 @@ export const RebirthSpaceInspector: React.FC<{
 /* ==================== KEYBOARD HOTKEYS CHEAT SHEET ==================== */
 
 export const RebirthHotkeysModal: React.FC<{
+  /** The TV has its own few keys; moves happen on the phones. */
+  tv?: boolean;
   onClose: () => void;
-}> = ({ onClose }) => {
-  const groups: { title: string; items: [string, string][] }[] = [
+}> = ({ tv, onClose }) => {
+  const groups: { title: string; items: [string, string][] }[] = tv ? [
+    {
+      title: 'TV keys',
+      items: [
+        ['Q', 'Show the join code'],
+        ['F', 'Full screen'],
+        ['V', 'Cutscenes on or off'],
+        ['P', 'Look at the map during a cutscene'],
+        ['G', 'Scoring and tips'],
+        ['?', 'This list'],
+        ['Esc', 'Close a pop-up'],
+      ],
+    },
+  ] : [
     {
       title: 'Board Navigation & Placement',
       items: [
@@ -708,7 +727,7 @@ export const RebirthHotkeysModal: React.FC<{
             <Keyboard size={18} color="#f0be4a" />
             <div>
               <h3>Rebirth Keyboard Hotkeys</h3>
-              <p>Play Scotland &amp; Ireland with minimal mouse movement</p>
+              <p>{tv ? 'Players move from their phones' : 'Play Scotland & Ireland with minimal mouse movement'}</p>
             </div>
           </div>
           <button type="button" className="rb-modal-close" onClick={onClose} aria-label="Close">

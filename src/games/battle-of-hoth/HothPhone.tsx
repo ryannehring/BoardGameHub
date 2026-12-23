@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Sparkles, Undo2, X, ZoomIn } from 'lucide-react';
+import { Layers, Map as MapIcon, Maximize2, Sparkles, Undo2, X, ZoomIn } from 'lucide-react';
 import { PanZoomStage, type PanZoomHandle, type PanZoomRect } from '../../hub/PanZoomStage';
 import { boardSize, HothBoard, hexCenter, hexSize, type HothBoardProps } from './HothBoard';
 import { HothHelpCard, TERRAIN_HELP_DETAILS, UNIT_HELP_META } from './HothHelpCard';
@@ -14,6 +14,7 @@ import {
 } from './hothAssets';
 import { HOTH_DELUXE_ASSETS } from './hothCutoutAssets';
 import { shotOdds } from './hothOdds';
+import { publicLogText } from './tvStatus';
 import {
   airReady,
   attacksRemaining,
@@ -75,6 +76,8 @@ export interface PhoneCard {
 type Sheet = 'overview' | 'hand' | 'support' | 'unit';
 
 export interface HothPhoneTableProps {
+  /** The battlefield is on a TV: show the hand, and the map only when a move needs it. */
+  handheld: boolean;
   state: HothState;
   menu: React.ReactNode;
   /** The seat this phone belongs to; null while the hand is covered or for a spectator. */
@@ -173,6 +176,7 @@ const medalText = (p: HothPlayer) =>
 const unitName = (u: FieldUnit) => UNIT_STATS[u.kind].name;
 
 export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
+  handheld,
   state,
   menu,
   viewer,
@@ -210,7 +214,15 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [previewKind, setPreviewKind] = useState<UnitKind | null>(null);
 
+  const [mapChoice, setMapChoice] = useState<boolean | null>(null);
+
   const { phase } = state;
+  const usesMap =
+    canAct &&
+    (Boolean(state.aim) ||
+      ['choose-section', 'order', 'move', 'relocate', 'battle', 'strike', 'deploy'].includes(phase));
+  const mapShown = !handheld || (mapChoice ?? usesMap);
+  const logText = (text: string) => (handheld ? publicLogText(text) : text);
   const actor = state.players[state.active];
   const scenario = SCENARIO_BY_ID[state.setup.scenarioId];
 
@@ -229,10 +241,12 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
     setEndArmed(false);
   }, [state, selectedId]);
   useEffect(() => {
-    setCardUid(null);
+    // On a TV player's phone, reading a card survives the other side's steps.
+    if (!handheld || canAct) setCardUid(null);
     setInfoKey(null);
     setSheet(null);
   }, [state.turn, state.active, phase, covered]);
+  useEffect(() => setMapChoice(null), [state.turn, phase, usesMap]);
 
   /* ---------- Map geometry: the whole battlefield, centred in the stage ---------- */
   const board = boardSize(state);
@@ -249,11 +263,6 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
       height,
     };
   }, [size.w, size.h, fit, crop.x, crop.y, crop.width, crop.height]);
-
-  useEffect(() => {
-    mapRef.current?.reset();
-    setZoomedIn(false);
-  }, [bounds]);
 
   const unitAt = (col: number, row: number) =>
     state.units.find((u) => u.col === col && u.row === row && u.figures > 0) ?? null;
@@ -358,6 +367,14 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
     // Ordering more units must not move the map under the player's finger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canAct, phase, selectedId, size.w, size.h, fit, state.turn]);
+
+  useEffect(() => {
+    if (focusRect) mapRef.current?.focus(focusRect);
+    else mapRef.current?.reset();
+    setZoomedIn(false);
+    // Only a resize or the map opening moves the view here; PanZoomStage follows focusRect itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bounds]);
 
   /* ---------- Taps ---------- */
   const tapHex = (col: number, row: number) => {
@@ -619,6 +636,11 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
         extras.push({ label: 'Leave the officer here', run: () => commit(leaveOfficer(state)) });
       }
     }
+  }
+
+  if (handheld && usesMap && !mapShown) {
+    primary = { label: 'Show the map', run: () => setMapChoice(true) };
+    cancel = null;
   }
 
   const supportCards = viewer?.campaign ?? [];
@@ -916,7 +938,13 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
     ) : picksCard ? (
       <>
         {cardRow}
-        {info || cardText || (phase === 'play' && rollCard)}
+        {(mapShown && info) || cardText || (phase === 'play' && rollCard)}
+      </>
+    ) : canAct && !mapShown ? (
+      <>
+        {cardRow}
+        {cardText}
+        {orderStrip}
       </>
     ) : canAct ? (
       shotPreview || (
@@ -931,12 +959,14 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
       )
     ) : (
       <>
+        {!mapShown && viewer && cardRow}
+        {!mapShown && viewer && cardText}
         {orderStrip}
-        {info}
+        {mapShown && info}
         {rollCard}
         <div className="hoth-ph-feed">
           {state.log.slice(-4).map((line, i) => (
-            <p key={i}>{line.text}</p>
+            <p key={i}>{logText(line.text)}</p>
           ))}
         </div>
       </>
@@ -1007,7 +1037,7 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
         <h3>Battle log</h3>
         {[...state.log].reverse().map((line, i) => (
           <p key={i} className="hoth-ph-log">
-            {line.text}
+            {logText(line.text)}
           </p>
         ))}
       </>
@@ -1060,7 +1090,7 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
 
   return (
     <div
-      className="hoth-ph"
+      className={`hoth-ph${handheld ? ' is-handheld' : ''}${mapShown ? ' has-map' : ''}`}
       style={{ '--hoth-ph-ratio': crop.height / crop.width } as React.CSSProperties}
     >
       <div ref={stageRef} className="hoth-ph-map">
@@ -1138,18 +1168,26 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
               {prompt}
             </span>
           </button>
-          <button
-            type="button"
-            className="hoth-ph-icon"
-            aria-label={zoomedIn ? 'Show the whole map' : 'Zoom the map in'}
-            onClick={() => {
-              if (zoomedIn) mapRef.current?.reset();
-              else mapRef.current?.zoomBy(1.6);
-              setZoomedIn(!zoomedIn);
-            }}
-          >
-            {zoomedIn ? <Maximize2 size={16} /> : <ZoomIn size={17} />}
-          </button>
+          {mapShown && (
+            <button
+              type="button"
+              className="hoth-ph-icon"
+              aria-label={zoomedIn ? 'Show the whole map' : 'Zoom the map in'}
+              onClick={() => {
+                if (zoomedIn) mapRef.current?.reset();
+                else mapRef.current?.zoomBy(1.6);
+                setZoomedIn(!zoomedIn);
+              }}
+            >
+              {zoomedIn ? <Maximize2 size={16} /> : <ZoomIn size={17} />}
+            </button>
+          )}
+          {handheld && (
+            <button type="button" className="hoth-ph-mapkey" onClick={() => setMapChoice(!mapShown)}>
+              {mapShown ? <Layers size={16} /> : <MapIcon size={16} />}
+              {mapShown ? 'Cards' : 'Map'}
+            </button>
+          )}
         </div>
 
         <div className="hoth-ph-body">{body}</div>
@@ -1197,7 +1235,11 @@ export const HothPhoneTable: React.FC<HothPhoneTableProps> = ({
             </button>
           ) : (
             <button type="button" className="hoth-ph-btn" onClick={() => setSheet(viewer ? 'hand' : 'overview')}>
-              {viewer ? `See your hand (${viewer.hand.length})` : 'Battle overview'}
+              {!viewer
+                ? 'Battle overview'
+                : handheld && !mapShown
+                ? 'Hand and discard pile'
+                : `See your hand (${viewer.hand.length})`}
             </button>
           )}
         </div>

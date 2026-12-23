@@ -699,6 +699,7 @@ export const ForestShuffleApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
 
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'game-over'}
           kicker={activeCutscene.kind === 'game-over' ? 'FINAL SCORING' : activeCutscene.kind === 'winter' ? 'WINTER CARD' : 'CLEARING'}
           title={activeCutscene.title}
           subtitle={activeCutscene.summary}

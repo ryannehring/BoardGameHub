@@ -153,6 +153,7 @@ export const FateOverlays: React.FC<FateOverlaysProps> = ({
       const seat = gameState.players[b.actorPlayerIndex];
       return (
         <CombatCutsceneModal
+          stay
           kicker={`BARAD-DÛR BATTLE RESOLUTION · ${LOCATIONS[b.locationId].name.toUpperCase()}`}
           title={`Clash at ${LOCATIONS[b.locationId].name}`}
           subtitle={
@@ -274,6 +275,7 @@ export const FateOverlays: React.FC<FateOverlaysProps> = ({
       const canSamAid = !gameState.characters['frodo-sam'].abilityUsedThisTurn && !s.samAidUsed;
       return (
         <CombatCutsceneModal
+          stay
           kicker={`EYE OF SAURON SEARCH ROLL · ${LOCATIONS[s.locationId].name.toUpperCase()}`}
           title="Shadow Searches for Frodo & Sam"
           subtitle={

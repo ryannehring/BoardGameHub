@@ -120,8 +120,6 @@ const TV_HOTKEYS: typeof HOTKEYS = [
   [['?'], 'This list'],
   [['Esc'], 'Close popups'],
 ];
-/** Nobody has to walk up to the TV: its cutscenes close by themselves. */
-const TV_CUTSCENE_MS = 7000;
 
 import {
   BoardId,
@@ -472,12 +470,6 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       setLandClashPeek(false);
     }
   }, [gameState, cutscenesEnabled, isHandheld]);
-
-  useEffect(() => {
-    if (!isTv || !landClashEvent || landClashPeek) return;
-    const timer = window.setTimeout(() => setLandClashEvent(null), TV_CUTSCENE_MS);
-    return () => window.clearTimeout(timer);
-  }, [isTv, landClashEvent, landClashPeek]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {

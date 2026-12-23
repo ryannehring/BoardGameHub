@@ -26,6 +26,10 @@ interface EstateBoardProps {
   onSelectPlayer?: (playerId: string) => void;
   /** Touch: tapping an empty space explains it (a mouse reads the hover title instead) */
   onInspectHex?: (category: TileCategory, dieValue: 1 | 2 | 3 | 4 | 5 | 6) => void;
+  /** Legal space tapped but not confirmed yet */
+  pickedHexId?: string | null;
+  /** TV: only the hex field, with no frame, fittings or controls */
+  bare?: boolean;
 }
 
 const HEX_RADIUS = 31.5;
@@ -55,12 +59,16 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
   onOpenHelp,
   onSelectPlayer,
   onInspectHex,
+  pickedHexId = null,
+  bare = false,
 }) => {
   // Phone: the board is drawn tight around the hex field (square frame, fittings moved into the
   // corners) so each of the 37 hexes stays a finger-sized target at 360-390px wide.
   const isPhone = useIsPhone();
   const isTouch = useIsTouch();
   const estate = getEstateMap(player.estateId);
+  // Border Posts stand outside the hex field
+  const bareRadius = estate.borderPosts ? 216 : 201;
   const placedCount = Object.keys(player.estateTiles).length;
 
   // Legal-placement badge under the die face; drawn larger on phones so the Worker cost stays readable
@@ -143,7 +151,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
       )}
 
       {/* Compact Estate Nameplate */}
-      {!isPhone && (
+      {!isPhone && !bare && (
       <div
         className="cob-burgundy-ribbon"
         style={{
@@ -182,7 +190,7 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         className="cob-estate-svg"
         width={780}
         height={780}
-        viewBox={isPhone ? '-222 -222 444 444' : '-264 -264 528 528'}
+        viewBox={bare ? `${-bareRadius} ${-bareRadius} ${2 * bareRadius} ${2 * bareRadius}` : isPhone ? '-222 -222 444 444' : '-264 -264 528 528'}
         style={{
           height: 'auto',
           display: 'block',
@@ -221,7 +229,9 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
           </clipPath>
         </defs>
 
-        {isPhone ? (
+        {bare ? (
+          <circle r={bareRadius - 4} fill="url(#cobWellDark)" stroke="#c9a265" strokeWidth="6" />
+        ) : isPhone ? (
           <>
             {/* PHONE: SQUARE CARVED FRAME — THE COMPASS RING CROPPED TO ITS FOUR CORNERS */}
             <rect x="-220.5" y="-220.5" width="441" height="441" rx="58" fill="#5e3a19" stroke="#2d1808" strokeWidth="3" />
@@ -572,6 +582,8 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
         {hexDrawOrder.map((hex) => {
           const { x, y } = axialToPixel(hex.q, hex.r);
           const placed = player.estateTiles[hex.id];
+          const inspectable = Boolean(placed) && !bare;
+          const isPicked = hex.id === pickedHexId;
           const isLegal = Object.prototype.hasOwnProperty.call(validHexCosts, hex.id);
           const workersNeeded = isLegal ? validHexCosts[hex.id] : 0;
           const pal = DIGI_TERRAIN[hex.category];
@@ -594,9 +606,10 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
               key={hex.id}
               className={isLegal ? 'cob-hex is-legal' : 'cob-hex'}
               transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
-              style={{ cursor: isLegal || placed ? 'pointer' : 'default' }}
-              role={isLegal || placed || explainsOnTap ? 'button' : undefined}
-              tabIndex={isLegal || placed ? 0 : undefined}
+              style={{ cursor: isLegal || inspectable ? 'pointer' : 'default' }}
+              role={isLegal || inspectable || explainsOnTap ? 'button' : undefined}
+              aria-pressed={isPicked || undefined}
+              tabIndex={isLegal || inspectable ? 0 : undefined}
               aria-label={hexLabel}
               onClick={() => {
                 if (isLegal) onHexClick(hex.id);
@@ -626,8 +639,8 @@ export const EstateBoard: React.FC<EstateBoardProps> = ({
                   <polygon
                     points={hexPoints(0, 0, HEX_RADIUS - 1.5)}
                     fill={pal.emptyFill}
-                    stroke={isLegal ? '#fef08a' : pal.stroke}
-                    strokeWidth={isLegal ? 3.8 : 2}
+                    stroke={isPicked ? '#ffffff' : isLegal ? '#fef08a' : pal.stroke}
+                    strokeWidth={isPicked ? 7 : isLegal ? 3.8 : 2}
                   />
                   {/* Inner lighter bevel highlight */}
                   <polygon

@@ -8,10 +8,12 @@ import {
   Link2,
   Menu,
   RotateCcw,
+  Timer,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import { copyTextToClipboard } from './clipboard';
+import { setCutsceneAutoClose, useCutsceneAutoClose } from './autoCloseCutscenes';
 import { buildRoomInviteUrl } from './lanNetwork';
 import { formatSeed } from './random';
 import './gameMenu.css';
@@ -219,6 +221,8 @@ export const GameMenu: React.FC<GameMenuProps> = ({
     window.setTimeout(() => setSeedCopyState(null), 2200);
   }
 
+  const autoClose = useCutsceneAutoClose();
+  const hasCutscenes = actions?.some((action) => action.id.startsWith('cutscenes'));
   const activeLanRoom = lan?.roomId ? lan : null;
 
   return (
@@ -306,6 +310,19 @@ export const GameMenu: React.FC<GameMenuProps> = ({
                 </button>
               )
             )}
+
+          {hasCutscenes && (
+            <button
+              type="button"
+              className="hm-action"
+              aria-pressed={autoClose}
+              onClick={() => setCutsceneAutoClose(!autoClose)}
+            >
+              <Timer size={15} />
+              <span className="hm-action-label">Auto-close cutscenes</span>
+              <span className="hm-action-badge">{autoClose ? 'ON' : 'OFF'}</span>
+            </button>
+          )}
 
           {formattedSeed && (
             <button

@@ -110,7 +110,7 @@ const L0_REWARD_ICONS: { res?: Res[]; prefix?: string }[] = [
   { prefix: '🃏→', res: ['jewel'] },
 ];
 
-/** Phones: the reward strip printed on a site tile is too small to read there, so it is redrawn. */
+/** Phones and the TV: the reward strip printed on a site tile is too small to read there, so it is redrawn. */
 const tileRewardIcons = (effects: Effect[]): string[] =>
   effects.flatMap((e) => {
     if (e.k === 'fear') return [FEAR_TILE_URL];
@@ -387,7 +387,9 @@ export const ArnakBoard: React.FC<{
   handlers: BoardHandlers;
   freshSite?: number | null;
   setupClassName?: string;
-}> = ({ state, targets, handlers, freshSite, setupClassName }) => {
+  /** Redraw each site's reward in a strip, for phones and the TV. */
+  rewardStrip?: boolean;
+}> = ({ state, targets, handlers, freshSite, setupClassName, rewardStrip = Boolean(handlers.onTapSite) }) => {
   const b = state.board;
   const discoverSet = new Set(targets.discover ?? []);
   const siteSet = new Set(targets.sites ?? []);
@@ -509,7 +511,7 @@ export const ArnakBoard: React.FC<{
           ) : (
             site.tile && <img src={siteTileUrl(site.tile)} alt={siteName(site)} draggable={false} />
           )}
-          {handlers.onTapSite && tileDef && (
+          {rewardStrip && tileDef && (
             <div className="arnak-l0-reward-bar is-tile">
               {tileRewardIcons(tileDef.effect).map((ic, i) =>
                 ic.length > 2 ? <img key={i} src={ic} alt="" /> : <span key={i}>{ic}</span>

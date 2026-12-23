@@ -12,10 +12,10 @@ export const hothModule: GameModule = {
   genreGroup: 'tactical',
   coverImage: '/assets/hub/cover_hoth.webp',
   architectureSummary: '18-Scenario Hex Wargame + Custom SVG Meeples + 83 Official WebP Assets + Combat Dice',
-  playersLabel: '2 Players / vs AI',
+  playersLabel: '2 Players / vs AI · TV + Phones or Own Screens',
   description:
     'Fight across the snow with orders, hex movement, and typed attack dice. Eighteen missions use the setups from the local workshop table. Each side brings a leader and five one-shot campaign cards.',
-  features: ['18 Workshop Missions', 'Leaders + Campaign Cards', 'LAN 2P / Local / AI'],
+  features: ['18 Workshop Missions', 'Leaders + Campaign Cards', 'LAN 2P / Local / AI', 'TV Battlefield + Phone Hands'],
   ctaLabel: 'Play Battle of Hoth',
   turnLabel: 'Turn',
   playersSeparator: ' vs ',

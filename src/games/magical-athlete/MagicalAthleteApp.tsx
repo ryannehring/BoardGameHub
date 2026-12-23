@@ -1519,6 +1519,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       {/* Active Cutscene Pop-up (with mandatory Peek Board P toggle!) */}
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'victory'}
           kicker={activeCutscene.badgeText ?? 'RACE EVENT'}
           title={activeCutscene.title}
           subtitle={activeCutscene.subtitle}

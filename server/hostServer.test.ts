@@ -117,8 +117,15 @@ describe('standalone public host', () => {
     await lobby('join', 'guest');
     expect(await (await poll('b')).json()).toMatchObject({ version: 2, connectedClients: 2 });
     expect(await (await poll('a', 1)).json()).toMatchObject({ version: 2, connectedClients: 2 });
+    // A held poll answers when the room changes, not on a timer.
+    const held = fetch(room + '?pollId=a&wait=1&version=2&instanceId=' + created.instanceId, { headers });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const changedAt = performance.now();
+    await lobby('update_member', 'guest');
+    expect(await (await held).json()).toMatchObject({ version: 3 });
+    expect(performance.now() - changedAt).toBeLessThan(2000);
     const remove = () => fetch(room, {
-      method: 'DELETE', headers, body: JSON.stringify({ instanceId: created.instanceId, baseVersion: 2 }),
+      method: 'DELETE', headers, body: JSON.stringify({ instanceId: created.instanceId, baseVersion: 3 }),
     });
     expect((await remove()).status).toBe(409);
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 13_000);

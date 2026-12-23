@@ -429,23 +429,33 @@ interface RoomCallbacks<TState> {
 let pagePollId: string | undefined;
 const POLL_INTERVAL_MS = 1500;
 
-/** Quick Tunnels do not stream SSE. Request a snapshot only when its revision changes. */
+/** A held poll is answered within 9 s. Past this, the connection is dead. */
+const POLL_TIMEOUT_MS = 14000;
+
+/**
+ * Quick Tunnels do not stream SSE. The server holds each poll until the room changes, so the next
+ * one starts right away. A server that answers at once gets asked every POLL_INTERVAL_MS instead.
+ */
 function pollRoom<TState>(
   code: string,
   callbacks: RoomCallbacks<TState>,
   instanceId?: string
 ): () => void {
   pagePollId ??= crypto.randomUUID();
-  const params = new URLSearchParams({ pollId: pagePollId });
+  const params = new URLSearchParams({ pollId: pagePollId, wait: '1' });
   if (instanceId) params.set('instanceId', instanceId);
   let stopped = false;
   let delay = POLL_INTERVAL_MS;
   let timer: ReturnType<typeof setTimeout>;
   let request: AbortController;
+  let inFlight = false;
+  let woke = false;
 
   async function poll() {
     request = new AbortController();
-    const timeout = setTimeout(() => request.abort(), 8000);
+    inFlight = true;
+    woke = false;
+    const timeout = setTimeout(() => request.abort(), POLL_TIMEOUT_MS);
     try {
       const response = await fetch(`/api/rooms/${encodeURIComponent(code)}?${params}`, {
         cache: 'no-store',
@@ -454,36 +464,57 @@ function pollRoom<TState>(
       if (stopped) return;
       if (response.status === 204) {
         // The room closed or its code has been reused.
+        stopped = true;
         callbacks.onStatusChange(false);
         return;
       }
       if (!response.ok) throw new Error('Could not refresh the room.');
-      const data: RoomSyncPayload<TState> | { connectedClients: number } = await response.json();
+      const data: RoomSyncPayload<TState> | { connectedClients: number; waited?: boolean } = await response.json();
       if (stopped) return;
       callbacks.onStatusChange(true);
       if ('version' in data) {
         rememberRoomInstance(data.roomId, data.instanceId);
         callbacks.onSync(data);
         params.set('version', String(data.version));
+        delay = 0;
       } else {
         callbacks.onPresence(data.connectedClients);
+        delay = data.waited ? 0 : POLL_INTERVAL_MS;
       }
-      delay = POLL_INTERVAL_MS;
     } catch {
       if (stopped) return;
+      if (woke) {
+        delay = 0;
+        return;
+      }
       callbacks.onStatusChange(false);
-      delay = Math.min(delay * 2, 12000);
+      delay = Math.min(Math.max(delay, POLL_INTERVAL_MS / 2) * 2, 12000);
     } finally {
       clearTimeout(timeout);
+      inFlight = false;
+      if (!stopped) timer = setTimeout(poll, delay);
     }
-    if (!stopped) timer = setTimeout(poll, delay);
   }
+
+  // A phone that slept can be left holding a dead request, so ask again as soon as it wakes.
+  function wake() {
+    if (stopped || document.visibilityState !== 'visible') return;
+    if (inFlight) {
+      woke = true;
+      request.abort();
+    } else {
+      clearTimeout(timer);
+      void poll();
+    }
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', wake);
 
   void poll();
   return () => {
     stopped = true;
     clearTimeout(timer);
     request.abort();
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', wake);
   };
 }
 

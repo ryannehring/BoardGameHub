@@ -26,7 +26,6 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
-  CombatCutsceneModal,
   HotkeysGuideModal,
   type HotkeySpec,
 } from '../../hub/CombatCutsceneShell';
@@ -51,7 +50,6 @@ import { runSingleAiStep } from './ai';
 import {
   getGoldTokenAsset,
   getSilverTokenAsset,
-  getTwistCardUrl,
   MA_ASSETS,
 } from './assets';
 import { BoardlessLobby } from './BoardlessLobby';
@@ -78,8 +76,9 @@ import { PhoneMoveCam } from './PhoneMoveCam';
 import { type PhoneTab, PhoneControllerView } from './PhoneControllerView';
 import { RacerArt } from './RacerArt';
 import { RacerCard } from './RacerCard';
-import { ROLL_HOLD_MS, useRacerHops } from './racerHops';
-import { RollSpotlight, useRollFxPreference, useRollSpotlight } from './RollSpotlight';
+import { useRacerHops } from './racerHops';
+import { RaceCutscene } from './RaceCutscene';
+import { RollSpotlight, useRollSpeed, useRollSpotlight } from './RollSpotlight';
 import { SeatClaimPanel } from './SeatClaimPanel';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
 import type {
@@ -146,7 +145,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
 
   // Overlays & UI preferences
   const { cutscenesEnabled, toggleCutscenes, setCutscenesEnabled } = useCutscenesPreference('magical-athlete');
-  const [dismissedCutsceneId, setDismissedCutsceneId] = useState<number>(0);
+  const [closedScene, setClosedScene] = useState<{ seed: number; id: number } | null>(null);
   const [peekBoard, setPeekBoard] = useState<boolean>(false);
   const [showHelp, setShowHelp] = useState<boolean>(false);
   const [inspectedRacerId, setInspectedRacerId] = useState<RacerId | null>(null);
@@ -206,14 +205,15 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   // Roll pop-ups & hops: every roll pops up big, then the racer hops space by space. A device's
   // reduced-motion setting (battery savers set it too) only calms the pop-up and the phone camera:
   // without the tumble and hops, players can't follow the race. The menu setting turns them off.
-  const { rollFx, toggleRollFx } = useRollFxPreference();
+  const { speed: rollSpeed, timing: rollTiming, cycleRollSpeed } = useRollSpeed();
+  const rollFx = rollSpeed !== 'off';
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const isPhone = useIsPhone();
   const [phoneTab, setPhoneTab] = useState<PhoneTab>('play');
-  const hops = useRacerHops(state, rollFx, ROLL_HOLD_MS);
+  const hops = useRacerHops(state, rollFx, rollTiming);
   // Phones show the move in a close-up under the roll, except on the Track tab (board already there).
   const phoneCam = viewMode === 'phone' && phoneTab !== 'track' ? hops.frame : null;
-  const rollSpot = useRollSpotlight(state, rollFx, phoneCam !== null);
+  const rollSpot = useRollSpotlight(state, rollFx, rollTiming, phoneCam !== null);
   // The die is landing, pausing on its result, or racers are still hopping: nothing moves on yet.
   const settling = rollSpot.holding || hops.busy;
   // The log names the roll and the move, so new entries wait until both have been seen. The short
@@ -261,20 +261,44 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     }
   }, []);
 
+  // Pop-ups wait in line: a Twist card and what it did come from the same move. A device that opens
+  // the game midway starts from the latest one.
+  const firstSceneRef = useRef<{ seed: number; id: number } | null>(null);
+  if (state && firstSceneRef.current?.seed !== state.seed) {
+    firstSceneRef.current = { seed: state.seed, id: state.lastCutscene?.id ?? 0 };
+  }
   const activeCutscene = useMemo(() => {
-    if (!state?.lastCutscene) return null;
-    if (viewMode === 'phone') return null;
-    if (showQrModal) return null;
-    if (settling) return null;
-    if (state.lastCutscene.id <= dismissedCutsceneId) return null;
-    if (!cutscenesEnabled && state.lastCutscene.kind !== 'victory') return null;
-    return state.lastCutscene;
-  }, [state?.lastCutscene, viewMode, showQrModal, settling, dismissedCutsceneId, cutscenesEnabled]);
+    if (!state?.lastCutscene || showQrModal || settling) return null;
+    // With a shared board the pop-ups play there.
+    if (viewMode === 'phone' && !boardless) return null;
+    const seen = closedScene?.seed === state.seed ? closedScene.id : (firstSceneRef.current?.id ?? 0) - 1;
+    const waiting = (state.recentCutscenes ?? [state.lastCutscene]).filter(
+      (c) => c.id > seen && (cutscenesEnabled || c.kind === 'victory')
+    );
+    // Duels and podiums that something newer has overtaken are old news.
+    return waiting.find((c, i) => i === waiting.length - 1 || !['duel', 'podium'].includes(c.kind)) ?? null;
+  }, [state, viewMode, boardless, showQrModal, settling, closedScene, cutscenesEnabled]);
 
-  const closeCutscene = useCallback(() => {
-    if (state?.lastCutscene) setDismissedCutsceneId(state.lastCutscene.id);
+  const resetScenes = () => {
+    firstSceneRef.current = null;
+    setClosedScene(null);
+  };
+
+  const closeCutscene = () => {
+    if (state && activeCutscene) setClosedScene({ seed: state.seed, id: activeCutscene.id });
     setPeekBoard(false);
-  }, [state?.lastCutscene]);
+  };
+
+  const cutscene = state && activeCutscene && (
+    <RaceCutscene
+      scene={activeCutscene}
+      state={state}
+      peekBoard={peekBoard}
+      onTogglePeek={() => setPeekBoard((v) => !v)}
+      onDisableCutscenes={() => setCutscenesEnabled(false)}
+      onClose={closeCutscene}
+    />
+  );
 
   // Unified mutation helper with optimistic concurrent replay for secret race_select!
   const dispatchAction = useCallback(
@@ -331,7 +355,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
 
     // With roll pop-ups on, the animations already give each move its moment, so the gaps shrink.
     const paced = rollFx && state.phase === 'racing';
-    const delay =
+    const baseDelay =
       state.phase === 'draft'
         ? 420
         : state.phase === 'race_select'
@@ -341,6 +365,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         : paced
         ? 480
         : 620;
+    const delay = rollSpeed === 'full' ? baseDelay : Math.round(baseDelay * 0.35);
     const timer = window.setTimeout(() => {
       try {
         const res = runSingleAiStep(state);
@@ -369,7 +394,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     }, delay + standby);
 
     return () => window.clearTimeout(timer);
-  }, [state, activeCutscene, inLan, aiDelay, showAiToast, settling, rollFx]);
+  }, [state, activeCutscene, inLan, aiDelay, showAiToast, settling, rollFx, rollSpeed]);
 
   // Keyboard-First Hotkeys (guarded with isTypingInInput)
   useEffect(() => {
@@ -540,7 +565,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     });
     setViewMode('tabletop');
     setViewModeParam(null);
-    setDismissedCutsceneId(0);
+    resetScenes();
     setLocalState(fresh);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
@@ -561,7 +586,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       edition,
       seed: resolveGameSeed(seedInput),
     });
-    setDismissedCutsceneId(0);
+    resetScenes();
     await lan.startGame(initial, seatOwners);
   };
 
@@ -570,7 +595,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     setLocalState(null);
     setViewMode('tabletop');
     setViewModeParam(null);
-    setDismissedCutsceneId(0);
+    resetScenes();
     setPeekBoard(false);
     setNameDraft(null);
     setShowQrModal(false);
@@ -1150,6 +1175,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           onOpenLog={() => setShowChronicle(true)}
         />
         {chronicleDrawer}
+        {cutscene}
         {rollSpot.roll ? (
           <RollSpotlight roll={rollSpot.roll} leaving={rollSpot.leaving} tumbling={rollSpot.tumbling} size="phone" reducedMotion={reducedMotion}>
             {phoneCam && <PhoneMoveCam state={state} hops={phoneCam} />}
@@ -1271,10 +1297,10 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
               },
               {
                 id: 'roll-fx',
-                label: `Roll Pop-ups & Hops: ${rollFx ? 'ON' : 'OFF'}`,
+                label: `Rolls & Hops: ${{ fast: 'FAST', full: 'SUSPENSE', off: 'OFF' }[rollSpeed]}`,
                 icon: <Dices size={14} />,
                 keepOpen: true,
-                onClick: toggleRollFx,
+                onClick: cycleRollSpeed,
               },
               {
                 id: 'rules',
@@ -1516,61 +1542,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         />
       )}
 
-      {/* Active Cutscene Pop-up (with mandatory Peek Board P toggle!) */}
-      {activeCutscene && (
-        <CombatCutsceneModal
-          stay={activeCutscene.kind === 'victory'}
-          kicker={activeCutscene.badgeText ?? 'RACE EVENT'}
-          title={activeCutscene.title}
-          subtitle={activeCutscene.subtitle}
-          accentColor={activeCutscene.accentColor}
-          peekBoard={peekBoard}
-          onTogglePeek={() => setPeekBoard((v) => !v)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={closeCutscene}
-          continueLabel={activeCutscene.kind === 'victory' ? 'View Final Board' : 'Continue'}
-        >
-          {activeCutscene.kind === 'twist' && activeCutscene.twistId ? (
-            <div style={{ textAlign: 'center', padding: '12px 0' }}>
-              <img
-                src={getTwistCardUrl(activeCutscene.twistId)}
-                alt={activeCutscene.title}
-                style={{
-                  width: 'min(440px, 100%)',
-                  aspectRatio: '560 / 308',
-                  objectFit: 'contain',
-                  borderRadius: 12,
-                  boxShadow: '0 10px 26px rgba(0, 0, 0, 0.5)',
-                }}
-                draggable={false}
-              />
-            </div>
-          ) : (
-            <div className="ma-cutscene-vs">
-              {activeCutscene.leftRacerId && (
-                <div className="ma-cs-card">
-                  <RacerArt racerId={activeCutscene.leftRacerId} size={86} />
-                  <strong>{activeCutscene.leftName}</strong>
-                  <span>{activeCutscene.leftLabel}</span>
-                  <div className="ma-cs-stat">{activeCutscene.leftStat}</div>
-                </div>
-              )}
-              {activeCutscene.rightRacerId && (
-                <div className="ma-cs-card">
-                  <RacerArt
-                    racerId={activeCutscene.rightRacerId}
-                    isWeremouth={activeCutscene.useWeremouthToken}
-                    size={86}
-                  />
-                  <strong>{activeCutscene.rightName}</strong>
-                  <span>{activeCutscene.rightLabel}</span>
-                  <div className="ma-cs-stat">{activeCutscene.rightStat}</div>
-                </div>
-              )}
-            </div>
-          )}
-        </CombatCutsceneModal>
-      )}
+      {cutscene}
 
       {/* QR Reconnect Modal (Shared Board) */}
       {showQrModal && inLan && lan.roomId && (

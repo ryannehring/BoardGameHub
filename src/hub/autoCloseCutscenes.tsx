@@ -43,7 +43,11 @@ export function useCutsceneAutoClose(): boolean {
  * Closes a cutscene after a moment. `sceneKey` names the scene, so a new one gets its full time;
  * null pauses the timer (nothing on show, the player is peeking, or the scene has to stay).
  */
-export function useAutoCloseCutscene(sceneKey: string | number | null, onClose: () => void): void {
+export function useAutoCloseCutscene(
+  sceneKey: string | number | null,
+  onClose: () => void,
+  ms = CUTSCENE_AUTO_CLOSE_MS
+): void {
   const enabled = useCutsceneAutoClose();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -54,13 +58,16 @@ export function useAutoCloseCutscene(sceneKey: string | number | null, onClose: 
     const timer = window.setTimeout(() => {
       closeRef.current();
       setClosings((n) => n + 1);
-    }, CUTSCENE_AUTO_CLOSE_MS);
+    }, ms);
     return () => window.clearTimeout(timer);
-  }, [enabled, sceneKey, closings]);
+  }, [enabled, sceneKey, closings, ms]);
 }
 
 /** Switch for the bottom of a cutscene. The bar drains as the scene runs out. */
-export const AutoCloseSwitch: React.FC<{ sceneKey?: string | number }> = ({ sceneKey }) => {
+export const AutoCloseSwitch: React.FC<{ sceneKey?: string | number; ms?: number }> = ({
+  sceneKey,
+  ms = CUTSCENE_AUTO_CLOSE_MS,
+}) => {
   const enabled = useCutsceneAutoClose();
   return (
     <button
@@ -72,7 +79,7 @@ export const AutoCloseSwitch: React.FC<{ sceneKey?: string | number }> = ({ scen
       {enabled ? <Timer size={14} /> : <TimerOff size={14} />}
       Auto-close: {enabled ? 'ON' : 'OFF'}
       {enabled && (
-        <i key={sceneKey} aria-hidden="true" style={{ animationDuration: `${CUTSCENE_AUTO_CLOSE_MS}ms` }} />
+        <i key={sceneKey} aria-hidden="true" style={{ animationDuration: `${ms}ms` }} />
       )}
     </button>
   );

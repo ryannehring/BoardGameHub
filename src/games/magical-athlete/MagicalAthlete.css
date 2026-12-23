@@ -1617,3 +1617,73 @@
   color: #fde047;
   font-size: 13px;
 }
+
+/* Riding a Whirl tube: small enough to look like it is inside. */
+.ma-hopper .ma-standee.is-riding {
+  transform: translate(-50%, -50%) scale(0.78);
+  transition: transform 140ms ease;
+}
+
+.ma-hopper .is-riding .ma-standee-base {
+  opacity: 0;
+}
+
+.ma-tube-spin {
+  animation: ma-tube-spin linear both;
+}
+
+@keyframes ma-tube-spin {
+  to {
+    transform: rotate(1080deg);
+  }
+}
+
+.ma-twist-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 17px;
+  text-align: center;
+}
+
+/* What a Twist card did, one racer per line */
+.ma-outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ma-outcomes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 2px solid;
+  border-radius: 10px;
+  background: #1a2336;
+  font-size: 15px;
+}
+
+.ma-outcomes li b {
+  display: block;
+  color: #fde68a;
+}
+
+.ma-outcomes li.is-out {
+  background: #4a1620;
+}
+
+.ma-outcomes li.is-out b {
+  color: #fecaca;
+}
+
+.ma-still-racing {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 15px;
+  text-align: center;
+}

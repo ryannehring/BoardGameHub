@@ -56,7 +56,7 @@ it('polls public rooms by revision, reports presence without reapplying the boar
   vi.stubGlobal('fetch', fetcher);
   const handlers = callbacks();
   const stop = subscribeToRoom('test', handlers, board.instanceId);
-  await vi.advanceTimersByTimeAsync(1500);
+  await vi.advanceTimersByTimeAsync(20);
   expect(handlers.onSync).toHaveBeenCalledExactlyOnceWith(board);
   expect(handlers.onPresence).toHaveBeenCalledWith(2);
   const [first, second] = fetcher.mock.calls.map(([url]) => new URL(url, 'https://example.trycloudflare.com'));
@@ -69,6 +69,22 @@ it('polls public rooms by revision, reports presence without reapplying the boar
   await vi.advanceTimersByTimeAsync(10000);
   expect(handlers.onSync).toHaveBeenLastCalledWith(expect.objectContaining({ version: 8 }));
   expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  stop();
+});
+
+it('asks again at once after a held poll, so moves are not delayed', async () => {
+  const board = { instanceId: 'table', version: 1, connectedClients: 1 };
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json(board))
+    .mockResolvedValueOnce(Response.json({ connectedClients: 1, waited: true }))
+    .mockResolvedValueOnce(Response.json({ ...board, version: 2 }))
+    .mockImplementation(() => new Promise(() => {}));
+  vi.stubGlobal('fetch', fetcher);
+  const handlers = callbacks();
+  const stop = subscribeToRoom('test', handlers, 'table');
+  await vi.advanceTimersByTimeAsync(20);
+  expect(handlers.onSync).toHaveBeenLastCalledWith(expect.objectContaining({ version: 2 }));
   expect(fetcher).toHaveBeenCalledTimes(4);
   stop();
 });
@@ -99,7 +115,7 @@ it('aborts a stalled request before retrying', async () => {
   vi.stubGlobal('fetch', fetcher);
   const handlers = callbacks();
   const stop = subscribeToRoom('test', handlers, 'table');
-  await vi.advanceTimersByTimeAsync(8000);
+  await vi.advanceTimersByTimeAsync(14000);
   expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
   expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
   await vi.advanceTimersByTimeAsync(3000);

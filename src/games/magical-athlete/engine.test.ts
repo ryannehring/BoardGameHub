@@ -112,6 +112,19 @@ function preRoll(actorPlayerId: string, racerInstanceId: string): PendingPrompt 
 const plain = (instanceId: string, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
   makeRacer({ instanceId, racerId: 'gunk', ownerId, space, replacedOwnPower: true, ...extra });
 
+/** Fixes the next dice by searching for a random state that rolls them. */
+const rig = (s: MagicalAthleteState, ...dice: number[]) => {
+  for (let state = 1; ; state += 1) {
+    const holder = { rng: state };
+    if (dice.every((d) => Math.floor(nextStateRandom(holder) * 6) + 1 === d)) {
+      s.rngState = state;
+      return;
+    }
+  }
+};
+const racer = (instanceId: string, racerId: RacerId, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
+  makeRacer({ instanceId, racerId, ownerId, space, turnStartSpace: space, ...extra });
+
 function simulateFullMatch(
   playerCount: number,
   edition: 'combined' | 'original' | 'second_wind',
@@ -499,6 +512,42 @@ describe('Switcharoo keeps the turn order with the players', () => {
   });
 });
 
+describe('Hopfrog and trips', () => {
+  // Steps onto a trip space on its own turn, 1 space behind another racer.
+  const trackId = 'wild_wilds';
+  const t = 5;
+
+  it('gets no extra turn for a turn that ends in a trip, nor for standing up from it', () => {
+    const s = makeRacingSandbox([racer('f', 'hopfrog', 'p_1', t - 2), plain('b', 'p_2', t + 1)], trackId);
+    rig(s, 2, 1, 1);
+    s.promptQueue = [preRoll('p_1', 'f')];
+    let after = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    if (after.turn?.activeRacerId === 'f') after = applyAction(after, { type: 'CONFIRM_MAIN_MOVE', playerId: 'p_1' });
+    expect(getRacer(after, 'f')).toMatchObject({ space: t, tripped: true });
+    expect(after.turn?.activeRacerId).toBe('b');
+  });
+
+  it('gets no extra turn for the turn spent standing up', () => {
+    const s = makeRacingSandbox([racer('f', 'hopfrog', 'p_1', t), plain('b', 'p_2', t + 1)], trackId);
+    getRacer(s, 'f')!.tripped = true;
+    s.promptQueue = [preRoll('p_1', 'f')];
+    const after = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(getRacer(after, 'f')?.tripped).toBe(false);
+    expect(after.turn?.activeRacerId).toBe('b');
+  });
+});
+
+describe('Move trail', () => {
+  it('records the walk to a Whirl and the ride through its tube', () => {
+    const s = makeRacingSandbox([plain('a', 'p_1', 1), plain('b', 'p_2', 20)], 'whirly_world');
+    moveRacer(s, getRacer(s, 'a')!, 3, { cause: 'main' });
+    expect(s.moveTrail).toEqual([
+      { id: 1, instanceId: 'a', from: 1, to: 4 },
+      { id: 2, instanceId: 'a', from: 4, to: 6, tube: true },
+    ]);
+  });
+});
+
 describe('Twist cards', () => {
   // Twisty Twirl is the track with the twist gate between spaces 13 and 14.
   function twistRace(racers: ActiveRacer[], twist: TwistId, raceNumber = 1): MagicalAthleteState {
@@ -510,6 +559,33 @@ describe('Twist cards', () => {
   const move = (s: MagicalAthleteState, id: string, steps: number) =>
     moveRacer(s, getRacer(s, id)!, steps, { cause: 'main' });
   const trophies = (s: MagicalAthleteState, playerId: string) => getPlayer(s, playerId)!.trophies;
+
+  describe('pop-ups', () => {
+    const scenes = (s: MagicalAthleteState) => (s.recentCutscenes ?? []).map((c) => c.kind);
+
+    it('follows the card with who it knocked out, in one pop-up', () => {
+      const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 5), plain('c', 'p_3', 6)], 'time_imp');
+      move(s, 'a', 2);
+      expect(scenes(s)).toEqual(['twist', 'twist_result']);
+      expect(s.lastCutscene?.outcomes).toEqual([{ instanceId: 'a', text: 'Out of this race', out: true }]);
+    });
+
+    it('says how far racers moved, and what changed for the whole race', () => {
+      const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 1), plain('c', 'p_3', 6)], 'roast_chicken');
+      move(s, 'a', 2);
+      expect(s.lastCutscene?.outcomes?.find((o) => o.instanceId === 'b')?.text).toMatch(/^Space 1 → /);
+
+      const m = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 5)], 'mirror_world');
+      move(m, 'a', 2);
+      expect(m.lastCutscene?.notes?.[0]).toContain('REVERSED');
+    });
+
+    it('shows no result for a card that only sets a rule for later', () => {
+      const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 5)], 'curse_wands');
+      move(s, 'a', 2);
+      expect(scenes(s)).toEqual(['twist']);
+    });
+  });
 
   describe('Season Finale', () => {
     // a (p_1) crosses the twist gate and draws Season Finale; b (p_2) and c (p_3) are racing too.
@@ -968,18 +1044,6 @@ describe('Who goes first, and players with two racers', () => {
 });
 
 describe('Racer powers', () => {
-  /** Fixes the next dice by searching for a random state that rolls them. */
-  const rig = (s: MagicalAthleteState, ...dice: number[]) => {
-    for (let state = 1; ; state += 1) {
-      const holder = { rng: state };
-      if (dice.every((d) => Math.floor(nextStateRandom(holder) * 6) + 1 === d)) {
-        s.rngState = state;
-        return;
-      }
-    }
-  };
-  const racer = (instanceId: string, racerId: RacerId, ownerId: string, space: number, extra: Partial<ActiveRacer> = {}) =>
-    makeRacer({ instanceId, racerId, ownerId, space, turnStartSpace: space, ...extra });
   /** Player 1's first racer rolls its main move with these dice. */
   const roll = (s: MagicalAthleteState, ...dice: number[]) => {
     rig(s, ...dice);

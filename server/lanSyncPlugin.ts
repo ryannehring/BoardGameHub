@@ -223,6 +223,9 @@ function firstFreeBoard(members: LobbyMember[]): string | null {
   return ALL_BOARDS.find((b) => !taken.has(b)) ?? null;
 }
 
+/** How long a poll may wait for a change. Shorter than a poller's 12 s lease. */
+const POLL_HOLD_MS = 9000;
+
 export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyncHandler {
   const saveFile = options.saveFile ?? path.resolve('.lan-rooms.json');
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
@@ -234,6 +237,14 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   // Quick Tunnels don't support SSE. Polling clients renew short leases so an
   // active room still cannot be deleted, even between requests.
   const pollers = new Map<string, Map<string, number>>();
+  // Polls held open until their room changes, so a move reaches everyone at once.
+  const waiting = new Map<string, Set<() => void>>();
+
+  function answerWaiting(roomId: string): void {
+    const answers = waiting.get(roomId);
+    waiting.delete(roomId);
+    answers?.forEach((answer) => answer());
+  }
 
   try {
     if (fs.existsSync(saveFile)) {
@@ -345,6 +356,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     if (!persistRooms(new Map(rooms).set(room.roomId, room), res)) return;
     const payload = buildSyncPayload(room, clientId);
     broadcast(room.roomId, 'sync', payload);
+    answerWaiting(room.roomId);
     sendJson(res, 200, payload);
   }
 
@@ -356,6 +368,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     const clients = subscribers.get(roomId);
     subscribers.delete(roomId);
     pollers.delete(roomId);
+    answerWaiting(roomId);
     if (clients) {
       for (const client of clients) client.res.end();
     }
@@ -476,10 +489,36 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               sendJson(res, 429, { error: 'Too many active connections.' });
               return;
             }
+            const isNew = !clients.has(pollId);
             clients.set(pollId, Date.now() + 12_000);
             pollers.set(roomId, clients);
+            if (isNew) answerWaiting(roomId);
             if (instance === room.instanceId && parsedUrl.searchParams.get('version') === String(room.version)) {
-              sendJson(res, 200, { connectedClients: getClientCount(roomId) });
+              if (parsedUrl.searchParams.get('wait') !== '1') {
+                sendJson(res, 200, { connectedClients: getClientCount(roomId) });
+                return;
+              }
+              const answers = waiting.get(roomId) ?? new Set<() => void>();
+              waiting.set(roomId, answers);
+              const answer = () => {
+                clearTimeout(timer);
+                answers.delete(answer);
+                if (res.destroyed) return;
+                const now = rooms.get(roomId);
+                if (!now || now.instanceId !== instance) {
+                  res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
+                } else if (now.version !== room.version) {
+                  sendJson(res, 200, buildSyncPayload(now));
+                } else {
+                  sendJson(res, 200, { connectedClients: getClientCount(roomId), waited: true });
+                }
+              };
+              const timer = setTimeout(answer, POLL_HOLD_MS);
+              answers.add(answer);
+              res.on('close', () => {
+                clearTimeout(timer);
+                answers.delete(answer);
+              });
               return;
             }
           }
@@ -999,6 +1038,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
         }
       }
     }
+    for (const roomId of [...waiting.keys()]) answerWaiting(roomId);
     subscribers.clear();
     pollers.clear();
   }

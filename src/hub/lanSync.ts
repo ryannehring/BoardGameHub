@@ -1,4 +1,5 @@
 import { getPublicUrl } from './publicUrl';
+import { applyPatch, diff, fingerprint, type Patch } from './statePatch';
 
 export type GameType = string;
 
@@ -347,31 +348,42 @@ export function claimSeatInGame<TState = unknown>(
   });
 }
 
-interface MoveResult<TState> {
+export interface MoveResult<TState> {
   snapshot?: RoomSyncPayload<TState>;
   error?: string;
 }
 
 export type CanReplayMove<TState> = (original: TState, current: TState) => boolean;
 
+/** Both sides are compared as JSON, exactly as the server stores them. */
+function describeChange(before: unknown, after: unknown): { patch: Patch | null; hash: string } {
+  const next = JSON.parse(JSON.stringify(after));
+  return { patch: diff(JSON.parse(JSON.stringify(before)), next), hash: fingerprint(next) };
+}
+
 export async function pushRoomState<TState>(
   roomId: string,
   state: TState,
   clientId: string,
-  base: Pick<RoomSyncPayload<TState>, 'instanceId' | 'version'>,
+  base: Pick<RoomSyncPayload<TState>, 'instanceId' | 'version'> & { state?: TState | null },
   signal?: AbortSignal
 ): Promise<MoveResult<TState>> {
+  const send = (move: object) =>
+    fetch(`/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}/state`, {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...move, clientId, instanceId: base.instanceId, baseVersion: base.version }),
+    });
   try {
-    const res = await fetch(
-      `/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}/state`,
-      {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state, clientId, instanceId: base.instanceId, baseVersion: base.version }),
-      }
-    );
-    if (res.ok) return { snapshot: (await res.json()) as RoomSyncPayload<TState> };
+    // Phones upload slowly: send only what this move changed.
+    let res = await send(base.state ? describeChange(base.state, state) : { state });
+    // The server couldn't rebuild the board from the change.
+    if (res.status === 422) res = await send({ state });
+    if (res.ok) {
+      const reply = (await res.json()) as RoomSyncPayload<TState> & { stateKnown?: boolean };
+      return { snapshot: reply.stateKnown ? { ...reply, state } : reply };
+    }
     const reply = await res.json();
     return {
       error: reply.error || 'Could not save the move.',
@@ -432,6 +444,15 @@ const POLL_INTERVAL_MS = 1500;
 /** A held poll is answered within 9 s. Past this, the connection is dead. */
 const POLL_TIMEOUT_MS = 14000;
 
+function rebuild(base: unknown, change: { patch: Patch | null; hash: string }): unknown | null {
+  try {
+    const next = applyPatch(base, change.patch);
+    return fingerprint(next) === change.hash ? next : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Quick Tunnels do not stream SSE. The server holds each poll until the room changes, so the next
  * one starts right away. A server that answers at once gets asked every POLL_INTERVAL_MS instead.
@@ -442,7 +463,7 @@ function pollRoom<TState>(
   instanceId?: string
 ): () => void {
   pagePollId ??= crypto.randomUUID();
-  const params = new URLSearchParams({ pollId: pagePollId, wait: '1' });
+  const params = new URLSearchParams({ pollId: pagePollId, wait: '1', patch: '1' });
   if (instanceId) params.set('instanceId', instanceId);
   let stopped = false;
   let delay = POLL_INTERVAL_MS;
@@ -450,6 +471,8 @@ function pollRoom<TState>(
   let request: AbortController;
   let inFlight = false;
   let woke = false;
+  // The last state received, which the next change builds on.
+  let held: TState | null = null;
 
   async function poll() {
     request = new AbortController();
@@ -469,10 +492,25 @@ function pollRoom<TState>(
         return;
       }
       if (!response.ok) throw new Error('Could not refresh the room.');
-      const data: RoomSyncPayload<TState> | { connectedClients: number; waited?: boolean } = await response.json();
+      const data:
+        | (RoomSyncPayload<TState> & { change?: { patch: Patch | null; hash: string } })
+        | { connectedClients: number; waited?: boolean } = await response.json();
       if (stopped) return;
       callbacks.onStatusChange(true);
       if ('version' in data) {
+        const { change } = data;
+        if (change) {
+          const next = rebuild(held, change);
+          if (next === null) {
+            // This device's copy went out of step: ask for the whole game.
+            params.delete('version');
+            delay = 0;
+            return;
+          }
+          data.state = next as TState;
+          delete data.change;
+        }
+        held = data.state;
         rememberRoomInstance(data.roomId, data.instanceId);
         callbacks.onSync(data);
         params.set('version', String(data.version));

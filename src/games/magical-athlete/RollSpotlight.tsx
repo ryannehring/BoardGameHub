@@ -139,11 +139,11 @@ let speed: RollSpeed | null = null;
 function readSpeed(): RollSpeed {
   if (speed) return speed;
   try {
-    // Earlier versions saved only '1' (on) and '0' (off).
+    // Earlier versions saved only '1' (on) and '0' (off). Suspense is the default.
     const saved = window.localStorage.getItem(ROLL_SPEED_STORAGE_KEY);
-    speed = saved === '0' || saved === 'off' ? 'off' : saved === 'full' ? 'full' : 'fast';
+    speed = saved === '0' || saved === 'off' ? 'off' : saved === 'fast' ? 'fast' : 'full';
   } catch {
-    speed = 'fast';
+    speed = 'full';
   }
   return speed;
 }

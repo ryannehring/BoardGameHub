@@ -1687,3 +1687,13 @@
   font-size: 15px;
   text-align: center;
 }
+
+/* On a phone the way back to your cards gets its own full-width row. */
+@media (max-width: 768px) {
+  .ma-back-to-cards {
+    order: -1;
+    flex: 1 0 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}

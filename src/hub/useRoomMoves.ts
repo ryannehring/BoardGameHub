@@ -1,7 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { createInstantMoves } from './instantMoves';
 import { commitRoomMove, type CanReplayMove, type GameType, type RoomSyncPayload } from './lanSync';
 
 export type GameStateSetter<T> = Dispatch<SetStateAction<T | null>>;
+
+const SAVE_TIMEOUT_MS = 12000;
 
 /** Keep the revision beside the board shown on screen. Room writes happen in event handlers,
  * outside React state updaters, which React can invoke more than once. */
@@ -17,6 +20,30 @@ export function useRoomMoves<T>(
   const latest = useRef<RoomSyncPayload<T> | null>(null);
   const connection = useRef<AbortController | null>(null);
 
+  const acceptRef = useRef<(snapshot: RoomSyncPayload<T>) => void>(() => {});
+  const [instant] = useState(() =>
+    createInstantMoves<T>({
+      latest: () => latest.current,
+      commit: async (base, update, canReplay) => {
+        // The board on screen waits for this save, so a dead connection must not hold it forever.
+        const room = connection.current?.signal;
+        const save = new AbortController();
+        const stop = () => save.abort();
+        room?.addEventListener('abort', stop);
+        const timeout = setTimeout(stop, SAVE_TIMEOUT_MS);
+        try {
+          return await commitRoomMove(base, clientId, update, canReplay, save.signal);
+        } finally {
+          clearTimeout(timeout);
+          room?.removeEventListener('abort', stop);
+        }
+      },
+      accept: (snapshot) => acceptRef.current(snapshot),
+      show: showSnapshot,
+      setError,
+    })
+  );
+
   useLayoutEffect(() => {
     const controller = new AbortController();
     connection.current = controller;
@@ -24,8 +51,11 @@ export function useRoomMoves<T>(
       latest.current = null;
       setBoard(null);
     }
-    return () => controller.abort();
-  }, [roomId]);
+    return () => {
+      controller.abort();
+      instant.reset();
+    };
+  }, [roomId, instant]);
 
   const applySnapshot = useCallback((incoming: RoomSyncPayload<T>, focusSeat = false, entering = false) => {
     const previous = latest.current;
@@ -41,8 +71,12 @@ export function useRoomMoves<T>(
     }
     latest.current = incoming;
     setBoard(incoming);
+    // Our own move is already on screen: wait until it is saved, or it would flicker away and back.
+    if (!entering && !focusSeat && incoming.phase === 'playing' && instant.pending()) return;
+    if (instant.pending()) instant.reset();
     showSnapshot(incoming, focusSeat || (previous?.phase === 'lobby' && incoming.phase === 'playing'));
-  }, [gameType, showSnapshot, setError]);
+  }, [gameType, showSnapshot, setError, instant]);
+  acceptRef.current = applySnapshot;
 
   const enterRoom = useCallback((snapshot: RoomSyncPayload<T>, focusSeat = false) => {
     applySnapshot(snapshot, focusSeat, true);
@@ -56,12 +90,8 @@ export function useRoomMoves<T>(
     const signal = connection.current?.signal;
     if (!board || board.roomId !== roomId || !signal || signal.aborted) return;
     setError(null);
-    void commitRoomMove(board, clientId, update, canReplay, signal).then(result => {
-      if (signal.aborted) return;
-      if (result.snapshot) applySnapshot(result.snapshot);
-      if (result.error) setError(result.error);
-    });
-  }, [roomId, board, clientId, applySnapshot, setError, setLocalState]);
+    instant.move(update, canReplay);
+  }, [roomId, board, setError, setLocalState, instant]);
 
   return { applySnapshot, enterRoom, mutateShared, roomInstanceId: board?.instanceId };
 }

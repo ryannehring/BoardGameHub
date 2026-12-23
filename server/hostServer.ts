@@ -1,9 +1,11 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { constants, gzip } from 'node:zlib';
 import { createRoomSyncMiddleware } from './lanSyncPlugin.ts';
 
 interface HostOptions {
@@ -122,13 +124,47 @@ function createLogin(passcode: string) {
   };
 }
 
-async function serveAsset(res: ServerResponse, dist: string, pathname: string) {
+const zip = promisify(gzip);
+const compressible = new Set(['.js', '.css', '.json', '.svg']);
+/** Vite puts a content hash in these names, so a changed file gets a new address. */
+const hashedName = /^\/assets\/[^/]+-[\w-]{8}\.(js|css)$/;
+/** Home upload speed is the slow part when a table joins at once, so text goes out compressed. */
+const zipped = new Map<string, Promise<Buffer>>();
+
+async function serveAsset(req: IncomingMessage, res: ServerResponse, dist: string, pathname: string) {
   try {
     const file = await realpath(path.join(dist, decodeURIComponent(pathname)));
     const type = types.get(path.extname(file));
-    if (type && file.startsWith(path.join(dist, 'assets') + path.sep) && (await stat(file)).isFile()) {
+    const inside = ['assets', 'fonts'].some((folder) => file.startsWith(path.join(dist, folder) + path.sep));
+    const info = type && inside ? await stat(file) : null;
+    if (type && info?.isFile()) {
+      const tag = `W/"${info.size.toString(36)}-${Math.round(info.mtimeMs).toString(36)}"`;
+      res.setHeader('ETag', tag);
+      res.setHeader('Cache-Control', hashedName.test(pathname)
+        ? 'private, max-age=31536000, immutable'
+        : 'private, max-age=86400, stale-while-revalidate=604800');
+      if (req.headers['if-none-match']?.split(/,\s*/).includes(tag)) {
+        res.writeHead(304).end();
+        return;
+      }
       res.setHeader('Content-Type', type);
-      res.setHeader('Cache-Control', 'private, max-age=3600');
+      if (compressible.has(path.extname(file))) {
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (/\bgzip\b/.test(String(req.headers['accept-encoding']))) {
+          const key = file + tag;
+          let body = zipped.get(key);
+          if (!body) {
+            body = readFile(file).then((data) => zip(data, { level: constants.Z_BEST_COMPRESSION }));
+            zipped.set(key, body);
+            body.catch(() => zipped.delete(key));
+          }
+          const data = await body;
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Content-Length', data.length);
+          res.end(data);
+          return;
+        }
+      }
       createReadStream(file).on('error', () => res.destroy()).pipe(res);
       return;
     }
@@ -185,7 +221,7 @@ export function createHostServer(options: HostOptions) {
     }
     if (url.pathname === '/favicon.ico') return res.writeHead(204).end();
     if (url.pathname === '/' && req.method === 'POST') return auth.login(req, res, url, secure);
-    if (read && appFiles.has(url.pathname)) return serveAsset(res, dist, url.pathname);
+    if (read && appFiles.has(url.pathname)) return serveAsset(req, res, dist, url.pathname);
     if (!auth.authenticated(req, secure)) {
       if (url.pathname === '/' && read) return reply(res, 200, loginPage(), 'text/html');
       return reply(res, 401, '{"error":"Enter the table passcode."}', 'application/json');
@@ -200,7 +236,7 @@ export function createHostServer(options: HostOptions) {
         : index;
       return reply(res, 200, html, 'text/html');
     }
-    if (url.pathname.startsWith('/assets/')) return serveAsset(res, dist, url.pathname);
+    if (/^\/(assets|fonts)\//.test(url.pathname)) return serveAsset(req, res, dist, url.pathname);
     reply(res, 404, 'Not found.');
   }
 

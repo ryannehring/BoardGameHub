@@ -136,7 +136,6 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   // Phone join inputs
   const [joinCodeInput, setJoinCodeInput] = useState<string>(initialRoomCode ?? '');
   const [phoneName, setPhoneName] = useState<string>('');
-  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [phoneColorId, setPhoneColorId] = useState<string>(PLAYER_COLORS[0].id);
 
   // Shared TV / iPad lobby settings
@@ -597,7 +596,6 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     setViewModeParam(null);
     resetScenes();
     setPeekBoard(false);
-    setNameDraft(null);
     setShowQrModal(false);
     setShowChronicle(false);
   };
@@ -636,11 +634,8 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           error={lan.error}
           edition={edition}
           bots={bots}
-          name={nameDraft ?? meInLobby?.name ?? ''}
-          onName={(name) => {
-            setNameDraft(name);
-            void lan.updateMember({ name });
-          }}
+          name={meInLobby?.name ?? ''}
+          onName={(name) => void lan.updateMember({ name })}
           onColor={(colorId) => void lan.updateMember({ meta: { colorId } })}
           onReady={(ready) => void lan.updateMember({ ready })}
           onSettings={(next) => void lan.updateSettings(next)}
@@ -1158,7 +1153,8 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           onSwitchToScreen={() => {
             // Without a shared board the full table still plays your seat; `screen` only watches.
             setViewMode(boardless ? 'tabletop' : 'screen');
-            setViewModeParam(boardless ? null : 'screen');
+            // The address still says phone, so a reload brings your cards back.
+            setViewModeParam(boardless ? null : 'phone');
           }}
           onLeave={handleLeaveOrReset}
           onAction={dispatchAction}
@@ -1205,6 +1201,13 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   // ========================================================================
   // RENDER 4: SHARED iPAD / TV BOARD OR DESKTOP TABLETOP
   // ========================================================================
+  // A player looking at the shared board on their own device. The TV itself has no seat.
+  const canReturnToPhone =
+    inLan && !boardless && viewMode === 'screen' && !isDisplayHost && (isPhone || Boolean(lan.controlledPlayerId));
+  const showPhoneView = () => {
+    setViewMode('phone');
+    setViewModeParam('phone');
+  };
   const track = getTrackDef(state.trackId);
   const standings = getStandings(state);
   const topPrompt = state.promptQueue[0];
@@ -1239,6 +1242,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         </div>
 
         <div className="ma-topbar-right">
+          {canReturnToPhone && (
+            <button type="button" className="ma-btn is-sm is-gold ma-back-to-cards" onClick={showPhoneView}>
+              <Smartphone size={14} /> {topPrompt && topPrompt.actorPlayerId === lan.controlledPlayerId ? 'Your Turn: ' : ''}Back to My Cards
+            </button>
+          )}
           <button
             type="button"
             className="ma-btn is-sm"
@@ -1275,16 +1283,13 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 : null
             }
             actions={[
-              ...(boardless
+              ...(boardless || canReturnToPhone
                 ? [
                     {
                       id: 'phone-view',
-                      label: 'Switch to Phone Layout',
+                      label: boardless ? 'Switch to Phone Layout' : 'Back to My Cards',
                       icon: <Smartphone size={14} />,
-                      onClick: () => {
-                        setViewMode('phone');
-                        setViewModeParam('phone');
-                      },
+                      onClick: showPhoneView,
                     },
                   ]
                 : []),

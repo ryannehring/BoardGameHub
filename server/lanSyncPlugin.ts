@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
+import { applyPatch, diff, fingerprint, type Patch } from '../src/hub/statePatch.ts';
 
 export type GameType = string;
 
@@ -226,6 +227,9 @@ function firstFreeBoard(members: LobbyMember[]): string | null {
 /** How long a poll may wait for a change. Shorter than a poller's 12 s lease. */
 const POLL_HOLD_MS = 9000;
 
+/** A device this many moves behind gets the whole game again. */
+const REMEMBERED_STATES = 12;
+
 export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyncHandler {
   const saveFile = options.saveFile ?? path.resolve('.lan-rooms.json');
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
@@ -239,6 +243,37 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   const pollers = new Map<string, Map<string, number>>();
   // Polls held open until their room changes, so a move reaches everyone at once.
   const waiting = new Map<string, Set<() => void>>();
+
+  // Recent states per room, so a poll can be answered with only what changed since then.
+  const recent = new Map<string, { instanceId: string; states: Map<number, unknown>; patches: Map<string, object> }>();
+
+  function rememberState(room: RoomRecord): void {
+    let entry = recent.get(room.roomId);
+    if (entry?.instanceId !== room.instanceId) {
+      entry = { instanceId: room.instanceId, states: new Map(), patches: new Map() };
+      recent.set(room.roomId, entry);
+    }
+    entry.patches.clear();
+    entry.states.set(room.version, room.state);
+    for (const version of entry.states.keys()) {
+      if (entry.states.size <= REMEMBERED_STATES) break;
+      entry.states.delete(version);
+    }
+  }
+
+  /** The room without its state, plus how to get there from version `from`. Null if that is unknown. */
+  function buildPatchPayload(room: RoomRecord, from: number): object | null {
+    const entry = recent.get(room.roomId);
+    const base = entry?.instanceId === room.instanceId ? entry.states.get(from) : null;
+    if (!entry || !base || !room.state) return null;
+    const key = `${from}-${room.version}`;
+    let change = entry.patches.get(key);
+    if (!change) {
+      change = { from, patch: diff(base, room.state), hash: fingerprint(room.state) };
+      entry.patches.set(key, change);
+    }
+    return { ...buildSyncPayload(room), state: undefined, change };
+  }
 
   function answerWaiting(roomId: string): void {
     const answers = waiting.get(roomId);
@@ -352,12 +387,14 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     }
   }
 
-  function saveRoom(room: RoomRecord, clientId: string, res: ServerResponse): void {
+  /** `stateKnown`: the sender already holds this state, so the reply leaves it out. */
+  function saveRoom(room: RoomRecord, clientId: string, res: ServerResponse, stateKnown = false): void {
     if (!persistRooms(new Map(rooms).set(room.roomId, room), res)) return;
+    rememberState(room);
     const payload = buildSyncPayload(room, clientId);
     broadcast(room.roomId, 'sync', payload);
     answerWaiting(room.roomId);
-    sendJson(res, 200, payload);
+    sendJson(res, 200, stateKnown ? { ...payload, state: undefined, stateKnown } : payload);
   }
 
   function removeRoom(roomId: string, res: ServerResponse): void {
@@ -368,6 +405,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     const clients = subscribers.get(roomId);
     subscribers.delete(roomId);
     pollers.delete(roomId);
+    recent.delete(roomId);
     answerWaiting(roomId);
     if (clients) {
       for (const client of clients) client.res.end();
@@ -493,6 +531,10 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             clients.set(pollId, Date.now() + 12_000);
             pollers.set(roomId, clients);
             if (isNew) answerWaiting(roomId);
+            // Devices that understand patches say so; the rest get the whole game.
+            const known = Number(parsedUrl.searchParams.get('version') ?? NaN);
+            const wantsPatch = parsedUrl.searchParams.get('patch') === '1';
+            const news = (now: RoomRecord) => (wantsPatch && buildPatchPayload(now, known)) || buildSyncPayload(now);
             if (instance === room.instanceId && parsedUrl.searchParams.get('version') === String(room.version)) {
               if (parsedUrl.searchParams.get('wait') !== '1') {
                 sendJson(res, 200, { connectedClients: getClientCount(roomId) });
@@ -508,7 +550,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 if (!now || now.instanceId !== instance) {
                   res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
                 } else if (now.version !== room.version) {
-                  sendJson(res, 200, buildSyncPayload(now));
+                  sendJson(res, 200, news(now));
                 } else {
                   sendJson(res, 200, { connectedClients: getClientCount(roomId), waited: true });
                 }
@@ -521,6 +563,8 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               });
               return;
             }
+            sendJson(res, 200, news(room));
+            return;
           }
           if (!room) {
             sendJson(res, 404, { error: 'Room not found' });
@@ -996,6 +1040,18 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               return;
             }
 
+            // A move can arrive as the change from `baseVersion`, checked above to be the current version.
+            const stateKnown = typeof body.hash === 'string';
+            if (stateKnown && !body.state) {
+              try {
+                const state = applyPatch(room.state, body.patch as Patch | null);
+                if (fingerprint(state) !== body.hash) throw new Error('Patch does not fit.');
+                body.state = state;
+              } catch {
+                sendJson(res, 422, { error: 'Send the whole game.', needState: true });
+                return;
+              }
+            }
             if (!body.state || typeof body.clientId !== 'string' || !body.clientId) {
               sendJson(res, 400, { error: 'A game state and player ID are required to save a move.' });
               return;
@@ -1012,7 +1068,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               state: body.state,
               version: room.version + 1,
               updatedAt: Date.now(),
-            }, body.clientId, res);
+            }, body.clientId, res, stateKnown);
           } catch (err) {
             if (err instanceof PayloadTooLargeError) {
               sendJson(res, 413, { error: 'Request payload is too large.' });

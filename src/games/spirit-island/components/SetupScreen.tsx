@@ -6,6 +6,7 @@ import {
   Radio,
   RotateCcw,
   Shield,
+  Tv,
   Users,
   Wifi,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ interface SetupScreenProps {
     useBlightedIslandCard: boolean,
     options: SpiritMatchOptions
   ) => void;
+  onCreateTvLobby: (useBlightedIslandCard: boolean, options: SpiritMatchOptions) => void;
   onJoinLanRoom: (roomId: string, playerName: string) => void;
   onStartLocalGame: (config: GameConfig) => void;
   onResumeGame: () => void;
@@ -59,11 +61,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   initialRoomCode,
   onBackHome,
   onCreateLanLobby,
+  onCreateTvLobby,
   onJoinLanRoom,
   onStartLocalGame,
   onResumeGame,
 }) => {
-  const [mode, setMode] = useState<'lan' | 'local'>('lan');
+  const [mode, setMode] = useState<'lan' | 'tv' | 'local'>('lan');
   const [myName, setMyName] = useState<string>('Player 1');
   const [roomCode, setRoomCode] = useState<string>(initialRoomCode || 'ISLAND');
   const [lanBlighted, setLanBlighted] = useState<boolean>(true);
@@ -152,7 +155,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </header>
 
         {/* Mode Switcher */}
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginBottom: 18 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
           <button
             type="button"
             className={`btn ${mode === 'lan' ? 'btn-primary' : 'btn-ghost'}`}
@@ -160,6 +163,14 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
             onClick={() => setMode('lan')}
           >
             <Wifi size={15} /> LAN Multiplayer (Separate Screens)
+          </button>
+          <button
+            type="button"
+            className={`btn ${mode === 'tv' ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={mode === 'tv'}
+            onClick={() => setMode('tv')}
+          >
+            <Tv size={15} /> TV + Phones (Shared Island)
           </button>
           <button
             type="button"
@@ -171,7 +182,33 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </button>
         </div>
 
-        {mode === 'lan' ? (
+        {mode === 'tv' && (
+          <div className="dash-card-panel" style={{ maxWidth: 740, margin: '0 auto', padding: '18px 20px' }}>
+            <h2 className="font-display" style={{ margin: '0 0 6px', fontSize: 20, color: 'var(--gold-bright)' }}>
+              Put the island on this screen
+            </h2>
+            <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--text-secondary)' }}>
+              Open this page on the TV, or on a computer connected to it. Everyone scans a code and plays their Spirit
+              from their phone. When a choice needs a land, the map opens on that phone.
+            </p>
+            {errorMsg && <p role="alert" style={{ color: '#fecaca' }}>{errorMsg}</p>}
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" checked={lanBlighted} onChange={(e) => setLanBlighted(e.target.checked)} />
+              <Shield size={14} color="#f59e0b" /> Use Blighted Island Card
+            </label>
+            <MatchOptions value={options} onChange={updateOptions} />
+            <SeedInputRow value={seedInput} onChange={setSeedInput} />
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%', marginTop: 14, padding: '12px 24px', fontSize: 16, justifyContent: 'center' }}
+              onClick={() => onCreateTvLobby(lanBlighted, { ...options, seed: resolveGameSeed(seedInput) })}
+            >
+              <Tv size={17} /> Show the join code
+            </button>
+          </div>
+        )}
+        {mode === 'tv' ? null : mode === 'lan' ? (
           <div style={{ maxWidth: 740, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
             {errorMsg && (
               <div role="alert" className="dash-card-panel" style={{ padding: '10px 14px', color: '#fecaca', borderColor: '#f87171' }}>

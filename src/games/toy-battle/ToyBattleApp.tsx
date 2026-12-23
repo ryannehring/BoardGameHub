@@ -40,7 +40,8 @@ import {
 } from '../../hub/CombatCutsceneShell';
 import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
-import { useIsTouch } from '../../hub/useViewport';
+import { TvLobby, TvStartButton, useTvHotkeys, useTvView } from '../../hub/tvRoom';
+import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   ActiveRoomSummary,
   fetchActiveRooms,
@@ -64,6 +65,7 @@ import {
   TILE_RACK_WOOD_URL,
   TERRAIN_BOARD_URLS,
 } from './assets';
+import { applyBaseChoice, pendingBaseIds } from './baseChoices';
 import { TERRAIN_LIST, TERRAINS, TROOP_DEFS } from './data';
 import { ToyBattleBoard } from './ToyBattleBoard';
 import {
@@ -71,19 +73,16 @@ import {
   ToyBattleHelpCard,
   ToyHelpContext,
 } from './ToyBattleHelpCard';
+import { ToyBattlePhone } from './ToyBattlePhone';
+import { ToyBattleTvTable } from './ToyBattleTvTable';
 import {
   canPlayerDraw,
   createToyBattleGame,
-  deployTroop,
   drawTwoTroops,
   getConnectedTargetableBaseIds,
   getValidTargetBaseIds,
   MAX_RACK_SIZE,
-  resolveCastleRetreat,
   resolveCemeteryRevive,
-  resolveJumboDiscard,
-  resolveVolcanoPickDest,
-  resolveVolcanoPickEnemy,
   skipPendingToyAction,
   takeAiTurn,
 } from './toyBattleEngine';
@@ -117,6 +116,15 @@ const TOY_BATTLE_HOTKEYS: HotkeySpec[] = [
   { keys: ['C'], label: 'Toggle Combat Cutscenes ON / OFF' },
   { keys: ['?'], label: 'Open or close Keyboard Hotkeys' },
   { keys: ['Esc'], label: 'Deselect troop or close modals & drawers' },
+];
+
+const TV_HOTKEYS: HotkeySpec[] = [
+  { keys: ['Q'], label: 'Show the join code' },
+  { keys: ['F'], label: 'Full screen' },
+  { keys: ['V'], label: 'Cutscenes ON / OFF' },
+  { keys: ['P'], label: 'Peek at the board during a cutscene' },
+  { keys: ['G'], label: 'Troop & Rules Guide' },
+  { keys: ['?'], label: 'Open or close this list' },
 ];
 
 interface ToyClashEvent {
@@ -173,6 +181,11 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     useCutscenesPreference('toy-battle');
   // Touch screens have no keyboard, so prompts drop their [D] hotkey hints.
   const isTouch = useIsTouch();
+  const isPhone = useIsPhone();
+  const tv = useTvView('toy-battle', isPhone);
+  const [showJoinCode, setShowJoinCode] = useState(false);
+  /** Seed of the finished match whose result was put away to look at the board. */
+  const [resultHiddenFor, setResultHiddenFor] = useState<number | null>(null);
   const [showHotkeys, setShowHotkeys] = useState(false);
   const [clashEvent, setClashEvent] = useState<ToyClashEvent | null>(null);
   const [clashPeek, setClashPeek] = useState(false);
@@ -181,6 +194,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     gameType: 'toy-battle',
     initialRoomCode,
     maxPlayers: 2,
+    spectatorAutoJoin: tv.openedAsScreen,
     setLocalState: setState,
     onStateSync: (nextState, payload) => {
       if (payload.phase === 'playing' && nextState) {
@@ -202,6 +216,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     setError: setErrorMsg,
     mutateShared,
   } = lan;
+  const { sharedBoard, isTv, isHandheld, inviteUrl } = tv.roleIn(lan);
   const [linkCopyState, setLinkCopyState] = useState<'copied' | 'failed' | null>(null);
 
   // Help card, drawers & overlays
@@ -243,7 +258,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   >([]);
 
   const controlledPlayerIndex = useMemo<0 | 1 | null>(() => {
-    if (!lanRoomId || !state) return null;
+    if (!lanRoomId || !state || isTv) return null;
     for (const [pid, ownerCid] of Object.entries(seatOwners)) {
       if (ownerCid === clientId) {
         const idx = state.players.findIndex((p) => p.id === pid);
@@ -251,19 +266,19 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       }
     }
     return null;
-  }, [lanRoomId, state, seatOwners, clientId]);
+  }, [lanRoomId, state, seatOwners, clientId, isTv]);
 
   // Staged tabletop setup animation: board -> hud -> bases -> rack
   const setupAnim = useSetupChoreography({
     matchKey: state ? `${state.seed}-${setupRunSeq}` : null,
     waves: TOY_BATTLE_SETUP_WAVES,
-    enabled: Boolean(state && state.turn === 1 && state.winnerIndex === null),
+    enabled: Boolean(state && state.turn === 1 && state.winnerIndex === null && !isPhone),
     settleDurationMs: 560,
   });
 
   // Derived gameplay flags (computed before effects so keyboard shortcuts stay clean)
   const needsSeatClaim = Boolean(
-    state && lanRoomId && controlledPlayerIndex === null
+    state && lanRoomId && controlledPlayerIndex === null && !isTv
   );
   const canControlCurrent = Boolean(
     state &&
@@ -271,6 +286,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       state.winnerIndex === null &&
       !state.players[state.currentPlayerIndex].isAi &&
       !needsSeatClaim &&
+      !isTv &&
       (!lanRoomId || controlledPlayerIndex === state.currentPlayerIndex)
   );
   const canDrawNow = Boolean(
@@ -297,6 +313,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
   // Keyboard shortcuts: Escape/Space skips setup animation; Escape deselects / closes modals; D draws when legal
   useEffect(() => {
+    if (isTv) return;
     const onKey = (e: KeyboardEvent) => {
       const isTyping = isTypingInInput(e);
 
@@ -405,7 +422,17 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     mutateShared,
     setupAnim.isAnimating,
     setupAnim.skip,
+    isTv,
   ]);
+
+  const showTroopGuide = () =>
+    setHelpContext({ mode: 'guide', tab: 'troops', terrainId: state?.terrainId ?? selectedTerrain });
+
+  useTvHotkeys(isTv && Boolean(state), () => setShowJoinCode(true), {
+    v: toggleCutscenes,
+    g: showTroopGuide,
+    '?': () => setShowHotkeys(true),
+  });
 
   // Poll active Toy Battle LAN rooms on Setup screen
   useEffect(() => {
@@ -479,8 +506,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     if (wasCapture) setRecentCaptureBaseId(playedId);
     if (newlyClaimed.length > 0) setRecentClaimedRegionIds(newlyClaimed);
 
-    // Emit Clash / HQ / Medal Region Cutscene when Cutscenes are ON
-    if (cutscenesEnabled && (wasCapture || newlyClaimed.length > 0) && playedId && next.topTiles[playedId]) {
+    // Emit Clash / HQ / Medal Region Cutscene when Cutscenes are ON. With a TV it plays there, not on the phones.
+    if (cutscenesEnabled && !isHandheld && (wasCapture || newlyClaimed.length > 0) && playedId && next.topTiles[playedId]) {
       const atkTile = next.topTiles[playedId]!;
       const defTile = prev.topTiles[playedId] ?? null;
       const isHqCapture = Boolean(
@@ -528,7 +555,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     }, 950);
 
     return () => window.clearTimeout(timer);
-  }, [state, cutscenesEnabled]);
+  }, [state, cutscenesEnabled, isHandheld]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {
@@ -564,6 +591,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       setErrorMsg('Enter a room code (2+ characters).');
       return;
     }
+    tv.clearView();
     await lan.createLobby(
       code,
       myName.trim() || 'Player 1',
@@ -576,7 +604,18 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     );
   };
 
+  const handleCreateTvLobby = () =>
+    tv.openTvRoom((code) =>
+      lan.createLobby(
+        code,
+        'Toy Battle Table',
+        { terrainId: selectedTerrain, specialBasesEnabled, seed: resolveGameSeed(seedInput) },
+        { useBlightedIslandCard: false, terrainId: selectedTerrain, hostAsDisplay: true }
+      )
+    );
+
   const handleJoinRoom = async (roomId: string) => {
+    tv.clearView();
     await lan.joinRoom(roomId, myName.trim() || 'Player 2');
   };
 
@@ -640,7 +679,9 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
   const handleLeaveOrReset = async () => {
     await lan.leaveRoom();
+    tv.clearView();
     setState(null);
+    setShowJoinCode(false);
     setHelpContext(null);
     setShowLogDrawer(false);
     setDiscardViewerPlayer(null);
@@ -663,7 +704,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   };
 
   const handleCopyLink = async () => {
-    const ok = await copyTextToClipboard(buildRoomInviteUrl());
+    const ok = await copyTextToClipboard(buildRoomInviteUrl(inviteUrl));
     setLinkCopyState(ok ? 'copied' : 'failed');
     window.setTimeout(() => setLinkCopyState(null), 2200);
   };
@@ -678,7 +719,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
     return (
       <div className="tb-terrain-picker">
         <div className="tb-terrain-grid">
-          {TERRAIN_LIST.map((t) => {
+          {(disabled && isPhone ? [activeTerrain] : TERRAIN_LIST).map((t) => {
             const active = currentTid === t.id;
             return (
               <button
@@ -756,6 +797,58 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       : 'castle';
     const lobbySpecial = lobbyState.settings?.specialBasesEnabled !== false;
     const canStart = lobbyState.members.length === 2;
+    const specialToggle = (
+      <label className="tb-toggle-label">
+        <input
+          type="checkbox"
+          checked={lobbySpecial}
+          disabled={!isHost}
+          onChange={(e) =>
+            handleChangeLobbySettings({
+              specialBasesEnabled: e.target.checked,
+            })
+          }
+        />
+        <span>Special Base Powers</span>
+      </label>
+    );
+
+    if (isTv) {
+      return (
+        <>
+          <TvLobby
+            gameType="toy-battle"
+            roomId={lanRoomId}
+            lobby={lobbyState}
+            isHost={isHost}
+            seats={2}
+            minPlayers={2}
+            error={errorMsg}
+            background={TABLE_BG_URL}
+            accent="#facc15"
+            describe={(_, idx) => ({
+              image: getTroopBackUrl(idx as 0 | 1),
+              color: idx === 0 ? '#38bdf8' : '#f43f5e',
+              detail: idx === 0 ? 'Blue Squad' : 'Red Squad',
+            })}
+            options={
+              <div className="tb-tv-lobby-options">
+                {specialToggle}
+                {renderTerrainPicker(
+                  lobbyTerrain,
+                  (tid) => handleChangeLobbySettings({ terrainId: tid }),
+                  !isHost
+                )}
+              </div>
+            }
+            onKick={lan.kickMember}
+            onStart={handleStartLobbyMatch}
+            onLeave={handleLeaveOrReset}
+          />
+          <ToyBattleHelpCard context={helpContext} onChangeContext={setHelpContext} />
+        </>
+      );
+    }
 
     return (
       <div
@@ -851,21 +944,8 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
           <div className="tb-panel tb-setup-section">
             <div className="tb-section-head">
-              <span>CHOOSE BATTLEFIELD</span>
-              {isHost && (
-                <label className="tb-toggle-label">
-                  <input
-                    type="checkbox"
-                    checked={lobbySpecial}
-                    onChange={(e) =>
-                      handleChangeLobbySettings({
-                        specialBasesEnabled: e.target.checked,
-                      })
-                    }
-                  />
-                  <span>Special Base Powers</span>
-                </label>
-              )}
+              <span>{isHost ? 'CHOOSE BATTLEFIELD' : 'BATTLEFIELD'}</span>
+              {isHost && specialToggle}
             </div>
             {renderTerrainPicker(
               lobbyTerrain,
@@ -895,6 +975,11 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 <Play size={15} />{' '}
                 {canStart ? 'Start Toy Battle!' : 'Need 2 Squads'}
               </button>
+            )}
+            {sharedBoard && (
+              <p className="tb-lobby-tv-note">
+                {canStart ? 'Both squads are in. Start the battle on the TV.' : 'The TV starts the battle when both squads are in.'}
+              </p>
             )}
           </div>
         </div>
@@ -1043,6 +1128,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 className="tb-btn tb-btn-gold tb-btn-full"
                 onClick={() => {
                   void lan.leaveRoom();
+                  tv.clearView();
                   setSetupRunSeq((n) => n + 1);
                   setState(
                     createToyBattleGame({
@@ -1104,6 +1190,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
                 className="tb-btn tb-btn-gold tb-btn-full"
                 onClick={() => {
                   void lan.leaveRoom();
+                  tv.clearView();
                   setSetupRunSeq((n) => n + 1);
                   setState(
                     createToyBattleGame({
@@ -1126,6 +1213,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
           {setupMode === 'lan' && (
             <div className="tb-lan-stack">
+              <TvStartButton className="tb-panel tb-setup-config" onClick={handleCreateTvLobby} />
               <div className="tb-panel tb-setup-section">
                 <div className="tb-section-head">
                   <span className="tb-lan-rooms-title">
@@ -1209,6 +1297,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   }
 
   // === VIEW 3: FULL-BLEED TABLETOP STAGE ===
+  const resultHidden = resultHiddenFor !== null && resultHiddenFor === state.seed;
   const terrain = TERRAINS[state.terrainId];
   const currentPlayer = state.players[state.currentPlayerIndex];
 
@@ -1267,69 +1356,26 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
       ? new Set(getValidTargetBaseIds(state, dockPlayerIndex, selectedTile))
       : new Set<string>();
 
-  const pendingBaseTargets = (() => {
-    if (!canControlCurrent || !state.pending) return new Set<string>();
-    switch (state.pending.type) {
-      case 'jumbo_discard':
-      case 'castle_retreat':
-        return new Set(state.pending.validTargetBaseIds);
-      case 'volcano_erupt_pick_enemy':
-        return new Set(state.pending.validEnemyBaseIds);
-      case 'volcano_erupt_pick_dest':
-        return new Set(state.pending.validDestBaseIds);
-      default:
-        return new Set<string>();
-    }
-  })();
+  const pendingBaseTargets = new Set(canControlCurrent ? pendingBaseIds(state.pending) : []);
 
-  const handleBaseClick = (base: BaseNodeDef) => {
-    const stack = state.baseStacks[base.id] || [];
-
-    if (canControlCurrent && state.pending) {
-      if (
-        state.pending.type === 'jumbo_discard' &&
-        pendingBaseTargets.has(base.id)
-      ) {
-        mutateShared((s) => resolveJumboDiscard(s, base.id));
-        return;
-      }
-      if (
-        state.pending.type === 'castle_retreat' &&
-        pendingBaseTargets.has(base.id)
-      ) {
-        mutateShared((s) => resolveCastleRetreat(s, base.id));
-        return;
-      }
-      if (
-        state.pending.type === 'volcano_erupt_pick_enemy' &&
-        pendingBaseTargets.has(base.id)
-      ) {
-        mutateShared((s) => resolveVolcanoPickEnemy(s, base.id));
-        return;
-      }
-      if (
-        state.pending.type === 'volcano_erupt_pick_dest' &&
-        pendingBaseTargets.has(base.id)
-      ) {
-        mutateShared((s) => resolveVolcanoPickDest(s, base.id));
-        return;
-      }
-    }
-
-    if (selectedTile && deployTargets.has(base.id)) {
-      mutateShared((s) => deployTroop(s, selectedTile.id, base.id));
-      setSelectedTileId(null);
-      return;
-    }
-
-    // Open contextual Base Stack Help Card
+  const inspectBase = (base: BaseNodeDef) =>
     setHelpContext({
       mode: 'stack',
       base,
-      stack,
+      stack: state.baseStacks[base.id] || [],
       terrainId: state.terrainId,
       specialBasesEnabled: state.specialBasesEnabled,
     });
+
+  const chooseBase = (base: BaseNodeDef) => {
+    const tileId = selectedTile?.id ?? null;
+    mutateShared((s) => applyBaseChoice(s, tileId, base.id));
+    setSelectedTileId(null);
+  };
+
+  const handleBaseClick = (base: BaseNodeDef) => {
+    if (pendingBaseTargets.has(base.id) || deployTargets.has(base.id)) chooseBase(base);
+    else inspectBase(base);
   };
 
   // HQ Threat booleans for Top Flow Bar
@@ -1421,6 +1467,501 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   })();
 
   const latestLog = state.log[0] ?? null;
+
+  const menu = (
+    <GameMenu
+      theme="arcade"
+      seed={state.seed}
+      lan={
+        lanRoomId
+          ? {
+              roomId: lanRoomId,
+              connected: lanConnected,
+              clientsCount: lanClientsCount,
+              url: inviteUrl,
+            }
+          : null
+      }
+      infoItems={[
+        {
+          id: 'terrain',
+          icon: <Layers size={14} />,
+          label: `${terrain.name} · ${state.medalGoal} Medals to win`,
+        },
+        {
+          id: 'special',
+          icon: <Shield size={14} />,
+          label: state.specialBasesEnabled
+            ? terrain.specialTitle
+            : 'Beginner Mode (Special Bases Off)',
+        },
+      ]}
+      actions={[
+        ...(!isHandheld
+          ? [
+              {
+                id: 'cutscenes',
+                label: 'Combat Cutscenes',
+                icon: <Swords size={15} />,
+                badge: cutscenesEnabled ? 'ON' : 'OFF',
+                keepOpen: true,
+                onClick: toggleCutscenes,
+              },
+            ]
+          : []),
+        ...(!isPhone
+          ? [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeys(true),
+              },
+            ]
+          : []),
+        ...(!isTv
+          ? [
+              {
+                id: 'log',
+                label: showLogDrawer ? 'Hide Battle Log' : 'Battle Chronicle',
+                icon: <ScrollText size={15} />,
+                badge: `${state.log.length}`,
+                onClick: () => setShowLogDrawer((v) => !v),
+              },
+            ]
+          : []),
+        {
+          id: 'troops',
+          label: 'Troop & Rules Guide',
+          icon: <HelpCircle size={15} />,
+          onClick: showTroopGuide,
+        },
+        {
+          id: 'terrains',
+          label: 'Terrain Special Bases',
+          icon: <MapIcon size={15} />,
+          onClick: () =>
+            setHelpContext({
+              mode: 'guide',
+              tab: 'terrains',
+              terrainId: state.terrainId,
+            }),
+        },
+        ...(!isTv
+          ? [
+              {
+                id: 'rematch',
+                label: 'Quick Rematch',
+                icon: <RotateCcw size={15} />,
+                onClick: handleRematch,
+              },
+            ]
+          : []),
+      ]}
+      onNewGame={handleLeaveOrReset}
+      newGameLabel={lanRoomId ? 'Leave room' : 'New Game / Terrain'}
+      onBackHome={onBackHome}
+    />
+  );
+
+  const logDrawer = showLogDrawer && (
+    <aside
+      className="tb-log-drawer"
+      role="dialog"
+      aria-modal="false"
+      aria-label="Battle Chronicle"
+    >
+      <div className="tb-drawer-head">
+        <div className="tb-drawer-title">
+          <ScrollText size={15} color="#fde047" />
+          <span>BATTLE CHRONICLE</span>
+        </div>
+        <button
+          type="button"
+          className="tb-icon-close"
+          onClick={() => setShowLogDrawer(false)}
+          aria-label="Close battle log"
+        >
+          <X size={15} />
+        </button>
+      </div>
+      <div className="tb-drawer-list">
+        {state.log.map((entry) => (
+          <div
+            key={entry.id}
+            className={`tb-log-entry is-${entry.category}`}
+          >
+            <span className="tb-log-turn">T{entry.turn}</span>
+            <span>{entry.message}</span>
+          </div>
+        ))}
+      </div>
+    </aside>
+  );
+
+  const overlays = (
+    <>
+      {/* DISCARD PILE INSPECTOR MODAL */}
+      {discardViewerPlayer !== null && (
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Face-Up Discard Pile"
+          onDismiss={() => setDiscardViewerPlayer(null)}
+        >
+          <div
+            className="tb-help-card tb-discard-modal"
+
+          >
+            <div className="tb-help-header">
+              <div className="tb-help-title-row">
+                <span
+                  className={`tb-faction-chip ${
+                    discardViewerPlayer === 0 ? 'is-blue' : 'is-red'
+                  }`}
+                >
+                  {state.players[discardViewerPlayer].name}
+                </span>
+                <h3 className="font-display tb-help-h3-sm">
+                  Face-Up Discard ({state.players[discardViewerPlayer].discard.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="tb-icon-close"
+                onClick={() => setDiscardViewerPlayer(null)}
+                aria-label="Close discard pile"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            {state.players[discardViewerPlayer].discard.length === 0 ? (
+              <div className="tb-empty-stack">No discarded troops yet.</div>
+            ) : (
+              <div className="tb-stack-row">
+                {state.players[discardViewerPlayer].discard.map((dt) => {
+                  const def = TROOP_DEFS[dt.kind];
+                  const reviveHere =
+                    canReviveDiscard && discardViewerPlayer === dockPlayerIndex;
+                  return (
+                    <button
+                      key={dt.id}
+                      type="button"
+                      className={`tb-stack-card${reviveHere ? ' is-top' : ''}`}
+                      onClick={() => {
+                        if (reviveHere) {
+                          mutateShared((s) => resolveCemeteryRevive(s, dt.id));
+                          setDiscardViewerPlayer(null);
+                        } else {
+                          setDiscardViewerPlayer(null);
+                          setHelpContext({
+                            mode: 'troop',
+                            kind: dt.kind,
+                            ownerIndex: discardViewerPlayer,
+                          });
+                        }
+                      }}
+                    >
+                      <img
+                        src={getTroopImageUrl(discardViewerPlayer, dt.kind)}
+                        alt={def.name}
+                        className="tb-stack-art"
+                      />
+                      <strong>
+                        {def.name} ({def.badge})
+                      </strong>
+                      <span className="tb-stack-short">
+                        {reviveHere ? 'Click to Revive!' : def.shortEffect}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </TableDialog>
+      )}
+
+      {/* HOT-SEAT PASS & PLAY PRIVACY SHIELD */}
+      {showHotSeatShield && (
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Pass Device Privacy Shield"
+        >
+          <div className="tb-help-card tb-center-modal">
+            <EyeOff size={34} color="#fde047" />
+            <h2 className="font-display tb-help-h2">
+              Pass Device to {currentPlayer.name}
+            </h2>
+            <p className="tb-modal-sub">
+              Click below when ready to reveal your hidden Troop Rack.
+            </p>
+            <button
+              type="button"
+              className="tb-btn tb-btn-gold"
+              onClick={() => setHotSeatRevealedTurnKey(turnRevealKey)}
+            >
+              <Eye size={15} /> Reveal {currentPlayer.name}&apos;s Rack
+            </button>
+          </div>
+        </TableDialog>
+      )}
+
+      {/* LAN SEAT CLAIM MODAL */}
+      {needsSeatClaim && (
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={560}
+          label="Claim Your Squad Seat"
+        >
+          <div className="tb-help-card tb-center-modal">
+            <h2 className="font-display tb-help-h2">Claim Your Squad Seat</h2>
+            <div className="tb-seat-buttons">
+              {state.players.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="tb-btn tb-btn-gold tb-btn-full"
+                  onClick={() => {
+                    void lan.claimSeat(p.id, true);
+                  }}
+                >
+                  Command {p.name} ({p.medals}/{state.medalGoal} Medals)
+                </button>
+              ))}
+            </div>
+          </div>
+        </TableDialog>
+      )}
+
+      {/* VICTORY MODAL */}
+      {state.winnerIndex !== null && !resultHidden && (
+        <TableDialog
+          className="bgh-dialog-frame"
+          maxWidth={isTv ? 1000 : 560}
+          label="Match Victory"
+        >
+          <div className="tb-help-card tb-center-modal tb-victory-modal">
+            <img
+              src={MEDAL_IMAGE_URL}
+              alt="Victory Medal"
+              className="tb-victory-medal"
+            />
+            <h2 className="font-display tb-victory-title">
+              {state.winnerIndex === 'draw'
+                ? 'Battle Drawn!'
+                : `${state.players[state.winnerIndex].name} Wins!`}
+            </h2>
+            <p className="tb-modal-sub">{state.winReason}</p>
+            <div className="tb-victory-scores">
+              {state.players.map((p) => (
+                <span key={p.id} style={{ color: p.color }}>
+                  {p.name} <b>{p.medals}/{state.medalGoal}</b>
+                </span>
+              ))}
+            </div>
+            {isTv && <p className="tb-modal-sub">Play again from any player’s phone.</p>}
+            <div className="tb-victory-actions">
+              {!isTv && (
+                <>
+                  <button
+                    type="button"
+                    className="tb-btn tb-btn-gold"
+                    onClick={handleRematch}
+                  >
+                    <RotateCcw size={15} /> Play Again
+                  </button>
+                  <button
+                    type="button"
+                    className="tb-btn tb-btn-ghost"
+                    onClick={handleLeaveOrReset}
+                  >
+                    <Layers size={15} /> {lanRoomId ? 'Leave Room' : 'Switch Terrain'}
+                  </button>
+                  <button
+                    type="button"
+                    className="tb-btn tb-btn-ghost"
+                    onClick={onBackHome}
+                  >
+                    Back to Hub
+                  </button>
+                </>
+              )}
+              {(isTv || isPhone) && (
+                <button
+                  type="button"
+                  className="tb-btn tb-btn-ghost"
+                  onClick={() => setResultHiddenFor(state.seed ?? null)}
+                >
+                  <MapIcon size={15} /> See Board
+                </button>
+              )}
+            </div>
+          </div>
+        </TableDialog>
+      )}
+
+      {/* TROOP CLASH / HQ / MEDAL REGION CUTSCENE POP-UP */}
+      {clashEvent && cutscenesEnabled && state.winnerIndex === null && (
+        <CombatCutsceneModal
+          kicker={
+            clashEvent.kind === 'hq'
+              ? 'HEADQUARTERS ASSAULT'
+              : clashEvent.kind === 'capture'
+              ? 'TOY TROOP CLASH & CAPTURE'
+              : 'MEDAL REGION SURROUNDED'
+          }
+          title={
+            clashEvent.kind === 'hq'
+              ? `${clashEvent.attackerPlayerName} Seizes HQ!`
+              : clashEvent.kind === 'capture'
+              ? `Clash at ${clashEvent.baseName}`
+              : `Medal Region Claimed (+${clashEvent.medalsClaimed})`
+          }
+          subtitle={clashEvent.summary}
+          accentColor={clashEvent.attacker.ownerIndex === 0 ? '#38bdf8' : '#fb7185'}
+          peekBoard={clashPeek}
+          onTogglePeek={() => setClashPeek((v) => !v)}
+          onDisableCutscenes={() => setCutscenesEnabled(false)}
+          onClose={() => {
+            setClashEvent(null);
+            setClashPeek(false);
+          }}
+          leftSide={{
+            roleLabel: `${clashEvent.attackerPlayerName} DEPLOYED`,
+            name: TROOP_DEFS[clashEvent.attacker.kind].name,
+            sublabel: TROOP_DEFS[clashEvent.attacker.kind].shortEffect,
+            accentColor: clashEvent.attacker.ownerIndex === 0 ? '#38bdf8' : '#fb7185',
+            imageUrl: getTroopImageUrl(
+              clashEvent.attacker.ownerIndex,
+              clashEvent.attacker.kind
+            ),
+            imageFit: 'contain',
+            badgeText: `Strength ${TROOP_DEFS[clashEvent.attacker.kind].badge}`,
+            stamp:
+              clashEvent.medalsClaimed > 0
+                ? { text: `+${clashEvent.medalsClaimed} MEDAL${clashEvent.medalsClaimed > 1 ? 'S' : ''}`, tone: 'gold' }
+                : { text: 'VICTORIOUS', tone: 'victory' },
+          }}
+          rightSide={
+            clashEvent.defender
+              ? {
+                  roleLabel: `${clashEvent.defenderPlayerName} OVERRUN`,
+                  name: TROOP_DEFS[clashEvent.defender.kind].name,
+                  sublabel: `At ${clashEvent.baseName}`,
+                  accentColor: clashEvent.defender.ownerIndex === 0 ? '#38bdf8' : '#fb7185',
+                  imageUrl: getTroopImageUrl(
+                    clashEvent.defender.ownerIndex,
+                    clashEvent.defender.kind
+                  ),
+                  imageFit: 'contain',
+                  badgeText: `Strength ${TROOP_DEFS[clashEvent.defender.kind].badge}`,
+                  stamp: { text: 'CAPTURED', tone: 'destroyed' },
+                }
+              : {
+                  roleLabel: clashEvent.kind === 'hq' ? 'ENEMY HQ' : 'MEDAL REGION',
+                  name:
+                    clashEvent.kind === 'hq'
+                      ? `${clashEvent.defenderPlayerName} HQ`
+                      : clashEvent.regionNames.join(' · ') || clashEvent.baseName,
+                  accentColor: '#fbbf24',
+                  imageUrl:
+                    clashEvent.kind === 'hq'
+                      ? clashEvent.attacker.ownerIndex === 0
+                        ? HQ_STAR_RED_URL
+                        : HQ_STAR_BLUE_URL
+                      : MEDAL_IMAGE_URL,
+                  imageFit: 'contain',
+                  stamp:
+                    clashEvent.kind === 'hq'
+                      ? { text: 'HQ SEIZED', tone: 'destroyed' }
+                      : { text: 'SECURED', tone: 'gold' },
+                }
+          }
+          centerBadge={{
+            primary:
+              clashEvent.kind === 'hq'
+                ? 'HQ CAPTURED'
+                : clashEvent.defender
+                ? `${TROOP_DEFS[clashEvent.attacker.kind].badge} vs ${TROOP_DEFS[clashEvent.defender.kind].badge}`
+                : `+${clashEvent.medalsClaimed} MEDAL${clashEvent.medalsClaimed > 1 ? 'S' : ''}`,
+            secondary: clashEvent.regionNames[0],
+            tone: clashEvent.kind === 'region' ? 'gold' : 'danger',
+          }}
+        />
+      )}
+
+      {showHotkeys && (
+        <HotkeysGuideModal
+          title="Toy Battle — Keyboard Hotkeys"
+          subtitle={isTv ? 'Keys for the TV. Players act on their phones.' : 'Deploy troops, draw reinforcements, and toggle Clash Cutscenes with the keyboard.'}
+          accentColor="#f59e0b"
+          shortcuts={isTv ? TV_HOTKEYS : TOY_BATTLE_HOTKEYS}
+          onClose={() => setShowHotkeys(false)}
+        />
+      )}
+
+      {/* CONTEXTUAL TROOP, STACK & TERRAIN HELP CARD */}
+      <ToyBattleHelpCard
+        context={helpContext}
+        onChangeContext={setHelpContext}
+      />
+    </>
+  );
+
+  const boardFeedback = { threatenedHqIds, recentDeployBaseId, recentCaptureBaseId, recentClaimedRegionIds };
+
+  if (isTv && lanRoomId) {
+    return (
+      <div className="tb-tv">
+        <ToyBattleTvTable
+          state={state}
+          roomId={lanRoomId}
+          connected={lanConnected}
+          menu={menu}
+          board={boardFeedback}
+          boardClassName={setupAnim.waveClass('bases', 'drop')}
+          showJoin={showJoinCode}
+          onShowJoin={setShowJoinCode}
+        />
+        {overlays}
+      </div>
+    );
+  }
+
+  if (isPhone) {
+    return (
+      <div
+        className="tb-shell tb-ph-shell"
+        style={{ backgroundImage: `url(${TABLE_BG_URL})` }}
+      >
+        <ToyBattlePhone
+          state={state}
+          seat={dockPlayerIndex}
+          isYou={Boolean(lanRoomId) || oppPlayer.isAi}
+          rackVisible={dockRackVisible}
+          canAct={canActInDock}
+          menu={menu}
+          logDrawer={logDrawer}
+          board={{ ...boardFeedback, deployTargets, pendingBaseTargets }}
+          selectedTile={selectedTile}
+          onSelect={setSelectedTileId}
+          onDraw={() => mutateShared((s) => drawTwoTroops(s))}
+          onChooseBase={chooseBase}
+          onRevive={(tileId) => mutateShared((s) => resolveCemeteryRevive(s, tileId))}
+          onSkip={() => mutateShared((s) => skipPendingToyAction(s))}
+          onInspectTroop={(kind) => setHelpContext({ mode: 'troop', kind, ownerIndex: dockPlayerIndex })}
+          onInspectBase={inspectBase}
+          onShowDiscard={setDiscardViewerPlayer}
+          onShowLog={() => setShowLogDrawer(true)}
+          onShowResult={() => setResultHiddenFor(null)}
+        />
+        {overlays}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1526,88 +2067,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
 
         {/* Right: Unified Spirit-Island-style <GameMenu theme="arcade" /> */}
         <div className="tb-flow-right">
-          <GameMenu
-            theme="arcade"
-            seed={state.seed}
-            lan={
-              lanRoomId
-                ? {
-                    roomId: lanRoomId,
-                    connected: lanConnected,
-                    clientsCount: lanClientsCount,
-                  }
-                : null
-            }
-            infoItems={[
-              {
-                id: 'terrain',
-                icon: <Layers size={14} />,
-                label: `${terrain.name} · ${state.medalGoal} Medals to win`,
-              },
-              {
-                id: 'special',
-                icon: <Shield size={14} />,
-                label: state.specialBasesEnabled
-                  ? terrain.specialTitle
-                  : 'Beginner Mode (Special Bases Off)',
-              },
-            ]}
-            actions={[
-              {
-                id: 'cutscenes',
-                label: 'Combat Cutscenes',
-                icon: <Swords size={15} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: toggleCutscenes,
-              },
-              {
-                id: 'hotkeys',
-                label: 'Keyboard Hotkeys',
-                icon: <Keyboard size={15} />,
-                badge: '?',
-                onClick: () => setShowHotkeys(true),
-              },
-              {
-                id: 'log',
-                label: showLogDrawer ? 'Hide Battle Log' : 'Battle Chronicle',
-                icon: <ScrollText size={15} />,
-                badge: `${state.log.length}`,
-                onClick: () => setShowLogDrawer((v) => !v),
-              },
-              {
-                id: 'troops',
-                label: 'Troop & Rules Guide',
-                icon: <HelpCircle size={15} />,
-                onClick: () =>
-                  setHelpContext({
-                    mode: 'guide',
-                    tab: 'troops',
-                    terrainId: state.terrainId,
-                  }),
-              },
-              {
-                id: 'terrains',
-                label: 'Terrain Special Bases',
-                icon: <MapIcon size={15} />,
-                onClick: () =>
-                  setHelpContext({
-                    mode: 'guide',
-                    tab: 'terrains',
-                    terrainId: state.terrainId,
-                  }),
-              },
-              {
-                id: 'rematch',
-                label: 'Quick Rematch',
-                icon: <RotateCcw size={15} />,
-                onClick: handleRematch,
-              },
-            ]}
-            onNewGame={handleLeaveOrReset}
-            newGameLabel={lanRoomId ? 'Leave room' : 'New Game / Terrain'}
-            onBackHome={onBackHome}
-          />
+          {menu}
         </div>
       </header>
 
@@ -1649,7 +2109,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
           )}
         </div>
 
-        {/* PHONES & TABLETS: opponent's hidden hand in one line (the corner HUD pods do not fit) */}
+        {/* TABLETS: opponent's hidden hand in one line (the corner HUD pods do not fit) */}
         <div
           className={`tb-opp-strip ${oppPlayerIndex === 0 ? 'is-blue' : 'is-red'}${
             state.currentPlayerIndex === oppPlayerIndex && state.winnerIndex === null ? ' is-turn' : ''
@@ -2096,328 +2556,10 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
           </div>
         </section>
 
-        {/* COLLAPSIBLE BATTLE CHRONICLE DRAWER */}
-        {showLogDrawer && (
-          <aside
-            className="tb-log-drawer"
-            role="dialog"
-            aria-modal="false"
-            aria-label="Battle Chronicle"
-          >
-            <div className="tb-drawer-head">
-              <div className="tb-drawer-title">
-                <ScrollText size={15} color="#fde047" />
-                <span>BATTLE CHRONICLE</span>
-              </div>
-              <button
-                type="button"
-                className="tb-icon-close"
-                onClick={() => setShowLogDrawer(false)}
-                aria-label="Close battle log"
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <div className="tb-drawer-list">
-              {state.log.map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`tb-log-entry is-${entry.category}`}
-                >
-                  <span className="tb-log-turn">T{entry.turn}</span>
-                  <span>{entry.message}</span>
-                </div>
-              ))}
-            </div>
-          </aside>
-        )}
+        {logDrawer}
       </main>
 
-      {/* DISCARD PILE INSPECTOR MODAL */}
-      {discardViewerPlayer !== null && (
-        <TableDialog
-          className="bgh-dialog-frame"
-          maxWidth={560}
-          label="Face-Up Discard Pile"
-          onDismiss={() => setDiscardViewerPlayer(null)}
-        >
-          <div
-            className="tb-help-card tb-discard-modal"
-           
-          >
-            <div className="tb-help-header">
-              <div className="tb-help-title-row">
-                <span
-                  className={`tb-faction-chip ${
-                    discardViewerPlayer === 0 ? 'is-blue' : 'is-red'
-                  }`}
-                >
-                  {state.players[discardViewerPlayer].name}
-                </span>
-                <h3 className="font-display tb-help-h3-sm">
-                  Face-Up Discard ({state.players[discardViewerPlayer].discard.length})
-                </h3>
-              </div>
-              <button
-                type="button"
-                className="tb-icon-close"
-                onClick={() => setDiscardViewerPlayer(null)}
-                aria-label="Close discard pile"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            {state.players[discardViewerPlayer].discard.length === 0 ? (
-              <div className="tb-empty-stack">No discarded troops yet.</div>
-            ) : (
-              <div className="tb-stack-row">
-                {state.players[discardViewerPlayer].discard.map((dt) => {
-                  const def = TROOP_DEFS[dt.kind];
-                  const reviveHere =
-                    canReviveDiscard && discardViewerPlayer === dockPlayerIndex;
-                  return (
-                    <button
-                      key={dt.id}
-                      type="button"
-                      className={`tb-stack-card${reviveHere ? ' is-top' : ''}`}
-                      onClick={() => {
-                        if (reviveHere) {
-                          mutateShared((s) => resolveCemeteryRevive(s, dt.id));
-                          setDiscardViewerPlayer(null);
-                        } else {
-                          setDiscardViewerPlayer(null);
-                          setHelpContext({
-                            mode: 'troop',
-                            kind: dt.kind,
-                            ownerIndex: discardViewerPlayer,
-                          });
-                        }
-                      }}
-                    >
-                      <img
-                        src={getTroopImageUrl(discardViewerPlayer, dt.kind)}
-                        alt={def.name}
-                        className="tb-stack-art"
-                      />
-                      <strong>
-                        {def.name} ({def.badge})
-                      </strong>
-                      <span className="tb-stack-short">
-                        {reviveHere ? 'Click to Revive!' : def.shortEffect}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </TableDialog>
-      )}
-
-      {/* HOT-SEAT PASS & PLAY PRIVACY SHIELD */}
-      {showHotSeatShield && (
-        <TableDialog
-          className="bgh-dialog-frame"
-          maxWidth={560}
-          label="Pass Device Privacy Shield"
-        >
-          <div className="tb-help-card tb-center-modal">
-            <EyeOff size={34} color="#fde047" />
-            <h2 className="font-display tb-help-h2">
-              Pass Device to {currentPlayer.name}
-            </h2>
-            <p className="tb-modal-sub">
-              Click below when ready to reveal your hidden Troop Rack.
-            </p>
-            <button
-              type="button"
-              className="tb-btn tb-btn-gold"
-              onClick={() => setHotSeatRevealedTurnKey(turnRevealKey)}
-            >
-              <Eye size={15} /> Reveal {currentPlayer.name}&apos;s Rack
-            </button>
-          </div>
-        </TableDialog>
-      )}
-
-      {/* LAN SEAT CLAIM MODAL */}
-      {needsSeatClaim && (
-        <TableDialog
-          className="bgh-dialog-frame"
-          maxWidth={560}
-          label="Claim Your Squad Seat"
-        >
-          <div className="tb-help-card tb-center-modal">
-            <h2 className="font-display tb-help-h2">Claim Your Squad Seat</h2>
-            <div className="tb-seat-buttons">
-              {state.players.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="tb-btn tb-btn-gold tb-btn-full"
-                  onClick={() => {
-                    void lan.claimSeat(p.id, true);
-                  }}
-                >
-                  Command {p.name} ({p.medals}/{state.medalGoal} Medals)
-                </button>
-              ))}
-            </div>
-          </div>
-        </TableDialog>
-      )}
-
-      {/* VICTORY MODAL */}
-      {state.winnerIndex !== null && (
-        <TableDialog
-          className="bgh-dialog-frame"
-          maxWidth={560}
-          label="Match Victory"
-        >
-          <div className="tb-help-card tb-center-modal tb-victory-modal">
-            <img
-              src={MEDAL_IMAGE_URL}
-              alt="Victory Medal"
-              className="tb-victory-medal"
-            />
-            <h2 className="font-display tb-victory-title">
-              {state.winnerIndex === 'draw'
-                ? 'Battle Drawn!'
-                : `${state.players[state.winnerIndex].name} Wins!`}
-            </h2>
-            <p className="tb-modal-sub">{state.winReason}</p>
-            <div className="tb-victory-actions">
-              <button
-                type="button"
-                className="tb-btn tb-btn-gold"
-                onClick={handleRematch}
-              >
-                <RotateCcw size={15} /> Play Again
-              </button>
-              <button
-                type="button"
-                className="tb-btn tb-btn-ghost"
-                onClick={handleLeaveOrReset}
-              >
-                <Layers size={15} /> Switch Terrain
-              </button>
-              <button
-                type="button"
-                className="tb-btn tb-btn-ghost"
-                onClick={onBackHome}
-              >
-                Back to Hub
-              </button>
-            </div>
-          </div>
-        </TableDialog>
-      )}
-
-      {/* TROOP CLASH / HQ / MEDAL REGION CUTSCENE POP-UP */}
-      {clashEvent && cutscenesEnabled && state.winnerIndex === null && (
-        <CombatCutsceneModal
-          kicker={
-            clashEvent.kind === 'hq'
-              ? 'HEADQUARTERS ASSAULT'
-              : clashEvent.kind === 'capture'
-              ? 'TOY TROOP CLASH & CAPTURE'
-              : 'MEDAL REGION SURROUNDED'
-          }
-          title={
-            clashEvent.kind === 'hq'
-              ? `${clashEvent.attackerPlayerName} Seizes HQ!`
-              : clashEvent.kind === 'capture'
-              ? `Clash at ${clashEvent.baseName}`
-              : `Medal Region Claimed (+${clashEvent.medalsClaimed})`
-          }
-          subtitle={clashEvent.summary}
-          accentColor={clashEvent.attacker.ownerIndex === 0 ? '#38bdf8' : '#fb7185'}
-          peekBoard={clashPeek}
-          onTogglePeek={() => setClashPeek((v) => !v)}
-          onDisableCutscenes={() => setCutscenesEnabled(false)}
-          onClose={() => {
-            setClashEvent(null);
-            setClashPeek(false);
-          }}
-          leftSide={{
-            roleLabel: `${clashEvent.attackerPlayerName} DEPLOYED`,
-            name: TROOP_DEFS[clashEvent.attacker.kind].name,
-            sublabel: TROOP_DEFS[clashEvent.attacker.kind].shortEffect,
-            accentColor: clashEvent.attacker.ownerIndex === 0 ? '#38bdf8' : '#fb7185',
-            imageUrl: getTroopImageUrl(
-              clashEvent.attacker.ownerIndex,
-              clashEvent.attacker.kind
-            ),
-            imageFit: 'contain',
-            badgeText: `Strength ${TROOP_DEFS[clashEvent.attacker.kind].badge}`,
-            stamp:
-              clashEvent.medalsClaimed > 0
-                ? { text: `+${clashEvent.medalsClaimed} MEDAL${clashEvent.medalsClaimed > 1 ? 'S' : ''}`, tone: 'gold' }
-                : { text: 'VICTORIOUS', tone: 'victory' },
-          }}
-          rightSide={
-            clashEvent.defender
-              ? {
-                  roleLabel: `${clashEvent.defenderPlayerName} OVERRUN`,
-                  name: TROOP_DEFS[clashEvent.defender.kind].name,
-                  sublabel: `At ${clashEvent.baseName}`,
-                  accentColor: clashEvent.defender.ownerIndex === 0 ? '#38bdf8' : '#fb7185',
-                  imageUrl: getTroopImageUrl(
-                    clashEvent.defender.ownerIndex,
-                    clashEvent.defender.kind
-                  ),
-                  imageFit: 'contain',
-                  badgeText: `Strength ${TROOP_DEFS[clashEvent.defender.kind].badge}`,
-                  stamp: { text: 'CAPTURED', tone: 'destroyed' },
-                }
-              : {
-                  roleLabel: clashEvent.kind === 'hq' ? 'ENEMY HQ' : 'MEDAL REGION',
-                  name:
-                    clashEvent.kind === 'hq'
-                      ? `${clashEvent.defenderPlayerName} HQ`
-                      : clashEvent.regionNames.join(' · ') || clashEvent.baseName,
-                  accentColor: '#fbbf24',
-                  imageUrl:
-                    clashEvent.kind === 'hq'
-                      ? clashEvent.attacker.ownerIndex === 0
-                        ? HQ_STAR_RED_URL
-                        : HQ_STAR_BLUE_URL
-                      : MEDAL_IMAGE_URL,
-                  imageFit: 'contain',
-                  stamp:
-                    clashEvent.kind === 'hq'
-                      ? { text: 'HQ SEIZED', tone: 'destroyed' }
-                      : { text: 'SECURED', tone: 'gold' },
-                }
-          }
-          centerBadge={{
-            primary:
-              clashEvent.kind === 'hq'
-                ? 'HQ CAPTURED'
-                : clashEvent.defender
-                ? `${TROOP_DEFS[clashEvent.attacker.kind].badge} vs ${TROOP_DEFS[clashEvent.defender.kind].badge}`
-                : `+${clashEvent.medalsClaimed} MEDAL${clashEvent.medalsClaimed > 1 ? 'S' : ''}`,
-            secondary: clashEvent.regionNames[0],
-            tone: clashEvent.kind === 'region' ? 'gold' : 'danger',
-          }}
-        />
-      )}
-
-      {showHotkeys && (
-        <HotkeysGuideModal
-          title="Toy Battle — Keyboard Hotkeys"
-          subtitle="Deploy troops, draw reinforcements, and toggle Clash Cutscenes with the keyboard."
-          accentColor="#f59e0b"
-          shortcuts={TOY_BATTLE_HOTKEYS}
-          onClose={() => setShowHotkeys(false)}
-        />
-      )}
-
-      {/* CONTEXTUAL TROOP, STACK & TERRAIN HELP CARD */}
-      <ToyBattleHelpCard
-        context={helpContext}
-        onChangeContext={setHelpContext}
-      />
+      {overlays}
     </div>
   );
 };

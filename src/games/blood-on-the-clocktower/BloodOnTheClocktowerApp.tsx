@@ -1955,6 +1955,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({
       {/* Dramatic Cutscene Modal (shared Hub CombatCutsceneModal with Peek Board P) */}
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'victory'}
           kicker={activeCutscene.kicker}
           title={activeCutscene.title}
           subtitle={activeCutscene.subtitle}

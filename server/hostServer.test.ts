@@ -4,6 +4,7 @@ import { tmpdir, type NetworkInterfaceInfoIPv4 } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHostServer } from './hostServer';
+import { applyPatch, diff, fingerprint } from '../src/hub/statePatch';
 import { selectLanIpv4Addresses } from './lanSyncPlugin';
 
 const publicUrl = 'https://my-table.trycloudflare.com';
@@ -117,14 +118,74 @@ describe('standalone public host', () => {
     await lobby('join', 'guest');
     expect(await (await poll('b')).json()).toMatchObject({ version: 2, connectedClients: 2 });
     expect(await (await poll('a', 1)).json()).toMatchObject({ version: 2, connectedClients: 2 });
+    // A held poll answers when the room changes, not on a timer.
+    const held = fetch(room + '?pollId=a&wait=1&version=2&instanceId=' + created.instanceId, { headers });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const changedAt = performance.now();
+    await lobby('update_member', 'guest');
+    expect(await (await held).json()).toMatchObject({ version: 3 });
+    expect(performance.now() - changedAt).toBeLessThan(2000);
     const remove = () => fetch(room, {
-      method: 'DELETE', headers, body: JSON.stringify({ instanceId: created.instanceId, baseVersion: 2 }),
+      method: 'DELETE', headers, body: JSON.stringify({ instanceId: created.instanceId, baseVersion: 3 }),
     });
     expect((await remove()).status).toBe(409);
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 13_000);
     expect((await remove()).status).toBe(200);
     await lobby('create', 'host');
     expect((await poll('a')).status).toBe(204);
+  });
+
+  it('sends moves and updates as changes, and falls back to the whole game', async () => {
+    const auth = await login();
+    const headers = { cookie: auth.headers.get('set-cookie')!.split(';')[0], 'content-type': 'application/json' };
+    const room = origin + '/api/rooms/SHIP';
+    const post = (path: string, body: object) =>
+      fetch(room + path, { method: 'POST', headers, body: JSON.stringify({ clientId: 'host', ...body }) });
+    const { instanceId } = await (await post('/lobby', { action: 'create', gameType: 'patchwork' })).json();
+    const first = { turn: 1, log: ['a long opening line that should not be sent again'] };
+    await post('/lobby', { action: 'start', state: first, seatOwners: { p_1: 'host' } });
+    const second = { turn: 2, log: [...first.log, 'b'] };
+    const move = (baseVersion: number, hash: string) =>
+      post('/state', { instanceId, baseVersion, patch: diff(first, second), hash });
+
+    const refused = await move(2, 'wrong');
+    expect(refused.status).toBe(422);
+    const saved = await (await move(2, fingerprint(second))).json();
+    expect(saved).toMatchObject({ version: 3, stateKnown: true });
+    expect(saved).not.toHaveProperty('state');
+    expect((await (await move(2, fingerprint(second))).json()).snapshot.state).toEqual(second);
+
+    const poll = async (query: string) =>
+      (await fetch(`${room}?pollId=a&instanceId=${instanceId}&${query}`, { headers })).json();
+    const news = await poll('patch=1&version=2');
+    expect(news).not.toHaveProperty('state');
+    expect(JSON.stringify(news)).not.toContain('opening line');
+    expect(applyPatch(first, news.change.patch)).toEqual(second);
+    expect(news.change.hash).toBe(fingerprint(second));
+    // Unknown version, lobby version, first poll, and a device that doesn't ask for changes.
+    for (const query of ['patch=1&version=99', 'patch=1&version=1', 'patch=1', 'version=2']) {
+      expect((await poll(query)).state).toEqual(second);
+    }
+  });
+
+  it('lets devices keep files, checks them cheaply, compresses text and serves the fonts', async () => {
+    const auth = await login();
+    const headers = { cookie: auth.headers.get('set-cookie')!.split(';')[0] };
+    writeFileSync(path.join(dir, 'dist', 'assets', 'hub-AbC_12-x.js'), 'hashed()');
+    mkdirSync(path.join(dir, 'dist', 'fonts'));
+    writeFileSync(path.join(dir, 'dist', 'fonts', 'fonts.css'), '@font-face{}');
+    const get = (file: string, extra = {}) => fetch(origin + file, { headers: { ...headers, ...extra } });
+    const hashed = await get('/assets/hub-AbC_12-x.js');
+    expect(hashed.headers.get('cache-control')).toContain('immutable');
+    expect(hashed.headers.get('content-encoding')).toBe('gzip');
+    expect(await hashed.text()).toBe('hashed()');
+    const plain = await get('/assets/hub.js');
+    expect(plain.headers.get('cache-control')).not.toContain('immutable');
+    await plain.text();
+    expect((await get('/assets/hub.js', { 'if-none-match': plain.headers.get('etag')! })).status).toBe(304);
+    expect(await (await get('/fonts/fonts.css')).text()).toBe('@font-face{}');
+    expect((await fetch(origin + '/fonts/fonts.css')).status).toBe(401);
+    expect((await get('/fonts/..%2findex.html')).status).toBe(404);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react';
+import { AutoCloseSwitch, useAutoCloseCutscene } from '../../hub/autoCloseCutscenes';
 import { CardHandFan } from '../../hub/CardHandFan';
 import { RollingDie, type DieValue } from '../../hub/RollingDie';
 import { EVENT_CARD_BY_ID } from './cardsData';
@@ -107,6 +108,10 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
     displayedRoll &&
       (displayedRoll.attackerRerolls.length > 0 || displayedRoll.defenderRerolls.length > 0)
   );
+
+  // Only a finished battle's recap closes by itself, once its dice have landed.
+  const recapKey = isConcludedRecap ? `${activeReport?.id ?? 0}-${replayNonce}` : null;
+  useAutoCloseCutscene(diceSettled && !peekBoard ? recapKey : null, onDismissConcluded);
 
   // Track rolling -> settled choreography so casualties drop right as dice land!
   useEffect(() => {
@@ -587,6 +592,7 @@ export const WotrBattleModal: React.FC<WotrBattleModalProps> = ({
                   : `${state.players[defenderSide].name} repels the assault on ${targetDef.name}!`}
               </span>
             </div>
+            <AutoCloseSwitch sceneKey={`${recapKey}-${diceSettled}`} />
             <button
               type="button"
               className="btn btn-primary"

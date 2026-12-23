@@ -1,0 +1,14 @@
+.bgh-autoclose {
+  position: relative; overflow: hidden;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 12px;
+  border: 1px solid rgba(255, 255, 255, .3); border-radius: 8px;
+  background: rgba(0, 0, 0, .32); color: #f8fafc;
+  font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1.2; cursor: pointer;
+}
+.bgh-autoclose:hover { background: rgba(0, 0, 0, .5); }
+.bgh-autoclose > i {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: #fde68a; transform-origin: left; animation: bgh-autoclose-drain linear forwards;
+}
+@keyframes bgh-autoclose-drain { to { transform: scaleX(0); } }
+@media (hover: none) and (pointer: coarse) { .bgh-autoclose { min-height: 44px; } }

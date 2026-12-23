@@ -1,0 +1,108 @@
+/* Castles of Burgundy on a TV. Sizes follow the TV text size or the box they sit in. */
+.cob-tv-options {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.4em; align-items: start; padding: .7em 1em;
+  border-radius: .5em; background: linear-gradient(180deg, #f3e6cc, #e5cfa6); color: #2c1b0e;
+}
+.cob-tv-length { display: grid; gap: .5em; }
+.cob-tv-length button { min-height: 44px; font-size: .95em; }
+.cob-tv-length button:disabled { opacity: 1; cursor: default; }
+.cob-tv-options .cob-exp-picker { margin: 0; }
+.cob-tv-options .cob-exp-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cob-tv-options .cob-exp-option strong { font-size: 1em; }
+.cob-tv-options .cob-exp-option small, .cob-tv-options .cob-exp-picker p { font-size: .85em; }
+
+.cob-tv h3 { margin: 0; font-size: 1em; font-weight: 800; }
+.cob-tv em { font-style: normal; opacity: .8; }
+.cob-tv-board {
+  position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: .6em; padding: .6em;
+}
+
+/* Central board: Depots 1 to 6 clockwise around the Black Market, as printed */
+.cob-tv-central {
+  min-width: 0; min-height: 0; display: grid; gap: .5em; padding: .6em;
+  grid-template: minmax(0, 1.25fr) minmax(0, .8fr) minmax(0, 1.25fr) / repeat(3, minmax(0, 1fr));
+  border: 3px solid #8c6230; border-radius: 1em;
+  background: linear-gradient(160deg, #5b3820, #38200f); box-shadow: 0 .6em 1.6em #0009;
+}
+.cob-tv-depot, .cob-tv-market {
+  min-width: 0; min-height: 0; border: 2px solid #ad844f; border-radius: .7em; color: #2c1b0e;
+  background: linear-gradient(180deg, #ecdcb9, #cfb486);
+}
+.cob-tv-depot { display: grid; grid-template: minmax(0, 1fr) auto / 3.2em minmax(0, 1fr); padding: .4em; gap: .3em; }
+.cob-tv-depot[data-arriving='true'] { border-color: #fde047; box-shadow: 0 0 1.4em #facc15b0; }
+.cob-tv-rail { grid-row: 1 / -1; display: flex; flex-direction: column; align-items: center; gap: .4em; min-height: 0; }
+.cob-tv .hub-rolling-die, .cob-tv .hub-rolling-die > svg { width: var(--die, 2.8em) !important; height: var(--die, 2.8em) !important; }
+.cob-tv-goods { display: flex; flex-wrap: wrap; justify-content: center; gap: .25em; min-height: 0; }
+.cob-tv-goods img { width: 2.2em; height: 2.2em; border: 1px solid #2b180a; border-radius: .3em; object-fit: cover; box-shadow: 0 2px 4px #0006; }
+.cob-tv-goods[data-many='true'] img { width: 1.45em; height: 1.45em; }
+.cob-tv-tiles {
+  container-type: size; min-width: 0; min-height: 0;
+  display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center;
+}
+.cob-tv-tiles > svg, .cob-tv-tiles > img { width: var(--fit); height: var(--fit); object-fit: contain; }
+.cob-tv-depot .cob-tv-tiles { --fit: min(50cqw, 50cqh); }
+/* Two players get two tiles per Depot */
+.cob-tv-board[data-players='2'] .cob-tv-depot .cob-tv-tiles { --fit: min(74cqw, 50cqh); }
+.cob-tv-shields { grid-column: 2; display: flex; justify-content: center; gap: .5em; }
+.cob-tv-shields img { height: 3em; filter: drop-shadow(0 2px 3px #000a); }
+
+.cob-tv-market { grid-column: 1 / -1; display: flex; align-items: stretch; gap: .6em; padding: .4em .8em; background: linear-gradient(180deg, #4a4038, #2a221c); color: #f6e7c8; }
+.cob-tv-market h3 { align-self: center; width: 6em; font-size: 1.15em; line-height: 1.2; }
+.cob-tv-market h3 span { display: flex; align-items: center; gap: .3em; margin-top: .3em; font-size: .85em; }
+.cob-tv-market .cob-tv-tiles { flex: 1; --fit: min(24cqw, 49cqh); }
+.cob-tv-board[data-players='2'] .cob-tv-market .cob-tv-tiles { --fit: min(24cqw, 98cqh); }
+.cob-tv-inn { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; padding-left: .6em; border-left: 1px solid #ffffff3d; font-weight: 700; }
+.cob-tv-inn > svg { width: auto; height: 100%; }
+
+/* Estates in turn order */
+.cob-tv-estates { min-width: 0; min-height: 0; display: grid; gap: .5em; grid-auto-rows: minmax(0, 1fr); }
+.cob-tv-board[data-players='4'] .cob-tv-estates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cob-tv-estate {
+  min-width: 0; min-height: 0; display: grid; gap: .3em; padding: .4em;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 2.4fr) minmax(0, 1fr); grid-template-areas: 'name name' 'map store';
+  border: 3px solid #ffffff2e; border-radius: .8em; background: #1d120aeb; color: #f6e7c8;
+}
+.cob-tv-estate[data-active='true'] { border-color: var(--seat); box-shadow: 0 0 1.2em color-mix(in srgb, var(--seat) 60%, transparent); }
+.cob-tv-estate > h3 { grid-area: name; display: flex; align-items: center; gap: .4em; white-space: nowrap; overflow: hidden; }
+.cob-tv-estate > h3 i { flex: none; width: .9em; height: .9em; border-radius: 50%; background: var(--seat); }
+.cob-tv-estate > h3 b { margin-left: auto; color: #fde047; }
+.cob-tv-estate .cob-estate { grid-area: map; min-height: 0; pointer-events: none; }
+.cob-tv-estate .cob-estate-svg { width: 100%; height: 100% !important; }
+.cob-tv-store { grid-area: store; min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 1fr); gap: .3em; }
+.cob-tv-store .cob-tv-tiles { --fit: min(90cqw, 33cqh); }
+.cob-tv-board[data-players='3'] .cob-tv-store .cob-tv-tiles { --fit: min(49cqw, 49cqh); }
+.cob-tv-store .cob-tv-tiles > img { opacity: .3; }
+.cob-tv-store .cob-tv-goods { align-content: center; }
+.cob-tv-store .cob-tv-goods span { display: inline-flex; align-items: center; gap: .15em; font-weight: 800; }
+.cob-tv-store .cob-tv-goods img { width: 1.6em; height: 1.6em; }
+.cob-tv-board[data-players='4'] .cob-tv-estate {
+  grid-template: auto minmax(0, 1fr) minmax(0, .4fr) / minmax(0, 1fr); grid-template-areas: 'name' 'map' 'store';
+}
+.cob-tv-board[data-players='4'] .cob-tv-store { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+.cob-tv-board[data-players='4'] .cob-tv-store .cob-tv-tiles { --fit: min(32cqw, 100cqh); }
+
+/* Side column and seats */
+.cob-tv-white { display: flex; align-items: center; gap: .6em; font-weight: 700; line-height: 1.2; }
+.cob-tv-phases { display: flex; gap: .3em; margin: 0; padding: 0; list-style: none; }
+.cob-tv-phases li { flex: 1; display: grid; justify-items: center; padding: .2em 0; border-radius: .4em; background: #ffffff1c; font-size: .9em; }
+.cob-tv-phases li b { font-size: 1.3em; line-height: 1.1; }
+.cob-tv-phases li[data-past='true'] { opacity: .45; }
+.cob-tv-phases li[aria-current] { background: #8c1b27; outline: 2px solid #e2b45c; }
+.bgh-tv-side .cob-tv-goods { justify-content: flex-start; margin-top: .3em; }
+.cob-tv-bonus { display: grid; grid-template-columns: 1fr 1fr; gap: .1em .8em; margin: .3em 0 0; padding: 0; list-style: none; }
+.cob-tv-bonus li { display: flex; align-items: center; gap: .3em; font-size: .92em; }
+.cob-tv-bonus svg { flex: none; width: 1.8em; height: 1.8em; }
+.cob-tv-bonus b { margin-left: auto; }
+.cob-tv-bonus li[data-gone='true'] { opacity: .5; }
+.cob-tv .bgh-tv-seat > div { position: relative; }
+.cob-tv .bgh-tv-seat dl > div { align-items: center; }
+.cob-tv-dice { --die: 2.6em; position: absolute; right: 0; top: 0; display: flex; gap: .3em; }
+
+/* Shared popups, readable from the couch */
+.cob-tv .cob-round-stage { top: 80px; }
+.cob-tv .cob-final { max-height: 92vh; overflow-y: auto; }
+@media (min-width: 1600px) { .cob-tv .cob-round-stage, .cob-tv .cob-final { zoom: 1.45; } .cob-tv .cob-final { max-height: 62vh; } }
+@media (min-width: 2600px) { .cob-tv .cob-round-stage, .cob-tv .cob-final { zoom: 2.2; } .cob-tv .cob-final { max-height: 41vh; } }
+
+/* Setup screen button, in this game's own red */
+.cob-setup .bgh-tv-start .btn { min-height: 46px; border: 1.5px solid #d8ab5b; border-radius: 8px; background: linear-gradient(180deg, #8c1b27, #5e0e17); color: #fef3c7; font-size: 15px; }

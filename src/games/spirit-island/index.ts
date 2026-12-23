@@ -14,7 +14,7 @@ export const spiritIslandModule: GameModule = {
   genreGroup: 'coop',
   coverImage: '/assets/hub/cover-spirit-island.webp',
   architectureSummary: 'Modular Engine + SVG Island Map + Local WebP Art + Workshop Catalog',
-  playersLabel: '1–4 Players',
+  playersLabel: '1–4 Players · TV + Phones or Own Screens',
   description:
     'Defend the island as one of nine spirits across four modular boards. Face Prussia, England or Sweden, or play one of four scenarios.',
   features: [
@@ -22,6 +22,7 @@ export const spiritIslandModule: GameModule = {
     '3 Adversaries and 4 Scenarios',
     'Branch & Claw Expansion',
     'Workshop Collection',
+    'TV Island + Phone Controllers',
   ],
   ctaLabel: 'Play Spirit Island',
   turnLabel: 'Turn',

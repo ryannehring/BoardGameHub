@@ -64,11 +64,28 @@ export function useLanRoom<TState>({
     return null;
   }, [roomId, seatOwners, clientId]);
 
+  // The name as typed. It stays on this screen while saving, so letters never wait for the server.
+  const typedNameRef = useRef<string | null>(null);
+  const serverLobbyRef = useRef<LobbyState | null>(null);
+
+  const patchMe = useCallback(
+    (lobby: LobbyState | null, patch: Partial<LobbyState['members'][number]>): LobbyState | null =>
+      lobby && {
+        ...lobby,
+        members: lobby.members.map((m) =>
+          m.clientId === clientId ? { ...m, ...patch, meta: patch.meta ? { ...m.meta, ...patch.meta } : m.meta } : m
+        ),
+      },
+    [clientId]
+  );
+
   const showSnapshot = useCallback(
     (payload: RoomSyncPayload<TState>, isInitialOrStart = false) => {
       setClientsCount(payload.connectedClients || 1);
       setPhase(payload.phase);
-      setLobby(payload.lobby);
+      serverLobbyRef.current = payload.lobby;
+      const typed = typedNameRef.current;
+      setLobby(typed === null ? payload.lobby : patchMe(payload.lobby, { name: typed }));
       setSeatOwners(payload.seatOwners || {});
       onStateSyncRef.current(
         payload.phase === 'playing' ? payload.state : null,
@@ -76,7 +93,7 @@ export function useLanRoom<TState>({
         isInitialOrStart
       );
     },
-    []
+    [patchMe]
   );
 
   const { applySnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves(
@@ -203,7 +220,11 @@ export function useLanRoom<TState>({
     pendingNameRef.current = null;
     if (name === null || !roomId) return;
     const res = await updateLobbyMember<TState>(roomId, clientId, { name });
-    if (res.error) setError(res.error);
+    if (res.error) {
+      setError(res.error);
+      typedNameRef.current = null;
+      setLobby(serverLobbyRef.current);
+    }
     else if (res.data) applySnapshot(res.data);
   }, [roomId, clientId, applySnapshot]);
 
@@ -217,6 +238,8 @@ export function useLanRoom<TState>({
       const keys = Object.keys(patch) as Array<keyof typeof patch>;
       if (keys.length === 1 && keys[0] === 'name' && typeof patch.name === 'string') {
         pendingNameRef.current = patch.name;
+        typedNameRef.current = patch.name;
+        setLobby((cur) => patchMe(cur, { name: patch.name }));
         if (nameTimerRef.current) clearTimeout(nameTimerRef.current);
         nameTimerRef.current = setTimeout(() => {
           void flushPendingName();
@@ -233,13 +256,24 @@ export function useLanRoom<TState>({
           : patch;
       pendingNameRef.current = null;
       setError(null);
+      // Show the choice now, unless another player may already hold it.
+      if (!merged.uniqueMetaKey) {
+        const { name, ready, meta } = merged;
+        if (name !== undefined) typedNameRef.current = name;
+        const shown = { ...(name !== undefined && { name }), ...(ready !== undefined && { ready }), ...(meta && { meta }) };
+        setLobby((cur) => patchMe(cur, shown));
+      }
       const res = await updateLobbyMember<TState>(roomId, clientId, merged);
-      if (res.error) setError(res.error);
+      if (res.error) {
+        setError(res.error);
+        typedNameRef.current = null;
+        setLobby(serverLobbyRef.current);
+      }
       else if (res.data) {
         applySnapshot(res.data);
       }
     },
-    [roomId, clientId, applySnapshot, flushPendingName]
+    [roomId, clientId, applySnapshot, flushPendingName, patchMe]
   );
 
   const updateSettings = useCallback(
@@ -306,6 +340,7 @@ export function useLanRoom<TState>({
       nameTimerRef.current = null;
     }
     pendingNameRef.current = null;
+    typedNameRef.current = null;
     if (roomId && phase === 'lobby') {
       await leaveLanLobby(roomId, clientId);
     }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Eye, Flame, Shield, Swords, X } from 'lucide-react';
 import { getEffectiveDefend, canRavage, ravageAttack, landMatchesInvaderCard } from '../engine/coreOps';
+import { AutoCloseSwitch, useAutoCloseCutscene } from '../../../hub/autoCloseCutscenes';
 import type { GameState, LandState } from '../engine/types';
 import { landName } from '../tableRules';
 import { SPIRIT_ISLAND_DELUXE_ASSETS } from '../spiritIslandCutoutAssets';
@@ -179,6 +180,7 @@ export const LandClashCutsceneModal: React.FC<{
   onDisableCutscenes: () => void;
   onClose: () => void;
 }> = ({ event, peekBoard, onTogglePeek, onDisableCutscenes, onClose }) => {
+  useAutoCloseCutscene(peekBoard ? null : event.id, onClose);
   if (peekBoard) {
     return (
       <div className="si-clash-peek-bar" role="status" aria-live="polite">
@@ -375,6 +377,7 @@ export const LandClashCutsceneModal: React.FC<{
           >
             Prefer faster play? Turn Land Cutscenes Off
           </button>
+          <AutoCloseSwitch sceneKey={event.id} />
           <button type="button" className="si-clash-btn is-primary" onClick={onClose}>
             Continue <kbd className="si-kbd">Enter</kbd>
           </button>

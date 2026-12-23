@@ -967,6 +967,7 @@ export const CascadiaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       {/* Cutscene Modal (Keystone / Overpopulation / Final Scores) with mandatory bottom Peek Board */}
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'game-over'}
           kicker={activeCutscene.kind === 'game-over' ? 'FINAL SCORING' : activeCutscene.kind === 'keystone' ? 'KEYSTONE BONUS' : 'MARKET EVENT'}
           title={activeCutscene.title}
           subtitle={activeCutscene.summary}

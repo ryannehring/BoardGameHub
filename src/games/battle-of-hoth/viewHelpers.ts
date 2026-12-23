@@ -199,6 +199,15 @@ export const HOTH_HOTKEYS: HotkeySpec[] = [
   { keys: ['Esc'], label: 'Close modals, popovers, or clear selection' },
 ];
 
+export const HOTH_TV_HOTKEYS: HotkeySpec[] = [
+  { keys: ['Q'], label: 'Show the join code' },
+  { keys: ['F'], label: 'Full screen' },
+  { keys: ['V'], label: 'Combat cutscenes on or off' },
+  { keys: ['P'], label: 'Look at the board during a cutscene' },
+  { keys: ['G'], label: 'Rules and unit charts' },
+  { keys: ['?'], label: 'This list' },
+];
+
 export function isScenarioId(value: unknown): value is ScenarioId {
   return typeof value === 'string' && SCENARIOS.some((scenario) => scenario.id === value);
 }

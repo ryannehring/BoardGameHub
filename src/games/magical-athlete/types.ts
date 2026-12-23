@@ -387,6 +387,8 @@ export interface TurnContext {
   showOffRunningTotal: number;
   showOffLastRoll: number;
   skippedMainMove: boolean;
+  /** This turn went on standing up from a trip. */
+  stoodUp?: boolean;
   extraTurnGranted: boolean;
   /** Number of Skipper turn-order jumps queued */
   skipperNextInstanceId: string | null;
@@ -444,7 +446,24 @@ export interface SeasonFinaleState {
   secondId: string | null;
 }
 
-export type CutsceneKind = 'podium' | 'elimination' | 'duel' | 'twist' | 'victory';
+export type CutsceneKind = 'podium' | 'elimination' | 'duel' | 'twist' | 'twist_result' | 'victory';
+
+/** What a Twist card did to one racer. */
+export interface TwistOutcome {
+  instanceId: string;
+  text: string;
+  out: boolean;
+}
+
+/** One stretch of a racer's movement, for replaying it on the board. */
+export interface MoveLeg {
+  id: number;
+  instanceId: string;
+  from: number;
+  to: number;
+  /** Rode a Whirl tube instead of moving along the track. */
+  tube?: boolean;
+}
 
 export interface CutsceneEvent {
   id: number;
@@ -462,6 +481,9 @@ export interface CutsceneEvent {
   rightStat?: string;
   badgeText?: string;
   twistId?: TwistId;
+  outcomes?: TwistOutcome[];
+  /** What the Twist card did to the race as a whole. */
+  notes?: string[];
   useWeremouthToken?: boolean;
   winnerPlayerId?: string;
   winnerName?: string;
@@ -560,6 +582,10 @@ export interface MagicalAthleteState {
   lastDie: LastDieInfo | null;
   /** Structured cutscene pop-up event */
   lastCutscene: CutsceneEvent | null;
+  /** The latest pop-ups, oldest first: one action can set off several (absent in older saves). */
+  recentCutscenes?: CutsceneEvent[];
+  /** The latest moves, oldest first (absent in older saves). */
+  moveTrail?: MoveLeg[];
   /** Chronicle play-by-play log */
   log: LogEntry[];
   /** Winner player ID(s) on game_over */

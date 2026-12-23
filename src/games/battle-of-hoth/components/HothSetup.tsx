@@ -6,6 +6,7 @@ import {
   updateLobbySettings,
 } from '../../../hub/lanSync';
 import { SeedInputRow } from '../../../hub/SeedControls';
+import { TvStartButton } from '../../../hub/tvRoom';
 import { HOTH_EMBLEM_IMG, HOTH_LEADER_IMG } from '../hothAssets';
 import { HOTH_DELUXE_ASSETS } from '../hothCutoutAssets';
 import { ScenarioMiniMap } from '../HothBoard';
@@ -46,6 +47,7 @@ interface HothScenarioSelectorProps {
   onSetSeedInput: (seed: string) => void;
   onStartLocal: () => void;
   onCreateLobby: () => void;
+  onCreateTvRoom: () => void;
   onJoinRoom: (roomId: string) => void;
 }
 
@@ -77,6 +79,7 @@ export const HothScenarioSelector: React.FC<HothScenarioSelectorProps> = ({
   onSetSeedInput,
   onStartLocal,
   onCreateLobby,
+  onCreateTvRoom,
   onJoinRoom,
 }) => {
   const selectedScenario = SCENARIO_BY_ID[scenarioId];
@@ -335,6 +338,7 @@ export const HothScenarioSelector: React.FC<HothScenarioSelectorProps> = ({
               </div>
             ) : (
               <div className="hoth-board-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <TvStartButton onClick={onCreateTvRoom} />
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
                   <label style={{ fontSize: 12, color: '#94a3b8' }}>
                     Commander Name

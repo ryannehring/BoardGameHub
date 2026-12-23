@@ -2199,6 +2199,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
       {/* DOMINANCE CHECK / BATTLE CUTSCENE POP-UP */}
       {clashEvent && cutscenesEnabled && (
         <CombatCutsceneModal
+          stay={Boolean(game.over)}
           kicker={
             clashEvent.kind === 'dominance'
               ? 'PAX PAMIR · DOMINANCE CHECK'

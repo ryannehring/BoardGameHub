@@ -1,0 +1,121 @@
+/* The TV table. Sizes follow the TV text size set by the shared TV shell. */
+.rb-tv .bgh-tv h2 { margin: 0 0 .35em; font: 700 1.25em/1.2 Fraunces, Georgia, serif; color: #ffe39a; }
+.rb-tv .bgh-tv h2 small { margin-left: .4em; font: 500 .7em/1.2 Figtree, 'Segoe UI', sans-serif; color: #e2ddcd; }
+.rb-tv .bgh-tv ul { margin: 0; padding: 0; list-style: none; }
+
+.rb-tv .bgh-tv-go { color: #14181d; font-size: 1.25em; font-weight: 800; }
+.rb-tv .bgh-tv-go:disabled { color: #d4d9dd; }
+.rb-tv .bgh-tv-seat dl { align-items: center; }
+.rb-tv .bgh-tv-seat dl > div { align-items: center; }
+.rb-tv .bgh-tv-seat dl > div:first-child dd { font-size: 1.7em; line-height: 1; }
+.rb-tv .rb-cutscene-foot .rb-link { display: none; }
+.rb-lan-form .bgh-tv-start { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.rb-lan-form .bgh-tv-start button { min-height: 44px; }
+
+.rb-tv-last > div { display: flex; align-items: center; gap: .7em; }
+.rb-tv-last img { width: 5em; height: 5em; object-fit: contain; }
+.rb-tv-last p { margin: 0; }
+.rb-tv-last p > * { display: block; }
+
+.rb-tv-table { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+
+/* The island fills the height; the empty sea above and below it is cut off. */
+.rb-tv-map { position: relative; min-width: 0; overflow: hidden; container-type: size; }
+.rb .rb-tv-map .rb-board-canvas {
+  --map-h: min(108.5cqh, 100cqw * 1.6);
+  position: absolute; left: 50%; top: calc((100cqh - var(--map-h)) / 2); width: auto; max-width: none;
+  height: var(--map-h); margin-left: calc(var(--map-h) * -.3348);
+}
+.rb-tv-map .rb-hex-btn.is-last::before {
+  content: ''; position: absolute; inset: -6%; z-index: 2; border-radius: 50%; border: .3em solid #fff5a8;
+}
+.rb-tv-map .rb-float-vp { font-size: 1.5em; }
+
+.rb-tv-info {
+  container-type: size; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .8em;
+  justify-content: center; padding: .7em 1em;
+}
+.rb-tv-info > section { padding: .8em 1em; border-radius: .7em; background: #0c1b16e0; border: 1px solid #ffffff2b; }
+
+.rb-tv-castles li { display: flex; align-items: center; gap: .6em; padding: .35em 0; border-top: 1px solid #ffffff1f; }
+.rb-tv-castles img { width: 2.2em; height: 2.2em; object-fit: contain; flex: none; }
+.rb-tv-castles strong { flex: none; min-width: 6em; color: var(--cc); }
+.rb-tv-info section > p { margin: .3em 0 0; color: #d8d3c6; }
+.rb-tv-cathedrals { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.5em; }
+.rb-tv-cathedrals li { display: flex; align-items: center; gap: .3em; min-height: 2.5em; border-top: 1px solid #ffffff1f; }
+.rb-tv-cathedrals strong { flex: 1; }
+.rb-tv-cathedrals img { width: 2em; height: 2em; object-fit: contain; }
+
+.rb-tv-missions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6em; }
+.rb-tv-missions li > img { display: block; height: 28cqh; max-width: 100%; margin: 0 auto; object-fit: contain; border-radius: .5em; }
+.rb-tv-missions li > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .25em; min-height: 1.9em; padding-top: .25em; }
+.rb-tv-missions b { padding: .05em .5em; border-radius: 1em; color: #14181d; font-size: .95em; }
+.rb-tv-missions div img { width: 1.7em; height: 1.7em; object-fit: contain; }
+.rb-tv-towers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em .8em; }
+.rb-tv-towers li { display: flex; align-items: center; gap: .5em; }
+.rb-tv-towers img { width: 3.4em; flex: none; }
+
+.rb-tv .rb-final { max-width: none; max-height: 100%; margin: 0; padding: .7em; gap: .7em; overflow: auto; }
+.rb-tv .rb-final > :is(.rb-kicker, h2) { display: none; }
+.rb-tv .rb-final-row { padding: .4em .7em; }
+.rb-tv .rb-final-missions { display: grid; grid-template-columns: 1fr 1fr; gap: .7em 1em; }
+.rb-tv .rb-final-mgroup, .rb-tv .rb-final-mgroup .rb-chip-row { gap: .2em; }
+.rb-tv .rb-final-mgroup .rb-btn { width: 100%; padding: 0 .5em; border-radius: .3em; font-size: .82em; }
+@media (min-width: 1500px) {
+  .rb-tv .rb-cutscene-card { zoom: 1.6; max-height: 58vh; }
+  .rb-tv :is(.rb-guide-card, .rb-hotkeys-card) { zoom: 1.4; max-height: 66vh; }
+}
+
+.rb-tv-options { display: flex; flex-wrap: wrap; align-items: center; gap: .6em 1.6em; }
+.rb-tv-options > div { display: flex; flex-wrap: wrap; align-items: center; gap: .5em; }
+.rb-tv-options .is-on { background: #2f7a4a; border-color: #baf5be; }
+
+/* Seat picker for a device that has no seat yet */
+.rb-claim { width: min(440px, 100%); margin: 24px auto; display: grid; gap: 10px; }
+.rb-claim :is(h2, p) { margin: 0; }
+.rb-claim .rb-btn { min-height: 60px; padding: 8px 12px; gap: 12px; text-align: left; border-color: var(--cc); }
+.rb-claim .rb-btn img { width: 40px; height: 40px; object-fit: contain; }
+.rb-claim .rb-btn span { flex: 1; }
+.rb-claim .rb-btn small { display: block; }
+.rb-claim .rb-btn em { font-style: normal; color: #ffe39a; }
+.rb-claim a { padding: 12px; text-align: center; color: #ffe39a; }
+
+/* Phone lobby in a TV room: name, clan and ready fit on one screen */
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .rb-lobby-grid.is-tv-room { gap: 10px; }
+  .is-tv-room .rb-card { padding: 10px 12px; }
+  .is-tv-room :is(h2, h3) { margin: 6px 0; font-size: 18px; }
+  .is-tv-room .rb-ccard-castle { height: 84px; }
+  .is-tv-room .rb-ccard-foot small { display: none; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .rb-lobby-grid.is-tv-room { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .is-tv-room .rb-clan-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Phone beside a TV: tiles and missions first, the map only while it is needed */
+.rb-ph-table[data-handheld] .rb-ph-map { visibility: hidden; }
+.rb-ph-table[data-handheld][data-map] .rb-ph-map { visibility: visible; }
+.rb-ph-table[data-handheld] .rb-ph-zoom button { width: auto; min-width: 44px; height: 44px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; }
+.rb-ph-table[data-handheld] .rb-ph-tabs button { height: 46px; }
+.rb-ph-home {
+  grid-area: 2 / 1; position: relative; z-index: 4; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 16px; background: #0c1f16;
+}
+.rb-ph-home > * { flex-shrink: 0; }
+.rb-ph-home h4 { margin: 4px 0 0; font-size: 15px; color: #f6d57a; }
+.rb-ph-home p { margin: 0; font-size: 14px; }
+.rb .rb-ph-table[data-handheld] .rb-ph-sheet .rb-modal-close { width: 44px; height: 44px; }
+@media (orientation: portrait) {
+  .rb-ph-table[data-handheld] .rb-ph-dock-main { height: 96px; }
+  .rb .rb-ph-table[data-handheld] .rb-ph-tile { width: 82px; font-size: 13px; }
+  .rb-ph-table[data-handheld] .rb-ph-tile img { width: 66px; height: 66px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .rb-ph-home { grid-area: 1 / 1 / 4 / 2; }
+  .rb .rb-ph-table[data-handheld] .rb-ph-tile { flex: 1; max-width: 88px; height: 78px; font-size: 13px; }
+  .rb-ph-table[data-handheld] .rb-ph-tile img { width: 52px; height: 52px; }
+  .rb-ph-table[data-handheld] .rb-ph-actions .rb-ph-sq { width: 44px; }
+  .rb-ph-table[data-handheld] .rb-ph-actions .rb-ph-views { padding: 0 6px; font-size: 13px; }
+  .rb-ph-table[data-handheld] .rb-ph-actions svg { display: inline; flex: none; }
+}

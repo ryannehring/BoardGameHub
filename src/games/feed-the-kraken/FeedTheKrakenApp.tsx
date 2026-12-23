@@ -1452,6 +1452,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
       {/* Dramatic Jackbox / Tabletop Cutscene Reveal Modal with Peek Board (P) */}
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'victory'}
           kicker={activeCutscene.kicker}
           title={activeCutscene.title}
           subtitle={activeCutscene.subtitle}

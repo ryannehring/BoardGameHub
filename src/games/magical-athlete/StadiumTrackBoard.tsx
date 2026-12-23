@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { RollingDie, type DieValue } from '../../hub/RollingDie';
 import {
   getGoldTokenAsset,
@@ -16,7 +16,9 @@ import {
 } from './data';
 import { countHogs, getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
-import { ROLL_TUMBLE_MS, type HopFrame } from './racerHops';
+import { hopTravelMs, type HopFrame } from './racerHops';
+import { useRollSpeed } from './RollSpotlight';
+import { tubePath, useTubeRide } from './whirlTubes';
 import type { ActiveRacer, MagicalAthleteState, TrackSpace } from './types';
 
 interface StadiumTrackBoardProps {
@@ -68,6 +70,7 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
   const silverPts = getSilverPointsForRace(state.raceNumber);
   const activeRacerId = state.turn?.activeRacerId ?? null;
 
+  const { tumbleMs } = useRollSpeed().timing;
   const hopAt = hops?.at ?? null;
   const racersBySpace = useMemo(() => {
     const map = new Map<number, ActiveRacer[]>();
@@ -125,7 +128,7 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                   <RollingDie
                     value={state.lastDie.value as DieValue}
                     rollKey={state.lastDie.seq}
-                    durationMs={ROLL_TUMBLE_MS}
+                    durationMs={tumbleMs}
                     size={42}
                   />
                 )}
@@ -358,28 +361,48 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
               const r = state.activeRacers.find((x) => x.instanceId === id);
               const p = SPACE_COORDS_PCT[spIndex];
               if (!r || r.eliminated || !p) return null;
-              const owner = getPlayer(state, r.ownerId);
-              const color = owner?.color ?? getRacerDef(r.racerId).primaryColor;
-              const hop = hops.hop[id] ?? 0;
-              return (
-                <div
-                  key={`hop-${id}`}
-                  className="ma-hopper"
-                  style={{ left: `${p.x}%`, top: `${p.y}%`, transitionDuration: `${hops.stepMs}ms` }}
-                >
-                  <div
-                    key={hop}
-                    className={`ma-hopper-bounce${hop > 0 ? ' is-hopping' : ''}${compact ? ' is-compact' : ''}`}
-                    style={{ animationDuration: `${hops.stepMs}ms` }}
-                  >
-                    <div className="ma-standee is-moving">
-                      <RacerArt racerId={r.racerId} isWeremouth={r.isWeremouth} size={compact ? 32 : 50} />
-                      <span className="ma-standee-base" style={{ background: color }} />
-                    </div>
-                  </div>
-                </div>
-              );
+              return <Hopper key={`hop-${id}`} state={state} racer={r} hops={hops} compact={compact} />;
             })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** A racer mid-move: one hop per space, or a ride through a Whirl tube. */
+const Hopper: React.FC<{ state: MagicalAthleteState; racer: ActiveRacer; hops: HopFrame; compact: boolean }> = ({
+  state,
+  racer,
+  hops,
+  compact,
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const space = hops.at[racer.instanceId];
+  const tubeFrom = hops.tube[racer.instanceId];
+  const p = SPACE_COORDS_PCT[space];
+  const riding = tubeFrom !== undefined;
+  useTubeRide(ref, riding ? tubePath(tubeFrom, space, SPACE_COORDS_PCT[tubeFrom], p) : null, hops.tubeMs, (at) => ({
+    left: `${at.x}%`,
+    top: `${at.y}%`,
+  }));
+  const color = getPlayer(state, racer.ownerId)?.color ?? getRacerDef(racer.racerId).primaryColor;
+  const hop = hops.hop[racer.instanceId] ?? 0;
+  return (
+    <div
+      ref={ref}
+      className="ma-hopper"
+      style={{ left: `${p.x}%`, top: `${p.y}%`, transitionDuration: riding ? '0ms' : `${hopTravelMs(hops.stepMs)}ms` }}
+    >
+      <div
+        key={hop}
+        className={`ma-hopper-bounce${hop > 0 ? ' is-hopping' : ''}${compact ? ' is-compact' : ''}`}
+        style={{ animationDuration: `${hopTravelMs(hops.stepMs)}ms` }}
+      >
+        <div className={`ma-standee is-moving${riding ? ' is-riding' : ''}`}>
+          <div className={riding ? 'ma-tube-spin' : undefined} style={{ animationDuration: `${hops.tubeMs}ms` }}>
+            <RacerArt racerId={racer.racerId} isWeremouth={racer.isWeremouth} size={compact ? 32 : 50} />
+          </div>
+          <span className="ma-standee-base" style={{ background: color }} />
         </div>
       </div>
     </div>

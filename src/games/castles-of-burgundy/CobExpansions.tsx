@@ -253,7 +253,7 @@ export const EXPANSION_PROMPT_TEXT: Partial<Record<CobPendingAction['type'], str
   shield_choose_player: 'Shared Monasteries Shield: choose whose Knowledge tiles you share.',
   shield_tribute: 'End of phase: pay tribute for your Shields.',
   storage_trim: 'Endless Storage is gone: discard down to 3 stored tiles.',
-  choose_start_castle: 'Border Posts: click a red Castle space on your Estate for your starting Castle.',
+  choose_start_castle: 'Border Posts: choose a red Castle space on your Estate for your starting Castle.',
 };
 
 export interface ExpansionPromptHandlers {

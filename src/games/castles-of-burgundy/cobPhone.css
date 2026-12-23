@@ -1,0 +1,36 @@
+/* A phone in a TV room: the Estate stays in hand and the Depots slide up over it on demand. */
+.cob-match.is-handheld .cob-wood-topbar { row-gap: 4px; }
+.cob-match.is-handheld .cob-ptab { min-height: 44px; font-size: 13.5px; }
+
+.cob-sheet-head {
+  order: 5; flex: 1 0 100%; box-sizing: border-box; min-height: 46px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 0 4px 0 12px; border-radius: 12px 12px 0 0; background: #f3e6cc; color: #5c1018;
+  animation: cobSheetUp 240ms ease-out;
+}
+.cob-sheet-head h2 { margin: 0; font-size: 15px; font-weight: 900; }
+.cob-match.is-handheld[data-ptab='market'] .cob-depot-strip,
+.cob-match.is-handheld[data-ptab='market'] .cob-p-bm { animation: cobSheetUp 240ms ease-out; }
+@keyframes cobSheetUp { from { opacity: 0; transform: translateY(70px); } to { opacity: 1; transform: none; } }
+
+.cob-match.is-handheld .cob-dock .cob-btn-brass.cob-workers-btn,
+.cob-match.is-handheld .cob-dock .cob-btn-burgundy.cob-endturn-btn,
+.cob-match.is-handheld .cob-pending-actions > button,
+.cob-match.is-handheld .cob-load-btn,
+.cob-match.is-handheld .cob-estate-chip,
+.cob-match.is-handheld .cob-dock-note,
+.cob-match.is-handheld .cob-dock .cob-btn-parchment.cob-goods-btn,
+.cob-match.is-handheld .cob-sheet-head > button { min-height: 44px; }
+.cob-match.is-handheld .cob-load-btn { width: 100%; font-size: 14px; }
+.cob-match.is-handheld .cob-pprompt-btn { width: 44px; height: 44px; }
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .cob-match.is-handheld { --cob-bar: 50px; --cob-rail: 316px; }
+  .cob-sheet-head { order: 2; flex: 1 1 0; max-width: 440px; min-height: 44px; margin: 0 auto; align-self: flex-end; }
+  .cob-match.is-handheld .cob-dice-actions { flex-flow: row wrap; }
+  .cob-match.is-handheld .cob-dice-actions > * { flex: 1 1 120px; width: auto; }
+  /* Room for the dialog's choices above the Peek Board button */
+  .cob-match.is-handheld .modal-backdrop:has(> .cob-exp-dialog) { align-items: flex-start; padding-top: 8px; }
+  .cob-match.is-handheld .modal-backdrop > .cob-parchment-panel.cob-exp-dialog { max-height: calc(100dvh - 78px) !important; }
+  .cob-match.is-handheld .cob-exp-dialog-head { padding: 2px 8px 2px 14px; margin-bottom: 8px; }
+}

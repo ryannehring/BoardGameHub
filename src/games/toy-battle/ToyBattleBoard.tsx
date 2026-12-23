@@ -19,7 +19,12 @@ export interface ToyBattleBoardProps {
   recentDeployBaseId: string | null;
   recentCaptureBaseId: string | null;
   recentClaimedRegionIds: string[];
-  onBaseClick: (base: BaseNodeDef) => void;
+  /** Leave out on a screen that only shows the board. */
+  onBaseClick?: (base: BaseNodeDef) => void;
+  /** Turns the board on its side, Blue on the left, for wide spaces. */
+  landscape?: boolean;
+  /** The target waiting for a confirm button. */
+  pickedBaseId?: string | null;
 }
 
 /** Medal coin offsets inside a region center so 1, 2, or 3 real gold coins sit cleanly */
@@ -71,6 +76,8 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
   recentCaptureBaseId,
   recentClaimedRegionIds,
   onBaseClick,
+  landscape = false,
+  pickedBaseId = null,
 }) => {
   // Bases sit at least 122 board units apart on every terrain, so a 58-unit touch radius
   // gives fingers a ~40px target on a phone-sized board without neighbours overlapping.
@@ -78,11 +85,12 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
   const baseHitRadius = isTouch ? 58 : 42;
   const terrain = TERRAINS[state.terrainId];
   const claimedSet = new Set(recentClaimedRegionIds);
+  const place = (x: number, y: number): [number, number] => (landscape ? [1000 - y, x] : [x, y]);
 
   return (
-    <div className="tb-board-frame">
+    <div className={`tb-board-frame${landscape ? ' is-landscape' : ''}`}>
       <svg
-        viewBox="0 0 600 1000"
+        viewBox={landscape ? '0 0 1000 600' : '0 0 600 1000'}
         className="tb-board-svg"
         role="img"
         aria-label={`Toy Battle — ${terrain.name}`}
@@ -115,6 +123,7 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
           width="600"
           height="1000"
           preserveAspectRatio="none"
+          transform={landscape ? 'translate(1000 0) rotate(90)' : undefined}
         />
 
         {/* Official Region Gold Medal Coins & Claimed Banners */}
@@ -126,20 +135,23 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
           return (
             <g key={reg.id} pointerEvents="none">
               {claimedBy === undefined ? (
-                offsets.map(([dx, dy], idx) => (
-                  <image
-                    key={idx}
-                    href={MEDAL_IMAGE_URL}
-                    x={reg.centerX + dx - 17}
-                    y={reg.centerY + dy - 17}
-                    width={34}
-                    height={34}
-                    preserveAspectRatio="xMidYMid meet"
-                    style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.68))' }}
-                  />
-                ))
+                offsets.map(([dx, dy], idx) => {
+                  const [mx, my] = place(reg.centerX + dx, reg.centerY + dy);
+                  return (
+                    <image
+                      key={idx}
+                      href={MEDAL_IMAGE_URL}
+                      x={mx - 17}
+                      y={my - 17}
+                      width={34}
+                      height={34}
+                      preserveAspectRatio="xMidYMid meet"
+                      style={{ filter: 'drop-shadow(0 3px 5px rgba(0,0,0,0.68))' }}
+                    />
+                  );
+                })
               ) : (
-                <g transform={`translate(${reg.centerX}, ${reg.centerY})`}>
+                <g transform={`translate(${place(reg.centerX, reg.centerY).join()})`}>
                   {justClaimed && (
                     <circle
                       cx="0"
@@ -190,11 +202,12 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
           const isDeployTarget = deployTargets.has(base.id);
           const isPendingTarget = pendingBaseTargets.has(base.id);
           const isClickable =
-            isDeployTarget ||
-            isPendingTarget ||
-            stack.length > 0 ||
-            Boolean(base.special) ||
-            base.hqOwner !== undefined;
+            onBaseClick !== undefined &&
+            (isDeployTarget ||
+              isPendingTarget ||
+              stack.length > 0 ||
+              Boolean(base.special) ||
+              base.hqOwner !== undefined);
 
           const justDeployed = recentDeployBaseId === base.id;
           const justCaptured = recentCaptureBaseId === base.id;
@@ -255,7 +268,7 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
                   stack.length > 1 ? `, stack of ${stack.length}` : ''
                 }`
               : ', empty'
-          }${
+          }${pickedBaseId === base.id ? ', picked' : ''}${
             targetMode === 'attack'
               ? ', legal attack target'
               : targetMode === 'deploy'
@@ -268,18 +281,18 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
           return (
             <g
               key={base.id}
-              transform={`translate(${base.x}, ${base.y})`}
+              transform={`translate(${place(base.x, base.y).join()})`}
               className={`tb-base-node${isClickable ? ' is-clickable' : ''}${
                 targetMode ? ` is-target-${targetMode}` : ''
               }`}
               role={isClickable ? 'button' : undefined}
               tabIndex={isClickable ? 0 : undefined}
               aria-label={ariaLabel}
-              onClick={() => onBaseClick(base)}
+              onClick={() => onBaseClick?.(base)}
               onKeyDown={(e) => {
                 if (isClickable && (e.key === 'Enter' || e.key === ' ')) {
                   e.preventDefault();
-                  onBaseClick(base);
+                  onBaseClick?.(base);
                 }
               }}
             >
@@ -507,6 +520,20 @@ export const ToyBattleBoard: React.FC<ToyBattleBoardProps> = ({
                     {specialMeta.label}
                   </text>
                 </g>
+              )}
+
+              {pickedBaseId === base.id && (
+                <rect
+                  x="-46"
+                  y="-58"
+                  width="92"
+                  height="116"
+                  rx="17"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="8"
+                  pointerEvents="none"
+                />
               )}
 
               {/* Attack / HQ Capture Micro-Tag when legal enemy target */}

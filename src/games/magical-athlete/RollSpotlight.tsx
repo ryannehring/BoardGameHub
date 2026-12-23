@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { RollingDie, type DieValue } from '../../hub/RollingDie';
 import { getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
-import { ROLL_HOLD_MS, ROLL_TUMBLE_MS } from './racerHops';
+import { ROLL_TIMING, type RollSpeed, type RollTiming } from './racerHops';
 import type { LastDieInfo, MagicalAthleteState, RacerId } from './types';
 
 /** What the big roll pop-up shows for one roll. */
@@ -41,23 +41,27 @@ export function describeLatestRoll(state: MagicalAthleteState): SpotlightRoll | 
   };
 }
 
-const SHOW_MS = ROLL_HOLD_MS + 250;
+/** The pop-up stays this long after the game moves on. */
+const LINGER_MS = 250;
 const LEAVE_MS = 240;
 
 /**
  * Pops up every new roll. Returns the roll on show (null when none), whether it is on its way out,
- * and `holding` — true for the first ROLL_HOLD_MS (tumble + pause), which the game waits on.
+ * `holding` — true for the first `timing.holdMs` (tumble + pause), which the game waits on — and
+ * `tumbling`, true until the die lands, so nothing else on screen gives the result away.
  * `keepOpen` leaves the pop-up on show past its normal time (the phone keeps it until the hops end).
  * The roll that is already there when a game is opened or joined is not replayed.
  */
 export function useRollSpotlight(
   state: MagicalAthleteState | null,
   enabled: boolean,
+  timing: RollTiming,
   keepOpen = false
-): { roll: SpotlightRoll | null; leaving: boolean; holding: boolean } {
+): { roll: SpotlightRoll | null; leaving: boolean; holding: boolean; tumbling: boolean } {
   const [roll, setRoll] = useState<SpotlightRoll | null>(null);
   const [expired, setExpired] = useState(false);
   const [holding, setHolding] = useState(false);
+  const [tumbling, setTumbling] = useState(false);
   const seenRef = useRef<string | null | undefined>(undefined);
   const timersRef = useRef<number[]>([]);
   const stateRef = useRef(state);
@@ -73,6 +77,7 @@ export function useRollSpotlight(
       setRoll(null);
       setExpired(false);
       setHolding(false);
+      setTumbling(false);
     };
     if (!hasGame) {
       seenRef.current = undefined;
@@ -96,11 +101,13 @@ export function useRollSpotlight(
     if (!key || !current) return;
     setRoll(describeLatestRoll(current));
     setHolding(true);
+    setTumbling(true);
     timersRef.current.push(
-      window.setTimeout(() => setHolding(false), ROLL_HOLD_MS),
-      window.setTimeout(() => setExpired(true), SHOW_MS)
+      window.setTimeout(() => setTumbling(false), timing.tumbleMs),
+      window.setTimeout(() => setHolding(false), timing.holdMs),
+      window.setTimeout(() => setExpired(true), timing.holdMs + LINGER_MS)
     );
-  }, [key, enabled, hasGame]);
+  }, [key, enabled, timing, hasGame]);
 
   const leaving = expired && !keepOpen;
   useEffect(() => {
@@ -120,36 +127,56 @@ export function useRollSpotlight(
     []
   );
 
-  return { roll, leaving, holding };
+  return { roll, leaving, holding, tumbling };
 }
 
-const ROLL_FX_STORAGE_KEY = 'bgh.rollfx.magical-athlete';
+const ROLL_SPEED_STORAGE_KEY = 'bgh.rollfx.magical-athlete';
+const NEXT_SPEED: Record<RollSpeed, RollSpeed> = { fast: 'full', full: 'off', off: 'fast' };
 
-/** "Roll Pop-ups & Hops" setting, remembered per device (on unless turned off). */
-export function useRollFxPreference(): { rollFx: boolean; toggleRollFx: () => void } {
-  const [rollFx, setRollFx] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(ROLL_FX_STORAGE_KEY) !== '0';
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(ROLL_FX_STORAGE_KEY, rollFx ? '1' : '0');
-    } catch {
-      // Private mode: the setting just lasts for this visit.
-    }
-  }, [rollFx]);
-  const toggleRollFx = useCallback(() => setRollFx((v) => !v), []);
-  return { rollFx, toggleRollFx };
+const speedListeners = new Set<() => void>();
+let speed: RollSpeed | null = null;
+
+function readSpeed(): RollSpeed {
+  if (speed) return speed;
+  try {
+    // Earlier versions saved only '1' (on) and '0' (off). Suspense is the default.
+    const saved = window.localStorage.getItem(ROLL_SPEED_STORAGE_KEY);
+    speed = saved === '0' || saved === 'off' ? 'off' : saved === 'fast' ? 'fast' : 'full';
+  } catch {
+    speed = 'full';
+  }
+  return speed;
+}
+
+function cycleRollSpeed() {
+  speed = NEXT_SPEED[readSpeed()];
+  try {
+    window.localStorage.setItem(ROLL_SPEED_STORAGE_KEY, speed);
+  } catch {
+    // Private mode: the setting just lasts for this visit.
+  }
+  speedListeners.forEach((notify) => notify());
+}
+
+function subscribeSpeed(onChange: () => void): () => void {
+  speedListeners.add(onChange);
+  return () => speedListeners.delete(onChange);
+}
+
+/** "Rolls & Hops" setting, remembered per device: fast, full (suspenseful) or off. */
+export function useRollSpeed(): { speed: RollSpeed; timing: RollTiming; cycleRollSpeed: () => void } {
+  const current = useSyncExternalStore(subscribeSpeed, readSpeed, () => 'fast' as RollSpeed);
+  return { speed: current, timing: ROLL_TIMING[current === 'full' ? 'full' : 'fast'], cycleRollSpeed };
 }
 
 interface RollSpotlightProps {
   roll: SpotlightRoll;
   leaving: boolean;
+  /** The die is still in the air: the result stays hidden. */
+  tumbling: boolean;
   /** 'phone' → compact, 'tv' → largest (shared iPad / TV screen), otherwise desktop. */
   size: 'phone' | 'desk' | 'tv';
+  /** Drops the pop-up's own zoom. The die still tumbles: "Rolls & Hops" turns that off. */
   reducedMotion: boolean;
   /** Element holding the stadium board: the pop-up sits in the board's infield when it fits. */
   boardRef?: React.RefObject<HTMLElement | null>;
@@ -180,8 +207,9 @@ const SIZES = {
 } as const;
 
 /** Big, non-blocking roll pop-up (clicks pass through it). */
-export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, size, reducedMotion, boardRef, children }) => {
+export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, tumbling, size, reducedMotion, boardRef, children }) => {
   const px = SIZES[size];
+  const { tumbleMs } = useRollSpeed().timing;
   const isFace = roll.value >= 1 && roll.value <= 6;
   const cardRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ x: number; y: number; scale: number } | null>(null);
@@ -197,11 +225,11 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
     : undefined;
   return (
     <div
-      className={`ma-roll-spot is-${roll.tone} is-${size}${leaving ? ' is-leaving' : ''}${reducedMotion ? ' is-still' : ''}`}
+      className={`ma-roll-spot is-${roll.tone} is-${size}${leaving ? ' is-leaving' : ''}${reducedMotion ? ' is-still' : ''}${tumbling ? ' is-tumbling' : ''}`}
       style={style}
       role="status"
       aria-live="polite"
-      aria-label={`${roll.rollerName}: ${roll.label}`}
+      aria-label={tumbling ? `${roll.rollerName} is rolling` : `${roll.rollerName}: ${roll.label}`}
     >
       <div className="ma-roll-spot-card" ref={cardRef}>
         {roll.racerId && (
@@ -215,8 +243,8 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
               <RollingDie
                 key={roll.key}
                 value={roll.value as DieValue}
-                rollKey={reducedMotion ? undefined : roll.key}
-                durationMs={ROLL_TUMBLE_MS}
+                rollKey={roll.key}
+                durationMs={tumbleMs}
                 size={px.die}
               />
             )}
@@ -242,7 +270,10 @@ export const RollSpotlight: React.FC<RollSpotlightProps> = ({ roll, leaving, siz
             </span>
           )}
           <strong className="ma-roll-spot-name">{roll.rollerName}</strong>
-          <span className="ma-roll-spot-label">{roll.label}</span>
+          <span className="ma-roll-spot-result">
+            <span className="ma-roll-spot-label">{roll.label}</span>
+            <span className="ma-roll-spot-wait" aria-hidden="true">Rolling…</span>
+          </span>
         </div>
       </div>
       {children}

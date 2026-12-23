@@ -20,10 +20,11 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { copyTextToClipboard } from '../../hub/clipboard';
-import { buildRoomInviteUrl, generateRoomCode } from '../../hub/lanNetwork';
+import { buildJackboxJoinUrl, buildRoomInviteUrl, generateRoomCode } from '../../hub/lanNetwork';
 import { GameMenu } from '../../hub/GameMenu';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
+import { TvLobby, TvStartButton, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import { useLanRoom } from '../../hub/useLanRoom';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
@@ -41,6 +42,8 @@ import {
   type RebirthCutsceneEvent,
 } from './RebirthOverlays';
 import { RebirthPhoneScores, RebirthPhoneTable, type RebirthSheet } from './RebirthPhone';
+import { RebirthSeatClaim } from './RebirthSeatClaim';
+import { RebirthTvTable } from './RebirthTv';
 import { takeAiTurn } from './ai';
 import {
   AID_TIES_ART,
@@ -67,6 +70,7 @@ import {
   tileLabel,
 } from './missions';
 import { REBIRTH_DELUXE_ASSETS } from './rebirthCutoutAssets';
+import { publicLogLine } from './tvStatus';
 import type { ClanId, MapId, RebirthAction, RebirthState, TileKind } from './types';
 import './rebirth.css';
 
@@ -155,6 +159,8 @@ export const RebirthApp: React.FC<{
   // Phones place in two steps: tap a space to preview it, then confirm.
   const isPhone = useIsPhone();
   const isTouch = useIsTouch();
+  const tv = useTvView('rebirth', isPhone);
+  const [showJoin, setShowJoin] = useState(false);
   const [phonePick, setPhonePick] = useState<string | null>(null);
   const [placementSeq, setPlacementSeq] = useState<number>(0);
   const [floatingPops, setFloatingPops] = useState<
@@ -270,25 +276,27 @@ export const RebirthApp: React.FC<{
     gameType: 'rebirth',
     initialRoomCode,
     maxPlayers: 4,
+    spectatorAutoJoin: tv.openedAsScreen,
     setLocalState: setGame,
     onStateSync: onLanSync,
   });
 
   const isLan = Boolean(lan.roomId);
+  const role = tv.roleIn(lan);
 
   // Staged tabletop setup waves: Hex Map -> Landmarks & Missions -> Clans & Supply -> Opening Tile
   const setupAnim = useSetupChoreography({
     matchKey: game ? `${game.seed ?? game.rngSeed}-${setupRunSeq}` : null,
     waves: REBIRTH_SETUP_WAVES,
     enabled: Boolean(
-      game && game.phase !== 'game-over' && game.lastPlacedHex === null && game.log.length <= 1
+      game && !role.isHandheld && game.phase !== 'game-over' && game.lastPlacedHex === null && game.log.length <= 1
     ),
     settleDurationMs: 560,
   });
 
   // Escape / Space skips setup choreography (unless typing in a form field)
   useEffect(() => {
-    if (!setupAnim.isAnimating) return;
+    if (!setupAnim.isAnimating || role.isTv) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' && e.key !== ' ') return;
       const target = e.target as HTMLElement | null;
@@ -306,14 +314,14 @@ export const RebirthApp: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setupAnim.isAnimating, setupAnim.skip]);
+  }, [setupAnim.isAnimating, setupAnim.skip, role.isTv]);
 
   const isLanHost = Boolean(isLan && lan.lobby && lan.lobby.hostClientId === lan.clientId);
   const myLanSeat = useMemo<number | null>(() => {
-    if (!isLan || lan.controlledPlayerId == null) return null;
+    if (!isLan || role.isTv || lan.controlledPlayerId == null) return null;
     const n = Number(lan.controlledPlayerId);
     return Number.isFinite(n) ? n : null;
-  }, [isLan, lan.controlledPlayerId]);
+  }, [isLan, role.isTv, lan.controlledPlayerId]);
 
   const activeSeat = game ? game.activePlayer : 0;
   const activePlayer = game ? game.players[activeSeat] : undefined;
@@ -343,7 +351,7 @@ export const RebirthApp: React.FC<{
 
   const viewerSeat = useMemo<number>(() => {
     if (!game) return 0;
-    if (isLan && myLanSeat != null) return myLanSeat;
+    if (isLan) return myLanSeat ?? -1;
     if (humanCount === 1) {
       const h = game.players.find((p) => !p.ai);
       return h ? h.id : 0;
@@ -406,7 +414,7 @@ export const RebirthApp: React.FC<{
 
     const spotlight = detectRebirthSpotlight(prev, game, eventSeqRef.current++);
     if (spotlight) {
-      if (cutscenesEnabled) {
+      if (cutscenesEnabled && !role.isHandheld) {
         setCutsceneEvent(spotlight);
         setCutscenePeekBoard(false);
       } else {
@@ -427,7 +435,7 @@ export const RebirthApp: React.FC<{
         color: actor ? CLAN_META[actor.clan].color : '#76c87a',
       });
     }
-  }, [game, cutscenesEnabled]);
+  }, [game, cutscenesEnabled, role.isHandheld]);
 
   useEffect(() => {
     if (!actionToast) return;
@@ -521,6 +529,12 @@ export const RebirthApp: React.FC<{
     window.setTimeout(() => setMenuToast(null), 1600);
   }, [cutscenesEnabled, toggleCutscenes]);
 
+  useTvHotkeys(role.isTv && hasGame, () => setShowJoin(true), {
+    v: handleToggleCutscenes,
+    g: () => setShowGuideModal(true),
+    '?': () => setShowHotkeysModal(true),
+  });
+
   // Comprehensive Keyboard-First Hotkeys (Arrows/Tab hex nav, Enter place, 1-8 pick, I inspect, P peek, C cutscenes, R reserve, +/-/0 zoom, ? guide, Esc cancel)
   useEffect(() => {
     if (!game || setupAnim.isAnimating) return;
@@ -532,13 +546,13 @@ export const RebirthApp: React.FC<{
       const key = e.key;
 
       // Toggle Hotkeys Guide with '?' and Scoring & Tips Guide with 'G'
-      if (key === '?') {
+      if (key === '?' && !role.isTv) {
         e.preventDefault();
         setShowGuideModal(false);
         setShowHotkeysModal((v) => !v);
         return;
       }
-      if (key === 'g' || key === 'G') {
+      if ((key === 'g' || key === 'G') && !role.isTv) {
         e.preventDefault();
         setShowHotkeysModal(false);
         setShowGuideModal((v) => !v);
@@ -602,6 +616,8 @@ export const RebirthApp: React.FC<{
         }
         if (!cutscenePeekBoard) return;
       }
+
+      if (role.isTv) return;
 
       // Privacy curtain quick confirm
       if (showCurtain && (key === 'Enter' || key === ' ')) {
@@ -784,6 +800,7 @@ export const RebirthApp: React.FC<{
   }, [
     game,
     setupAnim.isAnimating,
+    role.isTv,
     showHotkeysModal,
     showGuideModal,
     zoom,
@@ -816,7 +833,13 @@ export const RebirthApp: React.FC<{
     });
   }
 
+  function leaveLan() {
+    tv.clearView();
+    if (isLan) void lan.leaveRoom();
+  }
+
   function startLocal() {
+    tv.clearView();
     setSetupRunSeq((n) => n + 1);
     setSeenSeat(null);
     setNote('');
@@ -839,12 +862,14 @@ export const RebirthApp: React.FC<{
   }
 
   async function handleCreateLan() {
+    tv.clearView();
     const code = lanRoomInput.trim() || randomRoomCode();
     await lan.createLobby(code, lanName.trim() || 'Highlander', { mapId });
   }
 
   async function handleJoinLan() {
     if (!lanRoomInput.trim()) return;
+    tv.clearView();
     await lan.joinRoom(lanRoomInput.trim(), lanName.trim() || 'Clan Leader');
   }
 
@@ -905,6 +930,69 @@ export const RebirthApp: React.FC<{
     const lobbyMap = (lan.lobby.settings?.mapId as MapId | undefined) ?? mapId;
     const allReady = members.every((m) => m.ready);
 
+    if (role.isTv && lan.roomId) {
+      const waiting = members.filter((m) => !m.ready).map((m) => m.name);
+      return (
+        <div className="rb rb-tv">
+          <TvLobby
+            gameType="rebirth"
+            roomId={lan.roomId}
+            lobby={lan.lobby}
+            isHost={isLanHost}
+            seats={4}
+            minPlayers={Math.max(1, 2 - effBots)}
+            error={note || lan.error}
+            background={REBIRTH_DELUXE_ASSETS.celticSeaBg}
+            describe={(m) => {
+              const clan = m.meta?.clan as ClanId | undefined;
+              return clan
+                ? { image: tileArt(clan, 'back'), color: CLAN_META[clan].color, detail: CLAN_META[clan].name }
+                : { detail: 'Choosing a clan' };
+            }}
+            blockedBy={waiting.length > 0 ? `Waiting for ${waiting.join(', ')} to be ready` : null}
+            options={
+              <div className="rb-tv-options">
+                <div role="group" aria-label="Map">
+                  <strong>Map</strong>
+                  {(['scotland', 'ireland'] as const).filter((id) => isLanHost || id === lobbyMap).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`bgh-tv-btn ${lobbyMap === id ? 'is-on' : ''}`}
+                      aria-pressed={lobbyMap === id}
+                      disabled={!isLanHost}
+                      onClick={() => void lan.updateSettings({ ...lan.lobby?.settings, mapId: id })}
+                    >
+                      {MAPS[id].name}
+                    </button>
+                  ))}
+                </div>
+                {isLanHost ? (
+                  <div role="group" aria-label="AI clans">
+                    <strong>AI clans</strong>
+                    {Array.from({ length: maxBots + 1 }, (_, n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className={`bgh-tv-btn ${effBots === n ? 'is-on' : ''}`}
+                        aria-pressed={effBots === n}
+                        onClick={() => setLanAiBots(n)}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            }
+            onKick={(clientId) => void lan.kickMember(clientId)}
+            onStart={() => void handleStartLan()}
+            onLeave={leaveLan}
+          />
+        </div>
+      );
+    }
+
     return (
       <div
         className="rb"
@@ -915,7 +1003,7 @@ export const RebirthApp: React.FC<{
             type="button"
             className="rb-back"
             onClick={() => {
-              void lan.leaveRoom();
+              leaveLan();
               onBackHome();
             }}
           >
@@ -936,8 +1024,14 @@ export const RebirthApp: React.FC<{
           </div>
         </header>
 
-        <div className="rb-lobby-grid">
+        <div className={`rb-lobby-grid ${role.sharedBoard ? 'is-tv-room' : ''}`}>
           <section className="rb-card">
+            {role.sharedBoard && me ? (
+              <label className="rb-field">
+                <span>Your Name</span>
+                <input defaultValue={me.name} maxLength={18} onChange={(e) => void lan.updateMember({ name: e.target.value })} />
+              </label>
+            ) : null}
             <h2>Choose Your Clan</h2>
             <div className="rb-clan-grid">
               {CLANS.map((cid) => {
@@ -995,7 +1089,7 @@ export const RebirthApp: React.FC<{
               {me?.ready ? '✓ Ready — Cancel' : 'Mark Ready'}
             </button>
 
-            {isLanHost ? (
+            {isLanHost && !role.sharedBoard ? (
               <div className="rb-host-box">
                 <label className="rb-field">
                   <span>Map Side</span>
@@ -1030,10 +1124,12 @@ export const RebirthApp: React.FC<{
                 </button>
               </div>
             ) : (
-              <p className="rb-muted">Waiting for host to begin…</p>
+              <p className="rb-muted">
+                {role.sharedBoard ? 'Pick a clan and mark ready. The game starts from the TV.' : 'Waiting for host to begin…'}
+              </p>
             )}
             {note || lan.error ? <p className="rb-err">{note || lan.error}</p> : null}
-            <button type="button" className="rb-link" onClick={() => void lan.leaveRoom()}>
+            <button type="button" className="rb-link" onClick={leaveLan}>
               Leave Room
             </button>
           </aside>
@@ -1231,6 +1327,10 @@ export const RebirthApp: React.FC<{
                     Join Room
                   </button>
                 </div>
+                <TvStartButton
+                  onClick={() => void tv.openTvRoom((code) =>
+                    lan.createLobby(code, 'Rebirth Table', { mapId }, { hostAsDisplay: true }))}
+                />
                 {lan.error ? <p className="rb-err">{lan.error}</p> : null}
               </div>
             )}
@@ -1245,9 +1345,7 @@ export const RebirthApp: React.FC<{
   // ==================== ACTIVE GAME VIEW ====================
   const map = mapById(game.mapId);
   const viewerPlayer = game.players[viewerSeat] ?? game.players[0]!;
-  const unclaimedLanSeats = isLan
-    ? game.players.filter((p) => !p.ai && !lan.seatOwners[String(p.id)])
-    : [];
+  const needsSeat = isLan && myLanSeat == null && game.phase !== 'game-over';
   const inspectedHex = inspectedHexId
     ? map.hexes.find((h) => h.id === inspectedHexId) ?? null
     : null;
@@ -1255,8 +1353,13 @@ export const RebirthApp: React.FC<{
     cutsceneEvent && cutscenePeekBoard ? cutsceneEvent.highlightHexIds : []
   );
 
-  const isLiveTable = game.phase !== 'game-over' && !showCurtain;
+  const isLiveTable = game.phase !== 'game-over' && !showCurtain && !needsSeat;
   const hexById = new Map(map.hexes.map((h) => [h.id, h]));
+
+  // In a room, only the player whose turn it is may read which tile they hold.
+  const headline = isLan && game.phase !== 'game-over' && activeSeat !== myLanSeat
+    ? `Waiting for ${activePlayer?.name}`
+    : promptLine(game);
 
   // The shared prompt leads with the player's name; on a phone "your turn" needs no name.
   const phonePrompt = canActLocally
@@ -1268,7 +1371,7 @@ export const RebirthApp: React.FC<{
       ref={boardCanvasRef}
       className={`rb-board-canvas is-organic-island ${isPanning ? 'is-panning' : ''} ${setupAnim.waveClass('board', 'slide')}`}
       style={{
-        transform: isPhone
+        transform: isPhone || role.isTv
           ? undefined
           : `translate(${boardPan.x}px, ${boardPan.y}px) scale(${boardZoom})`,
       }}
@@ -1507,6 +1610,135 @@ export const RebirthApp: React.FC<{
     </div>
   );
 
+  const menu = (
+    <GameMenu
+      theme="forest"
+      seed={game.seed ?? null}
+      toastLabel={menuToast}
+      lan={
+        isLan
+          ? {
+              roomId: lan.roomId,
+              connected: lan.connected,
+              clientsCount: lan.clientsCount,
+              url: role.inviteUrl,
+            }
+          : null
+      }
+      infoItems={[
+        {
+          id: 'map',
+          label: `Map: ${map.name} (${game.players.length}P)`,
+        },
+      ]}
+      actions={[
+        ...(role.isHandheld ? [] : [{
+          id: 'cutscenes',
+          label: 'Event Cutscenes',
+          icon: <Film size={15} />,
+          badge: cutscenesEnabled ? 'ON' : 'OFF',
+          keepOpen: true,
+          onClick: handleToggleCutscenes,
+        }]),
+        {
+          id: 'guide',
+          label: 'Tips, Scoring & Aids',
+          icon: <BookOpen size={15} />,
+          badge: isTouch ? undefined : 'G',
+          onClick: () => setShowGuideModal(true),
+        },
+        ...(isTouch
+          ? []
+          : [
+              {
+                id: 'hotkeys',
+                label: 'Keyboard Hotkeys',
+                icon: <Keyboard size={15} />,
+                badge: '?',
+                onClick: () => setShowHotkeysModal(true),
+              },
+            ]),
+      ]}
+      onNewGame={() => {
+        leaveLan();
+        setCutsceneEvent(null);
+        setInspectedHexId(null);
+        setGame(null);
+      }}
+      onBackHome={() => {
+        leaveLan();
+        onBackHome();
+      }}
+    />
+  );
+
+  const popups = (
+    <>
+      {/* Major Event Cutscene Pop-up (with Peek Board toggle & Settings OFF shortcut) */}
+      {cutsceneEvent && (
+        <RebirthCutsceneModal
+          event={role.isTv ? { ...cutsceneEvent, details: cutsceneEvent.details.map(publicLogLine) } : cutsceneEvent}
+          game={game}
+          viewerSeat={viewerSeat}
+          peekBoard={cutscenePeekBoard}
+          onTogglePeek={() => setCutscenePeekBoard((v) => !v)}
+          onDisableCutscenes={() => {
+            setCutscenesEnabled(false);
+            setMenuToast('Cutscenes OFF');
+            window.setTimeout(() => setMenuToast(null), 1600);
+          }}
+          onClose={() => {
+            setCutsceneEvent(null);
+            setCutscenePeekBoard(false);
+          }}
+        />
+      )}
+
+      {showGuideModal && (
+        <RebirthGuideModal
+          mapId={game.mapId}
+          onClose={() => setShowGuideModal(false)}
+        />
+      )}
+
+      {showHotkeysModal && (
+        <RebirthHotkeysModal tv={role.isTv} onClose={() => setShowHotkeysModal(false)} />
+      )}
+
+      <ZoomModal data={zoom} activeTab={zoomTab} setActiveTab={setZoomTab} onClose={() => setZoom(null)} />
+    </>
+  );
+
+  const results = game.phase === 'game-over' ? (
+    <FinalScorePanel
+      game={game}
+      onZoomMission={(id, title) => setZoom({ title, image: missionArt(id) })}
+      onAgain={role.sharedBoard ? undefined : () => {
+        leaveLan();
+        setGame(null);
+      }}
+    />
+  ) : null;
+
+  if (role.isTv && lan.roomId) {
+    return (
+      <div className="rb rb-tv">
+        <RebirthTvTable
+          game={game}
+          roomId={lan.roomId}
+          connected={lan.connected}
+          menu={menu}
+          map={boardCanvas}
+          results={results}
+          showJoin={showJoin}
+          onShowJoin={setShowJoin}
+        />
+        <SetupStageToast setup={setupAnim} />
+        {popups}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`rb ${isLiveTable ? 'is-live-table' : ''}`}
@@ -1520,7 +1752,7 @@ export const RebirthApp: React.FC<{
       <SetupStageToast setup={setupAnim} />
 
       <header className="rb-top">
-        {isPhone && game.phase !== 'game-over' ? (
+        {isPhone && game.phase !== 'game-over' && !needsSeat ? (
           <RebirthPhoneScores
             game={game}
             viewerSeat={viewerSeat}
@@ -1533,7 +1765,7 @@ export const RebirthApp: React.FC<{
             <div className="rb-kicker-row">
               <span className="rb-kicker">Rebirth · {map.name}</span>
             </div>
-            <h1>{promptLine(game)}</h1>
+            <h1>{headline}</h1>
           </div>
         )}
 
@@ -1558,92 +1790,17 @@ export const RebirthApp: React.FC<{
               <Keyboard size={14} /> <span className="rb-hide-sm">Hotkeys</span>
             </button>
           )}
-          <GameMenu
-            theme="forest"
-            seed={game.seed ?? null}
-            toastLabel={menuToast}
-            lan={
-              isLan
-                ? {
-                    roomId: lan.roomId,
-                    connected: lan.connected,
-                    clientsCount: lan.clientsCount,
-                  }
-                : null
-            }
-            infoItems={[
-              {
-                id: 'map',
-                label: `Map: ${map.name} (${game.players.length}P)`,
-              },
-            ]}
-            actions={[
-              {
-                id: 'cutscenes',
-                label: 'Event Cutscenes',
-                icon: <Film size={15} />,
-                badge: cutscenesEnabled ? 'ON' : 'OFF',
-                keepOpen: true,
-                onClick: handleToggleCutscenes,
-              },
-              {
-                id: 'guide',
-                label: 'Tips, Scoring & Aids',
-                icon: <BookOpen size={15} />,
-                badge: isTouch ? undefined : 'G',
-                onClick: () => setShowGuideModal(true),
-              },
-              ...(isTouch
-                ? []
-                : [
-                    {
-                      id: 'hotkeys',
-                      label: 'Keyboard Hotkeys',
-                      icon: <Keyboard size={15} />,
-                      badge: '?',
-                      onClick: () => setShowHotkeysModal(true),
-                    },
-                  ]),
-            ]}
-            onNewGame={() => {
-              if (isLan) void lan.leaveRoom();
-              setCutsceneEvent(null);
-              setInspectedHexId(null);
-              setGame(null);
-            }}
-            onBackHome={() => {
-              if (isLan) void lan.leaveRoom();
-              onBackHome();
-            }}
-          />
+          {menu}
         </div>
       </header>
 
-      {isLan && myLanSeat == null && unclaimedLanSeats.length > 0 ? (
-        <div className="rb-claim-banner">
-          <span>Spectating LAN game — claim an open clan:</span>
-          {unclaimedLanSeats.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className="rb-btn rb-btn-sm"
-              onClick={() => void lan.claimSeat(String(p.id))}
-            >
-              Claim {p.name} ({CLAN_META[p.clan].name})
-            </button>
-          ))}
-        </div>
-      ) : null}
-
       <div className="rb-play">
-        {game.phase === 'game-over' ? (
-          <FinalScorePanel
+        {results ? results : needsSeat && lan.roomId ? (
+          <RebirthSeatClaim
             game={game}
-            onZoomMission={(id, title) => setZoom({ title, image: missionArt(id) })}
-            onAgain={() => {
-              if (isLan) void lan.leaveRoom();
-              setGame(null);
-            }}
+            seatOwners={lan.seatOwners}
+            watchHref={isPhone ? undefined : buildJackboxJoinUrl({ gameType: 'rebirth', roomId: lan.roomId, view: 'screen' })}
+            onClaim={(playerId) => void lan.claimSeat(playerId, true)}
           />
         ) : showCurtain && activePlayer ? (
           <div className="rb-curtain rb-card">
@@ -1657,6 +1814,7 @@ export const RebirthApp: React.FC<{
           </div>
         ) : isPhone ? (
           <RebirthPhoneTable
+            handheld={role.isHandheld}
             game={game}
             viewerSeat={viewerPlayer.id}
             canAct={canActLocally}
@@ -2328,7 +2486,7 @@ export const RebirthApp: React.FC<{
           game={game}
           hex={inspectedHex}
           isLegal={legalHexSet.has(inspectedHex.id)}
-          activeTileKind={activeTileKind}
+          activeTileKind={canActLocally ? activeTileKind : null}
           onPlaceHere={() => {
             if (!legalHexSet.has(inspectedHex.id)) return;
             const targetId = inspectedHex.id;
@@ -2349,7 +2507,7 @@ export const RebirthApp: React.FC<{
       )}
 
       {/* Non-blocking streamlined toast (for normal placements or when Cutscenes = OFF) */}
-      {actionToast && !cutsceneEvent && (
+      {actionToast && !cutsceneEvent && !role.isHandheld && (
         <div
           className="rb-event-toast"
           style={{ borderColor: actionToast.color }}
@@ -2361,38 +2519,7 @@ export const RebirthApp: React.FC<{
         </div>
       )}
 
-      {/* Major Event Cutscene Pop-up (with Peek Board toggle & Settings OFF shortcut) */}
-      {cutsceneEvent && (
-        <RebirthCutsceneModal
-          event={cutsceneEvent}
-          game={game}
-          viewerSeat={viewerSeat}
-          peekBoard={cutscenePeekBoard}
-          onTogglePeek={() => setCutscenePeekBoard((v) => !v)}
-          onDisableCutscenes={() => {
-            setCutscenesEnabled(false);
-            setMenuToast('Cutscenes OFF');
-            window.setTimeout(() => setMenuToast(null), 1600);
-          }}
-          onClose={() => {
-            setCutsceneEvent(null);
-            setCutscenePeekBoard(false);
-          }}
-        />
-      )}
-
-      {showGuideModal && (
-        <RebirthGuideModal
-          mapId={game.mapId}
-          onClose={() => setShowGuideModal(false)}
-        />
-      )}
-
-      {showHotkeysModal && (
-        <RebirthHotkeysModal onClose={() => setShowHotkeysModal(false)} />
-      )}
-
-      <ZoomModal data={zoom} activeTab={zoomTab} setActiveTab={setZoomTab} onClose={() => setZoom(null)} />
+      {popups}
     </div>
   );
 };
@@ -2400,7 +2527,7 @@ export const RebirthApp: React.FC<{
 const FinalScorePanel: React.FC<{
   game: RebirthState;
   onZoomMission: (id: string, title: string) => void;
-  onAgain: () => void;
+  onAgain?: () => void;
 }> = ({ game, onZoomMission, onAgain }) => {
   const winnersNames = game.winners.map((s) => game.players[s]!.name).join(' & ');
   return (
@@ -2464,9 +2591,11 @@ const FinalScorePanel: React.FC<{
         })}
       </div>
 
-      <button type="button" className="rb-go" onClick={onAgain}>
-        Play Again
-      </button>
+      {onAgain ? (
+        <button type="button" className="rb-go" onClick={onAgain}>
+          Play Again
+        </button>
+      ) : null}
     </div>
   );
 };

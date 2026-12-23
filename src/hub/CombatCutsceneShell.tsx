@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Keyboard, Swords, X } from 'lucide-react';
+import { AutoCloseSwitch, useAutoCloseCutscene } from './autoCloseCutscenes';
 import { isTypingInInput } from './useTabletopPreferences';
 import './combatCutsceneShell.css';
 
@@ -35,6 +36,10 @@ export interface CombatCutsceneModalProps {
   onClose: () => void;
   continueLabel?: string;
   returnLabel?: string;
+  /** Never closes by itself: closing it makes a game move, or it shows the final result. */
+  stay?: boolean;
+  /** Longer than usual for scenes with something to read. */
+  autoCloseMs?: number;
   leftSide?: CombatantPanelData;
   rightSide?: CombatantPanelData;
   centerBadge?: { primary: string; secondary?: string; tone?: 'danger' | 'gold' | 'info' };
@@ -101,6 +106,8 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
   onClose,
   continueLabel = 'Continue',
   returnLabel = 'Return to Cutscene',
+  stay = false,
+  autoCloseMs,
   leftSide,
   rightSide,
   centerBadge,
@@ -108,6 +115,8 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(!peekBoard, modalRef);
+  const sceneKey = `${kicker}|${title}|${subtitle ?? ''}`;
+  useAutoCloseCutscene(stay || peekBoard ? null : sceneKey, onClose, autoCloseMs);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -294,6 +303,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
           >
             Prefer faster play? Turn Cutscenes Off
           </button>
+          {!stay && <AutoCloseSwitch sceneKey={sceneKey} ms={autoCloseMs} />}
           <button type="button" className="bgh-cs-btn is-primary" onClick={onClose}>
             {continueLabel} <kbd className="bgh-cs-kbd">Enter</kbd>
           </button>

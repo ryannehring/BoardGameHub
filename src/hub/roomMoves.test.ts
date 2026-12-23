@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { commitRoomMove, pushRoomState, type RoomSyncPayload } from './lanSync';
+import { applyPatch, fingerprint } from './statePatch';
 import {
   commitBuildChoice, createTagTeamGame, enterBuildPhase, isFightRoundFinished, resolveNextClash,
 } from '../games/tag-team/tagTeamEngine';
@@ -30,14 +31,15 @@ it('keeps both simultaneous Tag Team builds and advances the round exactly once'
     { name: 'Red', fighterIds: ['bodvar', 'wong-fei-hung'] },
   ] });
   while (!isFightRoundFinished(game)) game = resolveNextClash(game);
-  const base = room(enterBuildPhase(game));
+  const base = room(JSON.parse(JSON.stringify(enterBuildPhase(game))) as typeof game);
   let saved = base;
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
     const move = JSON.parse(String(init.body));
     if (move.baseVersion !== saved.version) {
       return Response.json({ error: 'Board changed', snapshot: saved }, { status: 409 });
     }
-    saved = room(move.state, saved.version + 1);
+    saved = room(applyPatch(saved.state, move.patch) as typeof game, saved.version + 1);
+    expect(fingerprint(saved.state)).toBe(move.hash);
     return Response.json(saved);
   });
   const picks = base.state!.players.map(player => player.buildOptions[0]);

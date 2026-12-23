@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMagicalAthleteGame } from './engine';
-import { hopLeadInMs, hopPath, hopStepMs, planHops, ROLL_HOLD_MS, ROLL_TUMBLE_MS } from './racerHops';
+import { hopLeadInMs, hopPath, hopStepMs, hopTravelMs, planHops, ROLL_TIMING } from './racerHops';
 import { describeLatestRoll } from './RollSpotlight';
 import type { ActiveRacer } from './types';
 
@@ -11,20 +11,27 @@ describe('racer hops', () => {
     expect(hopPath(5, 5)).toEqual([]);
   });
 
-  it('keeps short moves readable and long moves close to a second', () => {
-    expect(hopStepMs(0)).toBe(0);
-    expect(hopStepMs(1)).toBe(200);
-    expect(hopStepMs(5)).toBe(200);
-    expect(hopStepMs(10)).toBe(100);
-    expect(hopStepMs(30)).toBe(85);
+  it('stops on every space of a normal roll and speeds up long moves', () => {
+    const { full, fast } = ROLL_TIMING;
+    expect(hopStepMs(0, full)).toBe(0);
+    expect(hopStepMs(1, full)).toBe(400);
+    expect(hopStepMs(6, full)).toBe(400);
+    expect(hopStepMs(10, full)).toBe(260);
+    expect(hopStepMs(30, full)).toBe(110);
+    expect(hopStepMs(6, fast)).toBeLessThanOrEqual(130);
+    expect(hopStepMs(30, fast)).toBe(45);
+    // Part of every hop is spent standing on the space.
+    expect(hopTravelMs(400)).toBe(272);
   });
 
-  it('waits a full second after the die lands before the first hop', () => {
-    const readyAt = 5000 + ROLL_HOLD_MS;
-    expect(ROLL_HOLD_MS - ROLL_TUMBLE_MS).toBe(1000);
-    expect(hopLeadInMs(5000, readyAt, false, 200)).toBe(ROLL_HOLD_MS);
+  it('waits a beat after the die lands before the first hop', () => {
+    const { holdMs, tumbleMs } = ROLL_TIMING.full;
+    const readyAt = 5000 + holdMs;
+    expect(holdMs - tumbleMs).toBe(900);
+    expect(ROLL_TIMING.fast.holdMs).toBeGreaterThan(ROLL_TIMING.fast.tumbleMs);
+    expect(hopLeadInMs(5000, readyAt, false, 200)).toBe(holdMs);
     // The same state arriving again part-way (LAN echo) does not cut the pause short.
-    expect(hopLeadInMs(5300, readyAt, true, 200)).toBe(ROLL_HOLD_MS - 300);
+    expect(hopLeadInMs(5300, readyAt, true, 200)).toBe(holdMs - 300);
     // Long after the roll, moves start right away.
     expect(hopLeadInMs(60000, readyAt, false, 200)).toBe(40);
   });
@@ -41,7 +48,23 @@ describe('racer hops', () => {
       { instanceId: 'c', space: 2, eliminated: true },
       { instanceId: 'd', space: 1, eliminated: false }, // joined mid-race: drawn where it is
     ]);
-    expect(paths).toEqual({ a: [1, 2, 3, 4] });
+    expect(paths).toEqual({ a: [1, 2, 3, 4].map((space) => ({ space, kind: 'hop' })) });
+  });
+
+  it('stops on a Whirl, then rides the tube, even if the state arrives again on the way', () => {
+    const racer = { instanceId: 'a', space: 6, eliminated: false };
+    const legs = [
+      { id: 1, instanceId: 'a', from: 2, to: 4 },
+      { id: 2, instanceId: 'a', from: 4, to: 6, tube: true },
+    ];
+    const { a } = planHops(new Map([['a', 2]]), [racer], legs);
+    expect(a).toEqual([
+      { space: 3, kind: 'hop' },
+      { space: 4, kind: 'hop' },
+      { space: 4, kind: 'rest' },
+      { space: 6, kind: 'tube' },
+    ]);
+    expect(planHops(new Map([['a', 4]]), [racer], [], { a: a.slice(2) })).toEqual({ a: a.slice(2) });
   });
 });
 

@@ -959,6 +959,7 @@ export const EverdellApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
 
       {activeCutscene && (
         <CombatCutsceneModal
+          stay={activeCutscene.kind === 'game-over'}
           kicker={activeCutscene.kind === 'game-over' ? 'FINAL SCORING' : activeCutscene.kind === 'season' ? 'NEW SEASON' : 'EVENT ACHIEVED'}
           title={activeCutscene.title}
           subtitle={activeCutscene.summary}

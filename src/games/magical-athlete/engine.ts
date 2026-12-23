@@ -28,6 +28,7 @@ import type {
   TrackId,
   TurnContext,
   TwistId,
+  TwistOutcome,
 } from './types';
 
 const MAX_CHAIN_DEPTH = 60;
@@ -75,6 +76,15 @@ function emitCutscene(
   event: Omit<CutsceneEvent, 'id'>
 ): void {
   s.lastCutscene = { ...event, id: s.nextCutsceneId++ };
+  s.recentCutscenes = [...(s.recentCutscenes ?? []), s.lastCutscene].slice(-8);
+}
+
+function recordLeg(s: MagicalAthleteState, racer: ActiveRacer, from: number, tube = false): void {
+  if (from === racer.space) return;
+  const trail = s.moveTrail ?? [];
+  const id = (trail[trail.length - 1]?.id ?? 0) + 1;
+  const leg = { id, instanceId: racer.instanceId, from, to: racer.space, ...(tube ? { tube } : {}) };
+  s.moveTrail = [...trail, leg].slice(-40);
 }
 
 function recordDie(
@@ -456,6 +466,55 @@ function resolveNextTwistCard(
     badgeText: 'TWIST CARD!',
   });
 
+  // Its own two cards each report what they did.
+  if (twistId === 'fans_demand_chaos') {
+    applyTwist(s, twistId, triggerRacer, chainBudget);
+    return;
+  }
+  const cardId = s.lastCutscene!.id;
+  const resultId = s.nextCutsceneId++;
+  const before = new Map(s.activeRacers.map((r) => [r.instanceId, { ...r }]));
+  const logFrom = s.nextEventId;
+  applyTwist(s, twistId, triggerRacer, chainBudget);
+  const notes = s.log.filter((l) => l.id >= logFrom && l.kind === 'twist').map((l) => l.text);
+  const outcomes = s.activeRacers.flatMap((r) => describeTwistOutcome(before.get(r.instanceId), r));
+  if (outcomes.length === 0 && notes.length === 0) return;
+  const result: CutsceneEvent = {
+    id: resultId,
+    kind: 'twist_result',
+    title: 'What happened',
+    subtitle: def.name,
+    accentColor: def.accentColor,
+    badgeText: 'TWIST RESULT',
+    outcomes,
+    ...(notes.length > 0 ? { notes } : {}),
+  };
+  // The result names everyone the card knocked out, so it stands in for their own pop-ups.
+  const scenes = (s.recentCutscenes ?? []).filter((c) => c.id <= cardId || c.kind !== 'elimination');
+  s.recentCutscenes = [...scenes, result].sort((a, b) => a.id - b.id);
+  s.lastCutscene = s.recentCutscenes[s.recentCutscenes.length - 1];
+}
+
+function describeTwistOutcome(was: ActiveRacer | undefined, now: ActiveRacer): TwistOutcome[] {
+  if (!was) return [];
+  const out = now.eliminated && !was.eliminated;
+  const notes: string[] = [];
+  if (now.space !== was.space) notes.push(`Space ${was.space} → ${now.space}`);
+  if (now.finishedPlace !== was.finishedPlace && now.finishedPlace) {
+    notes.push(`Finished ${now.finishedPlace === 1 ? '1st' : '2nd'}`);
+  }
+  if (now.tripped && !was.tripped) notes.push('Tripped');
+  if (now.fixedDieRoll !== was.fixedDieRoll && now.fixedDieRoll) notes.push(`Always rolls ${now.fixedDieRoll}`);
+  if (out) notes.push('Out of this race');
+  return notes.length > 0 ? [{ instanceId: now.instanceId, text: notes.join(' • '), out }] : [];
+}
+
+function applyTwist(
+  s: MagicalAthleteState,
+  twistId: TwistId,
+  triggerRacer: ActiveRacer | null,
+  chainBudget: number
+): void {
   switch (twistId) {
     case 'containment_breach': {
       s.weremouthSpace = getStartSpace(s);
@@ -1106,7 +1165,9 @@ export function warpRacer(
   const clamped = Math.max(0, Math.min(30, targetSpace));
   if (racer.space === clamped) return; // already there: nothing arrives
   const chain = landing.chain ?? new Set<string>();
+  const from = racer.space;
   racer.space = clamped;
+  recordLeg(s, racer, from, landing.viaWhirl);
   addLog(s, 'power', `${getRacerDisplayName(s, racer)} warped to space ${clamped} (${reason}).`);
   if (clamped === getFinishSpace(s)) {
     awardFinishPlace(s, racer);
@@ -1202,6 +1263,7 @@ export function moveRacer(
     : findActiveRacersWithPower(s, 'suckerfish', racer.instanceId).filter((o) => o.space === startSpace);
 
   racer.space = curSpace;
+  recordLeg(s, racer, startSpace);
   // Huge Baby puts a racer that would stop on her space one space behind: passing counts from there.
   const pushedBack =
     curSpace !== 0 &&
@@ -2022,6 +2084,7 @@ function standUpInsteadOfMoving(s: MagicalAthleteState, racer: ActiveRacer): voi
   if (!s.turn) return;
   racer.tripped = false;
   s.turn.skippedMainMove = true;
+  s.turn.stoodUp = true;
   addLog(s, 'hazard', `${getRacerDisplayName(s, racer)} stands up from being Tripped and skips the main move.`);
   endCurrentTurn(s);
 }
@@ -2784,7 +2847,10 @@ function endCurrentTurn(s: MagicalAthleteState): void {
     const rightInFront = getActiveUnfinishedRacers(s).some(
       (o) => o.instanceId !== racer.instanceId && getTrackProgress(s, o.space) - myProg === 1
     );
-    if (rightInFront) {
+    // A trip has to cost something: no bonus turn while down, or for the turn spent standing up.
+    if (rightInFront && (racer.tripped || ctx.stoodUp)) {
+      addLog(s, 'hazard', `Hopfrog gets no extra turn: it ${racer.tripped ? 'tripped' : 'was standing up'}.`);
+    } else if (rightInFront) {
       ctx.extraTurnGranted = true;
       addLog(s, 'power', `Hopfrog says "Boioioing!" — extra turn earned!`);
       notifyPowerTriggered(s, racer, 'Boioioing');

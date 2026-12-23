@@ -1,5 +1,6 @@
 import React from 'react';
 import { Eye, Keyboard, Shield, Swords, X, Zap } from 'lucide-react';
+import { AutoCloseSwitch, useAutoCloseCutscene } from '../../hub/autoCloseCutscenes';
 import { TableDialog } from '../../hub/TableDialog';
 import { baseImageUrl, cardImageUrl, getBaseDef, getCardDef } from './data';
 import type { GameActionEvent } from './types';
@@ -13,6 +14,8 @@ export const SwdbCombatCutsceneModal: React.FC<{
   /** Overrides the faction headline (expansion factions) */
   kicker?: string;
 }> = ({ event, peekBoard, onTogglePeek, onDisableCutscenes, onClose, kicker }) => {
+  const sceneKey = `${event.title}|${event.detail}`;
+  useAutoCloseCutscene(peekBoard ? null : sceneKey, onClose);
   const attackers = (event.attackerCardDefIds ?? []).slice(0, 3);
   const primaryAttackerDef = attackers[0] ? getCardDef(attackers[0]) : null;
   const targetCardDef = event.targetCardDefId ? getCardDef(event.targetCardDefId) : null;
@@ -170,6 +173,7 @@ export const SwdbCombatCutsceneModal: React.FC<{
           >
             Disable Combat Cutscenes (Fast Mode)
           </button>
+          <AutoCloseSwitch sceneKey={sceneKey} />
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Continue <kbd className="sw-kbd">Enter</kbd>
           </button>

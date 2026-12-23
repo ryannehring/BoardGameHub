@@ -47,6 +47,12 @@ The server checks the room again when you confirm. If anyone is online, the save
 
 LAN moves are saved on the host. Spirit Island saves solo and local hot-seat games in the browser. To continue one, choose **Solo / Local Hot-Seat (One Screen)** and then **Resume Local Save** in the same browser.
 
+To play Spirit Island on a TV, choose **TV + Phones (Shared Island)** on the big screen. Players scan the code and pick a Spirit. The TV shows the island, the Invader cards and every Spirit; each phone holds that player's cards, Growth and powers, upright or sideways. When a choice needs a land, the map opens on that phone.
+
+Castles of Burgundy, Battle of Hoth, Toy Battle, Lost Ruins of Arnak and Rebirth have the same mode. In the LAN setup, choose **Play on TV + Phones** on the big screen. The board opens on a phone when a move needs a place.
+
+Cutscenes close by themselves after 2 seconds in every game. To keep them up until you press Continue, turn off **Auto-close cutscenes** in the game menu. Final scores, and cutscenes that make a game move when closed, always wait.
+
 In Spirit Island, select an adversary or enable Branch & Claw during setup. Branch & Claw adds its Minor and Major Powers, Fear cards, Blight cards and the Beasts, Disease, Strife and Wilds tokens. A Wilds token prevents the next Explore that would add an Explorer to its land. A Disease token prevents the next Build there. Open **Workshop collection** from setup or the table to browse the local card art, panels, models and six rulebooks. The collection includes reference material for expansions beyond the playable options.
 
 ## Project Structure

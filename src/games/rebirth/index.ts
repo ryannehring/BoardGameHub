@@ -14,10 +14,10 @@ export const rebirthModule: GameModule = {
   genreGroup: 'euro',
   coverImage: '/assets/hub/cover-rebirth.webp',
   architectureSummary: 'Reiner Knizia Dual-Map Hex Engine (Scotland & Ireland) + 2–4P LAN & Tactical AI',
-  playersLabel: '2–4 Players · LAN / Local / AI',
+  playersLabel: '2–4 Players · TV + Phones or Own Screens',
   description:
     'Rebuild Scotland and Ireland in harmony with nature. Chain Energy & Food Farms, contest Castles & Settlements, and chase Cathedrals, Round Towers, and Missions.',
-  features: ['Scotland & Ireland maps', 'Official TTS board & tile art', 'Card & board zoom', '2–4P LAN & AI'],
+  features: ['Scotland & Ireland maps', 'Official TTS board & tile art', 'TV + phones, LAN, local & AI'],
   ctaLabel: 'Play Rebirth',
   turnLabel: 'Turn',
   playersSeparator: ' · ',

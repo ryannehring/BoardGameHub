@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight,
   Crown,
+  Hand,
   History,
   Info,
   Lightbulb,
+  Map as MapIcon,
   MapPin,
   Maximize2,
   Minus,
@@ -169,6 +171,8 @@ export const RebirthPhoneScores: React.FC<{
 /* ==================== THE PHONE TABLE ==================== */
 
 export interface RebirthPhoneTableProps {
+  /** A TV holds the map: show tiles and missions first, and the map only while it is needed. */
+  handheld: boolean;
   game: RebirthState;
   viewerSeat: number;
   canAct: boolean;
@@ -193,6 +197,7 @@ export interface RebirthPhoneTableProps {
 }
 
 export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
+  handheld,
   game,
   viewerSeat,
   canAct,
@@ -224,6 +229,8 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
   const [doublePick, setDoublePick] = useState<string | null>(null);
   const [pickerHidden, setPickerHidden] = useState(false);
   const [skipArmed, setSkipArmed] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapShown = !handheld || mapOpen;
 
   useEffect(() => {
     const el = stageRef.current;
@@ -262,7 +269,7 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
     mapRef.current?.focus(views[0]!);
     // Only a new set of spaces or a turned phone may move the map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [legalKey, ready, landscape, game.phase]);
+  }, [legalKey, ready, landscape, game.phase, mapShown]);
 
   const focusHexes = useCallback(
     (ids: string[]) => {
@@ -312,6 +319,18 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
 
   const bonusTurn = game.phase === 'place-bonus-tile' && game.bonusTileInHand && game.activePlayer === viewer.id;
   const tiles: TileKind[] = bonusTurn ? [game.bonusTileInHand!] : viewer.hand;
+  // A bonus tile has to go somewhere right away; any other tile of mine on the map ends the choice.
+  useEffect(() => {
+    if (bonusTurn) setMapOpen(true);
+    else if (game.board[game.lastPlacedHex ?? '']?.owner === viewer.id) setMapOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.lastPlacedHex, game.phase]);
+
+  const showMissions = (show: boolean) => {
+    setPickerHidden(!show);
+    setMapOpen(!show);
+  };
+
   const lastMoveByOther = game.lastPlacedHex && game.board[game.lastPlacedHex]?.owner !== viewer.id;
   const privateMet = viewer.privateMissions.filter((id) => missionStatus(game, viewer.id, id).met).length;
 
@@ -380,6 +399,87 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
       );
     });
 
+  const missionsPanel = (
+    <>
+      <h4>
+        Your secret missions ({viewer.privateMissions.length}
+        {viewer.privateMissions.length > 0 ? `, ${privateMet} met now` : ''})
+      </h4>
+      {viewer.privateMissions.length === 0 ? (
+        <p className="rb-muted">
+          {game.mapId === 'scotland'
+            ? 'Place a tile next to any Cathedral to draw a secret Mission Card.'
+            : 'Visit a Private Mission Round Tower to draw a secret bonus Mission.'}
+        </p>
+      ) : null}
+      {viewer.privateMissions.map((id, i) => {
+        const { met, pts, def } = missionStatus(game, viewer.id, id);
+        const spot = landmarkFor(def.title);
+        return (
+          <div key={`${id}-${i}`} className={`rb-ph-mission ${met ? 'is-met' : ''}`}>
+            <button
+              type="button"
+              className="rb-ph-mission-art"
+              aria-label={`Enlarge ${def.title}`}
+              onClick={() =>
+                onZoomArt({
+                  title: def.title,
+                  subtitle: `${pts} VP — ${def.description}`,
+                  image: missionArt(id),
+                })
+              }
+            >
+              <img src={missionArt(id)} alt="" />
+            </button>
+            <div className="rb-ph-mission-txt">
+              <strong>{def.title}</strong>
+              <span>{def.description}</span>
+              <small>{met ? `✓ Met now (+${pts} VP at the end)` : `Not met yet · ${pts} VP at the end`}</small>
+            </div>
+            {spot ? (
+              <button
+                type="button"
+                className="rb-btn rb-ph-choose"
+                aria-label={`Show ${def.title} on the map`}
+                onClick={() => {
+                  setSheet(null);
+                  setMapOpen(true);
+                  focusHexes([spot.id]);
+                }}
+              >
+                <MapPin size={15} /> Map
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+      {game.mapId === 'ireland' ? (
+        <>
+          <h4>Public missions ({game.publicMissions.length})</h4>
+          {publicMissions(false)}
+        </>
+      ) : null}
+    </>
+  );
+
+  const reservePanel = (
+    <>
+      <h4>Set-aside tiles ({viewer.clanBoardTiles.length})</h4>
+      {viewer.clanBoardTiles.length === 0 ? (
+        <p className="rb-muted">All Clan Board bonus tiles have been used.</p>
+      ) : (
+        <div className="rb-ph-reserve">
+          {viewer.clanBoardTiles.map((k, i) => (
+            <span key={i}>
+              <img src={tileArt(viewer.clan, k)} alt="" />
+              {tileLabel(k)}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
   const sheetTitle =
     sheet === 'missions'
       ? 'Missions'
@@ -390,21 +490,39 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
       : 'Scores & clans';
 
   return (
-    <div className="rb-stage rb-ph-table">
+    <div className="rb-stage rb-ph-table" data-handheld={handheld || undefined} data-map={mapOpen || undefined}>
       {/* Prompt + map zoom */}
       <div className="rb-ph-prompt">
         <p role="status">{prompt}</p>
-        <div className="rb-ph-zoom">
-          <button type="button" onClick={() => mapRef.current?.zoomBy(1 / 1.4)} aria-label="Zoom out">
-            <Minus size={17} />
-          </button>
-          <button type="button" onClick={() => mapRef.current?.zoomBy(1.4)} aria-label="Zoom in">
-            <Plus size={17} />
-          </button>
-          <button type="button" onClick={() => mapRef.current?.reset()} aria-label="Reset the map">
-            <Maximize2 size={15} />
-          </button>
-        </div>
+        {handheld ? (
+          <div className="rb-ph-zoom">
+            {mapOpen ? (
+              <button type="button" onClick={() => mapRef.current?.reset()} aria-label="Show the whole map">
+                <Maximize2 size={17} />
+              </button>
+            ) : null}
+            <button type="button" onClick={() => {
+                onPick(null);
+                if (doubling) showMissions(mapOpen);
+                else setMapOpen(!mapOpen);
+              }}>
+              {mapOpen ? <Hand size={17} /> : <MapIcon size={17} />}
+              {mapOpen ? 'Tiles' : 'Map'}
+            </button>
+          </div>
+        ) : (
+          <div className="rb-ph-zoom">
+            <button type="button" onClick={() => mapRef.current?.zoomBy(1 / 1.4)} aria-label="Zoom out">
+              <Minus size={17} />
+            </button>
+            <button type="button" onClick={() => mapRef.current?.zoomBy(1.4)} aria-label="Zoom in">
+              <Plus size={17} />
+            </button>
+            <button type="button" onClick={() => mapRef.current?.reset()} aria-label="Reset the map">
+              <Maximize2 size={15} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Pinch / drag map */}
@@ -413,6 +531,13 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
           {board}
         </PanZoomStage>
       </div>
+
+      {mapShown ? null : (
+        <div className="rb-ph-home">
+          {missionsPanel}
+          {reservePanel}
+        </div>
+      )}
 
       {/* Tile in hand, what it would do, and the one big button */}
       <div className="rb-ph-dock">
@@ -425,6 +550,7 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
                 className={`rb-ph-tile ${bonusTurn || selectedHandIdx === idx ? 'is-selected' : ''}`}
                 aria-label={tileLabel(kind)}
                 onClick={() => {
+                  if (canAct) setMapOpen(true);
                   if (!bonusTurn && idx !== selectedHandIdx) onSelectHand(idx);
                   else showView(viewIdx);
                 }}
@@ -454,8 +580,9 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
               <span className="rb-ph-note">{note}</span>
             ) : canAct && tileKind ? (
               <span>
-                {viewer.hand.length > 1 && !bonusTurn ? 'Pick a tile, then tap' : 'Tap'} a glowing space to see what
-                it scores.
+                {mapShown
+                  ? `${viewer.hand.length > 1 && !bonusTurn ? 'Pick a tile, then tap' : 'Tap'} a glowing space to see what it scores.`
+                  : viewer.hand.length > 1 ? 'Pick one of your tiles to place.' : 'Your turn. Place this tile on the map.'}
               </span>
             ) : (
               <span>{game.log[0]}</span>
@@ -473,7 +600,7 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
                 {skipArmed ? 'Lose the marker?' : 'Skip'}
               </button>
               {pickerHidden ? (
-                <button type="button" className="rb-go" onClick={() => setPickerHidden(false)}>
+                <button type="button" className="rb-go" onClick={() => showMissions(true)}>
                   Show missions
                 </button>
               ) : (
@@ -507,11 +634,22 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
           ) : (
             <>
               {lastMoveByOther ? (
-                <button type="button" className="rb-btn" onClick={() => focusHexes([game.lastPlacedHex!])}>
+                <button
+                  type="button"
+                  className="rb-btn"
+                  onClick={() => {
+                    setMapOpen(true);
+                    focusHexes([game.lastPlacedHex!]);
+                  }}
+                >
                   <History size={15} /> Last move
                 </button>
               ) : null}
-              {canAct && views.length > 0 ? (
+              {canAct && !mapShown ? (
+                <button type="button" className="rb-go" onClick={() => setMapOpen(true)}>
+                  Choose a space
+                </button>
+              ) : canAct && views.length > 0 ? (
                 <button
                   type="button"
                   className="rb-btn rb-ph-views"
@@ -546,7 +684,7 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
             ['clan', <Crown key="i" size={15} />, `Clan ${viewer.clanBoardTiles.length}`],
             ['log', <ScrollText key="i" size={15} />, 'Log'],
           ] as const
-        ).map(([id, icon, label]) => (
+        ).filter(([id]) => !handheld || id === 'log').map(([id, icon, label]) => (
           <button
             key={id}
             type="button"
@@ -558,6 +696,12 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
             {label}
           </button>
         ))}
+        {handheld ? (
+          <button type="button" aria-pressed={sheet === 'scores'} className={sheet === 'scores' ? 'is-active' : ''} onClick={() => toggle('scores')}>
+            <Crown size={15} />
+            Scores
+          </button>
+        ) : null}
         <button type="button" onClick={onGuide}>
           <Lightbulb size={15} />
           Tips
@@ -569,7 +713,7 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
         <section className="rb-ph-sheet is-picker" aria-label="Choose a public mission to double">
           <header>
             <strong>Double a public mission</strong>
-            <button type="button" className="rb-btn rb-btn-sm" onClick={() => setPickerHidden(true)}>
+            <button type="button" className="rb-btn rb-btn-sm" onClick={() => showMissions(false)}>
               See map
             </button>
           </header>
@@ -586,83 +730,11 @@ export const RebirthPhoneTable: React.FC<RebirthPhoneTableProps> = ({
             </button>
           </header>
           <div className="rb-ph-sheet-body">
-            {sheet === 'missions' ? (
-              <>
-                <h4>
-                  Your secret missions ({viewer.privateMissions.length}
-                  {viewer.privateMissions.length > 0 ? `, ${privateMet} met now` : ''})
-                </h4>
-                {viewer.privateMissions.length === 0 ? (
-                  <p className="rb-muted">
-                    {game.mapId === 'scotland'
-                      ? 'Place a tile next to any Cathedral to draw a secret Mission Card.'
-                      : 'Visit a Private Mission Round Tower to draw a secret bonus Mission.'}
-                  </p>
-                ) : null}
-                {viewer.privateMissions.map((id, i) => {
-                  const { met, pts, def } = missionStatus(game, viewer.id, id);
-                  const spot = landmarkFor(def.title);
-                  return (
-                    <div key={`${id}-${i}`} className={`rb-ph-mission ${met ? 'is-met' : ''}`}>
-                      <button
-                        type="button"
-                        className="rb-ph-mission-art"
-                        aria-label={`Enlarge ${def.title}`}
-                        onClick={() =>
-                          onZoomArt({
-                            title: def.title,
-                            subtitle: `${pts} VP — ${def.description}`,
-                            image: missionArt(id),
-                          })
-                        }
-                      >
-                        <img src={missionArt(id)} alt="" />
-                      </button>
-                      <div className="rb-ph-mission-txt">
-                        <strong>{def.title}</strong>
-                        <span>{def.description}</span>
-                        <small>{met ? `✓ Met now (+${pts} VP at the end)` : `Not met yet · ${pts} VP at the end`}</small>
-                      </div>
-                      {spot ? (
-                        <button
-                          type="button"
-                          className="rb-btn rb-ph-choose"
-                          aria-label={`Show ${def.title} on the map`}
-                          onClick={() => {
-                            setSheet(null);
-                            focusHexes([spot.id]);
-                          }}
-                        >
-                          <MapPin size={15} /> Map
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-                {game.mapId === 'ireland' ? (
-                  <>
-                    <h4>Public missions ({game.publicMissions.length})</h4>
-                    {publicMissions(false)}
-                  </>
-                ) : null}
-              </>
-            ) : null}
+            {sheet === 'missions' ? missionsPanel : null}
 
             {sheet === 'clan' ? (
               <>
-                <h4>Set-aside tiles ({viewer.clanBoardTiles.length})</h4>
-                {viewer.clanBoardTiles.length === 0 ? (
-                  <p className="rb-muted">All Clan Board bonus tiles have been used.</p>
-                ) : (
-                  <div className="rb-ph-reserve">
-                    {viewer.clanBoardTiles.map((k, i) => (
-                      <span key={i}>
-                        <img src={tileArt(viewer.clan, k)} alt="" />
-                        {tileLabel(k)}
-                      </span>
-                    ))}
-                  </div>
-                )}
+                {reservePanel}
                 <h4>Tiles left to draw: {viewer.supply.length}</h4>
                 <button
                   type="button"

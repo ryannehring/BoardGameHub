@@ -1,0 +1,91 @@
+/* TV lobby */
+.hoth-tv-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 1.2em; align-items: center; }
+.hoth-tv-options > div { min-width: 0; display: grid; gap: .6em; }
+.hoth-tv-options label { display: flex; align-items: center; gap: .7em; font-weight: 700; }
+.hoth-tv-options select {
+  flex: 1; min-width: 0; min-height: 2.7em; padding: 0 .7em; font: inherit; color: inherit;
+  border: 1px solid #7dd3fc80; border-radius: .5em; background: #0c1b2c;
+}
+.hoth-tv-options p { margin: 0; color: #d4e2ee; }
+.hoth-tv-leaders { display: grid; grid-template-columns: 1fr 1fr; gap: .8em; }
+.hoth-tv-leaders > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em; }
+.hoth-tv-leaders button {
+  display: grid; gap: .2em; padding: 0 0 .3em; overflow: hidden; cursor: pointer;
+  border: 2px solid #ffffff2e; border-radius: .5em; background: #0c1b2c; color: #c3d2df; font: inherit; font-size: .85em; line-height: 1.15;
+}
+.hoth-tv-leaders button:disabled { cursor: default; }
+.hoth-tv-leaders button[aria-pressed='true'] { border-color: var(--seat); color: #fff; font-weight: 700; }
+.hoth-tv-leaders img { width: 100%; height: 3.6em; object-fit: cover; }
+
+@media (min-width: 1600px) { .hoth-tv-options .hoth-campaign-config { zoom: 1.35; } }
+@media (max-height: 800px) {
+  .hoth-tv-options > div { gap: .35em; }
+  .hoth-tv-leaders img { height: 1.9em; }
+}
+
+/* TV table */
+.hoth-tv-counters { display: flex; flex-wrap: wrap; gap: .4em; margin: 0; }
+.hoth-tv-counters b { padding: .2em .6em; border: 1px solid #facc1580; border-radius: .4em; background: #241d08; color: #fde68a; }
+.hoth-tv-card { display: grid; justify-items: center; gap: .3em; text-align: center; }
+.hoth-tv-card small { font-size: 1em; font-weight: 700; color: #7dd3fc; }
+.hoth-tv-card img { height: min(30vh, 25vw); border-radius: .5em; }
+.hoth-tv-card strong { font-size: 1.25em; color: #fde68a; }
+.hoth-tv-roll { display: grid; justify-items: center; gap: .35em; padding: .6em; text-align: center; border: 1px solid #ffffff33; border-radius: .6em; background: #0a1725; }
+.hoth-tv-roll > div { display: flex; flex-wrap: wrap; justify-content: center; gap: .3em; }
+.hoth-tv-roll img { width: 2.6em; height: 2.6em; border-radius: .35em; }
+.hoth-tv-roll b { font-size: 1.2em; color: #fde68a; }
+.hoth-tv-board { position: absolute; inset: .4em; display: flex; justify-content: center; gap: .8em; }
+.hoth-tv-board > svg { flex: 1 1 auto; width: auto; min-width: 0; pointer-events: none; }
+.hoth-tv-board > ul { flex: 0 0 13em; align-self: end; display: grid; gap: .5em; margin: 0; padding: .7em; list-style: none; border-radius: .6em; background: #0e1217d9; }
+.hoth-tv-board li { display: flex; gap: .5em; font-size: .85em; color: #d4e2ee; }
+.hoth-tv-board li img { flex: none; width: 2.4em; height: 2.4em; object-fit: contain; }
+.hoth-tv-board li b { display: block; color: #fff; }
+@media (min-width: 1600px) { .hoth-shell.is-tv .hoth-ref-modal { zoom: 1.4; max-height: calc(88dvh / 1.4) !important; } }
+
+/* A player's lobby and seat claim */
+.hoth-join { display: grid; gap: 10px; justify-items: start; }
+.hoth-join .btn, .hoth-claim .btn { min-height: 44px; }
+.hoth-join-grid { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.hoth-join-grid label { display: grid; gap: 5px; font-size: 14px; font-weight: 700; color: #cbd5e1; }
+.hoth-join-grid .setup-input { min-height: 44px; font-size: 16px !important; }
+.hoth-join-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.hoth-join-sides button {
+  display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 10px 6px; cursor: pointer;
+  border: 2px solid #94b3d14d; border-radius: 12px; background: #12283e; color: #dbe7f1; font: inherit; overflow-wrap: anywhere;
+}
+.hoth-join-sides button[aria-pressed='true'].is-rebel { border-color: #fb923c; background: #4a2a12; }
+.hoth-join-sides button[aria-pressed='true'].is-empire { border-color: #38bdf8; background: #0c3a55; }
+.hoth-join-sides button:disabled { opacity: .55; cursor: default; }
+.hoth-join-sides img { width: 48px; height: 48px; border-radius: 50%; }
+.hoth-join-sides strong { font-size: 16px; }
+.hoth-join-sides span { font-size: 13px; }
+.hoth-join-wait { margin: 0; font-size: 15px; font-weight: 700; color: #fde68a; }
+.hoth-join-error { margin: 0 0 8px; color: #fca5a5; }
+.hoth-join-mission { display: grid; gap: 6px; align-content: start; }
+.hoth-join-mission p { margin: 0; font-size: 13.5px; line-height: 1.45; color: #cbd5e1; }
+.hoth-claim h2 { margin: 0; font-size: 21px; }
+
+/* Phone in a TV room: cards first, the map on demand */
+.hoth-ph.is-handheld .hoth-ph-icon,
+.hoth-ph.is-handheld .hm-menu > summary { flex-basis: 44px; min-width: 44px; min-height: 44px; }
+.hoth-ph.is-handheld .hoth-ph-chip,
+.hoth-ph.is-handheld .hoth-ph-btn,
+.hoth-ph.is-handheld .hoth-ph-targets button { min-height: 44px; }
+.hoth-ph-mapkey { flex: none; min-height: 44px; min-width: 64px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border-radius: 9px; border: 1px solid #7dd3fc73; background: #12283e; font-weight: 700 !important; }
+.hoth-ph.is-handheld:not(.has-map) .hoth-ph-map { display: none; }
+.hoth-ph.is-handheld:not(.has-map) {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: 'status' 'panel';
+}
+.hoth-ph.is-handheld:not(.has-map) .hoth-ph-body { font-size: 15px; }
+.hoth-ph.is-handheld:not(.has-map) .hoth-ph-read strong { font-size: 17px; }
+.hoth-ph.is-handheld:not(.has-map) .hoth-ph-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; overflow: visible; }
+.hoth-ph.is-handheld:not(.has-map) .hoth-ph-card { max-width: none; }
+@media (max-height: 500px) and (orientation: landscape) {
+  .hoth-ph.is-handheld:not(.has-map) .hoth-ph-body:has(> .hoth-ph-cards) { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(220px, 1fr); align-items: start; align-content: start; }
+  .hoth-ph.is-handheld:not(.has-map) .hoth-ph-cards { grid-row: 1 / span 9; display: flex; overflow-x: auto; }
+  .hoth-ph.is-handheld:not(.has-map) .hoth-ph-card { flex: 1 1 0; max-width: calc(.7 * min(210px, 100dvh - 165px)); }
+  .hoth-ph.is-handheld:not(.has-map) .hoth-ph-cards.is-many .hoth-ph-card { flex: 0 0 90px; }
+}
+/* The "turn your phone" page is for a phone that holds the whole table. With a TV, upright is fine. */
+body:has(.hoth-join, .hoth-ph.is-handheld) .hub-rotate-hint { display: none; }
+.hoth-ph.is-handheld .hm-room-badge:not(.disconnected) { display: none; }

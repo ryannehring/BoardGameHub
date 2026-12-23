@@ -2482,6 +2482,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
           : null;
         return (
           <CombatCutsceneModal
+            stay={activeCutscene.kind === 'game-over'}
             kicker={
               activeCutscene.kind === 'east-west'
                 ? 'EAST–WEST TRADE ROUTE'

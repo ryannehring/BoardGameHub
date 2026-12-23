@@ -238,6 +238,7 @@ export const PatchworkCutscene: React.FC<PatchworkCutsceneProps> = ({
 
     return (
       <CombatCutsceneModal
+        stay
         kicker="FINAL QUILT SCORING"
         title={winner.name === 'You' ? 'You Win Patchwork!' : `${winner.name} Wins Patchwork!`}
         subtitle={

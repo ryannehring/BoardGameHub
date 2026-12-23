@@ -758,6 +758,8 @@ type Sheet =
   | null;
 
 export interface ArnakPhoneTableProps {
+  /** The table is on a TV: this phone shows the hand and camp, and the board opens when a move needs it. */
+  handheld?: boolean;
   state: ArnakState;
   meIdx: number;
   canAct: boolean;
@@ -785,8 +787,8 @@ export interface ArnakPhoneTableProps {
 }
 
 export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
-  const { state, meIdx, canAct, canSeeHand, targets, board, dispatch, answer, waveClass } = props;
-  const [tab, setTab] = useState<PhoneTab>('map');
+  const { handheld, state, meIdx, canAct, canSeeHand, targets, board, dispatch, answer, waveClass } = props;
+  const [tab, setTab] = useState<PhoneTab>(handheld ? 'camp' : 'map');
   const [sheet, setSheet] = useState<Sheet>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -806,6 +808,15 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
   useEffect(() => {
     setSheet((s) => (s?.k === 'rivals' || s?.k === 'card' ? s : null));
   }, [state.pending?.type, state.turn.player, state.round, canAct]);
+
+  // With a TV, the board opens for a choice that needs it and closes again once the move is made.
+  const wasActing = useRef(false);
+  useEffect(() => {
+    if (!handheld) return;
+    if (pendTab) setTab(pendTab);
+    else if (wasActing.current) setTab('camp');
+    wasActing.current = canAct;
+  }, [handheld, canAct, pend?.type, pendTab, state.turn.mainDone]);
 
   // The track climbs from the bottom: open it at the player's own tokens (or what they can reach).
   useEffect(() => {
@@ -966,13 +977,13 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
     ...(targets.sites ?? []),
     ...(targets.guardians ?? []),
   ]);
-  const tabs: { id: PhoneTab; label: string; dot: boolean }[] = [
+  const boardTabs: { id: PhoneTab; label: string; dot: boolean }[] = [
     { id: 'map', label: 'Map', dot: mapCount.size > 0 },
-    { id: 'market', label: 'Cards', dot: (targets.rowSlots ?? []).length > 0 },
+    { id: 'market', label: handheld ? 'Card Row' : 'Cards', dot: (targets.rowSlots ?? []).length > 0 },
     { id: 'research', label: 'Research', dot: (targets.research ?? []).length + (targets.temple ?? []).length > 0 },
-    { id: 'camp', label: 'Camp', dot: campReady },
   ];
-  const tabName = { map: 'Map', market: 'Cards', research: 'Research', camp: 'Camp' };
+  const campTab = { id: 'camp' as const, label: handheld ? 'Hand' : 'Camp', dot: campReady };
+  const tabs = handheld ? [campTab, ...boardTabs] : [...boardTabs, campTab];
 
   // ------------------------------------------------ sheets
   const cardArt = (id: string) => (
@@ -1401,6 +1412,32 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
 
   const opponents = state.players.map((p, i) => ({ p, i })).filter(({ i }) => i !== meIdx);
 
+  const hand = (
+    <div className={`arnak-ph-hand ${waveClass('player', 'slide')}`} aria-label="Your hand">
+      {canSeeHand ? (
+        me.hand.map((c) => {
+          const playable = canAct && !pend && !canPlayCard(state, meIdx, c.uid, false);
+          return (
+            <button
+              key={c.uid}
+              type="button"
+              className={playable ? 'playable' : ''}
+              aria-label={cardDef(c.id).name}
+              onClick={() => setSheet({ k: 'hand', uid: c.uid })}
+            >
+              <img src={cardImageUrl(c.id, me.color)} alt="" draggable={false} />
+            </button>
+          );
+        })
+      ) : (
+        <p className="arnak-ph-muted">
+          {me.name} has {plural(me.hand.length, 'card')} in hand.
+        </p>
+      )}
+      {canSeeHand && me.hand.length === 0 && <p className="arnak-ph-muted">No cards left in hand.</p>}
+    </div>
+  );
+
   return (
     <>
       <header className="arnak-ph-bar">
@@ -1465,7 +1502,7 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
           <>
             {tab !== pendTab && (
               <button type="button" className="arnak-btn emerald" onClick={() => setTab(pendTab)}>
-                Open {tabName[pendTab]}
+                Open {tabs.find((t) => t.id === pendTab)?.label}
               </button>
             )}
             {relocating || movingGuard ? (
@@ -1544,6 +1581,7 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
         )}
         {tab === 'camp' && (
           <>
+            {handheld && hand}
             <CampView
               state={state}
               player={me}
@@ -1598,29 +1636,7 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
         )}
       </div>
 
-      <div className={`arnak-ph-hand ${waveClass('player', 'slide')}`} aria-label="Your hand">
-        {canSeeHand ? (
-          me.hand.map((c) => {
-            const playable = canAct && !pend && !canPlayCard(state, meIdx, c.uid, false);
-            return (
-              <button
-                key={c.uid}
-                type="button"
-                className={playable ? 'playable' : ''}
-                aria-label={cardDef(c.id).name}
-                onClick={() => setSheet({ k: 'hand', uid: c.uid })}
-              >
-                <img src={cardImageUrl(c.id, me.color)} alt="" draggable={false} />
-              </button>
-            );
-          })
-        ) : (
-          <p className="arnak-ph-muted">
-            {me.name} has {plural(me.hand.length, 'card')} in hand.
-          </p>
-        )}
-        {canSeeHand && me.hand.length === 0 && <p className="arnak-ph-muted">No cards left in hand.</p>}
-      </div>
+      {!handheld && hand}
 
       {!props.covered && !props.inspectCardId && renderSheet()}
       {pend && !pendTab && !props.covered && !sheet && (
@@ -1646,7 +1662,7 @@ export const ArnakPhoneTable: React.FC<ArnakPhoneTableProps> = (props) => {
   );
 };
 
-const ResStrip: React.FC<{ state: ArnakState; player: PlayerState; idx: number }> = ({ state, player, idx }) => (
+export const ResStrip: React.FC<{ state: ArnakState; player: PlayerState; idx: number }> = ({ state, player, idx }) => (
   <div className="arnak-ph-res">
     {RES_ORDER.map((k) => (
       <span key={k} className={player.res[k] ? '' : 'zero'} aria-label={`${player.res[k]} ${k}`}>

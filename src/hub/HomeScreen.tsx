@@ -45,6 +45,12 @@ function sameRoomSnapshot(a: ActiveRoomSummary, b: ActiveRoomSummary): boolean {
   return a.roomId === b.roomId && a.instanceId === b.instanceId && a.version === b.version;
 }
 
+/** Rooms with one shared screen, joined from phones. */
+const hasSharedBoard = (room: ActiveRoomSummary) =>
+  room.gameType === 'blood-on-the-clocktower' ||
+  room.gameType === 'feed-the-kraken' ||
+  Boolean(room.hostAsDisplay);
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const publicUrl = getPublicUrl();
   const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
@@ -357,9 +363,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                       </span>
                     </div>
                     <div className="lan-room-actions">
-                      {(r.gameType === 'blood-on-the-clocktower' ||
-                        (r.gameType === 'magical-athlete' && r.hostAsDisplay) ||
-                        r.gameType === 'feed-the-kraken') && (
+                      {hasSharedBoard(r) && (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
@@ -378,18 +382,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                           onSelectGame(
                             r.gameType,
                             r.roomId,
-                            r.gameType === 'blood-on-the-clocktower' ||
-                              (r.gameType === 'magical-athlete' && r.hostAsDisplay) ||
-                              r.gameType === 'feed-the-kraken'
+                            hasSharedBoard(r)
                               ? 'screen'
                               : null
                           )
                         }
                       >
                         <Wifi size={13} aria-hidden="true" />
-                        {r.gameType === 'blood-on-the-clocktower' ||
-                        (r.gameType === 'magical-athlete' && r.hostAsDisplay) ||
-                        r.gameType === 'feed-the-kraken'
+                        {hasSharedBoard(r)
                           ? 'Open Shared Board'
                           : r.phase === 'lobby'
                           ? 'Join Lobby'

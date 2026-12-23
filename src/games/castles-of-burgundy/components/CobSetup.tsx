@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { type ActiveRoomSummary, sanitizeRoomCode } from '../../../hub/lanSync';
 import { SeedInputRow } from '../../../hub/SeedControls';
+import { TvStartButton } from '../../../hub/tvRoom';
 import type { useLanRoom } from '../../../hub/useLanRoom';
 import { ExpansionPicker } from '../CobExpansions';
 import { IconHelpModal } from '../CobIcons';
@@ -44,6 +45,7 @@ export const CobLanLobby: React.FC<CobLanLobbyProps> = ({
     typeof me?.meta?.estateId === 'string' ? me.meta.estateId : 'estate_1';
   const lobbyPhases = lan.lobby.settings?.totalPhases === 3 ? 3 : 5;
   const canStart = lan.lobby.members.length >= 2;
+  const onTv = Boolean(lan.lobby.hostAsDisplay);
 
   return (
     <div className="cob-shell cob-setup" style={{ padding: '24px 16px' }}>
@@ -236,7 +238,7 @@ export const CobLanLobby: React.FC<CobLanLobbyProps> = ({
             </button>
           ) : (
             <div className="cob-parchment-panel" style={{ display: 'inline-block', padding: '10px 20px', fontSize: 13, fontWeight: 700 }}>
-              Waiting for the Host to start the match...
+              {onTv ? 'Start the match on the TV once everyone is in.' : 'Waiting for the Host to start the match...'}
             </div>
           )}
         </div>
@@ -275,6 +277,9 @@ export interface CobSetupProps {
   setLanName: (s: string) => void;
   roomCodeInput: string;
   setRoomCodeInput: (s: string) => void;
+  onJoinRoom: (roomId: string) => void;
+  onCreateLobby: () => void;
+  onOpenTvRoom: () => void;
 }
 
 export const CobSetup: React.FC<CobSetupProps> = ({
@@ -307,6 +312,9 @@ export const CobSetup: React.FC<CobSetupProps> = ({
   setLanName,
   roomCodeInput,
   setRoomCodeInput,
+  onJoinRoom,
+  onCreateLobby,
+  onOpenTvRoom,
 }) => {
   return (
     <div className="cob-shell cob-setup" style={{ padding: '22px 16px' }}>
@@ -558,6 +566,9 @@ export const CobSetup: React.FC<CobSetupProps> = ({
         {setupMode === 'lan' && (
           <div style={{ maxWidth: 720, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="cob-parchment-panel" style={{ padding: 16 }}>
+              <TvStartButton onClick={onOpenTvRoom} />
+            </div>
+            <div className="cob-parchment-panel" style={{ padding: 16 }}>
               <div style={{ fontSize: 12, fontWeight: 900, color: '#166534', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Radio size={14} /> ACTIVE CASTLES OF BURGUNDY ROOMS
               </div>
@@ -587,7 +598,7 @@ export const CobSetup: React.FC<CobSetupProps> = ({
                       <button
                         type="button"
                         className="cob-btn-brass"
-                        onClick={() => lan.joinRoom(r.roomId, lanName)}
+                        onClick={() => onJoinRoom(r.roomId)}
                       >
                         <Wifi size={13} /> Join
                       </button>
@@ -632,9 +643,7 @@ export const CobSetup: React.FC<CobSetupProps> = ({
               <button
                 type="button"
                 className="cob-btn-burgundy"
-                onClick={() =>
-                  lan.createLobby(roomCodeInput, lanName, { totalPhases, expansions: { ...expansions } })
-                }
+                onClick={onCreateLobby}
               >
                 <Play size={15} /> Create Lobby ({sanitizeRoomCode(roomCodeInput)})
               </button>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Shield, X } from 'lucide-react';
 import { RollingCustomDie } from '../../../hub/animations';
-import { CombatCutsceneModal, HotkeysGuideModal } from '../../../hub/CombatCutsceneShell';
+import { CombatCutsceneModal, HotkeysGuideModal, type HotkeySpec } from '../../../hub/CombatCutsceneShell';
 import {
   getHothCardImage,
   HOTH_DIE_FACE_IMG,
@@ -18,7 +18,6 @@ import {
 } from '../hothEngine';
 import {
   ALL_HOTH_DIE_FACES,
-  HOTH_HOTKEYS,
   type EvaluatedHothDie,
   type HothClashData,
 } from '../viewHelpers';
@@ -39,6 +38,7 @@ interface HothModalsProps {
   activeDieIdx: number;
   fullRollAnimKey: string | null;
   showHotkeys: boolean;
+  hotkeys: HotkeySpec[];
   showHelp: boolean;
   helpTab: 'summary' | 'terrain' | 'units';
   renderCommandCardTile: (
@@ -72,6 +72,7 @@ export const HothModals: React.FC<HothModalsProps> = ({
   activeDieIdx,
   fullRollAnimKey,
   showHotkeys,
+  hotkeys,
   showHelp,
   helpTab,
   renderCommandCardTile,
@@ -258,7 +259,7 @@ export const HothModals: React.FC<HothModalsProps> = ({
         title="Battle of Hoth — Keyboard Hotkeys"
         subtitle="Command units, trigger attacks, and toggle Battle Cutscenes straight from the keyboard."
         accentColor="#38bdf8"
-        shortcuts={HOTH_HOTKEYS}
+        shortcuts={hotkeys}
         onClose={onCloseHotkeys}
       />
     )}

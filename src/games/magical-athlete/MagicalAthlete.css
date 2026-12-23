@@ -1271,8 +1271,8 @@
   text-align: center;
   color: var(--spot-accent);
   text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55), 0 0 18px var(--spot-glow);
-  /* Pops in as the die lands (the tumble is 650ms). */
-  animation: ma-spot-num 260ms cubic-bezier(0.2, 0.9, 0.3, 1.4) 600ms both;
+  /* Pops in when .is-tumbling comes off, as the die lands. */
+  animation: ma-spot-num 260ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
 }
 
 .ma-roll-spot-row {
@@ -1319,8 +1319,72 @@
   font-weight: 700;
   color: #e2e8f0;
   overflow-wrap: break-word;
-  /* Names the result, so it waits for the die to land too. */
-  animation: ma-spot-num 260ms ease-out 600ms both;
+  animation: ma-spot-num 260ms ease-out both;
+}
+
+/* The result and "Rolling…" share one cell, so the card keeps its size when the die lands. */
+.ma-roll-spot-result {
+  display: grid;
+}
+
+.ma-roll-spot-result > * {
+  grid-area: 1 / 1;
+}
+
+.ma-roll-spot-wait {
+  visibility: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.ma-roll-spot.is-tumbling .ma-roll-spot-wait {
+  visibility: visible;
+}
+
+/* While the die is in the air, nothing on screen names the result. */
+.ma-roll-spot.is-tumbling .ma-roll-spot-num,
+.ma-roll-spot.is-tumbling .ma-roll-spot-label,
+.ma-roll-spot.is-tumbling .ma-roll-spot-row,
+.is-tumbling .ma-settle,
+.is-tumbling .ma-die-meta span {
+  visibility: hidden;
+  animation: none;
+}
+
+/* Nor does its colour (good, bad or chaos) give it away. */
+.ma-roll-spot.is-tumbling {
+  --spot-accent: #facc15;
+  --spot-glow: rgba(250, 204, 21, 0.45);
+}
+
+.is-tumbling .ma-die-tray {
+  border-color: #facc15;
+  box-shadow: none;
+}
+
+/* A thrown die: shaken, tossed, then rolling slower and slower until it drops on its face.
+   !important: the shared die drops its tumble under reduced motion; here the roll is the game. */
+.ma-roll-spot .hub-rolling-die.is-rolling {
+  animation: ma-die-throw var(--hub-die-duration, 1400ms) linear both !important;
+}
+
+.ma-roll-spot .hub-rolling-die.is-landed {
+  animation: hubDieLandPulse 420ms ease-out forwards !important;
+}
+
+@keyframes ma-die-throw {
+  0% { transform: translateY(0) rotate(0deg); }
+  5% { transform: translateX(-7%) rotate(-14deg); }
+  10% { transform: translateX(7%) rotate(14deg); }
+  15% { transform: translateX(-7%) rotate(-14deg); }
+  20% { transform: translateY(6%) rotate(0deg) scale(1.08, 0.9); }
+  38% { transform: translateY(-34%) rotate(260deg) scale(1.12); }
+  54% { transform: translateY(4%) rotate(450deg) scale(1.08, 0.92); }
+  67% { transform: translateY(-16%) rotate(575deg); }
+  79% { transform: translateY(2%) rotate(655deg) scale(1.05, 0.95); }
+  90% { transform: translateY(-4%) rotate(704deg); }
+  100% { transform: translateY(0) rotate(720deg); }
 }
 
 .ma-roll-spot.is-tv .ma-roll-spot-card {
@@ -1337,13 +1401,19 @@
   font-size: 32px;
 }
 
-.ma-roll-spot.is-tv .ma-roll-spot-label {
+.ma-roll-spot.is-tv .ma-roll-spot-label,
+.ma-roll-spot.is-tv .ma-roll-spot-wait {
   font-size: 19px;
 }
 
 .ma-roll-spot.is-phone {
   top: 40%;
   width: min(94vw, 390px);
+}
+
+/* Without a shared board the track is at the top of the Play tab: sit below it. */
+.ma-phone-boardless .ma-roll-spot.is-phone {
+  top: max(52%, 435px);
 }
 
 .ma-roll-spot.is-phone .ma-roll-spot-card {
@@ -1364,7 +1434,8 @@
   font-size: 15.5px;
 }
 
-.ma-roll-spot.is-phone .ma-roll-spot-label {
+.ma-roll-spot.is-phone .ma-roll-spot-label,
+.ma-roll-spot.is-phone .ma-roll-spot-wait {
   font-size: 12.5px;
 }
 
@@ -1400,11 +1471,15 @@
   border: 0;
 }
 
-/* Reduced motion: no pop, no tumble — the result simply appears. */
+/* Reduced motion: the pop-up appears without zooming and the close-up cuts instead of panning. */
 .ma-roll-spot.is-still,
 .ma-roll-spot.is-still .ma-roll-spot-num,
 .ma-roll-spot.is-still .ma-roll-spot-label {
   animation: none;
+}
+
+.ma-roll-spot.is-still .ma-move-cam-board {
+  transition: none;
 }
 
 .ma-roll-spot.is-still.is-leaving {
@@ -1444,7 +1519,7 @@
   }
 }
 
-/* HOPPING RACERS — a racer mid-move glides space to space with one bounce per space.
+/* HOPPING RACERS — a racer mid-move hops and slides to each space, then stops on it briefly.
    Drawn above the standee clusters; pointer-events: none like the clusters. */
 .ma-hopper {
   position: absolute;
@@ -1460,11 +1535,11 @@
   position: absolute;
   left: 0;
   top: 0;
-  --hop-h: -26px;
+  --hop-h: -34px;
 }
 
 .ma-hopper-bounce.is-compact {
-  --hop-h: -15px;
+  --hop-h: -20px;
 }
 
 .ma-hopper-bounce.is-hopping {
@@ -1541,4 +1616,84 @@
   justify-content: space-between;
   color: #fde047;
   font-size: 13px;
+}
+
+/* Riding a Whirl tube: small enough to look like it is inside. */
+.ma-hopper .ma-standee.is-riding {
+  transform: translate(-50%, -50%) scale(0.78);
+  transition: transform 140ms ease;
+}
+
+.ma-hopper .is-riding .ma-standee-base {
+  opacity: 0;
+}
+
+.ma-tube-spin {
+  animation: ma-tube-spin linear both;
+}
+
+@keyframes ma-tube-spin {
+  to {
+    transform: rotate(1080deg);
+  }
+}
+
+.ma-twist-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 17px;
+  text-align: center;
+}
+
+/* What a Twist card did, one racer per line */
+.ma-outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ma-outcomes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 2px solid;
+  border-radius: 10px;
+  background: #1a2336;
+  font-size: 15px;
+}
+
+.ma-outcomes li b {
+  display: block;
+  color: #fde68a;
+}
+
+.ma-outcomes li.is-out {
+  background: #4a1620;
+}
+
+.ma-outcomes li.is-out b {
+  color: #fecaca;
+}
+
+.ma-still-racing {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* On a phone the way back to your cards gets its own full-width row. */
+@media (max-width: 768px) {
+  .ma-back-to-cards {
+    order: -1;
+    flex: 1 0 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
 }

@@ -16,7 +16,7 @@ export const lostRuinsOfArnakModule: GameModule = {
   genreGroup: 'euro',
   coverImage: '/assets/hub/cover-lost-ruins-of-arnak.webp',
   architectureSummary: 'Modular Board + 212 Local WebP Cards/Tiles + Solo Rival & AI',
-  playersLabel: '1–4 Players / Solo Rival / AI',
+  playersLabel: '1–4 Players / Solo Rival / AI · TV + Phones',
   description:
     'Lead an expedition onto the uncharted island of Arnak! Combine deck-building, worker placement, and resource management across 40 Items, 35 Artifacts, 16 Site tiles, 15 Guardians, 12 Assistants, and the Bird Temple Research Track.',
   features: [
@@ -24,6 +24,7 @@ export const lostRuinsOfArnakModule: GameModule = {
     '40 Items • 35 Artifacts • 15 Guardians',
     'Official Solo Rival & AI Opponents',
     'LAN 2–4P / Local / Rulebook PDF',
+    'TV Island + Phone Hands',
   ],
   ctaLabel: 'Play Lost Ruins of Arnak',
   turnLabel: 'Round',

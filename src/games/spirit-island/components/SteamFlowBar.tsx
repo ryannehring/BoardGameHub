@@ -358,6 +358,8 @@ interface SteamFlowBarProps {
   onTogglePopover: (pop: 'land' | 'chronicle') => void;
   onInspectBlightCard: () => void;
   onInspectLastFearCard: () => void;
+  /** Overrides the copied link when this page's own address would open the TV view. */
+  inviteUrl?: string;
   onSaveGame?: () => void;
   onShowHelp: () => void;
   onShowHotkeys?: () => void;
@@ -376,6 +378,7 @@ export type SteamGameMenuProps = Pick<
   | 'lanConnected'
   | 'lanClientsCount'
   | 'savedToast'
+  | 'inviteUrl'
   | 'onSaveGame'
   | 'onShowHelp'
   | 'onShowHotkeys'
@@ -391,6 +394,7 @@ export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
   lanConnected,
   lanClientsCount,
   savedToast,
+  inviteUrl,
   onSaveGame,
   onShowHelp,
   onShowHotkeys,
@@ -438,7 +442,7 @@ export const SteamGameMenu: React.FC<SteamGameMenuProps> = ({
               style={{ width: 'auto', padding: '3px 7px' }}
               title={roomCopyState === 'failed' ? 'Copy failed' : 'Copy invite link'}
               onClick={async () => {
-                const ok = await copyTextToClipboard(buildRoomInviteUrl());
+                const ok = await copyTextToClipboard(inviteUrl ?? buildRoomInviteUrl());
                 setRoomCopyState(ok ? 'copied' : 'failed');
                 setTimeout(() => setRoomCopyState(null), 2200);
               }}

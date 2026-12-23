@@ -9,6 +9,8 @@ import { EndGameOverlay, RulesHelpModal } from './components/EndGameOverlay';
 import { IslandMap } from './components/IslandMap';
 import { LobbyScreen } from './components/LobbyScreen';
 import { SetupScreen } from './components/SetupScreen';
+import { SpiritTvLobby } from './components/SpiritTvLobby';
+import { SpiritTvTable, toggleFullScreen } from './components/SpiritTvTable';
 import { SpiritCornerHub, cornerPositionsFor } from './components/SpiritCornerHub';
 import { SpiritSheetOverlay, SteamHandDrawer } from './components/SpiritSheetOverlay';
 import {
@@ -74,6 +76,13 @@ import {
 import { sanitizeRoomCode } from '../../hub/lanSync';
 import { useLanRoom } from '../../hub/useLanRoom';
 import {
+  buildJackboxJoinUrl,
+  generateShortRoomCode,
+  getViewModeFromUrl,
+  setViewModeParam,
+  type JackboxViewMode,
+} from '../../hub/lanNetwork';
+import {
   SetupStageToast,
   useSetupChoreography,
   type SetupWave,
@@ -101,6 +110,19 @@ const HOTKEYS: [string[], string][] = [
   [['?'], 'This list'],
   [['Esc'], 'Close boards, hand and popups'],
 ];
+
+const TV_HOTKEYS: typeof HOTKEYS = [
+  [['Q'], 'Show / hide the join code'],
+  [['F'], 'Full screen'],
+  [['V'], 'Toggle Land Damage Cutscenes ON / OFF'],
+  [['P'], 'Peek at the board during a cutscene'],
+  [['G'], 'Rules & victory guide'],
+  [['?'], 'This list'],
+  [['Esc'], 'Close popups'],
+];
+/** Nobody has to walk up to the TV: its cutscenes close by themselves. */
+const TV_CUTSCENE_MS = 7000;
+
 import {
   BoardId,
   GameConfig,
@@ -147,12 +169,21 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const [choicePeek, setChoicePeek] = useState(false);
   const [landClashEvent, setLandClashEvent] = useState<SpiritLandClashEvent | null>(null);
   const [landClashPeek, setLandClashPeek] = useState(false);
+  const [view, setViewState] = useState<JackboxViewMode | null>(getViewModeFromUrl);
+  // How this page was opened. Later changes of view must not join the room from the link again.
+  const [openedAsScreen] = useState(view === 'screen');
+  const [showJoin, setShowJoin] = useState(false);
+  const setView = (next: JackboxViewMode | null) => {
+    setViewState(next);
+    setViewModeParam(next);
+  };
   const prevGameStateRef = useRef<GameState | null>(null);
   const clashSeqRef = useRef(0);
 
   const lan = useLanRoom<GameState>({
     gameType: 'spirit-island',
     initialRoomCode,
+    spectatorAutoJoin: openedAsScreen,
     setLocalState: setGameState,
     onStateSync: (nextState, payload, jumpToOwnSeat) => {
       if (payload.phase === 'playing' && nextState) {
@@ -200,6 +231,12 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     error: lobbyError,
     mutateShared: commitMove,
   } = lan;
+
+  const sharedBoard = Boolean(lanRoomId && lobbyState?.hostAsDisplay);
+  const isDisplayHost = sharedBoard && lobbyState?.hostClientId === clientId;
+  // The TV only shows the table. Every move comes from a phone.
+  const isTv = Boolean(lanRoomId) && view !== 'phone' && (view === 'screen' || isDisplayHost);
+  const isHandheld = isPhone && sharedBoard && !isTv;
 
   const mutateShared: typeof commitMove = (move, canReplay) => commitMove(incoming => {
     const state = restoreBoardMap(incoming);
@@ -252,11 +289,20 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     useBlightedIslandCard: boolean,
     options: SpiritMatchOptions
   ) => {
+    setView(null);
     const code = sanitizeRoomCode(roomId);
     await lan.createLobby(code, hostName, { ...options }, { useBlightedIslandCard });
   };
 
+  const handleCreateTvLobby = async (useBlightedIslandCard: boolean, options: SpiritMatchOptions) => {
+    setView('screen');
+    const ok = await lan.createLobby(generateShortRoomCode(), 'Island Board', { ...options },
+      { useBlightedIslandCard, hostAsDisplay: true });
+    if (!ok) setView(null);
+  };
+
   const handleJoinLanRoom = async (roomId: string, playerName: string) => {
+    setView(null);
     await lan.joinRoom(roomId, playerName);
   };
 
@@ -308,6 +354,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   const handleLeaveLobby = async () => {
     await lan.leaveRoom();
     setGameState(null);
+    setView(null);
+    setShowJoin(false);
   };
 
   const handleClaimSeat = async (playerId: string, force = false) => {
@@ -315,6 +363,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   };
 
   const handleStartLocalGame = (config: GameConfig) => {
+    setView(null);
     void lan.leaveRoom();
     setSetupRunSeq((n) => n + 1);
     setGameState(createGame(config));
@@ -376,7 +425,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     : null;
 
   const needsToClaimSeat = Boolean(
-    lanRoomId && lanPhase === 'playing' && gameState && !controlledPlayerId
+    lanRoomId && lanPhase === 'playing' && gameState && !controlledPlayerId && !isTv
   );
 
   const atTable = Boolean(gameState) && lanPhase !== 'lobby';
@@ -393,6 +442,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     waves: SI_SETUP_WAVES,
     enabled: Boolean(
       atTable &&
+        !isHandheld &&
         gameState &&
         gameState.turn === 1 &&
         gameState.phase === 'spirit_phase' &&
@@ -413,14 +463,21 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
       setLandClashPeek(false);
       return;
     }
-    if (!cutscenesEnabled || !prev) return;
+    // With a shared board the cutscene plays on the TV, not on the phones.
+    if (!cutscenesEnabled || !prev || isHandheld) return;
     const clash = detectSpiritIslandDamageClash(prev, gameState, clashSeqRef.current + 1);
     if (clash) {
       clashSeqRef.current = clash.id;
       setLandClashEvent(clash);
       setLandClashPeek(false);
     }
-  }, [gameState, cutscenesEnabled]);
+  }, [gameState, cutscenesEnabled, isHandheld]);
+
+  useEffect(() => {
+    if (!isTv || !landClashEvent || landClashPeek) return;
+    const timer = window.setTimeout(() => setLandClashEvent(null), TV_CUTSCENE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isTv, landClashEvent, landClashPeek]);
 
   useEffect(() => {
     if (!cutscenesEnabled) {
@@ -496,6 +553,16 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     let modalOpen = false;
     try { modalOpen = Boolean(document.querySelector('dialog:modal')); } catch { modalOpen = Boolean(document.querySelector('dialog[open]')); }
     if (modalOpen || zoomItem || showHelp || needsToClaimSeat) return;
+
+    if (isTv) {
+      const actions: Record<string, () => void> = {
+        q: () => setShowJoin(true), f: toggleFullScreen, v: toggleCutscenes, g: () => setShowHelp(true),
+        '?': () => setShowHotkeys(true), '/': () => setShowHotkeys(true),
+      };
+      const run = actions[e.key.toLowerCase()];
+      if (run) { e.preventDefault(); run(); }
+      return;
+    }
 
     const actingPlayer = lanRoomId
       ? gameState.players.find((p) => p.id === controlledPlayerId) ?? null
@@ -694,6 +761,22 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     setGameState((prev) => (prev ? setSelectedLand(prev, landId) : prev));
   };
 
+  if (lanRoomId && lanPhase === 'lobby' && lobbyState && isTv) {
+    return (
+      <SpiritTvLobby
+        roomId={lanRoomId}
+        lobby={lobbyState}
+        isHost={lobbyState.hostClientId === clientId}
+        errorMsg={lobbyError}
+        onToggleBlightedCard={handleToggleLobbyBlighted}
+        onMatchOptions={handleMatchOptions}
+        onKick={(target) => void lan.kickMember(target)}
+        onStart={handleStartLobbyGame}
+        onLeave={handleLeaveLobby}
+      />
+    );
+  }
+
   if (lanRoomId && lanPhase === 'lobby' && lobbyState) {
     return (
       <LobbyScreen
@@ -719,6 +802,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         initialRoomCode={initialRoomCode}
         onBackHome={onBackHome}
         onCreateLanLobby={handleCreateLanLobby}
+        onCreateTvLobby={handleCreateTvLobby}
         onJoinLanRoom={handleJoinLanRoom}
         onStartLocalGame={handleStartLocalGame}
         onResumeGame={handleResumeGame}
@@ -761,8 +845,59 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
     />
   );
 
-  const phoneTable = isPhone && (
+  const inviteUrl = sharedBoard && lanRoomId
+    ? buildJackboxJoinUrl({ gameType: 'spirit-island', roomId: lanRoomId })
+    : undefined;
+
+  const tvTable = isTv && lanRoomId && (
+    <SpiritTvTable
+      state={gameState}
+      roomId={lanRoomId}
+      connected={lanConnected}
+      showJoin={showJoin}
+      onShowJoin={setShowJoin}
+      menu={
+        <SteamGameMenu
+          state={gameState}
+          lanRoomId={lanRoomId}
+          lanConnected={lanConnected}
+          lanClientsCount={lanClientsCount}
+          savedToast={false}
+          inviteUrl={inviteUrl}
+          onShowHelp={() => setShowHelp(true)}
+          onShowHotkeys={() => setShowHotkeys(true)}
+          cutscenesEnabled={cutscenesEnabled}
+          onToggleCutscenes={toggleCutscenes}
+          onNewGame={handleLeaveLobby}
+          onBackHome={onBackHome}
+        />
+      }
+      toast={<SetupStageToast setup={setupAnim} />}
+      board={
+        <IslandMap
+          state={gameState}
+          setupAnim={setupAnim}
+          onLandClick={(landId) => {
+            setGameState((prev) => (prev ? setSelectedLand(prev, landId) : prev));
+            setOpenPopover('land');
+          }}
+        />
+      }
+      drawer={openPopover === 'land' && (
+        <FloatingLandDrawer
+          state={gameState}
+          onClose={() => {
+            setOpenPopover(null);
+            setGameState((prev) => (prev ? { ...prev, selectedLandId: null } : prev));
+          }}
+        />
+      )}
+    />
+  );
+
+  const phoneTable = isPhone && !isTv && (
     <SpiritPhoneTable
+      handheld={isHandheld}
       state={gameState}
       seatId={controlledPlayerId}
       online={Boolean(lanRoomId)}
@@ -776,9 +911,10 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
           savedToast={savedToast}
           onSaveGame={localGameState ? handleManualSave : undefined}
           onShowHelp={() => setShowHelp(true)}
+          inviteUrl={inviteUrl}
           onShowHotkeys={isTouch ? undefined : () => setShowHotkeys(true)}
           cutscenesEnabled={cutscenesEnabled}
-          onToggleCutscenes={toggleCutscenes}
+          onToggleCutscenes={isHandheld ? undefined : toggleCutscenes}
           onNewGame={handleLeaveLobby}
           onBackHome={onBackHome}
         />
@@ -834,8 +970,8 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
   );
 
   return (
-    <div className={`app-shell si-game si-steam${isPhone ? ' is-phone' : ''}`}>
-      {!isPhone && <SetupStageToast setup={setupAnim} />}
+    <div className={`app-shell si-game si-steam${isTv ? ' is-tv' : isPhone ? ' is-phone' : ''}`}>
+      {!isPhone && !isTv && <SetupStageToast setup={setupAnim} />}
 
       {lanRoomId && lobbyError && (
         <p role="alert" className="room-action-error" style={{ position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 80 }}>
@@ -843,7 +979,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         </p>
       )}
 
-      {phoneTable || (<>
+      {tvTable || phoneTable || (<>
       {/* Full-Bleed Ocean Canvas + Island Map + 4-Corner Spirit Hubs (Handelabra Steam UI) */}
       <main id="si-table-island" className="si-ocean-stage" aria-label="Spirit Island tabletop">
         {/* Top-Center Interactive Map Targeting Prompt */}
@@ -989,6 +1125,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         onNewGame={handleLeaveLobby}
         onBackHome={onBackHome}
         flowClassName={setupAnim.waveClass('flow', 'slide')}
+        inviteUrl={inviteUrl}
         invadersClassName={setupAnim.waveClass('flow', 'deal')}
       />
 
@@ -1111,7 +1248,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         </TableDialog>
       )}
 
-      {!isWaitingForOtherLanPlayer && !needsToClaimSeat && !choicePeek && (
+      {!isTv && !isWaitingForOtherLanPlayer && !needsToClaimSeat && !choicePeek && (
         <DialogPeekContext.Provider value={() => setChoicePeek(true)}>
         <PendingActionModal
           state={gameState}
@@ -1186,7 +1323,7 @@ export const SpiritIslandApp: React.FC<SpiritIslandAppProps> = ({
         <TableDialog label="Keyboard shortcuts" maxWidth={420} onDismiss={() => setShowHotkeys(false)}>
           <h2 className="modal-title">Keyboard Shortcuts</h2>
           <div className="si-hotkey-sheet">
-            {HOTKEYS.map(([keys, label]) => (
+            {(isTv ? TV_HOTKEYS : HOTKEYS).map(([keys, label]) => (
               <React.Fragment key={label}>
                 <span>{keys.map((k) => <kbd key={k} style={{ marginRight: 4 }}>{k}</kbd>)}</span>
                 <span>{label}</span>

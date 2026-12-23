@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight, Bird, BookOpen, Check, ChevronDown, ChevronUp, CircleDot, Eye, FastForward, Layers, MapPin,
-  Maximize2, Minus, Play, Plus, RefreshCw, ScrollText, Star, Turtle, X, Zap,
+  Map as MapIcon, Maximize2, Minus, Play, Plus, RefreshCw, ScrollText, Star, Turtle, X, Zap,
 } from 'lucide-react';
 import type { PanZoomHandle, PanZoomRect } from '../../../hub/PanZoomStage';
 import { getIslandLayout } from '../engine/boards';
@@ -38,6 +38,8 @@ type Pile = 'hand' | 'played' | 'discard';
 type Sheet = 'lands' | 'land' | 'log' | 'island' | null;
 
 export interface SpiritPhoneTableProps {
+  /** The island is on a TV: this phone shows the cards, and the map only opens to pick or check a land. */
+  handheld?: boolean;
   state: GameState;
   /** The seat this device controls online; null when every seat plays on this phone. */
   seatId: string | null;
@@ -225,6 +227,10 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
   const [board, setBoard] = useState<BoardPage | null>(null);
   const [landFilter, setLandFilter] = useState<'all' | 'ravage' | 'build' | 'legal'>('all');
   const [finishAsked, setFinishAsked] = useState('');
+  const handheld = Boolean(props.handheld);
+  const [mapPeek, setMapPeek] = useState(false);
+  const [mapHidden, setMapHidden] = useState(false);
+  const landToShow = useRef<string | null>(null);
 
   // ------------------------------------------------------------------ the map
   const oceansInPlay = Boolean(state.lands[state.boards[0] + '-0']);
@@ -257,15 +263,6 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
     stageRef.current?.focus(rect);
   }, [drawing, showWhole]);
 
-  // The map grows and shrinks with the dock. Until the player moves it, keep the whole island in view.
-  useLayoutEffect(() => {
-    const el = mapRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => { if (wholeRef.current) showWhole(); });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [showWhole]);
-
   // ------------------------------------------------------------------ the open decision
   const mine = Boolean(p) && !waitingFor;
   const targets = useMemo(() => (mine ? targetsFor(state) : null), [state, mine]);
@@ -275,7 +272,22 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
   const legalKey = legal.join();
   const legalPick = pick && legal.includes(pick) ? pick : null;
 
-  useEffect(() => { setPick(null); setGatherType(null); }, [decisionKey]);
+  const landDecision = mine && !peeking && legal.length > 0;
+  const mapShown = !handheld || (landDecision ? !mapHidden : mapPeek || (peeking && Boolean(p)));
+
+  // The map grows and shrinks with the dock. Until the player moves it, keep the whole island in view.
+  useLayoutEffect(() => {
+    const el = mapRef.current;
+    if (!mapShown || !el) return;
+    const observer = new ResizeObserver(() => { if (wholeRef.current) showWhole(); });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      wholeRef.current = true;
+    };
+  }, [showWhole, mapShown]);
+
+  useEffect(() => { setPick(null); setGatherType(null); setMapHidden(false); setMapPeek(false); }, [decisionKey]);
   // Once the decision is made, step back out from the land the map had moved to.
   const decided = useRef(false);
   useEffect(() => {
@@ -284,19 +296,37 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
   }, [p, mine, legalKey, showWhole]);
   // A decision that needs a land brings its lands into view; later steps of it leave the map alone.
   useEffect(() => {
-    if (!legalKey || !mine) return;
+    if (!legalKey || !mine || !mapShown) return;
     const source = targets?.source;
     const frame = requestAnimationFrame(() => showLands(source ? [...legalKey.split(','), source] : legalKey.split(','), 8));
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [legalKey, mine, p?.type]);
+  }, [legalKey, mine, p?.type, mapShown]);
+  // A land picked from a list while the map was closed.
+  useEffect(() => {
+    const id = landToShow.current;
+    landToShow.current = null;
+    if (!id || !mapShown) return;
+    const frame = requestAnimationFrame(() => showLands([id], 70));
+    return () => cancelAnimationFrame(frame);
+  }, [mapShown, showLands]);
 
   const powersPhase = state.phase === 'fast_powers' || state.phase === 'slow_powers';
   useEffect(() => { setPile(powersPhase ? 'played' : 'hand'); setFolded(false); setFinishAsked(''); }, [powersPhase, state.phase, viewed.id]);
   useEffect(() => { setGrowth(null); }, [viewed.id, state.turn]);
 
   const chooseLand = (id: string) => { setPick(id); onSelectLand(id); };
-  const goToLand = (id: string) => { chooseLand(id); showLands([id], 70); };
+  const goToLand = (id: string) => {
+    chooseLand(id);
+    if (mapShown) return showLands([id], 70);
+    landToShow.current = id;
+    if (landDecision) setMapHidden(false); else setMapPeek(true);
+  };
+  const toggleMap = () => {
+    if (landDecision) return setMapHidden(mapShown);
+    setMapPeek(!mapShown);
+    if (mapShown) setPick(null);
+  };
 
   const picked = pick ? state.lands[pick] : null;
   const gatherChoices = p?.type === 'gather_tokens'
@@ -444,6 +474,10 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
     cta = { label: <><Play size={16} />{invader.action}</>, tone: 'go', run: props.onStepInvader };
   }
 
+  const browsingMap = handheld && mapShown && !landDecision && !peeking;
+  if (browsingMap) cta = { label: 'Back to your cards', run: toggleMap };
+  else if (landDecision && !mapShown) cta = { label: <><MapIcon size={17} />Choose on the map</>, tone: 'go', run: toggleMap };
+
   const canReclaim = viewedIsMine && state.phase === 'spirit_phase' && !p && hasReclaimOneUnlocked(viewed) &&
     !viewed.reclaimOneUsedThisTurn && viewed.discard.length > 0;
   const growthOpen = state.phase === 'spirit_phase' && !viewed.growthDone && viewedIsMine;
@@ -453,7 +487,6 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
     marksFor(state, land).some(mark => mark.kind === kind || (kind === 'build' && mark.kind === 'blocked')));
   const stepLands = state.invaderSubPhase === 'ravage' ? hit('ravage') : state.invaderSubPhase === 'build' || state.invaderSubPhase === 'immigration' ? hit('build') : [];
   const fearEarned = Math.max(0, state.fearPoolMax - state.fearPool);
-  const landDecision = mine && !peeking && legal.length > 0;
   const modalDecision = mine && !peeking && !legal.length && known && p?.type !== 'target_power' && p?.type !== 'push_tokens' && p?.type !== 'gather_tokens';
   const canFinishMove = p && (p.type === 'push_tokens' || p.type === 'gather_tokens') && !(p.required && legal.length);
 
@@ -471,7 +504,7 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
     </button>;
   };
 
-  return <div className="si-ph" data-decision={landDecision || undefined}>
+  return <div className="si-ph" data-decision={landDecision || undefined} data-handheld={handheld || undefined} data-map={mapShown || undefined}>
     {/* Menu, island health, Fear and Terror */}
     <header className="si-ph-top">
       {props.menu}
@@ -496,9 +529,12 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
         <div><strong>{title}</strong><span>{text}</span></div>
         {inspectTarget && <button type="button" onClick={inspectTarget}><BookOpen size={16} />Card</button>}
       </> : props.fallbackPrompt}
+      {handheld && !peeking && <button type="button" onClick={toggleMap}>
+        {mapShown ? <Layers size={16} /> : <MapIcon size={16} />}{mapShown ? 'Cards' : 'Map'}
+      </button>}
     </div>
 
-    <main className="si-ph-map" ref={mapRef} aria-label="Spirit Island tabletop"
+    {mapShown && <main className="si-ph-map" ref={mapRef} aria-label="Spirit Island tabletop"
       onPointerMove={event => { if (event.buttons) wholeRef.current = false; }}>
       {props.board(stageRef, chooseLand)}
       {props.toast}
@@ -522,10 +558,10 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
         </button>
         <button type="button" aria-label="Close land summary" onClick={() => setPick(null)}><X size={18} /></button>
       </div>}
-    </main>
+    </main>}
 
     <section className="si-ph-dock" aria-label="Your actions">
-      {landDecision ? <>
+      {landDecision && mapShown ? <>
         {p?.type === 'place_presence' && !p.fromDestroyed && <div className="si-ph-tracks" role="group" aria-label="Presence track">
           {(['energy', 'plays'] as const).map(track => {
             const spaces = track === 'energy' ? SPIRITS[me.spiritId].energyTrack : SPIRITS[me.spiritId].playsTrack;
@@ -552,7 +588,7 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
           </button>)}
         </div>}
         <div className="si-ph-chips" aria-label="Lands you can choose">{legal.map(landChip)}</div>
-      </> : modalDecision ? null : <>
+      </> : (handheld ? mapShown : modalDecision) ? null : <>
         <div className="si-ph-seats">
           {state.players.map((player, index) => {
             const active = player.id === viewed.id;
@@ -626,7 +662,7 @@ export function SpiritPhoneTable(props: SpiritPhoneTableProps) {
         {cta && <button type="button" className="is-main" data-tone={cta.tone} disabled={!cta.run} onClick={cta.run}>
           {peeking && p ? <Eye size={17} /> : null}{cta.label}{cta.run && (!invader || p) && !peeking && <ArrowRight size={17} />}
         </button>}
-        {invader && cta && !p && <button type="button" className="is-side" onClick={props.onAutoInvader}><FastForward size={16} />Auto</button>}
+        {invader && cta && !p && !browsingMap && <button type="button" className="is-side" onClick={props.onAutoInvader}><FastForward size={16} />Auto</button>}
       </div>
     </section>
 

@@ -456,12 +456,12 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               className="dash-card-panel"
               style={{ padding: '10px 20px', fontSize: 13, color: 'var(--text-secondary)' }}
             >
-              Waiting for the Host (
+              {lobby.hostAsDisplay ? 'Once everyone has chosen, start the game on the TV.' : <>Waiting for the Host (
               <strong>
                 {lobby.members.find((m) => m.clientId === lobby.hostClientId)?.name ??
                   'Host'}
               </strong>
-              ) to start the game...
+              ) to start the game...</>}
             </div>
           )}
         </div>

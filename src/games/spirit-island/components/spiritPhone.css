@@ -278,6 +278,53 @@
   .si-choice-dialog > div:has(> .si-power-card) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+/* Handheld: the island is on the TV. Cards fill the phone, and the map slides over them when needed. */
+@keyframes si-ph-map-up { from { transform: translateY(40%); opacity: 0; } }
+@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
+  .si-ph[data-handheld] .si-ph-map { animation: si-ph-map-up .24s ease-out; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-dock { border-top-width: 1px; }
+  .si-ph[data-handheld]:not([data-map]) :is(.si-ph-cards, .si-ph-growth, .si-ph-forecast) { flex: 1; min-height: 0; max-height: none; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-forecast { align-content: start; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-cta { margin-top: auto; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-piles button { min-height: 42px; font-size: 14px; }
+}
+@media (max-width: 720px) {
+  .si-ph[data-handheld]:not([data-map]) { grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr); grid-template-areas: 'top' 'inv' 'prompt' 'dock'; }
+  .si-ph[data-handheld][data-map] { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); grid-template-areas: 'prompt' 'map' 'dock'; }
+  .si-ph[data-handheld][data-map] :is(.si-ph-top, .si-ph-invaders) { display: none; }
+  .si-ph[data-handheld][data-map] .si-ph-prompt { padding-top: max(6px, env(safe-area-inset-top)); }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: max-content; align-content: start; overflow: hidden auto; padding-bottom: 6px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-art { height: 84px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-face strong { font-size: 14.5px; min-height: 34px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card.is-innate strong { min-height: 0; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-stats { font-size: 13px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-target { font-size: 12.5px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-act { min-height: 44px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-growth { flex-direction: column; overflow: hidden auto; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-growth > button { flex: 0 0 auto; min-height: 92px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-growth strong { font-size: 16px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-growth span { font-size: 14px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Sideways: your Spirit and the main button on the left, a full-height row of cards on the right. */
+  .si-ph[data-handheld]:not([data-map]) { grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) 344px; grid-template-areas: 'top inv' 'prompt prompt' 'dock dock'; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-dock { display: grid; grid-template: auto auto auto minmax(0, 1fr) auto auto / 232px minmax(0, 1fr); gap: 5px 10px; overflow: hidden; padding-left: max(6px, env(safe-area-inset-left)); }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-dock > * { grid-column: 1; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-seats { flex-wrap: wrap; grid-row: 1 / span 2; align-content: start; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-seats > button[aria-pressed='true'] { flex-basis: 100%; order: -1; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-tracks { grid-row: 3; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-note { grid-row: 5; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-cta { grid-row: 6; position: static; background: none; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-piles { grid-area: 1 / 2; align-self: start; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-piles button { min-height: 36px; }
+  .si-ph[data-handheld]:not([data-map]) :is(.si-ph-cards, .si-ph-growth) { grid-area: 2 / 2 / -1 / 2; margin: 0; padding: 1px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-forecast { grid-area: 1 / 2 / -1 / 2; align-content: start; overflow-y: auto; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card { flex-basis: 150px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-art { flex: 1; height: auto; min-height: 23px; }
+  .si-ph[data-handheld]:not([data-map]) .si-ph-card-face strong { display: -webkit-box; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { .si-ph[data-handheld] .si-ph-map { animation: none; } }
+
 @media (hover: none) and (pointer: coarse) {
   .si-clash-modal .si-kbd, .si-clash-peek-bar .si-kbd, .si-ph .si-kbd, .si-ph-peek .si-kbd { display: none; }
 }

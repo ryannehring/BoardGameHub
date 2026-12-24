@@ -66,7 +66,7 @@ describe('instant moves', () => {
     t.push(board(3, 105));
     await t.reply({ snapshot: board(2, 5) });
     expect(t.replies).toHaveLength(0);
-    expect(t.errors[0]).toContain('board changed');
+    expect(t.errors[0]).toContain('moved on');
     expect(t.shown.at(-1)).toBe(105);
   });
 });

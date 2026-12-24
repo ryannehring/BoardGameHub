@@ -62,11 +62,13 @@ function loginPage(message = ''): string {
 *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;
 background:#0d171c radial-gradient(ellipse at top,#24423e,#0d171c 75%);color:#f7efdb;font:1rem/1.5 system-ui}
 main{width:min(90vw,25rem);padding:2rem;border:1px solid #46625e;border-radius:1rem;background:#122526}
-h1{font:2rem Georgia,serif;margin:1rem 0 1.6rem}strong{color:#eac789;letter-spacing:.07em}
+h1{font:2rem Georgia,serif;margin:1rem 0 .5rem}strong{color:#eac789;letter-spacing:.07em}
 input,button{width:100%;border-radius:.5rem;font:inherit;padding:.7rem;margin-top:.5rem}
 input{border:1px solid #71908a;background:#081718;color:white}button{background:#f0ce92;
-border:0;cursor:pointer;color:#151a19;font-weight:bold;margin-top:1rem}p{color:#ffb6a5}
+border:0;cursor:pointer;color:#151a19;font-weight:bold;margin-top:1rem}p{margin:0 0 1.5rem;color:#cdd9d3}
+p[role]{margin:.8rem 0 0;color:#ffb6a5}
 </style></head><body><main><strong>BoardGameHub</strong><h1>Join the table</h1>
+<p>Whoever invited you knows the passcode. If you were already playing, your seat is still yours.</p>
 <form method="post"><label>Table passcode<input type="password" name="passcode" required
 maxlength="128" autocomplete="current-password" autocapitalize="none" spellcheck="false"></label>
 ${message ? `<p role="alert">${message}</p>` : ''}<button>Join table</button></form></main></body></html>`;
@@ -104,7 +106,7 @@ function createLogin(passcode: string) {
     }
     const supplied = Buffer.from(new URLSearchParams(body).get('passcode') ?? '');
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-      return reply(res, 401, loginPage('Incorrect table passcode. Try again.'), 'text/html');
+      return reply(res, 401, loginPage('That is not the passcode. Please try again.'), 'text/html');
     }
     attempts.delete(ip);
     const cookie = secure ? publicCookie : localCookie;

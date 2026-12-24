@@ -5,7 +5,6 @@ import type {
   BotcGameState,
   CharacterId,
   CharacterTeam,
-  ClocktowerEventCutscene,
   NightMessage,
   PlayerState,
   PromptAnswer,
@@ -16,6 +15,8 @@ import type {
   Statement,
   Status,
   StatusType,
+  StoryBeat,
+  TownAfter,
 } from './types';
 
 /**
@@ -31,6 +32,26 @@ export class NeedInput extends Error {
 }
 
 export class GameOver extends Error {}
+
+function copy<T>(x: T): T {
+  if (Array.isArray(x)) return x.map(copy) as T;
+  if (x && typeof x === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k in x) out[k] = k === 'nightInbox' ? [...(x[k] as unknown[])] : copy(x[k]);
+    return out as T;
+  }
+  return x;
+}
+
+/** Copies the state. Log entries, speeches, messages and story events never change, so they are shared. */
+export function copyState(s: BotcGameState): BotcGameState {
+  return {
+    ...copy({ ...s, log: [], speeches: [], story: [] }),
+    log: [...s.log],
+    speeches: [...s.speeches],
+    story: [...(s.story ?? [])],
+  };
+}
 
 // ── QUERIES ──
 
@@ -85,6 +106,9 @@ export const keepsAbility = (s: BotcGameState, p: PlayerState, vis?: Set<string>
 export function isSober(s: BotcGameState, p: PlayerState, vis?: Set<string>): boolean {
   return p.roleId === 'beggar' || Boolean(hasStatus(s, p, 'sober', vis));
 }
+
+/** Characters who can’t be killed so easily, as long as their ability works. */
+const PROTECTED = ['soldier', 'sailor', 'fool'] as const;
 
 /** Nearest Townsfolk in one direction, alive or dead, skipping everyone else. */
 export function nearestTownsfolk(
@@ -200,6 +224,18 @@ export function displayAlive(s: BotcGameState, p: PlayerState): boolean {
   if (s.v2) return s.v2.shown?.[p.id] ?? p.alive;
   // Games saved by the old engine: tonight's deaths stay hidden until dawn there too.
   return p.alive || (isNightPhase(s) && s.tonightDeaths.includes(p.id));
+}
+
+/** Everything about the town that all its people can see. */
+export function townNow(s: BotcGameState): TownAfter {
+  const dead = s.players.filter((p) => !displayAlive(s, p));
+  return {
+    day: s.day,
+    night: isNightPhase(s),
+    dead: dead.map((p) => p.id),
+    ghosts: dead.filter((p) => p.hasGhostVote).map((p) => p.id),
+    block: s.onTheBlock && { ...s.onTheBlock },
+  };
 }
 
 export function scriptCharacters(s: BotcGameState): CharacterId[] {
@@ -372,14 +408,10 @@ export class Run {
     });
   }
 
-  cutscene(payload: Omit<ClocktowerEventCutscene, 'id'>): void {
+  /** Adds something the whole town sees. The screens find their own words for it. */
+  tell(beat: StoryBeat): void {
     this.s.nextId += 1;
-    this.s.lastCutscene = {
-      id: this.s.nextId,
-      ...payload,
-      title: plain(payload.title),
-      subtitle: plain(payload.subtitle),
-    };
+    this.s.story!.push({ ...beat, id: this.s.nextId, day: this.s.day, after: townNow(this.s) });
   }
 
   inform(p: PlayerState, title: string, body: string, extra: Partial<NightMessage> = {}): void {
@@ -564,12 +596,16 @@ export class Run {
     else if (impairment(s, p) || p.v!.inert || effective(p) !== char) {
       lie = this.stYesNo(
         `lie:${p.id}:${char}`,
-        `${p.name} (${charName(char)}) is drunk or poisoned`,
-        'Give them false information?',
+        `${p.name} is drunk or poisoned`,
+        `Does the ${charName(char)} hear something wrong?`,
         () => this.rand() < 0.8
       );
     }
-    if (lie) this.abnormal(p);
+    if (lie) {
+      this.abnormal(p);
+      // Without a reason here, it was the Storyteller’s own idea.
+      this.log(`What ${p.name} learns next is false (${vortox && teamOf(char) === 'townsfolk' ? 'Vortox' : impairment(s, p) ?? 'no ability'}).`);
+    }
     return lie;
   }
 
@@ -616,7 +652,7 @@ export class Run {
     p.hasGhostVote = true;
     this.s.tonightDeaths = this.s.tonightDeaths.filter((id) => id !== p.id);
     this.v.raisedTonight.push(p.id);
-    this.log(`${p.name} (${charName(p.roleId)}) is alive again.`);
+    this.log(`${p.name} (${charName(p.roleId)}) came back to life.`);
   }
 
   // ── DEATH ──
@@ -641,7 +677,7 @@ export class Run {
         const saved = this.stYesNo(
           `pacifist:${t.id}`,
           `${t.name} is good and about to die`,
-          'The Pacifist is in play. Does this player survive the execution?',
+          'The Pacifist is in play. Do they survive the execution?',
           () => {
             const first = !pacifist.v!.uses.saved;
             return this.rand() < (first ? 0.5 : 0.1);
@@ -683,10 +719,14 @@ export class Run {
       t.hasGhostVote = true;
       t.v!.secretAlive = true;
       this.markDeath(t);
-      this.log(`${t.name} (Zombuul) looks dead but lives on.`);
+      this.log(`${t.name} (Zombuul) looked dead, but lived on.`);
       return true;
     }
+    // Somebody will ask in the end why a Soldier could die.
+    const off = impairment(s, t);
+    const lost = off && PROTECTED.find((c) => effective(t) === c && (c !== 'soldier' || o.cause === 'demon') && (c !== 'fool' || canUse(s, t, c)));
     this.die(t, o.cause, o.by);
+    if (lost && !o.sure) this.log(`${t.name} (${charName(lost)}) was ${off}, so nothing protected them.`);
     return true;
   }
 
@@ -730,12 +770,12 @@ export class Run {
       const victim = this.stPlayer(
         `sweetheart:${t.id}`,
         'The Sweetheart died',
-        'Choose who is drunk for the rest of the game.',
+        'Who is drunk for the rest of the game?',
         pool,
         () => this.pick(folk.length ? folk : pool)
       );
       this.addStatus('drunk', victim, null, 'sweetheart', null);
-      this.log(`${victim.name} is drunk from now on (Sweetheart).`);
+      this.log(`${victim.name} was drunk from then on (Sweetheart).`);
     }
     if (cause === 'demon') {
       for (const g of grannies) this.kill(g, { cause: 'ability' });
@@ -750,24 +790,39 @@ export class Run {
     }
   }
 
+  /** Ends the night for the town: everybody sees who died and who is back. */
+  sunrise(): { died: PlayerState[]; back: PlayerState[] } {
+    const { s, v } = this;
+    const was = v.shown ?? {};
+    // A player who died and came back the same night is announced only as back.
+    const died = s.players.filter((p) => was[p.id] && !p.alive);
+    const back = s.players.filter((p) => was[p.id] === false && p.alive);
+    s.phase = 'day_discussion';
+    v.shown = null;
+    return { died, back };
+  }
+
   finish(winner: Alignment, reason: string): never {
     const s = this.s;
+    if (isNightPhase(s)) {
+      const { died, back } = this.sunrise();
+      if (died.length || back.length) {
+        s.onTheBlock = null;
+        this.tell({ kind: 'dawn', died: died.map((p) => p.id), back: back.map((p) => p.id) });
+      }
+    }
     s.phase = 'game_over';
     s.winner = winner;
     s.winReason = plain(reason);
     s.nomination = null;
     s.dawnAnnouncement = `${winner === 'good' ? 'GOOD' : 'EVIL'} WINS! ${reason}`;
+    s.onTheBlock = null;
     this.v.shown = null;
     this.v.tasks = [];
     this.v.mourn = [];
+    this.v.early = null;
     this.log(`Game over. ${winner === 'good' ? 'Good' : 'Evil'} wins: ${reason}`, true);
-    this.cutscene({
-      kind: 'victory',
-      kicker: 'FINAL GRIMOIRE REVEAL',
-      title: winner === 'good' ? 'Good Wins!' : 'Evil Wins!',
-      subtitle: reason,
-      tone: winner,
-    });
+    this.tell({ kind: 'victory', winner, reason: s.winReason });
     throw new GameOver();
   }
 
@@ -792,7 +847,7 @@ export class Run {
     if (s.phase === 'game_over' || !this.v.ready) return;
     if (this.v.mastermindDay !== null) return;
     const demon = s.players.some((p) => living(p) && teamOf(p.roleId) === 'demon');
-    if (!demon && !this.goodBlocked()) this.finish('good', 'The Demon is dead.');
+    if (!demon && !this.goodBlocked()) this.finish('good', s.players.some((p) => teamOf(p.roleId) === 'demon') ? 'The Demon is dead.' : 'There is no Demon in town any more.');
     if (villageCount(s) <= 2) {
       this.finish(
         'evil',

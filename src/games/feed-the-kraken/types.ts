@@ -89,6 +89,8 @@ export interface PlayerState {
   seatIndex: number;
   avatarId: string;
   isAi: boolean;
+  /** Somebody who has left. The computer plays for them until they are back. */
+  sub?: boolean;
   /** Starting role (useful for post-game reveal & Cult Leader sacrifice check). */
   initialRole: RoleId;
   /** Current role (changes to 'cultist' if converted by Cult Ritual). */
@@ -96,6 +98,7 @@ export interface PlayerState {
   /** Current allegiance. */
   faction: Faction;
   guns: number;
+  /** Helped to steer last round, so this player can't be lieutenant or navigator now. */
   offDuty: boolean;
   silenced: boolean;
   overboard: boolean;
@@ -124,6 +127,7 @@ export type GamePhase =
   | 'map_cabin_search'
   | 'map_flogging_target'
   | 'map_flogging_reveal'
+  | 'map_flogging_turn'
   | 'map_tongue'
   | 'map_feed_kraken'
   | 'nav_mermaid_target'
@@ -134,33 +138,84 @@ export type GamePhase =
   | 'ritual_cult_search'
   | 'game_over';
 
-export interface CutsceneEvent {
-  id: number;
-  kind:
-    | 'mutiny_success'
-    | 'mutiny_failed'
-    | 'navigation_played'
-    | 'jump_overboard'
-    | 'flogging_revealed'
-    | 'tongue_cut'
-    | 'feed_kraken'
-    | 'cult_ritual'
-    | 'captain_drunk'
-    | 'victory';
-  kicker: string;
-  title: string;
-  subtitle: string;
-  accentColor: string;
-  navColor?: NavColor;
-  navEffect?: NavEffect;
-  actorName?: string;
-  targetName?: string;
-  actorArt?: string;
-  targetArt?: string;
-  mutinyTotal?: number;
-  mutinyThreshold?: number;
-  mutinyBids?: Array<{ playerId: string; name: string; guns: number; silenced: boolean }>;
-  detailLines: string[];
+export interface MutinyBid {
+  playerId: string;
+  name: string;
+  guns: number;
+  silenced: boolean;
+}
+
+/** What an event changed, so a screen can show the change once its scene has played. */
+export interface StoryAfter {
+  captainId?: string;
+  shipNodeId?: string;
+  guns?: Record<string, number>;
+}
+
+type Told =
+  | { kind: 'mutiny'; captainId: string; bids: MutinyBid[]; threshold: number; newCaptainId: string | null; tied: string[] }
+  | { kind: 'no_vote'; guns: number; threshold: number }
+  | { kind: 'tie_broken'; byId: string; droppedId: string; newCaptainId: string | null }
+  | { kind: 'course'; card: NavigationCard; captainId: string; lieutenantId: string | null; navigatorId: string; from: string; to: string; action: MapActionType; /** Who had bet on which color. */ bets?: Record<string, NavColor> }
+  | { kind: 'captain_drunk'; fromId: string; toId: string; turns: number }
+  | { kind: 'gun_change'; playerId: string; change: -1 | 0 | 1 }
+  | { kind: 'cabin_searched'; captainId: string; playerId: string }
+  | { kind: 'flogged'; playerId: string; notFaction: Faction; /** Who turned over which of the two cards. */ captainId?: string; at?: number }
+  | { kind: 'tongue_cut'; captainId: string; playerId: string }
+  | { kind: 'fed'; captainId: string; playerId: string; wasLeader: boolean }
+  | { kind: 'overboard'; playerId: string }
+  | { kind: 'mermaid'; captainId: string; playerId: string; count: number }
+  | { kind: 'telescope'; playerId: string; kept: boolean }
+  | { kind: 'ritual_begins'; ritual: CultRitualType }
+  | { kind: 'ritual_done'; ritual: CultRitualType; /** Who found how many hidden guns. */ gifts?: Record<string, number> }
+  | { kind: 'ritual_fizzles'; why: 'no_cards' | 'no_leader' | 'no_target' }
+  /** The next card can end the voyage. `ends` says for whom, `lost` which teams can't get home any more. */
+  | { kind: 'crossroads'; ends: Partial<Record<NavColor, Faction>>; lost: Faction[] }
+  | { kind: 'victory'; winner: Faction };
+
+/** Something the whole table gets to see. Every screen plays these one after the other. */
+export type StoryEvent = { id: number; round: number; after?: StoryAfter } & Told;
+export type StoryKind = StoryEvent['kind'];
+
+/** During a ritual everyone names who they think leads the cult. Shown when the game is over. */
+export interface Guess {
+  round: number;
+  by: string;
+  who: string;
+}
+
+/** What somebody without a hand at the wheel expects the next card to be. Everybody sees it when the card turns over. */
+export interface CourseBet {
+  round: number;
+  by: string;
+  color: NavColor;
+}
+
+/** A vote that is over. Everybody has seen who put in how many guns. */
+export interface Vote {
+  round: number;
+  captainId: string;
+  lieutenantId: string | null;
+  navigatorId: string | null;
+  /** Only the bags that were not empty. */
+  guns: Record<string, number>;
+  /** There were enough, and the captain lost the job. */
+  won: boolean;
+}
+
+export type CourseKey = Pick<NavigationCard, 'color' | 'effect'>;
+
+/** What really happened at the wheel. Nobody sees it before the end. */
+export interface Truth {
+  round: number;
+  captainId: string;
+  /** The cards the captain drew, the chosen one first. */
+  captain: CourseKey[];
+  lieutenantId: string | null;
+  lieutenant: CourseKey[];
+  navigatorId: string;
+  /** Null: the navigator jumped overboard instead. */
+  played: CourseKey | null;
 }
 
 export interface LogEntry {
@@ -201,20 +256,30 @@ export interface FeedTheKrakenState {
   navDeck: NavigationCard[];
   navDiscard: NavigationCard[];
   /** Played navigation cards kept as public voyage history. */
-  playedNavHistory: Array<{ round: number; card: NavigationCard; captainId: string; navigatorId: string }>;
+  playedNavHistory: Array<{
+    round: number;
+    card: NavigationCard;
+    captainId: string;
+    lieutenantId?: string | null;
+    navigatorId: string;
+  }>;
   /** Cult Ritual draw pile (5 cards: 3 Conversion, 1 Guns Stash, 1 Cult Cabin Search). */
   ritualDeck: CultRitualCard[];
   activeRitual: CultRitualCard | null;
   /** Secret mutiny bids (playerId -> committed guns) while phase === 'mutiny'. */
   mutinyBids: Record<string, number>;
   /** Last revealed mutiny bids for UI recap. */
-  lastMutinyReveal: Array<{ playerId: string; name: string; guns: number; silenced: boolean }>;
+  lastMutinyReveal: MutinyBid[];
   /** Tied player IDs remaining during mutiny_tiebreak. */
   mutinyTiedIds: string[];
+  /** Whoever was crossed out last crosses out the next one. Null: the captain begins. */
+  tieChooserId?: string | null;
   /** Ongoing navigation card draft state. */
   pendingNav: PendingNavigation | null;
   /** Active target during Flogging reveal / Telescope decide. */
   pendingActorId: string | null;
+  /** Flogging: the two cards that are left, face down. Nobody knows which is which. */
+  floggingCards?: Faction[];
   /** Top card peeked during Telescope action (visible ONLY to pendingActorId). */
   telescopeCard: NavigationCard | null;
   /** Whether a nav card effect still needs to fire after a Map Action finishes. */
@@ -223,10 +288,20 @@ export interface FeedTheKrakenState {
   privateIntel: Record<string, PrivateIntelEntry[]>;
   /** Public chronicle log (safe for TV Screen). */
   log: LogEntry[];
-  /** Next monotonic ID for logs/cutscenes/intel. */
+  /** Next monotonic ID for log, story and intel. */
   nextId: number;
-  /** Latest dramatic public event for TV & Tabletop Cutscene Modal. */
-  lastCutscene: CutsceneEvent | null;
+  /** The latest public events, oldest first. Rooms saved by an older version have none. */
+  story?: StoryEvent[];
+  /** Who suspects whom. Nobody sees these before the end. */
+  guesses?: Guess[];
+  bets?: CourseBet[];
+  votes?: Vote[];
+  /** Every draw at the wheel, for the big reveal at the end. */
+  truths?: Truth[];
+  /** When it is over: who wants to play again. */
+  again?: string[];
+  /** Shorter scenes, for tables that ask for it. Shared, so phones and TV keep the same pace. */
+  brisk?: boolean;
   winnerFaction: Faction | null;
   winReason: string | null;
 }

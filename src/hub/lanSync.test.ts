@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fetchRoomState, subscribeToRoom, updateLobbyMember } from './lanSync';
+import { fetchRoomState, forgetPlace, placeHere, placesIn, rememberPlace, subscribeToRoom, updateLobbyMember } from './lanSync';
 import { getPublicUrl } from './publicUrl';
 
 vi.mock('./publicUrl', () => ({ getPublicUrl: vi.fn() }));
@@ -33,6 +33,26 @@ it('echoes the last-seen room instance on lobby writes', async () => {
   expect(result.error).toBeUndefined();
   const sent = JSON.parse(fetcher.mock.calls[1][1].body as string);
   expect(sent).toMatchObject({ action: 'update_member', instanceId: 'incarnation-9' });
+});
+
+it('remembers who this device was in a room, newest first', () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+  rememberPlace('room-a', 'first');
+  rememberPlace('room-b', 'other');
+  rememberPlace('room-a', 'second');
+  expect(placesIn('room-a', 'now')).toEqual(['second', 'first']);
+  expect(placesIn('room-a', 'second')).toEqual(['first']);
+  expect(placesIn('room-c', 'now')).toEqual([]);
+  // The start page offers the way back, as whatever this device was last.
+  expect(placeHere('room-a')).toBe('player');
+  rememberPlace('room-a', 'board', true);
+  expect(placeHere('room-a')).toBe('tv');
+  forgetPlace('room-a', 'board');
+  expect(placeHere('room-a')).toBe('player');
+  expect(placeHere('room-c')).toBeNull();
+  store.set('bgh.places', '{broken');
+  expect(placesIn('room-a', 'now')).toEqual([]);
 });
 
 it('keeps LAN subscriptions on the existing event stream', () => {
@@ -104,6 +124,25 @@ it('backs off on rate limits, reconnects, and cancels the next poll on leaving',
   stop();
   await vi.advanceTimersByTimeAsync(20000);
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('asks for the passcode again when the server has been restarted', async () => {
+  const reload = vi.fn();
+  vi.stubGlobal('window', { location: { reload } });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Enter the table passcode.' }, { status: 401 })));
+  const handlers = callbacks();
+  const stop = subscribeToRoom('test', handlers, 'table');
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
+  expect(reload).toHaveBeenCalled();
+  stop();
+  // Other trouble is no reason to leave the page.
+  reload.mockClear();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 502 })));
+  const again = subscribeToRoom('test', handlers, 'table');
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(reload).not.toHaveBeenCalled();
+  again();
 });
 
 it('aborts a stalled request before retrying', async () => {

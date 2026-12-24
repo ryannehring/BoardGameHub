@@ -1,256 +1,102 @@
-import React, { useEffect, useState } from 'react';
-import { BookOpen, Compass, Ship, Skull, X } from 'lucide-react';
-import { FTK_ASSETS } from './assets';
-import { FACTION_META, getMapNode, MAP_ACTION_INFO, NAV_EFFECT_INFO } from './data';
-import type { FeedTheKrakenState, MapNode } from './types';
+import React, { useState } from 'react';
+import { PartyDialog } from '../../hub/PartyDialog';
+import { SPACE_ICON } from './assets';
+import { NextStop } from './CrewBoard';
+import { buildNavigationDeck, FACTION_META, MAP_ACTION_INFO, NAV_EFFECT_INFO, teamCounts } from './data';
+import { CourseCard } from './pieces';
+import { OnBoard, TEAM_ART } from './Secrets';
+import { listNames } from './story';
+import type { FeedTheKrakenState, JourneyType, MapNode, NavColor, NavEffect } from './types';
 
-interface FeedTheKrakenHelpCardProps {
-  state: FeedTheKrakenState | null;
-  inspectedNode: MapNode | null;
-  onClose: () => void;
-}
+const SPACES = ['cabin_search', 'flogging', 'off_with_tongue', 'feed_the_kraken'] as const;
 
-export const FeedTheKrakenHelpCard: React.FC<FeedTheKrakenHelpCardProps> = ({
-  state,
-  inspectedNode,
-  onClose,
-}) => {
-  const [tab, setTab] = useState<'inspect' | 'rules' | 'cards' | 'actions'>(
-    inspectedNode ? 'inspect' : 'rules'
-  );
+const CARDS: readonly [NavColor, NavEffect][] = [
+  ['blue', 'drunk'], ['blue', 'disarmed'], ['red', 'drunk'], ['red', 'mermaid'], ['red', 'telescope'], ['red', 'armed'], ['yellow', 'cult_uprising'],
+];
 
-  useEffect(() => {
-    if (inspectedNode) setTab('inspect');
-  }, [inspectedNode]);
+/** “9 red, 5 yellow and 5 blue” */
+const deckOf = (journey: JourneyType) => {
+  const deck = buildNavigationDeck(journey);
+  return `${listNames((['red', 'yellow', 'blue'] as const).map((c) => `${deck.filter((x) => x.color === c).length} ${c}`))} cards.`;
+};
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
-
-  const journey = state?.journey ?? 'quick';
-
+/** One space on the chart: what happens there, and where the three colors lead. */
+const Space: React.FC<{ state: FeedTheKrakenState; node: MapNode }> = ({ state, node }) => {
+  const image = node.action !== 'none' && SPACE_ICON[node.action];
+  const now = state.phase.startsWith('map_') && state.shipNodeId === node.id;
+  const used = state.consumedActionNodes.includes(node.id) && !now;
+  if (node.harborWinner) {
+    const team = FACTION_META[node.harborWinner];
+    return (
+      <div className="ftk-help-row"><img src={TEAM_ART[node.harborWinner]} alt="" /><p>When the ship gets here, <b style={{ color: team.color }}>{team.team.toLowerCase()} win{node.harborWinner === 'cult' ? 's' : ''}</b>.</p></div>
+    );
+  }
   return (
-    <div
-      className="ftk-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Feed the Kraken Rules & Chart Inspector"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="ftk-modal">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div>
-            <div style={{ fontSize: 11, fontWeight: 800, color: '#f4d38c', letterSpacing: '0.08em' }}>
-              CAPTAIN’S LOGBOOK &amp; FIELD GUIDE
-            </div>
-            <h2 style={{ margin: '2px 0 0', fontSize: 20, color: '#f8f3e8' }}>
-              {tab === 'inspect' && inspectedNode ? inspectedNode.name : 'Feed the Kraken — Rules & Reference'}
-            </h2>
-          </div>
-          <button
-            type="button"
-            className="ftk-btn is-sm"
-            onClick={onClose}
-            aria-label="Close rules guide"
-          >
-            <X size={15} /> Close
-          </button>
-        </div>
+    <>
+      <div className="ftk-help-row">{image && <img src={image} alt="" />}<p><b>{MAP_ACTION_INFO[node.action].title}.</b> {used ? 'This has already happened, so the space is used up.' : MAP_ACTION_INFO[node.action].description}{now && ' It is happening right now.'}</p></div>
+      <NextStop state={{ ...state, shipNodeId: node.id }} title="From here…" />
+    </>
+  );
+};
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '12px 0 14px' }}>
-          {inspectedNode && (
-            <button
-              type="button"
-              className={`ftk-btn is-sm${tab === 'inspect' ? ' is-gold' : ''}`}
-              onClick={() => setTab('inspect')}
-            >
-              <Compass size={13} /> Space Inspector
-            </button>
-          )}
-          <button
-            type="button"
-            className={`ftk-btn is-sm${tab === 'rules' ? ' is-gold' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            <BookOpen size={13} /> Core Rules &amp; Factions
-          </button>
-          <button
-            type="button"
-            className={`ftk-btn is-sm${tab === 'cards' ? ' is-gold' : ''}`}
-            onClick={() => setTab('cards')}
-          >
-            <Ship size={13} /> Navigation Cards
-          </button>
-          <button
-            type="button"
-            className={`ftk-btn is-sm${tab === 'actions' ? ' is-gold' : ''}`}
-            onClick={() => setTab('actions')}
-          >
-            <Skull size={13} /> Map Actions &amp; Rituals
-          </button>
-        </div>
+const PAGES = ['The game', 'Cards', 'Spaces'] as const;
 
-        {tab === 'inspect' && inspectedNode && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="ftk-panel" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-              <img
-                src={
-                  inspectedNode.harborWinner === 'cult'
-                    ? FTK_ASSETS.pieces.kraken
-                    : inspectedNode.action === 'cabin_search'
-                    ? FTK_ASSETS.pieces.cabinSearch
-                    : inspectedNode.action === 'flogging'
-                    ? FTK_ASSETS.pieces.flogging
-                    : inspectedNode.action === 'feed_the_kraken'
-                    ? FTK_ASSETS.pieces.kraken
-                    : FTK_ASSETS.pieces.ship
-                }
-                alt={inspectedNode.name}
-                className="ftk-piece-ico is-lg"
-                style={{ width: 52, height: 52 }}
-              />
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 15, color: '#f4d38c' }}>
-                  {inspectedNode.harborWinner
-                    ? `${FACTION_META[inspectedNode.harborWinner].plural} Victory Harbor`
-                    : MAP_ACTION_INFO[inspectedNode.action].title}
-                </div>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: '#cbd5e1', lineHeight: 1.45 }}>
-                  {inspectedNode.harborWinner
-                    ? FACTION_META[inspectedNode.harborWinner].summary
-                    : MAP_ACTION_INFO[inspectedNode.action].description}
-                </p>
-              </div>
-            </div>
-
-            {!inspectedNode.harborWinner && (
-              <div className="ftk-panel">
-                <div style={{ fontSize: 12, fontWeight: 800, color: '#f4d38c', marginBottom: 8 }}>
-                  OUTGOING SEA LANES FROM HERE
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                  {(['red', 'yellow', 'blue'] as const).map((color) => {
-                    const nextId = inspectedNode.edges[color];
-                    const dest = nextId ? getMapNode(journey, nextId) : null;
-                    return (
-                      <div
-                        key={color}
-                        style={{
-                          padding: 9,
-                          borderRadius: 9,
-                          background: 'rgba(9, 15, 23, 0.82)',
-                          border: `1px solid ${color === 'red' ? '#f87171' : color === 'yellow' ? '#facc15' : '#38bdf8'}`,
-                        }}
-                      >
-                        <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }}>
-                          {color === 'red' ? 'Red (West)' : color === 'yellow' ? 'Yellow (North)' : 'Blue (East)'}
-                        </div>
-                        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3 }}>
-                          {dest ? dest.name : '—'}
-                        </div>
-                        {dest && dest.action !== 'none' && (
-                          <div style={{ fontSize: 11, color: '#fde68a', marginTop: 2 }}>
-                            {MAP_ACTION_INFO[dest.action].short}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'rules' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13, lineHeight: 1.55 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
-              {(['sailor', 'pirate', 'cult'] as const).map((f) => (
-                <div
-                  key={f}
-                  className="ftk-panel"
-                  style={{ borderColor: FACTION_META[f].color, background: FACTION_META[f].bg }}
-                >
-                  <div style={{ fontWeight: 800, color: FACTION_META[f].color, marginBottom: 4 }}>
-                    {FACTION_META[f].plural}
-                  </div>
-                  <div style={{ fontSize: 12, color: '#e2e8f0' }}>{FACTION_META[f].summary}</div>
-                </div>
-              ))}
-            </div>
-
-            <div className="ftk-panel">
-              <strong style={{ color: '#f4d38c' }}>Turn Structure (Every Round)</strong>
-              <ol style={{ margin: '6px 0 0 18px', padding: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                <li>
-                  <strong>Appoint Bridge Crew:</strong> The Captain chooses an eligible Lieutenant &amp; Navigator
-                  (not Off-Duty). If fewer than 2 non-Off-Duty crew remain, all Off-Duty signs clear.
-                </li>
-                <li>
-                  <strong>Mutiny (Secret Guns):</strong> Every other alive crewmate secretly commits 0..N guns in a
-                  closed fist. Reach the threshold (<strong>3</strong> for 5–7P, <strong>4</strong> for 8–9P,{' '}
-                  <strong>5</strong> for 10–11P) to overthrow the Captain! On success, ALL committed guns are discarded
-                  and the top bidder takes office (outgoing Captain breaks ties). On failure, ALL guns are kept!
-                </li>
-                <li>
-                  <strong>Secret Navigation:</strong> Captain draws 2 → seals 1 in Logbook; Lieutenant draws 2 → seals
-                  1 in Logbook; Navigator receives both shuffled cards and steers with 1 — OR{' '}
-                  <strong>Jumps Overboard</strong> (triggering Emergency Navigation with no Mutiny!).
-                </li>
-                <li>
-                  <strong>Sail &amp; Resolve:</strong> Move <em>The Instabil</em> along the chosen color lane, resolve
-                  any Map Action token on that space, then resolve the Navigation Card’s effect. Lieutenant &amp;
-                  Navigator go Off-Duty.
-                </li>
-              </ol>
-            </div>
-          </div>
-        )}
-
-        {tab === 'cards' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-            {(Object.keys(NAV_EFFECT_INFO) as Array<keyof typeof NAV_EFFECT_INFO>).map((key) => (
-              <div key={key} className="ftk-panel">
-                <div style={{ fontWeight: 800, color: '#f4d38c', marginBottom: 4 }}>
-                  {NAV_EFFECT_INFO[key].title}
-                </div>
-                <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.45 }}>
-                  {NAV_EFFECT_INFO[key].description}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {tab === 'actions' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {(['cabin_search', 'flogging', 'off_with_tongue', 'feed_the_kraken'] as const).map((act) => (
-              <div key={act} className="ftk-panel">
-                <strong style={{ color: '#f4d38c' }}>{MAP_ACTION_INFO[act].title}:</strong>{' '}
-                <span style={{ fontSize: 13, color: '#cbd5e1' }}>{MAP_ACTION_INFO[act].description}</span>
-              </div>
-            ))}
-            <div className="ftk-panel" style={{ borderColor: 'rgba(250, 204, 21, 0.5)' }}>
-              <strong style={{ color: '#fde047' }}>Cult Ritual Deck (5 Cards):</strong>
-              <ul style={{ margin: '6px 0 0 18px', padding: 0, fontSize: 12.5, color: '#e2e8f0' }}>
-                <li><strong>3× Conversion to Cult:</strong> Cult Leader secretly converts any non-immune player.</li>
-                <li><strong>1× Cult’s Guns Stash:</strong> Cult Leader secretly distributes +3 Guns among alive crew.</li>
-                <li><strong>1× Cult Cabin Search:</strong> Cult Leader inspects the current Navigation Team’s roles.</li>
-              </ul>
-            </div>
-          </div>
-        )}
+export const FeedTheKrakenHelpCard: React.FC<{ state: FeedTheKrakenState | null; node: MapNode | null; onClose: () => void }> = ({ state, node, onClose }) => {
+  const [page, setPage] = useState<(typeof PAGES)[number]>('The game');
+  if (node && state) return <PartyDialog title={node.name} onClose={onClose} className="ftk-pop"><Space state={state} node={node} /></PartyDialog>;
+  return (
+    <PartyDialog title="How to play" onClose={onClose} maxWidth={760} className="ftk-pop">
+      <div className="ftk-pages" role="tablist" aria-label="Pages">
+        {PAGES.map((p) => <button key={p} type="button" role="tab" aria-selected={p === page} onClick={() => setPage(p)}>{p}</button>)}
       </div>
-    </div>
+      {page === 'The game' && (
+        <>
+          <ul className="ftk-teams">
+            {(['pirate', 'cult', 'sailor'] as const).map((f) => (
+              <li key={f} style={{ '--team': FACTION_META[f].color } as React.CSSProperties}>
+                <img src={TEAM_ART[f]} alt="" /><b>{FACTION_META[f].team}</b><p>{FACTION_META[f].summary}</p>
+              </li>
+            ))}
+          </ul>
+          {state ? <OnBoard crew={state.players.length} /> : (
+            <details className="ftk-more">
+              <summary>How many of each?</summary>
+              <ul>{[5, 6, 7, 8, 9, 10, 11].map((n) => { const t = teamCounts(n); return <li key={n}><b>{n} players:</b> {t.sailors}, {t.pirates}, {t.cult}</li>; })}</ul>
+            </details>
+          )}
+          <h3>Every round</h3>
+          <ol className="ftk-steps">
+            <li><b>Crew.</b> The captain picks a lieutenant and a navigator. Whoever steered last round has to rest: the navigator, with 7 or more players also the lieutenant, and with 9 or more also the captain.</li>
+            <li><b>Vote.</b> Everyone else secretly puts guns in a bag. With enough guns (3 for up to 7 players, 4 for 8 or 9, 5 for 10 or 11) there is a mutiny: the captain loses the job but stays in the game, and whoever put in the most becomes captain and picks a new crew. The guns are gone for good then. With too few, everyone gets their guns back.</li>
+            <li><b>Steer.</b> The captain sees two cards and puts one in the logbook. The lieutenant does the same with two more. The navigator sees both cards from the logbook and plays one. All other cards are thrown away unseen.</li>
+            <li><b>Sail.</b> The ship follows the color. First the space does something, then the card.</li>
+          </ol>
+          <p><b>A tie in a mutiny?</b> The old captain crosses out one of the tied players. Whoever is crossed out crosses out the next one. The last one left is captain.</p>
+          <p><b>No guns left?</b> New ones only turn up with an “armed” card, which is only on board on a long trip, or in a cult ritual.</p>
+          <p><b>No good card at the wheel?</b> The navigator can refuse and jump overboard. They are out of the game, but can still win with their team.</p>
+          <p>You may say anything you like about your team and your cards, true or not.</p>
+        </>
+      )}
+      {page === 'Cards' && (
+        <>
+          <p>The color says where the ship goes. The rest happens afterwards.</p>
+          <div className="ftk-courses" data-n="many">{CARDS.map(([color, effect]) => <CourseCard key={color + effect} card={{ color, effect }} />)}</div>
+          <ul className="ftk-effects">{[...new Set(CARDS.map(([, effect]) => effect))].map((e) => <li key={e}><b>{NAV_EFFECT_INFO[e].title}.</b> {NAV_EFFECT_INFO[e].description}</li>)}</ul>
+          <h3>How many are there?</h3>
+          <ul className="ftk-effects">
+            {(['quick', 'long'] as const).map((j) => <li key={j}><b>{j === 'quick' ? 'Short trip' : 'Long trip'}:</b> {deckOf(j)}</li>)}
+          </ul>
+          <p>A card that was played is gone for good. When fewer than four cards are left on the deck, all the cards from the sea are shuffled back in.</p>
+          <h3>Cult rituals</h3>
+          <p>There are five, in secret order: three times the cult leader recruits a player, once they hide three guns, and once they find out the teams of the captain, the lieutenant and the navigator.</p>
+        </>
+      )}
+      {page === 'Spaces' && (
+        <>
+          {SPACES.map((id) => <div key={id} className="ftk-help-row"><img src={SPACE_ICON[id]} alt="" /><p><b>{MAP_ACTION_INFO[id].title}.</b> {MAP_ACTION_INFO[id].description}</p></div>)}
+          <p>Every space works only once. Tap a space on the chart to see where it leads.</p>
+        </>
+      )}
+    </PartyDialog>
   );
 };

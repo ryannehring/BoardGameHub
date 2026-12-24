@@ -10,6 +10,7 @@ export default defineConfig({
     // full suite gate reflects real failures, not scheduling noise.
     testTimeout: 30000,
     hookTimeout: 30000,
+    setupFiles: ['./vitest.setup.ts'],
   },
   server: {
     host: '0.0.0.0',

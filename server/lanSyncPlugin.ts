@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { applyPatch, diff, fingerprint, type Patch } from '../src/hub/statePatch.ts';
+import { isMadeUp } from '../src/hub/words.ts';
 
 export type GameType = string;
 
@@ -51,7 +52,19 @@ interface RoomRecord {
 interface SseClient {
   id: string;
   res: ServerResponse;
+  /** The device behind this stream, if it said so. */
+  who: string | null;
+  /** When this phone last said that somebody can see the game on it. Computers never do. */
+  seen?: number;
 }
+
+/**
+ * A phone that locks its screen or loses the Wi-Fi keeps its stream open for minutes, as far as the server can
+ * tell. So phones report every five seconds, and one that has gone quiet counts as asleep.
+ */
+const ASLEEP_AFTER_MS = 14_000;
+/** How many moves per match the server remembers, in case a phone sends one of them again. */
+const REMEMBERED_MOVES = 60;
 
 const ALL_BOARDS = ['A', 'B', 'C', 'D'] as const;
 
@@ -87,6 +100,9 @@ function defaultMaxPlayersFor(gameType: GameType): number {
   }
   if (gameType === 'magical-athlete') {
     return 6;
+  }
+  if (gameType === 'foamhead-derby') {
+    return 8;
   }
   return 4;
 }
@@ -137,6 +153,8 @@ export interface RoomSyncHandler {
 
 const DEFAULT_MAX_BODY_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MAX_ROOMS = 32;
+/** A waiting room nobody has been in for so long makes place when the list is full. Games that have begun stay. */
+const FORGOTTEN_AFTER_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_SUBSCRIBERS_PER_ROOM = 32;
 const DEFAULT_MAX_TOTAL_SUBSCRIBERS = 128;
 
@@ -203,17 +221,15 @@ function extractSummary(state: unknown): { playersSummary: string[]; turn: numbe
     const s = state as {
       turn?: number;
       round?: number;
+      race?: number;
+      day?: number;
       players?: Array<{ name?: string }>;
     };
     const playersSummary = Array.isArray(s.players)
       ? s.players.map((p) => p.name || 'Player')
       : [];
-    const turn =
-      typeof s.turn === 'number'
-        ? s.turn
-        : typeof s.round === 'number'
-        ? s.round
-        : 1;
+    // Each game counts in its own way.
+    const turn = [s.turn, s.round, s.race, s.day].find((n) => typeof n === 'number') || 1;
     return { playersSummary, turn };
   }
   return { playersSummary: [], turn: 1 };
@@ -230,6 +246,24 @@ const POLL_HOLD_MS = 9000;
 /** A device this many moves behind gets the whole game again. */
 const REMEMBERED_STATES = 12;
 
+/** The device ID a page sends along with its subscription. */
+const deviceIn = (url: URL) => url.searchParams.get('who')?.slice(0, 64) || null;
+
+/** A passing gesture, such as a cheer. It reaches whoever is connected, and is never saved. */
+interface RoomSignal {
+  n: number;
+  from: string;
+  kind: string;
+  what: string;
+  count: number;
+}
+
+/** Signals kept for a poll that is between two requests. */
+const REMEMBERED_SIGNALS = 40;
+/** Signals one device may send at once, and how many it earns back each second. */
+const SIGNAL_BURST = 12;
+const SIGNALS_PER_SECOND = 6;
+
 export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyncHandler {
   const saveFile = options.saveFile ?? path.resolve('.lan-rooms.json');
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
@@ -240,12 +274,24 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   const subscribers = new Map<string, Set<SseClient>>();
   // Quick Tunnels don't support SSE. Polling clients renew short leases so an
   // active room still cannot be deleted, even between requests.
-  const pollers = new Map<string, Map<string, number>>();
+  const pollers = new Map<string, Map<string, { until: number; who: string | null }>>();
   // Polls held open until their room changes, so a move reaches everyone at once.
   const waiting = new Map<string, Set<() => void>>();
 
+  // Gestures per room, the polls waiting to hear of one, and how many more each device may send.
+  const signals = new Map<string, RoomSignal[]>();
+  const listening = new Map<string, Set<() => void>>();
+  const signalBudgets = new Map<string, { left: number; at: number }>();
+  let signalCount = 0;
+
   // Recent states per room, so a poll can be answered with only what changed since then.
   const recent = new Map<string, { instanceId: string; states: Map<number, unknown>; patches: Map<string, object> }>();
+
+  /**
+   * The IDs of moves that were saved, per match. A phone that lost its connection never hears the answer and
+   * sends the move again: then it is not a second move.
+   */
+  const savedMoves = new Map<string, string[]>();
 
   function rememberState(room: RoomRecord): void {
     let entry = recent.get(room.roomId);
@@ -278,6 +324,30 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   function answerWaiting(roomId: string): void {
     const answers = waiting.get(roomId);
     waiting.delete(roomId);
+    answers?.forEach((answer) => answer());
+  }
+
+  /** False when the device has been sending too many. */
+  function takeSignal(clientId: string): boolean {
+    const now = Date.now();
+    if (signalBudgets.size > 500) signalBudgets.clear();
+    const budget = signalBudgets.get(clientId) ?? { left: SIGNAL_BURST, at: now };
+    budget.left = Math.min(SIGNAL_BURST, budget.left + ((now - budget.at) / 1000) * SIGNALS_PER_SECOND);
+    budget.at = now;
+    signalBudgets.set(clientId, budget);
+    if (budget.left < 1) return false;
+    budget.left -= 1;
+    return true;
+  }
+
+  function sendSignal(roomId: string, signal: Omit<RoomSignal, 'n'>): void {
+    const entry = { ...signal, n: ++signalCount };
+    const list = signals.get(roomId) ?? [];
+    list.push(entry);
+    signals.set(roomId, list.slice(-REMEMBERED_SIGNALS));
+    broadcast(roomId, 'signal', entry);
+    const answers = listening.get(roomId);
+    listening.delete(roomId);
     answers?.forEach((answer) => answer());
   }
 
@@ -347,10 +417,62 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     const clients = pollers.get(roomId);
     if (clients) {
       const now = Date.now();
-      for (const [id, until] of clients) if (until <= now) clients.delete(id);
+      for (const [id, { until }] of clients) if (until <= now) clients.delete(id);
       if (!clients.size) pollers.delete(roomId);
     }
     return (subscribers.get(roomId)?.size ?? 0) + (clients?.size ?? 0);
+  }
+
+  /** Which devices are connected right now, so a table can see whose phone has dropped out. */
+  function whoIsHere(roomId: string): string[] {
+    getClientCount(roomId);
+    const all = [...(subscribers.get(roomId) ?? []), ...(pollers.get(roomId)?.values() ?? [])];
+    return [...new Set(all.flatMap(({ who }) => who ?? []))];
+  }
+
+  /** Phones that are still connected, but have not been heard of for a while. */
+  function whoIsAsleep(roomId: string): string[] {
+    const quiet = new Set<string>();
+    const awake = new Set([...(pollers.get(roomId)?.values() ?? [])].flatMap(({ who }) => who ?? []));
+    for (const { who, seen } of subscribers.get(roomId) ?? []) {
+      if (who) (seen !== undefined && Date.now() - seen > ASLEEP_AFTER_MS ? quiet : awake).add(who);
+    }
+    return [...quiet].filter((who) => !awake.has(who)).sort();
+  }
+
+  /** What everybody may know about the devices in a room. Nobody asleep is the normal case, and goes without saying. */
+  function whoIsThere(roomId: string): { here: string[]; asleep?: string[] } {
+    const asleep = whoIsAsleep(roomId);
+    return { here: whoIsHere(roomId), ...(asleep.length > 0 && { asleep }) };
+  }
+
+  const toldAsleep = new Map<string, string>();
+  function tellPresence(roomId: string): void {
+    const there = whoIsThere(roomId);
+    toldAsleep.set(roomId, (there.asleep ?? []).join());
+    broadcast(roomId, 'presence', { roomId, connectedClients: getClientCount(roomId), ...there });
+  }
+  const sleepWatch = setInterval(() => {
+    for (const roomId of toldAsleep.keys()) {
+      if (!subscribers.has(roomId)) toldAsleep.delete(roomId);
+      else if (toldAsleep.get(roomId) !== whoIsAsleep(roomId).join()) tellPresence(roomId);
+    }
+  }, 2000);
+  sleepWatch.unref?.();
+
+  /**
+   * A closed tab that opens the link again has a new id. Its old one hands over everything it had: the
+   * table, the seat, the place in the waiting room. Never while the old one is still connected.
+   */
+  function takeOldPlace(room: RoomRecord, was: unknown, clientId: string): boolean {
+    if (typeof was !== 'string' || !was || was === clientId || whoIsHere(room.roomId).includes(was)) return false;
+    const { lobby, seatOwners } = room;
+    const has = (id: string) => lobby.hostClientId === id || lobby.members.some((m) => m.clientId === id) || Object.values(seatOwners).includes(id);
+    if (!has(was) || has(clientId)) return false;
+    if (lobby.hostClientId === was) lobby.hostClientId = clientId;
+    for (const m of lobby.members) if (m.clientId === was) m.clientId = clientId;
+    for (const [seat, owner] of Object.entries(seatOwners)) if (owner === was) seatOwners[seat] = clientId;
+    return true;
   }
 
   function getTotalClientCount(): number {
@@ -388,29 +510,44 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   }
 
   /** `stateKnown`: the sender already holds this state, so the reply leaves it out. */
-  function saveRoom(room: RoomRecord, clientId: string, res: ServerResponse, stateKnown = false): void {
-    if (!persistRooms(new Map(rooms).set(room.roomId, room), res)) return;
+  function saveRoom(room: RoomRecord, clientId: string, res: ServerResponse, stateKnown = false): boolean {
+    if (!persistRooms(new Map(rooms).set(room.roomId, room), res)) return false;
     rememberState(room);
     const payload = buildSyncPayload(room, clientId);
     broadcast(room.roomId, 'sync', payload);
     answerWaiting(room.roomId);
     sendJson(res, 200, stateKnown ? { ...payload, state: undefined, stateKnown } : payload);
+    return true;
   }
 
-  function removeRoom(roomId: string, res: ServerResponse): void {
+  /** False if the room is still there, because that could not be saved. The device has its answer then. */
+  function dropRoom(roomId: string, res: ServerResponse): boolean {
     const remaining = new Map(rooms);
     remaining.delete(roomId);
-    if (!persistRooms(remaining, res)) return;
+    const { instanceId } = rooms.get(roomId) ?? {};
+    if (!persistRooms(remaining, res)) return false;
+    if (instanceId) savedMoves.delete(instanceId);
     // The last lobby member can leave while their event stream is still open.
     const clients = subscribers.get(roomId);
     subscribers.delete(roomId);
     pollers.delete(roomId);
     recent.delete(roomId);
+    signals.delete(roomId);
     answerWaiting(roomId);
     if (clients) {
       for (const client of clients) client.res.end();
     }
-    sendJson(res, 200, { deleted: true });
+    return true;
+  }
+
+  function removeRoom(roomId: string, res: ServerResponse): void {
+    if (dropRoom(roomId, res)) sendJson(res, 200, { deleted: true });
+  }
+
+  function forgottenLobby(): RoomRecord | undefined {
+    return [...rooms.values()]
+      .filter((r) => r.phase === 'lobby' && getClientCount(r.roomId) === 0 && Date.now() - r.updatedAt > FORGOTTEN_AFTER_MS)
+      .sort((a, b) => a.updatedAt - b.updatedAt)[0];
   }
 
   const heartbeat = setInterval(() => {
@@ -522,22 +659,33 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               return;
             }
             const count = getClientCount(roomId);
-            const clients = pollers.get(roomId) ?? new Map<string, number>();
+            const clients = pollers.get(roomId) ?? new Map<string, { until: number; who: string | null }>();
             if (!clients.has(pollId) && (count >= maxSubscribersPerRoom || getTotalClientCount() >= maxTotalSubscribers)) {
               sendJson(res, 429, { error: 'Too many active connections.' });
               return;
             }
             const isNew = !clients.has(pollId);
-            clients.set(pollId, Date.now() + 12_000);
+            const who = deviceIn(parsedUrl);
+            clients.set(pollId, { until: Date.now() + 12_000, who });
             pollers.set(roomId, clients);
             if (isNew) answerWaiting(roomId);
             // Devices that understand patches say so; the rest get the whole game.
             const known = Number(parsedUrl.searchParams.get('version') ?? NaN);
             const wantsPatch = parsedUrl.searchParams.get('patch') === '1';
-            const news = (now: RoomRecord) => (wantsPatch && buildPatchPayload(now, known)) || buildSyncPayload(now);
+            // A first poll names no signal, and hears only what comes after it.
+            const heard = parsedUrl.searchParams.get('signal');
+            const since = heard ? Number(heard) : signalCount;
+            const newSignals = () => heard === null
+              ? null
+              : { signal: signalCount, signals: (signals.get(roomId) ?? []).filter((s) => s.n > since) };
+            const presence = () => ({ connectedClients: getClientCount(roomId), ...(who && whoIsThere(roomId)) });
+            const news = (now: RoomRecord) => ({
+              ...((wantsPatch && buildPatchPayload(now, known)) || buildSyncPayload(now)), ...presence(), ...newSignals(),
+            });
             if (instance === room.instanceId && parsedUrl.searchParams.get('version') === String(room.version)) {
-              if (parsedUrl.searchParams.get('wait') !== '1') {
-                sendJson(res, 200, { connectedClients: getClientCount(roomId) });
+              const missed = newSignals();
+              if (parsedUrl.searchParams.get('wait') !== '1' || missed?.signals.length) {
+                sendJson(res, 200, { ...presence(), ...missed, waited: Boolean(missed?.signals.length) || undefined });
                 return;
               }
               const answers = waiting.get(roomId) ?? new Set<() => void>();
@@ -545,21 +693,28 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               const answer = () => {
                 clearTimeout(timer);
                 answers.delete(answer);
-                if (res.destroyed) return;
+                listening.get(roomId)?.delete(answer);
+                if (res.destroyed || res.writableEnded) return;
                 const now = rooms.get(roomId);
                 if (!now || now.instanceId !== instance) {
                   res.writeHead(204, { 'Cache-Control': 'no-store' }).end();
                 } else if (now.version !== room.version) {
                   sendJson(res, 200, news(now));
                 } else {
-                  sendJson(res, 200, { connectedClients: getClientCount(roomId), waited: true });
+                  sendJson(res, 200, { ...presence(), waited: true, ...newSignals() });
                 }
               };
               const timer = setTimeout(answer, POLL_HOLD_MS);
               answers.add(answer);
+              if (heard !== null) {
+                const listeners = listening.get(roomId) ?? new Set<() => void>();
+                listeners.add(answer);
+                listening.set(roomId, listeners);
+              }
               res.on('close', () => {
                 clearTimeout(timer);
                 answers.delete(answer);
+                listening.get(roomId)?.delete(answer);
               });
               return;
             }
@@ -602,6 +757,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
           const client: SseClient = {
             id: randomUUID(),
             res,
+            who: deviceIn(parsedUrl),
           };
 
           if (!subscribers.has(roomId)) {
@@ -609,18 +765,14 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
           }
           subscribers.get(roomId)!.add(client);
 
-          const connectedClients = getClientCount(roomId);
           res.write(`event: sync\ndata: ${JSON.stringify(buildSyncPayload(room))}\n\n`);
-          broadcast(roomId, 'presence', { roomId, connectedClients });
+          tellPresence(roomId);
 
           res.on('close', () => {
             const set = subscribers.get(roomId);
             if (set?.delete(client)) {
               if (set.size === 0) subscribers.delete(roomId);
-              broadcast(roomId, 'presence', {
-                roomId,
-                connectedClients: set.size,
-              });
+              tellPresence(roomId);
             }
           });
           return;
@@ -646,10 +798,14 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 return;
               }
               if (rooms.size >= maxRooms) {
-                sendJson(res, 429, {
-                  error: 'Maximum number of active rooms reached. Delete an unused room first.',
-                });
-                return;
+                const forgotten = forgottenLobby();
+                if (!forgotten) {
+                  sendJson(res, 429, {
+                    error: `There are already ${maxRooms} games open here. On the home page, delete one that nobody plays any more. Then try again.`,
+                  });
+                  return;
+                }
+                if (!dropRoom(forgotten.roomId, res)) return;
               }
               const name = String(body.name ?? 'Player 1').trim().slice(0, 24) || 'Player 1';
               const gameType = sanitizeGameType(body.gameType);
@@ -732,19 +888,45 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             const maxPlayers =
               room.lobby.maxPlayers ?? defaultMaxPlayersFor(room.gameType);
 
+            if (action === 'come_back') {
+              if (!takeOldPlace(room, body.was, clientId)) {
+                sendJson(res, 200, buildSyncPayload(current, clientId));
+                return;
+              }
+              room.version += 1;
+              room.updatedAt = Date.now();
+              saveRoom(room, clientId, res);
+              return;
+            }
+
             if (action === 'join') {
+              if (takeOldPlace(room, body.was, clientId)) {
+                room.version += 1;
+                room.updatedAt = Date.now();
+                saveRoom(room, clientId, res);
+                return;
+              }
               if (room.phase === 'lobby') {
                 const existingMember = room.lobby.members.find(
                   (m) => m.clientId === clientId
                 );
                 if (!existingMember) {
-                  if (room.lobby.members.length >= maxPlayers) {
-                    sendJson(res, 409, {
-                      error: `Lobby is full (max ${maxPlayers} players)`,
-                    });
-                    return;
+                  const { members, hostClientId } = room.lobby;
+                  if (members.length >= maxPlayers) {
+                    // Somebody who opened the link, never gave a name and has gone again makes place.
+                    const here = whoIsHere(roomId);
+                    const ghost = members.findIndex((m) => isMadeUp(m.name) && m.clientId !== hostClientId && !here.includes(m.clientId));
+                    if (ghost < 0) {
+                      sendJson(res, 409, {
+                        error: `Lobby is full (max ${maxPlayers} players)`,
+                      });
+                      return;
+                    }
+                    members.splice(ghost, 1);
                   }
-                  const defaultName = `Player ${room.lobby.members.length + 1}`;
+                  let number = members.length + 1;
+                  while (members.some((m) => m.name === `Player ${number}`)) number += 1;
+                  const defaultName = `Player ${number}`;
                   const name =
                     String(body.name ?? defaultName).trim().slice(0, 24) || defaultName;
                   room.lobby.members.push({
@@ -845,7 +1027,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                   );
                   if (taken) {
                     sendJson(res, 409, {
-                      error: 'That selection is already claimed by another player.',
+                      error: 'Somebody else has just taken that one. Pick another.',
                     });
                     return;
                   }
@@ -953,6 +1135,37 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               return;
             }
 
+            // Between two matches the same room opens up again, so people can join, leave or swap.
+            if (action === 'reopen' && room.phase === 'playing') {
+              if (room.lobby.hostClientId !== clientId) {
+                sendJson(res, 403, { error: 'Only the host can go back to the waiting room' });
+                return;
+              }
+              const names = (room.state as { players?: Array<{ id?: unknown; name?: unknown }> } | null)?.players;
+              const holders = new Set(Object.values(room.seatOwners));
+              const members = room.lobby.members.filter((m) => holders.has(m.clientId) || m.clientId === clientId);
+              // Somebody may have picked up their seat on another phone since the match began.
+              for (const [seat, owner] of Object.entries(room.seatOwners)) {
+                if (members.some((m) => m.clientId === owner) || (room.lobby.hostAsDisplay && owner === clientId)) continue;
+                const name = Array.isArray(names) ? names.find((p) => String(p.id) === seat)?.name : undefined;
+                members.push({
+                  clientId: owner,
+                  name: String(name ?? '').trim().slice(0, 24) || `Player ${members.length + 1}`,
+                  spiritId: null, boardId: null, fighterIds: [], meta: {}, ready: false,
+                });
+              }
+              room.lobby.members = members.map((m) => ({ ...m, ready: false }));
+              room.phase = 'lobby';
+              room.state = null;
+              room.seatOwners = {};
+              room.playersSummary = members.map((m) => m.name);
+              room.turn = 1;
+              room.version += 1;
+              room.updatedAt = Date.now();
+              saveRoom(room, clientId, res);
+              return;
+            }
+
             if (action === 'claim_seat' && room.phase === 'playing') {
               const playerId = String(body.playerId ?? '');
               const forceTakeover = Boolean(body.force);
@@ -988,6 +1201,59 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
           return;
         }
 
+        // POST /api/rooms/:roomId/alive -> somebody can see the game on this phone
+        if (req.method === 'POST' && parts.length === 4 && parts[3] === 'alive') {
+          const who = deviceIn(parsedUrl);
+          const mine = [...(subscribers.get(roomId) ?? [])].filter((c) => who && c.who === who);
+          for (const client of mine) client.seen = Date.now();
+          if (who && (toldAsleep.get(roomId) ?? '').split(',').includes(who)) tellPresence(roomId);
+          // Gone: the phone thinks it is connected, but nothing would ever reach it.
+          res.statusCode = mine.length ? 204 : 410;
+          res.setHeader('Cache-Control', 'no-store');
+          res.end();
+          return;
+        }
+
+        // POST /api/rooms/:roomId/signal -> a gesture everyone connected sees once
+        if (req.method === 'POST' && parts.length === 4 && parts[3] === 'signal') {
+          try {
+            const body = (await readJsonBody(req, 2048)) as Record<string, unknown> | null;
+            const room = rooms.get(roomId);
+            const { clientId, instanceId, kind, what = '', count = 1 } = body ?? {};
+            if (
+              typeof clientId !== 'string' || !clientId
+              || typeof kind !== 'string' || !/^[a-z-]{1,20}$/.test(kind)
+              || typeof what !== 'string' || !/^[\w-]{0,32}$/.test(what)
+              || typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 30
+            ) {
+              sendJson(res, 400, { error: 'That signal is not valid.' });
+              return;
+            }
+            if (!room || room.instanceId !== instanceId) {
+              sendJson(res, 404, { error: 'Room not found.' });
+              return;
+            }
+            const inRoom = room.lobby.hostClientId === clientId
+              || room.lobby.members.some((m) => m.clientId === clientId)
+              || Object.values(room.seatOwners).includes(clientId);
+            if (!inRoom) {
+              sendJson(res, 403, { error: 'Join this room first.' });
+              return;
+            }
+            if (!takeSignal(clientId)) {
+              sendJson(res, 429, { error: 'Slow down a little.' });
+              return;
+            }
+            sendSignal(roomId, { from: clientId, kind, what, count });
+            res.statusCode = 204;
+            res.setHeader('Cache-Control', 'no-store');
+            res.end();
+          } catch (err) {
+            sendJson(res, err instanceof PayloadTooLargeError ? 413 : 400, { error: 'Invalid JSON payload' });
+          }
+          return;
+        }
+
         const updatingState = req.method === 'POST' && parts.length === 4 && parts[3] === 'state';
         const deletingRoom = req.method === 'DELETE' && parts.length === 3;
         if (updatingState || deletingRoom) {
@@ -1017,6 +1283,11 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             }
             if (updatingState && room.phase !== 'playing') {
               sendJson(res, 409, { error: 'Start the game before saving moves.' });
+              return;
+            }
+            const moveId = updatingState && typeof body.moveId === 'string' ? body.moveId.slice(0, 80) : '';
+            if (moveId && savedMoves.get(room.instanceId)?.includes(moveId)) {
+              sendJson(res, 200, buildSyncPayload(room, String(body.clientId ?? '')));
               return;
             }
             if (room.version !== body.baseVersion) {
@@ -1062,13 +1333,14 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               sendJson(res, 403, { error: 'Claim a seat in this game before saving moves.' });
               return;
             }
-            saveRoom({
+            const saved = saveRoom({
               ...room,
               ...extractSummary(body.state),
               state: body.state,
               version: room.version + 1,
               updatedAt: Date.now(),
             }, body.clientId, res, stateKnown);
+            if (saved && moveId) savedMoves.set(room.instanceId, [...(savedMoves.get(room.instanceId) ?? []), moveId].slice(-REMEMBERED_MOVES));
           } catch (err) {
             if (err instanceof PayloadTooLargeError) {
               sendJson(res, 413, { error: 'Request payload is too large.' });
@@ -1085,6 +1357,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
 
   function close(): void {
     clearInterval(heartbeat);
+    clearInterval(sleepWatch);
     for (const clients of subscribers.values()) {
       for (const client of clients) {
         try {
@@ -1097,6 +1370,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     for (const roomId of [...waiting.keys()]) answerWaiting(roomId);
     subscribers.clear();
     pollers.clear();
+    listening.clear();
   }
 
   return { middleware, close };

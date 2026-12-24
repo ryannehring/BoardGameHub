@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, LogOut, Maximize, Play, Smartphone, UserMinus, WifiOff, X } from 'lucide-react';
+import { Bot, Check, LogOut, Maximize, Play, Smartphone, UserMinus, WifiOff, X } from 'lucide-react';
 import { JackboxJoinCard } from './JackboxJoinCard';
 import {
   buildJackboxJoinUrl,
@@ -9,8 +9,10 @@ import {
   type JackboxViewMode,
 } from './lanNetwork';
 import type { GameType, LobbyMember, LobbyState } from './lanSync';
+import type { HowToCard } from './partyCoach';
 import { TableDialog } from './TableDialog';
 import { isTypingInInput } from './useTabletopPreferences';
+import { badgeFit, fit, listNames } from './words';
 import './tvRoom.css';
 
 /*
@@ -124,11 +126,17 @@ export interface TvLobbyProps {
   background?: string;
   accent?: string;
   /** What a joined player has picked, such as a clan or a color. */
-  describe?: (member: LobbyMember, index: number) => { image?: string; color?: string; detail?: string };
+  describe?: (member: LobbyMember, index: number) => { image?: string; color?: string; badge?: string; emoji?: string; detail?: string };
   /** A reason the game cannot start yet, beyond the player count. */
   blockedBy?: string | null;
   /** Match options. Render them read-only when isHost is false. */
   options?: React.ReactNode;
+  /** The rules in a few pictures, for everyone who is waiting. */
+  howTo?: readonly HowToCard[];
+  /** Computer players that will join in, for games that have a choice. */
+  bots?: number;
+  /** How many take part, if somebody in the room only runs the game. */
+  playing?: number;
   onKick: (clientId: string) => void;
   onStart: () => void;
   onLeave: () => void;
@@ -137,12 +145,14 @@ export interface TvLobbyProps {
 /** The TV before the game: join code, who is in, and the match options. */
 export const TvLobby: React.FC<TvLobbyProps> = ({
   gameType, roomId, lobby, isHost, seats, minPlayers, error, background, accent, describe, blockedBy,
-  options, onKick, onStart, onLeave,
+  options, howTo, bots, playing, onKick, onStart, onLeave,
 }) => {
+  const crew = playing ?? lobby.members.length + (bots ?? 0);
   const members = lobby.members;
   const missing = minPlayers - members.length;
+  const slow = members.filter((m) => !m.ready).map((m) => m.name);
   const wait = missing > 0
-    ? `Waiting for ${missing} more ${missing === 1 ? 'player' : 'players'}`
+    ? `Waiting for ${missing} more ${missing === 1 ? 'player' : 'players'}${bots === undefined ? '' : '. You can also add computer players'}`
     : blockedBy ?? null;
   return (
     <div
@@ -164,17 +174,18 @@ export const TvLobby: React.FC<TvLobbyProps> = ({
           gameType={gameType}
           roomId={roomId}
           qrSize={240}
-          title="Scan to take a seat"
-          subtitle="Your own pieces and choices stay on your phone. The table stays up here."
+          title="Point your camera at the code"
+          subtitle="No app needed. Your phone becomes your controller, and only you see what is on it."
         />
-        <ul className="bgh-tv-lobby-seats" aria-label="Players">
+        <ul className="bgh-tv-lobby-seats" data-many={seats > 6 || undefined} aria-label="Players">
           {Array.from({ length: seats }, (_, index) => {
             const m = members[index];
+            if (!m && index < members.length + (bots ?? 0)) return <li key={index} className="is-bot"><i><Bot size="62%" aria-hidden="true" /></i><div><strong>Computer player</strong></div></li>;
             if (!m) return <li key={index} className="is-open">Open seat</li>;
             const look = describe?.(m, index) ?? {};
             return (
               <li key={m.clientId} style={{ borderColor: look.color }}>
-                {look.image ? <img src={look.image} alt="" /> : <i style={{ background: look.color }} />}
+                {look.image ? <img src={look.image} alt="" /> : <i style={{ background: look.color }} data-emoji={look.emoji ? '' : undefined}>{look.emoji ?? (look.badge && <span style={badgeFit(look.badge)}>{look.badge}</span>)}</i>}
                 <div>
                   <strong>{m.name}</strong>
                   {look.detail && <span>{look.detail}</span>}
@@ -191,9 +202,21 @@ export const TvLobby: React.FC<TvLobbyProps> = ({
         </ul>
       </div>
       {options && <div className="bgh-tv-lobby-options">{options}</div>}
+      {howTo && (
+        <ol className="bgh-tv-howto" aria-label="How it works">
+          {howTo.map((card, i) => (
+            <li key={card.title}>
+              <div>{card.art ?? <img src={card.image} alt="" />}</div>
+              <strong><i>{i + 1}</i> {card.title}</strong>
+              <p>{card.text}</p>
+            </li>
+          ))}
+        </ol>
+      )}
       {isHost && (
         <button type="button" className="bgh-tv-go" disabled={Boolean(wait)} onClick={onStart}>
-          <Play size={22} /> {wait ?? `Start with ${members.length} ${members.length === 1 ? 'player' : 'players'}`}
+          <Play size={22} /> {wait ?? `Start with ${crew} ${crew === 1 ? 'player' : 'players'}`}
+          {!wait && slow.length > 0 && slow.length < members.length && <small>{slow.length > 3 ? `${slow.length} players are` : `${listNames(slow)} ${slow.length === 1 ? 'is' : 'are'}`} still getting ready</small>}
         </button>
       )}
     </div>
@@ -205,6 +228,8 @@ export interface TvSeatInfo {
   name: string;
   color: string;
   image?: string;
+  /** Initials, for games that mark players by color instead of a picture. */
+  badge?: string;
   /** Faction, clan or role. */
   detail?: string;
   /** Short line on what this player is doing. Public facts only. */
@@ -232,19 +257,45 @@ export interface TvTableProps {
   /** Newest first. Only a few are shown. */
   log?: { id: string | number; text: string }[];
   seats: TvSeatInfo[];
+  /** Something else along the bottom, when the players are listed elsewhere. */
+  footer?: React.ReactNode;
   background?: string;
   accent?: string;
   showJoin: boolean;
   onShowJoin: (open: boolean) => void;
 }
 
+const QUIET_AFTER_MS = 2500;
+
+/** Nobody presses buttons from the sofa: the ones on pop-ups fade away until the mouse or a key moves. */
+function useQuietScreen() {
+  useEffect(() => {
+    const { dataset } = document.documentElement;
+    let timer = 0;
+    const wake = () => {
+      delete dataset.bghTvQuiet;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { dataset.bghTvQuiet = ''; }, QUIET_AFTER_MS);
+    };
+    const signs = ['pointermove', 'pointerdown', 'keydown'] as const;
+    signs.forEach((sign) => window.addEventListener(sign, wake, true));
+    wake();
+    return () => {
+      signs.forEach((sign) => window.removeEventListener(sign, wake, true));
+      window.clearTimeout(timer);
+      delete dataset.bghTvQuiet;
+    };
+  }, []);
+}
+
 /** The shared screen during play. Nothing here changes the game; the phones do. */
 export const TvTable: React.FC<TvTableProps> = ({
-  gameType, roomId, connected, kicker, phase, prompt, menu, board, side, log = [], seats, background, accent,
+  gameType, roomId, connected, kicker, phase, prompt, menu, board, side, log = [], seats, footer, background, accent,
   showJoin, onShowJoin,
 }) => {
   const [canFill] = useState(() => typeof document !== 'undefined' && Boolean(document.fullscreenEnabled));
   const hasSide = Boolean(side) || log.length > 0;
+  useQuietScreen();
   // Pop-ups render outside this element, so the page carries the mark that sizes them for a TV.
   useEffect(() => {
     document.documentElement.dataset.bghTv = '';
@@ -296,14 +347,15 @@ export const TvTable: React.FC<TvTableProps> = ({
 
       <main className="bgh-tv-board">{board}</main>
 
-      <footer className="bgh-tv-seats" aria-label="Players">
+      {footer && <footer className="bgh-tv-footer">{footer}</footer>}
+      {seats.length > 0 && <footer className="bgh-tv-seats" aria-label="Players">
         {seats.map((seat) => (
           <section key={seat.id} className="bgh-tv-seat" data-active={Boolean(seat.active)}
             style={{ '--seat': seat.color } as React.CSSProperties} aria-label={seat.name}>
-            {seat.image ? <img src={seat.image} alt="" /> : <i />}
+            {seat.image ? <img src={seat.image} alt="" /> : <i>{seat.badge && <span style={badgeFit(seat.badge)}>{seat.badge}</span>}</i>}
             <div>
               <div className="bgh-tv-seat-name">
-                <strong>{seat.name}</strong>
+                <strong style={fit(seat.name)}>{seat.name}</strong>
                 {seat.detail && <small>{seat.detail}</small>}
               </div>
               {seat.status && <em>{seat.status}</em>}
@@ -321,7 +373,7 @@ export const TvTable: React.FC<TvTableProps> = ({
             </div>
           </section>
         ))}
-      </footer>
+      </footer>}
 
       {showJoin && (
         <TableDialog label="Join from a phone" onDismiss={() => onShowJoin(false)} maxWidth={720} className="bgh-dialog bgh-tv-join">

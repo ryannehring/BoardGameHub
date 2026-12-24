@@ -5,6 +5,56 @@ import { commitRoomMove, type CanReplayMove, type GameType, type RoomSyncPayload
 export type GameStateSetter<T> = Dispatch<SetStateAction<T | null>>;
 
 const SAVE_TIMEOUT_MS = 12000;
+/** What somebody taps while the Wi-Fi is gone waits this long for it to come back. */
+const GIVE_UP_MS = 10 * 60_000;
+/** No answer for this long, and the player hears that their tap is still on this phone. */
+const SLOW_MS = 3000;
+
+/** Waits a moment, or until the phone says that it is online again. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('online', done);
+      signal?.removeEventListener('abort', done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    window.addEventListener('online', done);
+    signal?.addEventListener('abort', done);
+  });
+}
+
+/**
+ * Keeps trying until there is an answer, because a tap that was shown as done must not get lost.
+ * `onStuck` hears whether it is still on this device after a while.
+ */
+export async function keepTrying<R extends { offline?: boolean }>(
+  attempt: (signal: AbortSignal) => Promise<R>, onStuck: (stuck: boolean) => void, room?: AbortSignal
+): Promise<R> {
+  const since = Date.now();
+  const slow = setTimeout(() => onStuck(true), SLOW_MS);
+  try {
+    for (let wait = 700; ; wait = Math.min(wait * 1.6, 4000)) {
+      const save = new AbortController();
+      const stop = () => save.abort();
+      room?.addEventListener('abort', stop);
+      // The board on screen waits for this save, so a dead connection must not hold it forever.
+      const timeout = setTimeout(stop, SAVE_TIMEOUT_MS);
+      const result = await attempt(save.signal).finally(() => {
+        clearTimeout(timeout);
+        room?.removeEventListener('abort', stop);
+      });
+      if (!result.offline || room?.aborted || Date.now() - since > GIVE_UP_MS) return result;
+      onStuck(true);
+      await pause(wait, room);
+      if (room?.aborted) return result;
+    }
+  } finally {
+    clearTimeout(slow);
+    onStuck(false);
+  }
+}
 
 /** Keep the revision beside the board shown on screen. Room writes happen in event handlers,
  * outside React state updaters, which React can invoke more than once. */
@@ -17,6 +67,8 @@ export function useRoomMoves<T>(
   setLocalState?: GameStateSetter<T>
 ) {
   const [board, setBoard] = useState<RoomSyncPayload<T> | null>(null);
+  const [unsent, setUnsent] = useState(false);
+  const count = useRef(0);
   const latest = useRef<RoomSyncPayload<T> | null>(null);
   const connection = useRef<AbortController | null>(null);
 
@@ -24,19 +76,9 @@ export function useRoomMoves<T>(
   const [instant] = useState(() =>
     createInstantMoves<T>({
       latest: () => latest.current,
-      commit: async (base, update, canReplay) => {
-        // The board on screen waits for this save, so a dead connection must not hold it forever.
-        const room = connection.current?.signal;
-        const save = new AbortController();
-        const stop = () => save.abort();
-        room?.addEventListener('abort', stop);
-        const timeout = setTimeout(stop, SAVE_TIMEOUT_MS);
-        try {
-          return await commitRoomMove(base, clientId, update, canReplay, save.signal);
-        } finally {
-          clearTimeout(timeout);
-          room?.removeEventListener('abort', stop);
-        }
+      commit: (base, update, canReplay) => {
+        const moveId = `${clientId}-${Date.now().toString(36)}-${count.current++}`;
+        return keepTrying((signal) => commitRoomMove(base, clientId, update, canReplay, signal, moveId), setUnsent, connection.current?.signal);
       },
       accept: (snapshot) => acceptRef.current(snapshot),
       show: showSnapshot,
@@ -93,5 +135,5 @@ export function useRoomMoves<T>(
     instant.move(update, canReplay);
   }, [roomId, board, setError, setLocalState, instant]);
 
-  return { applySnapshot, enterRoom, mutateShared, roomInstanceId: board?.instanceId };
+  return { applySnapshot, enterRoom, mutateShared, unsent, roomInstanceId: board?.instanceId };
 }

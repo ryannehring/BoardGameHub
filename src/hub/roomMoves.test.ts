@@ -1,9 +1,10 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commitRoomMove, pushRoomState, type RoomSyncPayload } from './lanSync';
 import { applyPatch, fingerprint } from './statePatch';
 import {
   commitBuildChoice, createTagTeamGame, enterBuildPhase, isFightRoundFinished, resolveNextClash,
 } from '../games/tag-team/tagTeamEngine';
+import { keepTrying } from './useRoomMoves';
 
 function room<T>(state: T, version = 5): RoomSyncPayload<T> {
   return {
@@ -64,4 +65,47 @@ it('shows the current board and asks the player to retry an incompatible move', 
   expect(result.snapshot).toEqual(advanced);
   expect(result.error).toBeTruthy();
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+describe('without a connection', () => {
+  const window = new EventTarget();
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('keeps what somebody taps, says so, and sends the same move once there is a connection', async () => {
+    vi.stubGlobal('window', window);
+    let online = false;
+    const sent: Array<{ moveId: string }> = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      if (!online) throw new TypeError('Failed to fetch');
+      return Response.json(room({ turn: 2 }, 6));
+    });
+    const base = room({ turn: 1 });
+    const stuck: boolean[] = [];
+    const saved = keepTrying((signal) => commitRoomMove(base, 'blue', () => ({ turn: 2 }), undefined, signal, 'move-1'), (on) => stuck.push(on));
+    await settle();
+    expect(stuck).toEqual([true]);
+    online = true;
+    window.dispatchEvent(new Event('online'));
+    expect(await saved).toEqual({ snapshot: room({ turn: 2 }, 6) });
+    expect(stuck.at(-1)).toBe(false);
+    expect(sent.map((m) => m.moveId)).toEqual(['move-1', 'move-1']);
+  });
+
+  it('stops trying when the player leaves the room, and never repeats a move that was refused', async () => {
+    vi.stubGlobal('window', window);
+    const fetcher = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    vi.stubGlobal('fetch', fetcher);
+    const leave = new AbortController();
+    const base = room({ turn: 1 });
+    const saved = keepTrying((signal) => commitRoomMove(base, 'blue', () => ({ turn: 2 }), undefined, signal, 'move-2'), () => {}, leave.signal);
+    await settle();
+    leave.abort();
+    await saved;
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const refused = vi.fn(async () => Response.json({ error: 'Claim a seat first.' }, { status: 403 }));
+    vi.stubGlobal('fetch', refused);
+    expect((await keepTrying((signal) => commitRoomMove(base, 'blue', () => ({ turn: 2 }), undefined, signal, 'move-3'), () => {})).error).toBe('Claim a seat first.');
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
 });

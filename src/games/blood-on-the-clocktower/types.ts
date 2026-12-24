@@ -170,6 +170,12 @@ export interface PlayerState {
   nightInbox: NightMessage[];
   /** AI / tabletop public claim (optional, populated by AI or player quick-claim) */
   publicClaim: CharacterId | null;
+  /** The animal this player picked in the waiting room */
+  look?: string;
+  /** Somebody who has gone. The computer plays for them until they are back. */
+  sub?: boolean;
+  /** Everything from this number on has happened while the computer played for them. */
+  subSince?: number;
   /** Extra state used only by the script engine (other editions and Travellers) */
   v?: ScriptPlayerState;
 }
@@ -184,12 +190,24 @@ export interface ActiveNomination {
   clockOrder: string[];
   /** True when this is a call to exile a Traveller rather than a nomination */
   exile?: boolean;
+  /** Seats of `clockOrder` the hand has already passed. Missing until the count starts. */
+  counted?: number;
+  /** Who did not want to wait any longer. Everybody else has a few seconds left to vote. */
+  hurry?: string;
+  /** People who had not voted when the count started */
+  late?: string[];
+  /** A computer player has had its say about being nominated. */
+  defended?: boolean;
+  /** The computer player who accuses them has told everybody a good reason. */
+  reasoned?: boolean;
 }
 
 export interface OnTheBlockState {
   playerId: string;
   votes: number;
 }
+
+export interface Whisper { id: number; day: number; from: string; to: string; text: string }
 
 export interface PublicSpeechEntry {
   id: string;
@@ -198,6 +216,8 @@ export interface PublicSpeechEntry {
   playerName: string;
   text: string;
   claimedRoleId?: CharacterId | null;
+  /** Small talk: heard once, and not worth writing down. */
+  small?: boolean;
 }
 
 export interface ClocktowerEventCutscene {
@@ -210,6 +230,45 @@ export interface ClocktowerEventCutscene {
   secondaryPlayerId?: string;
   tone: 'good' | 'evil' | 'neutral';
 }
+
+/** The town right after a story event, as everybody can see it. */
+export interface TownAfter {
+  day: number;
+  night: boolean;
+  dead: string[];
+  /** Dead players who still have their last vote */
+  ghosts: string[];
+  block: OnTheBlockState | null;
+}
+
+/** Something the whole town sees. Every screen plays these one after the other. */
+export type StoryEvent = { id: number; day: number; after: TownAfter } & StoryBeat;
+export type StoryBeat =
+  | { kind: 'dusk' }
+  | { kind: 'dawn'; died: string[]; back: string[] }
+  /** `byId` is null when the Storyteller nominates. */
+  | { kind: 'nominated'; byId: string | null; whoId: string; needed: number; exile?: boolean }
+  | { kind: 'counted'; whoId: string; votes: number; needed: number; voters: string[]; result: CountResult; exile?: boolean }
+  | {
+      kind: 'execution';
+      whoId: string;
+      outcome: 'dies' | 'lives' | 'was_dead';
+      cause: ExecutionCause;
+      /** The Virgin who was nominated, or the Judge */
+      byId?: string;
+      /** The Scapegoat was executed instead of this player */
+      insteadId?: string;
+    }
+  | { kind: 'no_execution' }
+  | { kind: 'shot'; byId: string; whoId: string; hit: boolean; gun: 'slayer' | 'gunslinger' }
+  /** The Witch’s curse: `whoId` died for nominating `aboutId`. */
+  | { kind: 'cursed'; whoId: string; aboutId: string }
+  | { kind: 'news'; title: string; text?: string; whoId?: string }
+  | { kind: 'victory'; winner: Alignment; reason: string };
+export type StoryKind = StoryBeat['kind'];
+/** `exiled`: the Traveller dies. `unharmed`: exiled, but still alive. */
+export type CountResult = 'block' | 'tie' | 'safe' | 'exiled' | 'unharmed' | 'stays';
+export type ExecutionCause = 'vote' | 'virgin' | 'judge' | 'storyteller';
 
 export interface ClocktowerLogEntry {
   id: number;
@@ -245,8 +304,26 @@ export interface BotcGameState {
   /** Winner once phase === 'game_over' */
   winner: Alignment | null;
   winReason: string | null;
-  /** Latest dramatic public event for TV & desktop cutscenes */
+  /** Old engine only: latest dramatic public event. The script engine writes `story` instead. */
   lastCutscene: ClocktowerEventCutscene | null;
+  /** What the town has seen so far, for the scenes on every screen */
+  story?: StoryEvent[];
+  /** Several people play, each on their own screen, so everybody chooses at the same time at night */
+  together?: boolean;
+  /** The host has turned the scenes off, for every screen */
+  brisk?: boolean;
+  /** People who are done talking today */
+  sleepy?: string[];
+  /** Those who were ready before something happened. Everybody is asked again. */
+  roused?: string[];
+  /** People who want another game */
+  again?: string[];
+  /** Whom people suspected while they were asleep */
+  guesses?: Array<{ day: number; by: string; who: string }>;
+  /** What people chose at night. Only their own phone shows it again. */
+  chosen?: NightChoice[];
+  /** Secret messages from one phone to another. The town sees that they were sent, not what they say. */
+  whispers?: Whisper[];
   /** Public town-square claims/discussion feed (especially lively with AI seats) */
   speeches: PublicSpeechEntry[];
   /** Public + Storyteller chronicle */
@@ -274,10 +351,13 @@ export interface BotcSetupConfig {
   storytellerClientId?: string | null;
   /** Defaults to Trouble Brewing */
   scriptId?: ScriptId;
+  /** Several people play, each on their own screen */
+  together?: boolean;
   seats: Array<{
     id?: string;
     name: string;
     isAI: boolean;
+    look?: string;
     /** Seat joins as this Traveller instead of drawing a character */
     travellerId?: CharacterId;
   }>;
@@ -364,6 +444,19 @@ export interface PromptAnswer {
   pass?: boolean;
 }
 
+export interface NightChoice {
+  day: number;
+  by: string;
+  /** Which question it answers */
+  key: string;
+  ids: string[];
+  character?: CharacterId;
+  /** The words on the button, if it was neither a name nor a character */
+  say?: string;
+  /** They were killed before it was their turn. */
+  lost?: boolean;
+}
+
 export interface ScriptMemory {
   last?: { night: number; id: string };
   chosen?: string[];
@@ -410,10 +503,18 @@ export interface ScriptTask {
   why?: string;
 }
 
+/** What a player taps while everybody chooses at the same time. */
+export interface EarlyChoice {
+  prompt: Omit<ScriptPrompt, 'id'>;
+  answer: PromptAnswer | null;
+}
+
 export interface ScriptState {
   tasks: ScriptTask[];
   answers: Record<string, PromptAnswer>;
   prompt: ScriptPrompt | null;
+  /** Tonight’s choices by player, made at the same time. The night goes on once they are all in. */
+  early?: Record<string, EarlyChoice> | null;
   statuses: Status[];
   /** Characters have been dealt and the Storyteller has finished setting up */
   ready: boolean;

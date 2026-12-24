@@ -1,1997 +1,856 @@
-/* ==========================================================================
-   FEED THE KRAKEN — Maritime Tactile Tabletop, Jackbox TV & Phone Controller
-   ========================================================================== */
+/* Feed the Kraken. An old sea chart by lantern light: navy, brass and parchment. */
 
-.ftk-root {
-  min-height: 100vh;
-  min-height: 100dvh;
-  color: #f3ece0;
-  background-color: #0b1118;
-  background-image:
-    radial-gradient(ellipse at 50% 0%, rgba(18, 44, 62, 0.55) 0%, rgba(8, 12, 18, 0.88) 72%),
-    url('/assets/feed-the-kraken/bg-tabletop.webp');
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
-  display: flex;
-  flex-direction: column;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+.ftk-root, .ftk-cinema, .ftk-pop, .ftk-log {
+  --navy: #0b1826; --panel: #14293a; --raised: #234159; --line: #ffffff2e; --soft: #cbd9e4;
+  --brass: #f4d38c; --paper: #f7e9cb; --ink: #1f1505;
+  --pc-accent: var(--brass); --pc-ink: var(--ink); --pc-panel: #17303f;
+  --pl-bar: #091420; --pl-raised: var(--raised);
+  --ph-edge: #d8b56a; --ph-weave: repeating-linear-gradient(45deg, #17364b 0 14px, #1d4159 14px 28px);
 }
+.ftk-root { box-sizing: border-box; min-height: 100dvh; color: #fff; font-size: 16px; line-height: 1.4; background: var(--navy) url('/assets/feed-the-kraken/bg-tabletop.webp') center / cover fixed; }
+:is(.ftk-root, .ftk-cinema, .ftk-pop, .ftk-log) * { box-sizing: border-box; }
+:where(.ftk-root, .ftk-pop, .ftk-log, .ftk-stage) :where(p, ul, ol, figure) { margin: 0; padding: 0; list-style: none; }
+:where(.ftk-root, .ftk-pop, .ftk-log) h2, :where(.ftk-root, .ftk-pop, .ftk-log) h3 { margin: 0; font-family: inherit; letter-spacing: 0; color: inherit; font-weight: 900; line-height: 1.2; }
+.ftk-root button:disabled { opacity: 1; }
+:is(.ftk-root, .ftk-pop, .ftk-log) button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px #091420; }
 
-/* Single-row sticky topbar */
-.ftk-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 16px;
-  background: rgba(9, 14, 21, 0.92);
-  border-bottom: 1px solid rgba(212, 169, 98, 0.34);
-  backdrop-filter: blur(10px);
-  flex-wrap: nowrap;
+[data-color='red'] { --c: #c8372d; --cd: #a31f17; --cl: #ff9d92; }
+[data-color='yellow'] { --c: #dba514; --cd: #7a5500; --cl: #ffd95e; }
+[data-color='blue'] { --c: #2b83bd; --cd: #0d558a; --cl: #8fd0fb; }
+
+/* ---------- Pieces ---------- */
+.ftk-mate { display: inline-flex; align-items: center; gap: .5em; min-width: 0; font-weight: 900; }
+.ftk-mate > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.ftk-mate, .ftk-name, .ftk-crew li, .ftk-token, .ftk-walker, .ftk-bets span, .ftk-betsin) > i {
+  display: grid; place-items: center; flex: none; width: 1.75em; height: 1.75em; border-radius: 50%; font-size: 1.15em; font-style: normal; line-height: 1;
+  background: radial-gradient(circle at 34% 26%, #fffaec, #ecd9ae 68%, #c9a763); border: .1em solid #6b4417; box-shadow: 0 .12em .25em #0008;
 }
+.ftk-guns { display: inline-flex; align-items: center; gap: .15em; font-weight: 900; font-variant-numeric: tabular-nums; }
+.ftk-guns > img { width: 1.4em; height: 1.4em; object-fit: contain; }
+.ftk-bag { display: block; width: 3.6em; height: auto; overflow: visible; }
+.ftk-way { flex: none; width: .85em; height: .85em; vertical-align: -.09em; }
 
-@media (max-width: 1179px) {
-  .ftk-topbar {
-    flex-wrap: wrap;
-  }
+.ftk-course {
+  position: relative; display: flex; flex-direction: column; gap: .2em; min-width: 0; padding: 0 .65em .65em; overflow: hidden; text-align: left;
+  border-radius: .75em; border: .22em solid var(--c); background: #fdf4e0; color: #20160a; line-height: 1.3; box-shadow: 0 .3em .8em #0008;
 }
-
-.ftk-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
+.ftk-course > img { width: calc(100% + 1.3em); height: 6.6em; margin: 0 -.65em .1em; object-fit: cover; object-position: 50% 32%; }
+.ftk-course > strong { font-size: 1.5em; line-height: 1.1; font-weight: 900; color: var(--cd); }
+.ftk-course > strong > i { font-style: normal; }
+.ftk-course > em { font-style: normal; font-weight: 900; color: #8a1c12; }
+.ftk-course-effect { margin-top: .15em; padding-top: .3em; border-top: 1px solid #20160a33; font-size: .94em; }
+.ftk-course-effect > b { display: block; }
+.ftk-course small { align-self: start; margin: .1em 0 .2em; padding: .2em .6em; border-radius: .5em; background: #20160a1f; font-size: .94em; font-weight: 800; }
+.ftk-course.is-back {
+  display: grid; place-items: center; width: 100%; aspect-ratio: 5 / 6.4; padding: 0; border-color: #d8b56a;
+  background: repeating-linear-gradient(45deg, #17364b 0 .5em, #1d4159 .5em 1em);
 }
+.ftk-course.is-back > img { width: 62%; height: auto; margin: 0; object-fit: contain; }
 
-.ftk-brand-title {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #f4d38c;
-  white-space: nowrap;
+.ftk-minis { display: flex; flex-wrap: wrap; gap: 6px; }
+.ftk-mini { position: relative; display: inline-grid; align-content: center; padding: .25em .6em .3em; overflow: hidden; border-radius: .5em; border: 2px solid var(--cl); background: var(--cd); color: #fff; line-height: 1.15; }
+.ftk-mini > b { font-weight: 900; white-space: nowrap; }
+.ftk-mini > b > i { font-style: normal; }
+.ftk-mini > small { font-size: .84em; white-space: nowrap; }
+.ftk-mini[data-lost] { border-color: #ffffff52; background: color-mix(in srgb, var(--cd) 45%, #0b1826); color: #ffffffd9; }
+.ftk-mini[data-lost]::after { content: ''; position: absolute; left: -5%; top: 50%; width: 110%; height: 2px; background: #fff; transform: rotate(-14deg); }
+.ftk-onboard { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+.ftk-onboard > li { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px; background: #0f2434; border: 1px solid #ffffff3d; color: #fff; font-size: .9em; font-weight: 800; white-space: nowrap; }
+.ftk-onboard i { width: .8em; height: .8em; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px #fff9; }
+
+/* ---------- Buttons ---------- */
+.ftk-go {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: .4em; width: 100%; min-height: 58px; padding: 8px 16px; overflow: hidden;
+  border: 2px solid #fff1cd; border-radius: 15px; background: var(--brass); color: var(--ink); font: inherit; font-size: 1.14em; font-weight: 900; line-height: 1.2;
+  box-shadow: 0 4px 0 #96702a, 0 8px 18px #0006; cursor: pointer; touch-action: manipulation;
 }
-
-.ftk-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(24, 36, 52, 0.85);
-  border: 1px solid rgba(212, 169, 98, 0.3);
-  color: #e6dfd0;
-  white-space: nowrap;
+.ftk-go:active:not(:disabled):not(.ph-hold) { transform: translateY(3px); box-shadow: 0 1px 0 #96702a; }
+.ftk-go[data-tone='red'] { background: #c8372d; border-color: #ffb1a8; color: #fff; box-shadow: 0 4px 0 #75190f, 0 8px 18px #0006; }
+.ftk-go:disabled { background: #34495a; border-color: #ffffff3b; color: #e4ecf2; box-shadow: none; cursor: default; }
+.ftk-soft {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5em; min-height: 48px; padding: 6px 16px; border: 2px solid #ffffff4a; border-radius: 13px;
+  background: var(--raised); color: #fff; font: inherit; font-weight: 800; line-height: 1.25; cursor: pointer; touch-action: manipulation;
 }
+.ftk-soft:disabled { background: none; border-color: #ffffff2b; color: #b9c8d4; cursor: default; }
+.ftk-soft.is-jump { border-style: dashed; background: #0f2434; }
 
-.ftk-pill.is-tv {
-  background: rgba(14, 116, 144, 0.32);
-  border-color: rgba(56, 189, 248, 0.55);
-  color: #bae6fd;
+/* ---------- Bets on the next color ---------- */
+.ftk-bet { display: grid; gap: 9px; padding: 13px 14px 14px; border-radius: 18px; background: #0f2434e6; border: 2px solid var(--line); }
+.ftk-bet > h3 { font-size: 1.14em; }
+.ftk-bet > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.ftk-bet button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 96px; padding: 7px 4px; border: 2px solid var(--cl); border-radius: 15px; background: var(--cd); color: #fff; font: inherit; line-height: 1.18; text-align: center; cursor: pointer; touch-action: manipulation; }
+.ftk-bet button > .ftk-way { width: 27px; height: 27px; }
+.ftk-bet button > b { font-size: 1.12em; font-weight: 900; }
+.ftk-bet button > small { font-size: .88em; overflow-wrap: anywhere; }
+.ftk-bet button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--navy), 0 0 0 7px var(--brass); }
+.ftk-bet > div:has([aria-pressed='true']) > [aria-pressed='false'] { filter: brightness(.62) saturate(.7); }
+.ftk-bet > p { font-size: .95em; color: var(--soft); }
+.ftk-betsin { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3em; margin-top: .6em; }
+.ftk-betsin > span { margin-right: .2em; }
+.ftk-bets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4em; margin-top: .6em; }
+.ftk-bets > li { display: grid; justify-items: center; align-content: start; gap: .25em; padding: .35em .2em .45em; border-radius: .7em; border: .16em solid var(--c); background: color-mix(in srgb, var(--cd) 82%, #0a1826); color: #fff; transition: filter .5s; }
+.ftk-bets > li > b { font-weight: 900; white-space: nowrap; }
+.ftk-bets > li > span { display: flex; flex-wrap: wrap; justify-content: center; gap: .15em; min-height: 2em; }
+.ftk-bets i[data-me] { box-shadow: 0 0 0 .18em #fff; }
+.ftk-bets[data-open] > li:not([data-hit]) { filter: grayscale(.75) brightness(.55); }
+.ftk-bets[data-open] > li[data-hit] { border-color: #fff; box-shadow: 0 0 1.3em var(--cl); }
+
+/* ---------- Only for one pair of eyes ---------- */
+.ftk-role { display: grid; grid-template-columns: 34% minmax(0, 1fr); gap: 0 14px; align-items: center; height: 100%; overflow: hidden; border-radius: 16px; border: 4px solid #d8b56a; background: #fdf4e0; color: #20160a; text-align: left; }
+.ftk-role > img { width: 100%; height: 100%; min-height: 150px; object-fit: cover; }
+.ftk-role > div { display: grid; gap: 6px; padding: 12px 12px 12px 0; }
+.ftk-role strong { font-size: 1.35em; line-height: 1.15; font-weight: 900; }
+.ftk-envelope { width: auto; height: 62%; color: var(--brass); }
+.ftk-secrets section > .ftk-role { height: auto; }
+.ftk-root .ph-front > .ftk-letter-text { min-height: 100%; max-height: 100%; align-content: center; overflow: hidden; border: 4px solid #d8b56a; }
+.ftk-letter { display: grid; gap: 13px; }
+.ftk-letter-text { display: grid; gap: 8px; padding: 18px; border-radius: 14px; background: var(--paper); color: #20160a; font-size: 1.06em; }
+.ftk-letter-text > strong { font-size: 1.2em; line-height: 1.2; font-weight: 900; }
+
+/* ---------- What to do ---------- */
+.ftk-do { display: grid; gap: 13px; }
+.ftk-do > p { font-size: 1.03em; }
+.ftk-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+/* --side: the animal next to the name. What is left has to be enough for the longest word (--w). */
+.ftk-name {
+  --side: calc(2.54em + 9px); container-type: inline-size;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 9px; min-height: 62px; padding: 6px 9px; text-align: left;
+  border: 2px solid #ffffff3d; border-radius: 15px; background: var(--raised); color: #fff; font: inherit; cursor: pointer; touch-action: manipulation;
 }
+.ftk-name > i { grid-row: span 2; font-size: 1.45em; }
+.ftk-name > b { align-self: end; overflow-wrap: anywhere; font-size: min(1.06em, (100cqw - var(--side)) / var(--w)); font-weight: 900; line-height: 1.18; }
+.ftk-name > small { align-self: start; font-size: .89em; line-height: 1.25; color: var(--soft); overflow-wrap: anywhere; }
+.ftk-name > small > strong { color: var(--brass); font-size: 1.08em; }
+@media (max-width: 379px), (max-height: 500px) and (orientation: landscape) { .ftk-name { --side: calc(1.93em + 7px); gap: 0 7px; padding: 6px; } .ftk-name > i { font-size: 1.1em; } }
+.ftk-name[aria-pressed='true'] { background: var(--brass); border-color: #fff; color: var(--ink); }
+.ftk-name[aria-pressed='true'] > small { color: #4a3510; font-weight: 800; }
+.ftk-name:disabled { background: #14232f; border-color: #ffffff1f; color: #a9b9c6; cursor: default; }
+.ftk-name:disabled > i { filter: grayscale(.9) brightness(.75); }
 
-.ftk-pill.is-phone {
-  background: rgba(124, 45, 18, 0.36);
-  border-color: rgba(251, 146, 60, 0.55);
-  color: #fed7aa;
-}
+.ftk-jobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.ftk-job { position: relative; display: flex; align-items: center; gap: 8px; min-height: 62px; padding: 6px 9px; border-radius: 15px; border: 2px dashed #ffffff4d; background: #0f2434; }
+.ftk-job[data-next] { border-color: var(--brass); background: #1b3b50; }
+.ftk-job[data-full] { border-style: solid; border-color: var(--brass); }
+.ftk-job > img { width: 40px; height: 40px; flex: none; }
+.ftk-job[data-full] > img { display: none; }
+.ftk-job > span { min-width: 0; flex: 1; container-type: inline-size; }
+.ftk-job b { display: block; font-size: min(1em, 100cqw / var(--w)); font-weight: 900; line-height: 1.2; }
+.ftk-job small { display: block; font-size: .86em; line-height: 1.2; color: var(--soft); }
+.ftk-job > button { display: grid; place-items: center; flex: none; width: 36px; height: 44px; margin-right: -4px; border: 0; border-radius: 10px; background: #ffffff1f; color: #fff; cursor: pointer; }
 
-.ftk-topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
+.ftk-crew3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+.ftk-crew3 > li { display: grid; justify-items: center; padding: 7px 4px; border-radius: 13px; background: #0f2434; border: 1px solid var(--line); text-align: center; }
+.ftk-crew3 img { width: 34px; height: 34px; }
+.ftk-crew3 b { max-width: 100%; font-size: min(1em, 4.3vw); overflow: hidden; text-overflow: ellipsis; font-weight: 900; line-height: 1.25; }
+.ftk-crew3 small { font-size: .86em; color: var(--soft); }
+.ftk-pack { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 12px; padding: 8px 12px; border-radius: 18px; background: #0f2434; border: 1px solid var(--line); }
+.ftk-pack > figure { display: grid; justify-items: center; gap: 3px; font-weight: 900; line-height: 1.2; text-align: center; }
+.ftk-pack > figure > i { position: relative; width: 84px; }
+.ftk-pack > figure .ftk-bag { width: 100%; }
+/* It drops into the bag, and then nobody can see it any more. */
+.ftk-pack > figure > i > img { position: absolute; left: 14px; top: 8px; width: 56px; height: 56px; object-fit: contain; opacity: 0; }
+.ftk-ifs { display: grid; gap: 4px; color: var(--soft); font-size: .97em; line-height: 1.35; }
+.ftk-ifs b { color: #fff; }
+.ftk-pistols { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
+.ftk-pistols > button { position: relative; width: 60px; height: 60px; padding: 6px; border-radius: 15px; border: 2px dashed #ffffff66; background: #0f2434; cursor: pointer; touch-action: manipulation; }
+.ftk-pistols > button > img { width: 100%; height: 100%; object-fit: contain; }
+.ftk-pistols > button { border-style: solid; background: var(--raised); }
+.ftk-pistols > button[aria-pressed='true'] { border: 2px dashed #ffffff66; background: none; }
+.ftk-pistols > button[aria-pressed='true'] > img { opacity: .13; filter: grayscale(1); }
 
-.ftk-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 7px 13px;
-  border-radius: 9px;
-  border: 1px solid rgba(212, 169, 98, 0.36);
-  background: rgba(20, 29, 42, 0.9);
-  color: #f3ece0;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
-}
+.ftk-courses { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.ftk-helm { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; opacity: 0; scale: .5; pointer-events: none; transition: opacity .25s, scale .35s cubic-bezier(.2, .9, .3, 1.2); }
+.ftk-helm[data-on] { opacity: 1; scale: 1; }
+.ftk-helm > .ftk-wheel { width: min(76%, 230px); height: auto; filter: drop-shadow(0 6px 14px #000c); }
+.ftk-courses[data-n='1'] { grid-template-columns: minmax(0, 270px); justify-content: center; }
+.ftk-courses[data-n='3'] { font-size: .9em; }
+.ftk-courses[data-n='many'] { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.ftk-course-btn { display: grid; padding: 0; border: 0; border-radius: 15px; background: none; color: inherit; font: inherit; font-size: .97em; cursor: pointer; touch-action: manipulation; outline: 0 solid transparent; }
+.ftk-course-btn[aria-pressed='true'] { box-shadow: 0 0 0 4px var(--navy), 0 0 0 9px var(--brass); }
+.ftk-do:has(.ftk-course-btn[aria-pressed='true']) .ftk-course-btn[aria-pressed='false'] { filter: brightness(.68) saturate(.8); }
 
-.ftk-btn:hover:not(:disabled) {
-  background: rgba(34, 48, 66, 0.96);
-  border-color: rgba(244, 211, 140, 0.72);
-}
+.ftk-sure { display: grid; gap: 9px; padding: 14px; border-radius: 16px; background: #411310; border: 2px solid #ff9d92; }
+.ftk-sure > b { font-size: 1.2em; }
+.ftk-sure > div, .ftk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ftk-wait { display: grid; justify-items: center; gap: 5px; padding: 22px 18px; border-radius: 18px; background: #0f2434e6; border: 2px solid var(--line); text-align: center; }
+.ftk-wait > b { font-size: 1.25em; font-weight: 900; }
+.ftk-wait > p { color: var(--soft); }
+.ftk-wait > svg:not(.ftk-bag) { color: var(--brass); }
+.ftk-wait > .ftk-bag { width: 84px; }
+.ftk-truths { display: grid; grid-template-columns: repeat(3, minmax(0, 9.5em)); justify-content: center; gap: 12px; }
+.ftk-truths > button { display: grid; overflow: hidden; padding: 0; border-radius: 14px; border: 3px solid var(--team); background: #fdf4e0; color: #20160a; font: inherit; cursor: pointer; }
+.ftk-truths > button > img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 15%; }
+.ftk-truths > button > b { padding: 6px 2px 8px; font-size: 1.12em; font-weight: 900; }
+.ftk-blind { display: grid; grid-template-columns: repeat(2, minmax(0, 9em)); justify-content: center; gap: 26px; padding: 6px 0; }
+.ftk-blind > button { padding: 0; border: 0; border-radius: .9em; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ftk-blind .ftk-unseen { width: 100%; }
+:is(.ftk-truths, .ftk-blind) > button[aria-pressed='true'] { box-shadow: 0 0 0 4px var(--navy), 0 0 0 8px var(--brass); }
 
-.ftk-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+/* A team card, face down. */
+.ftk-unseen { display: grid; place-items: center; aspect-ratio: 5 / 7; border-radius: .9em; border: .25em solid #d8b56a; background: repeating-linear-gradient(45deg, #17364b 0 .5em, #1d4159 .5em 1em); box-shadow: 0 .4em 1em #0008; color: var(--brass); font-weight: 900; line-height: 1; }
+.ftk-unseen::before { content: '?'; font-size: 4.4em; }
+.ftk-lastround { display: flex; gap: 9px; padding: 10px 13px; border-radius: 13px; background: #0f2434e6; border: 1px solid var(--line); line-height: 1.35; }
+.ftk-lastround > svg { flex: none; margin-top: .15em; color: var(--brass); }
+.ftk-mute { padding: 10px 14px; border-radius: 13px; background: #411310; border: 1px solid #ff9d92; font-weight: 700; }
+.ftk-talk { display: grid; gap: 9px; padding: 14px; border-radius: 18px; background: #0f2434e6; border: 2px solid var(--line); }
+.ftk-talk > h3 { display: flex; align-items: center; gap: 7px; font-size: 1em; color: var(--soft); }
+.ftk-talk > p { padding: 12px 15px; border-radius: 17px 17px 17px 4px; background: #fdf4e0; color: #20160a; font-size: 1.12em; font-weight: 700; line-height: 1.35; }
+.ftk-talk > button, .ftk-just > button { justify-self: start; }
+:is(.ftk-just, .ftk-gestures, .ftk-phone .ftk-claims) { display: grid; gap: 9px; padding: 13px 14px 14px; border-radius: 18px; background: #0f2434e6; border: 2px solid var(--line); }
+:is(.ftk-just, .ftk-gestures, .ftk-phone .ftk-claims) > h3 { display: flex; align-items: center; gap: 7px; font-size: 1em; color: var(--soft); }
+.ftk-just > ul { display: grid; gap: 7px; }
+.ftk-just li { padding-left: 12px; border-left: 3px solid var(--brass); line-height: 1.35; }
+.ftk-gestures > div { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; }
+.ftk-gestures button { display: grid; place-items: center; min-height: 50px; padding: 0; border: 2px solid #ffffff3d; border-radius: 14px; background: var(--raised); font-size: 27px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.ftk-gestures button:disabled:not([data-sent]) { filter: grayscale(.7) brightness(.7); cursor: default; }
+.ftk-gestures button[data-sent] { background: var(--brass); border-color: #fff; }
+.ftk-claims > ul { display: grid; gap: .6em; }
+.ftk-claims li > b { display: block; font-weight: 900; line-height: 1.3; }
+.ftk-claims li > span { display: inline-block; padding: .35em .8em; border-radius: 1em 1em 1em .2em; background: #fdf4e0; color: #20160a; font-weight: 700; line-height: 1.3; }
+.ftk-secrets { display: grid; gap: 12px; }
+.ftk-secrets h3 { margin-bottom: 6px; font-size: 1.05em; }
+.ftk-shelf { display: flex; gap: 8px; margin: 0 -12px; padding: 2px 12px; overflow-x: auto; scrollbar-width: none; }
+.ftk-shelf > button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 4px 15px; border-radius: 99px; border: 2px solid #ffffff3d; background: var(--raised); color: #fff; font: inherit; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+.ftk-shelf > button[aria-pressed='true'] { background: var(--brass); border-color: #fff; color: var(--ink); }
+.ftk-fine { font-size: .92em; color: var(--soft); }
 
-.ftk-btn.is-gold {
-  background: linear-gradient(180deg, #e5b85c 0%, #b5832c 100%);
-  color: #161108;
-  border-color: #f7d996;
-}
-
-.ftk-btn.is-gold:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
-.ftk-btn.is-danger {
-  background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
-  color: #fff5f5;
-  border-color: #fca5a5;
-}
-
-.ftk-btn.is-sailor {
-  background: linear-gradient(180deg, #0284c7 0%, #075985 100%);
-  color: #f0f9ff;
-  border-color: #7dd3fc;
-}
-
-.ftk-btn.is-cult {
-  background: linear-gradient(180deg, #ca8a04 0%, #854d0e 100%);
-  color: #fefce8;
-  border-color: #fde047;
-}
-
-.ftk-btn.is-sm {
-  padding: 5px 10px;
-  font-size: 11.5px;
-}
-
-/* Contextual prompt ribbon */
-.ftk-ribbon {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 18px;
-  background: linear-gradient(90deg, rgba(16, 26, 39, 0.92), rgba(29, 41, 56, 0.88), rgba(16, 26, 39, 0.92));
-  border-bottom: 1px solid rgba(212, 169, 98, 0.22);
-  font-size: 13px;
-}
-
-.ftk-ribbon-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.ftk-ribbon-tag {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(244, 211, 140, 0.16);
-  border: 1px solid rgba(244, 211, 140, 0.45);
-  color: #f4d38c;
-}
-
-/* ==========================================================================
-   SETUP & JACKBOX LOBBY
-   ========================================================================== */
-.ftk-setup-wrap {
-  max-width: 1180px;
-  width: 100%;
-  margin: 18px auto 34px;
-  padding: 0 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.ftk-setup-hero {
-  position: relative;
-  border-radius: 18px;
-  overflow: hidden;
-  border: 1px solid rgba(212, 169, 98, 0.42);
-  min-height: 200px;
-  display: flex;
-  align-items: flex-end;
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
-}
-
-.ftk-setup-hero > img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: brightness(0.68);
-}
-
-.ftk-setup-hero-scrim {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  padding: 24px 26px;
-  background: linear-gradient(180deg, rgba(8, 12, 18, 0.1) 0%, rgba(8, 12, 18, 0.88) 78%);
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.ftk-mode-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-@media (max-width: 900px) {
-  .ftk-mode-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ftk-mode-card {
-  background: rgba(14, 22, 32, 0.9);
-  border: 1px solid rgba(212, 169, 98, 0.3);
-  border-radius: 14px;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.35);
-}
-
-.ftk-mode-card.is-featured {
-  border-color: rgba(56, 189, 248, 0.65);
-  background: linear-gradient(160deg, rgba(11, 35, 51, 0.94), rgba(14, 22, 32, 0.94));
-}
-
-.ftk-panel {
-  background: rgba(13, 21, 31, 0.9);
-  border: 1px solid rgba(212, 169, 98, 0.3);
-  border-radius: 14px;
-  padding: 16px 18px;
-}
-
-.ftk-tv-lobby-grid {
-  display: grid;
-  grid-template-columns: minmax(320px, 1.05fr) minmax(320px, 1.15fr);
-  gap: 18px;
-  align-items: start;
-}
-
-@media (max-width: 940px) {
-  .ftk-tv-lobby-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ==========================================================================
-   VOYAGE BOARD (Tactile Painted Nautical Chart + Vector Routes + 3D Ship)
-   ========================================================================== */
-.ftk-stage {
-  flex: 1;
-  width: 100%;
-  max-width: 1520px;
-  margin: 0 auto;
-  padding: 10px 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* Desktop tabletop 2-column grid so Board + Crew + Secret Sea Bag + Actions fit in 1440x900 without scrolling! */
-.ftk-desktop-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.48fr) minmax(350px, 0.82fr);
-  gap: 12px;
-  align-items: start;
-}
-
-@media (max-width: 1120px) {
-  .ftk-desktop-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ftk-board-col {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.ftk-board-frame {
-  position: relative;
-  width: 100%;
-  margin: 0 auto;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 2px solid rgba(212, 169, 98, 0.52);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
-  background: #0d1c28;
-}
-
-.ftk-board-frame.is-tv {
-  max-width: 1380px;
-}
-
-.ftk-board-viewport {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  user-select: none;
-}
-
-.ftk-board-canvas {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-origin: center center;
-  transition: transform 200ms ease;
-}
-
-.ftk-board-bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  pointer-events: none;
-}
-
-.ftk-board-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 2;
-}
-
-.ftk-node-btn {
-  cursor: pointer;
-}
-
-.ftk-node-btn:focus {
-  outline: none;
-}
-
+/* ---------- The chart ---------- */
+.ftk-board-frame { position: relative; width: 100%; margin: 0 auto; overflow: hidden; border-radius: 14px; border: 2px solid #d4a96299; background: #0d1c28; box-shadow: 0 12px 34px #000a; }
+.ftk-board-frame.is-tv { container-type: inline-size; }
+.ftk-board-viewport { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; user-select: none; }
+.ftk-board-viewport[data-zoomed] { overflow: auto; }
+.ftk-board-canvas { position: relative; width: 100%; height: 100%; transform-origin: 0 0; transition: transform .2s; }
+.ftk-board-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.ftk-board-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; }
+.ftk-node-btn { cursor: pointer; }
+/* The tour of the chart: one thing is lit at a time. */
+.ftk-board-bg, .ftk-ship-piece > img { transition: filter .7s; }
+.ftk-board-svg :is(line, .ftk-node-btn) { transition: opacity .7s; }
+.ftk-board-canvas[data-tour] > .ftk-board-bg { filter: brightness(.5) saturate(.75); }
+.ftk-board-canvas[data-tour]:not([data-tour='ship']) > .ftk-ship-piece > img { filter: brightness(.55); }
+.ftk-board-canvas[data-tour] .ftk-board-svg :is(line, .ftk-node-btn) { opacity: .22; }
+.ftk-board-canvas[data-tour='ship'] .ftk-board-svg line[data-active],
+.ftk-board-canvas[data-tour='sailor'] .ftk-board-svg :is([data-spot='sailor'], line[data-color='blue']),
+.ftk-board-canvas[data-tour='pirate'] .ftk-board-svg :is([data-spot='pirate'], line[data-color='red']),
+.ftk-board-canvas[data-tour='cult'] .ftk-board-svg :is([data-spot='cult'], line[data-color='yellow']),
+.ftk-board-canvas[data-tour='stops'] .ftk-board-svg [data-spot='stops'] { opacity: 1; }
+.ftk-board-canvas:is([data-tour='sailor'], [data-tour='pirate'], [data-tour='cult']) .ftk-board-svg line { stroke-opacity: 1; stroke-width: 3.4; }
+.ftk-node-btn:focus { outline: none; }
+.ftk-node-btn:focus-visible > circle { stroke: #fff; stroke-width: 4; }
 .ftk-ship-piece {
-  position: absolute;
-  z-index: 6;
-  width: 8.6%;
-  aspect-ratio: 1;
-  transform: translate(-50%, -62%);
-  transition: left 620ms cubic-bezier(0.22, 1, 0.36, 1), top 620ms cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.78)) drop-shadow(0 0 10px rgba(244, 211, 140, 0.55));
+  position: absolute; z-index: 6; width: 7.6%; aspect-ratio: 1; transform: translate(-50%, -52%); pointer-events: none;
+  transition: left var(--sail) cubic-bezier(.45, .05, .35, 1), top var(--sail) cubic-bezier(.45, .05, .35, 1);
+  filter: drop-shadow(0 8px 8px #000c) drop-shadow(0 0 10px #f4d38c8c);
 }
+.ftk-ship-piece > img { display: block; width: 100%; height: 100%; object-fit: contain; transform: scaleX(var(--face)); transform-origin: 50% 85%; }
+.ftk-gull { position: absolute; z-index: 7; left: -8%; top: 30%; width: 3.4%; height: auto; opacity: 0; overflow: visible; filter: drop-shadow(0 1.4em .3em #0006); pointer-events: none; }
 
-.ftk-ship-piece > img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  display: block;
+/* On a phone the whole chart is one big button that opens a chart to drag around. */
+.ftk-board-frame.is-phone:not(.is-enlarged) :is(.ftk-board-svg text, .ftk-node-btn > g) { display: none; }
+.ftk-board-frame.is-phone:not(.is-enlarged) .ftk-node-btn { cursor: default; }
+.ftk-board-frame.is-phone .ftk-ship-piece { width: 12%; }
+.ftk-board-enlarge { position: absolute; inset: 0; z-index: 9; display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: zoom-in; }
+.ftk-board-enlarge-chip, .ftk-board-where-chip { position: absolute; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 12px); padding: 4px 10px; border-radius: 99px; background: #080e16e6; border: 1px solid #f4d38c8c; color: var(--brass); font-size: 13px; font-weight: 800; line-height: 1.25; white-space: nowrap; pointer-events: none; }
+.ftk-board-enlarge-chip { top: 6px; right: 6px; }
+.ftk-board-where-chip { left: 6px; bottom: 6px; border-color: #ffffff3b; color: #fff; }
+.ftk-board-frame.is-enlarged { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; width: auto; margin: 0; border: 0; border-radius: 0; background: #0a1118; }
+.ftk-board-frame.is-enlarged .ftk-ship-piece { width: 9%; }
+.ftk-chart-viewer-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 8px 6px 13px; padding-top: max(6px, env(safe-area-inset-top)); background: #091420; border-bottom: 2px solid #f4d38c66; }
+.ftk-chart-viewer-title { flex: 1; min-width: 0; display: grid; }
+.ftk-chart-viewer-title > span { font-size: 13.5px; font-weight: 800; color: var(--brass); }
+.ftk-chart-viewer-title > strong { line-height: 1.2; overflow-wrap: anywhere; }
+.ftk-chart-viewer-head > .ftk-soft { padding: 4px 12px; }
+.ftk-board-frame.is-enlarged .ftk-board-viewport { flex: 1; min-height: 0; aspect-ratio: auto; overflow: auto; overscroll-behavior: contain; container-type: size; }
+.ftk-board-frame.is-enlarged .ftk-board-canvas { width: max(100cqw, 100cqh * 16 / 9); height: auto; aspect-ratio: 16 / 9; transform: none !important; }
+.ftk-board-frame.is-enlarged .ftk-node-btn > text { font-size: 13.5px; }
+.ftk-board-frame.is-enlarged .ftk-node-btn > g { transform-box: fill-box; transform-origin: 50% 100%; transform: scale(1.2); }
+.ftk-board-frame.is-enlarged > .pc-call { position: absolute; left: 10px; right: 10px; bottom: calc(54px + env(safe-area-inset-bottom)); z-index: 12; width: auto; border-radius: 15px; box-shadow: 0 6px 20px #000b; }
+.ftk-chart-viewer-hint { flex: none; padding: 7px 10px calc(9px + env(safe-area-inset-bottom)); background: #091420; color: var(--soft); font-size: 14px; text-align: center; }
+body:has(> .bgh-cs-peek-bar) .ftk-board-frame.is-enlarged { padding-bottom: 80px; }
+
+/* ---------- Pinned to the chart ---------- */
+.ftk-pin { position: absolute; bottom: 1.5%; z-index: 8; width: 33.5%; font-size: clamp(11.5px, 1.45cqw, 48px); line-height: 1.25; }
+.ftk-pin.is-left { left: 1%; }
+.ftk-pin.is-right { right: 1%; display: grid; justify-items: end; }
+.ftk-under { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.ftk-under > .ftk-pin { position: static; width: auto; font-size: 14.5px; }
+.ftk-under > .ftk-pin.is-right { justify-items: stretch; }
+.ftk-under .ftk-logbook > div { gap: .6em; }
+.ftk-under .ftk-wheel { width: 6em; height: 6em; }
+.ftk-pin > * { width: 100%; padding: .65em .75em; border-radius: .85em; background: #0a1826ed; border: 1px solid #f4d38c73; box-shadow: 0 .4em 1.2em #0009; }
+.ftk-round > ol { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3em; margin-bottom: .5em; }
+.ftk-round > ol > li { padding-top: .3em; border-top: .28em solid #ffffff38; font-size: .93em; font-weight: 800; color: #a9bccb; text-align: center; }
+.ftk-round > ol > li[data-done] { border-color: #b8974f; }
+.ftk-round > ol > li[data-now] { border-color: var(--brass); color: var(--brass); }
+.ftk-round > ul { display: grid; gap: .28em; }
+.ftk-round > ul > li { display: flex; align-items: center; gap: .6em; min-width: 0; }
+.ftk-round > ul img { width: 2.3em; height: 2.3em; flex: none; }
+.ftk-round > ul span { min-width: 0; }
+.ftk-round > ul b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.22em; font-weight: 900; line-height: 1.2; }
+.ftk-round > ul small { display: block; font-size: .95em; color: var(--soft); }
+.ftk-round > ul > li[data-empty] { opacity: .62; }
+.ftk-round > ul > li[data-maybe] b { color: var(--brass); font-style: italic; }
+.ftk-round > ul > li[data-busy] b { color: var(--brass); }
+
+.ftk-logbook > h3 { margin-bottom: .6em; font-size: 1.08em; text-align: center; }
+.ftk-logbook > div { display: flex; align-items: center; justify-content: center; gap: .8em; }
+.ftk-logbook figure { width: 6.2em; display: grid; gap: .3em; text-align: center; }
+.ftk-logbook figure > span:not(.ftk-course) { display: grid; place-items: center; aspect-ratio: 5 / 6.4; border-radius: .75em; border: .2em dashed #ffffff52; font-size: 1em; font-weight: 900; color: var(--brass); }
+.ftk-logbook figure[data-busy] > span { border-color: var(--brass); }
+.ftk-logbook figcaption { font-size: .93em; line-height: 1.2; color: var(--soft); }
+.ftk-wheel { width: 7em; height: 7em; flex: none; overflow: visible; }
+.ftk-inplay { padding: 0 !important; background: none !important; border: 0 !important; }
+.ftk-inplay > .ftk-course { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: .1em .75em; min-height: 7.4em; padding: 0 .75em 0 0; }
+.ftk-inplay .ftk-course > img { grid-row: 1 / -1; width: 100%; height: 0; min-height: 100%; margin: 0; }
+.ftk-inplay .ftk-course > strong { padding-top: .3em; }
+.ftk-inplay .ftk-course-effect { padding-bottom: .5em; }
+
+.ftk-next > h3, .ftk-pin .ftk-claims > h3 { margin-bottom: .5em; font-size: 1.08em; }
+.ftk-next > ul { display: grid; gap: .4em; }
+.ftk-next li { display: flex; align-items: center; gap: .6em; min-height: 3.3em; padding: .3em .55em .3em .6em; border-radius: .6em; border-left: .35em solid var(--c); background: #ffffff14; line-height: 1.25; }
+.ftk-next li > i { display: grid; font-size: 1.5em; color: var(--cl); }
+.ftk-next li > span { flex: 1; min-width: 0; }
+.ftk-next li b { font-weight: 900; color: var(--cl); }
+.ftk-next li small { display: block; font-size: .95em; color: #dde7ee; }
+.ftk-next li > img { flex: none; width: 2.4em; height: 2.4em; object-fit: contain; }
+.ftk-next li[data-end] { background: color-mix(in srgb, var(--c) 48%, #0a1826); }
+.ftk-next li strong { font-size: 1.1em; font-weight: 900; }
+.ftk-tour { display: flex; align-items: center; gap: .9em; min-height: 8.6em; }
+.ftk-pin:has(> .ftk-tour) { width: 37%; font-size: clamp(14px, 1.72cqw, 56px); }
+.ftk-pin > .ftk-tour { padding: .8em 1em; }
+.ftk-under:has(.ftk-tour) { grid-template-columns: minmax(0, 1fr); }
+.ftk-under > .ftk-pin:has(> .ftk-tour) { width: auto; font-size: 16px; }
+.ftk-tour > img { flex: none; width: 5.4em; height: 7em; object-fit: contain; }
+.ftk-tour:is([data-spot='sailor'], [data-spot='pirate'], [data-spot='cult']) > img { object-fit: cover; border-radius: .5em; }
+.ftk-tour h3 { font-size: 1.34em; font-weight: 900; line-height: 1.15; color: #f4d38c; }
+.ftk-tour p { margin-top: .4em; font-size: 1.1em; line-height: 1.32; }
+.ftk-phone > main > .ftk-next { padding: 13px 14px 14px; border-radius: 18px; background: #0f2434f2; border: 2px solid var(--line); }
+
+/* The card that steers the ship turns over in the middle, then makes room. */
+.ftk-reveal { position: absolute; left: 50%; top: 50%; z-index: 12; width: 16em; font-size: clamp(12px, 1.35cqw, 44px); perspective: 60em; transform: translate(-50%, -50%); transform-origin: 100% 100%; transition: left .9s cubic-bezier(.4, .1, .2, 1), top .9s cubic-bezier(.4, .1, .2, 1), transform .9s cubic-bezier(.4, .1, .2, 1); pointer-events: none; }
+.ftk-reveal:is([data-step='sail'], [data-step='arrive']) { left: 100%; top: 100%; transform: translate(calc(-100% - .8em), calc(-100% - .8em)) scale(.7); }
+.ftk-flip { position: relative; transform-style: preserve-3d; transform: rotateY(180deg); transition: transform .85s cubic-bezier(.35, .1, .25, 1.15); }
+.ftk-flip > :is(.is-front, .is-back) { display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.ftk-flip > .is-back { position: absolute; inset: 0; display: grid; place-items: center; transform: rotateY(180deg); }
+.ftk-reveal:not([data-step='dealt']) > .ftk-flip { transform: none; }
+@container (max-width: 900px) { .ftk-reveal:is([data-step='sail'], [data-step='arrive']) { transform: translate(calc(-100% - .8em), calc(-100% - .8em)) scale(.58); } }
+.ftk-reveal .ftk-course { font-size: 1em; }
+.ftk-reveal .ftk-course > img { height: 8.4em; }
+.ftk-reveal .ftk-course.is-back { width: auto; height: 100%; aspect-ratio: auto; justify-self: stretch; }
+.ftk-reveal .ftk-course.is-back > img { width: 8em; height: auto; }
+
+.ftk-caption {
+  position: absolute; left: 50%; top: 50%; z-index: 11; width: max-content; max-width: 62%; padding: .8em 1.5em; transform: translate(-50%, -50%); text-align: center; pointer-events: none;
+  border-radius: 1em; background: #071320f0; border: 2px solid var(--brass); box-shadow: 0 1em 3em #000c; font-size: clamp(13px, 1.45cqw, 46px); line-height: 1.3;
 }
-
-.ftk-board-legend {
-  position: absolute;
-  bottom: 10px;
-  left: 12px;
-  z-index: 8;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  pointer-events: none;
-}
-
-.ftk-legend-chip {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(8, 14, 22, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  color: #e6dfd0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.ftk-legend-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  display: inline-block;
-}
-
-/* ==========================================================================
-   CREW RING / PLAYER STRIP (TV & Tabletop)
-   ========================================================================== */
-.ftk-crew-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
-  gap: 7px;
-}
-
-.ftk-seat-card {
-  position: relative;
-  background: rgba(14, 22, 33, 0.9);
-  border: 1px solid rgba(212, 169, 98, 0.25);
-  border-radius: 11px;
-  padding: 7px 9px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  transition: border-color 140ms ease, background 140ms ease;
-}
-
-.ftk-seat-card.is-captain {
-  border-color: rgba(244, 211, 140, 0.85);
-  box-shadow: 0 0 18px rgba(244, 211, 140, 0.22);
-}
-
-.ftk-seat-card.is-active-actor {
-  border-color: rgba(56, 189, 248, 0.9);
-  box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
-}
-
-.ftk-seat-card.is-overboard {
-  opacity: 0.5;
-  filter: grayscale(0.65);
-}
-
-.ftk-seat-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.ftk-seat-name {
-  font-weight: 800;
-  font-size: 12px;
-  color: #f8f3e8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ftk-seat-badges {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-
-.ftk-piece-ico {
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
-  vertical-align: middle;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.7));
-}
-
-.ftk-piece-ico.is-lg {
-  width: 34px;
-  height: 34px;
-}
-
-.ftk-piece-ico.is-sm {
-  width: 17px;
-  height: 17px;
-}
-
-.ftk-status-tag {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 6px;
-  border-radius: 5px;
-  letter-spacing: 0.03em;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.ftk-status-tag.role-cap {
-  background: rgba(244, 211, 140, 0.22);
-  color: #fde68a;
-  border: 1px solid rgba(244, 211, 140, 0.5);
-}
-
-.ftk-status-tag.role-lt {
-  background: rgba(248, 113, 113, 0.2);
-  color: #fecaca;
-  border: 1px solid rgba(248, 113, 113, 0.45);
-}
-
-.ftk-status-tag.role-nav {
-  background: rgba(56, 189, 248, 0.2);
-  color: #bae6fd;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-}
-
-.ftk-status-tag.is-offduty {
-  background: rgba(148, 163, 184, 0.2);
-  color: #cbd5e1;
-}
-
-.ftk-status-tag.is-silenced {
-  background: rgba(220, 38, 38, 0.25);
-  color: #fca5a5;
-}
-
-.ftk-status-tag.is-flogged {
-  background: rgba(250, 204, 21, 0.18);
-  color: #fef08a;
-  border: 1px solid rgba(250, 204, 21, 0.4);
-}
-
-.ftk-status-tag.is-ready {
-  background: rgba(34, 197, 94, 0.22);
-  color: #86efac;
-  border: 1px solid rgba(34, 197, 94, 0.45);
-}
-
-/* ==========================================================================
-   DESKTOP ACTION DOCK & NAVIGATION CARDS (Rock-Steady Targets!)
-   ========================================================================== */
-.ftk-action-dock {
-  background: rgba(11, 18, 28, 0.94);
-  border: 1px solid rgba(212, 169, 98, 0.42);
-  border-radius: 14px;
-  padding: 14px 16px;
-  display: grid;
-  grid-template-columns: minmax(250px, 0.9fr) minmax(360px, 2.1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 980px) {
-  .ftk-action-dock {
-    grid-template-columns: 1fr;
-  }
-}
-
-.ftk-nav-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 12px;
-}
-
-.ftk-nav-card {
-  border-radius: 12px;
-  overflow: hidden;
-  border: 2px solid rgba(212, 169, 98, 0.45);
-  background: #101824;
-  display: flex;
-  flex-direction: column;
-  transition: transform 140ms ease, border-color 140ms ease;
-}
-
-.ftk-nav-card:hover {
-  transform: translateY(-4px);
-}
-
-.ftk-nav-card.color-blue {
-  border-color: rgba(56, 189, 248, 0.78);
-}
-
-.ftk-nav-card.color-red {
-  border-color: rgba(248, 113, 113, 0.78);
-}
-
-.ftk-nav-card.color-yellow {
-  border-color: rgba(250, 204, 21, 0.82);
-}
-
-.ftk-nav-card-art {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  background: #0a1018;
-}
-
-.ftk-nav-card-art > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.ftk-nav-card-body {
-  padding: 10px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex: 1;
-}
-
-/* ==========================================================================
-   JACKBOX PHONE CONTROLLER (Mobile-First, Thumb-Friendly, Privacy-First)
-   ========================================================================== */
-.ftk-phone-shell {
-  width: 100%;
-  max-width: 480px;
-  margin: 0 auto;
-  padding: 10px 12px 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ftk-phone-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  background: rgba(11, 18, 28, 0.9);
-  padding: 5px;
-  border-radius: 12px;
-  border: 1px solid rgba(212, 169, 98, 0.28);
-}
-
-.ftk-phone-tab {
-  padding: 8px 6px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: #a9b4c2;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-}
-
-.ftk-phone-tab.is-active {
-  background: rgba(212, 169, 98, 0.22);
-  color: #f7d996;
-}
-
-.ftk-seabag-card {
-  position: relative;
-  border-radius: 14px;
-  overflow: hidden;
-  border: 1.5px solid rgba(212, 169, 98, 0.45);
-  background: rgba(12, 20, 30, 0.94);
-  padding: 14px;
-}
-
-.ftk-seabag-art {
-  width: 78px;
-  height: 92px;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1.5px solid rgba(244, 211, 140, 0.5);
-  flex-shrink: 0;
-}
-
-.ftk-seabag-art > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.ftk-target-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-  gap: 8px;
-}
-
-.ftk-target-btn {
-  padding: 10px 10px;
-  border-radius: 10px;
-  border: 1.5px solid rgba(212, 169, 98, 0.34);
-  background: rgba(18, 28, 41, 0.92);
-  color: #f3ece0;
-  font-weight: 700;
-  font-size: 13px;
-  cursor: pointer;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ftk-target-btn:hover:not(:disabled) {
-  border-color: #f4d38c;
-  background: rgba(29, 44, 62, 0.96);
-}
-
-.ftk-target-btn.is-selected {
-  border-color: #38bdf8;
-  background: rgba(14, 116, 144, 0.34);
-}
-
-.ftk-target-btn.is-selected-nav {
-  border-color: #facc15;
-  background: rgba(161, 98, 7, 0.34);
-}
-
-.ftk-target-btn:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-.ftk-gun-selector {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ftk-gun-pill {
-  min-width: 52px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1.5px solid rgba(212, 169, 98, 0.36);
-  background: rgba(18, 28, 41, 0.92);
-  color: #f8f3e8;
-  font-size: 15px;
-  font-weight: 800;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-}
-
-.ftk-gun-pill.is-selected {
-  border-color: #f87171;
-  background: rgba(185, 28, 28, 0.42);
-  color: #fecaca;
-}
-
-/* ==========================================================================
-   CHRONICLE DRAWER & NON-BLOCKING AI TOAST
-   ========================================================================== */
-.ftk-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgba(4, 7, 12, 0.65);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.ftk-drawer {
-  width: min(400px, 92vw);
-  height: 100%;
-  background: #0d1520;
-  border-left: 1px solid rgba(212, 169, 98, 0.42);
-  display: flex;
-  flex-direction: column;
-  padding: 16px;
-  gap: 10px;
-  overflow-y: auto;
-}
-
-.ftk-log-item {
-  font-size: 12.5px;
-  line-height: 1.45;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(19, 30, 44, 0.82);
-  border-left: 3px solid #64748b;
-}
-
-.ftk-log-item.tone-sailor { border-left-color: #38bdf8; }
-.ftk-log-item.tone-pirate { border-left-color: #f87171; }
-.ftk-log-item.tone-cult { border-left-color: #facc15; }
-.ftk-log-item.tone-mutiny { border-left-color: #fb923c; }
-.ftk-log-item.tone-victory { border-left-color: #34d399; background: rgba(6, 78, 59, 0.4); }
-
-.ftk-ai-toast {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 45;
-  pointer-events: none;
-  background: rgba(11, 18, 28, 0.94);
-  border: 1px solid rgba(244, 211, 140, 0.48);
-  color: #f3ece0;
-  padding: 9px 14px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
-  max-width: 340px;
-}
-
-/* Modal generic */
-.ftk-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  background: rgba(4, 7, 12, 0.78);
-  backdrop-filter: blur(5px);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-}
-
-.ftk-modal {
-  width: min(680px, 96vw);
-  max-height: 88vh;
-  max-height: 88dvh;
-  overflow-y: auto;
-  background: #0e1622;
-  border: 1.5px solid rgba(212, 169, 98, 0.5);
-  border-radius: 16px;
-  padding: 20px 22px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
-}
-
-.ftk-input {
-  width: 100%;
-  padding: 9px 12px;
-  border-radius: 9px;
-  border: 1px solid rgba(212, 169, 98, 0.36);
-  background: rgba(9, 15, 23, 0.95);
-  color: #f8f3e8;
-  font-size: 14px;
-}
-
-.ftk-input:focus {
-  outline: 2px solid #f4d38c;
-  border-color: transparent;
-}
-
-/* ==========================================================================
-   PHONE & TOUCH LAYER
-   Every rule below sits inside one of the three standard queries (or their
-   union for the chart viewer, whose markup only exists behind useIsPhone()),
-   so desktop tables render exactly as before:
-     Phone portrait   @media (max-width: 720px)
-     Phone landscape  @media (max-height: 500px) and (orientation: landscape)
-     Touch pointer    @media (hover: none) and (pointer: coarse)
-   ========================================================================== */
-
-/* --------------------------------------------------------------------------
-   TOUCH POINTER — finger-sized controls, no sticky hover, no keyboard hints
-   -------------------------------------------------------------------------- */
-@media (hover: none) and (pointer: coarse) {
-  .ftk-btn {
-    min-height: 40px;
-  }
-
-  .ftk-btn.is-sm {
-    min-height: 36px;
-    min-width: 36px;
-  }
-
-  /* Primary taps that are styled "small" on desktop: closers, setup pickers, Peek Role, Lt / Nav, steppers. */
-  .ftk-btn.is-sm[aria-label^='Close'],
-  .ftk-mode-card .ftk-btn.is-sm,
-  .ftk-seabag-card .ftk-btn.is-sm,
-  .ftk-pick-cell .ftk-btn.is-sm,
-  .ftk-phone-head .ftk-btn.is-sm,
-  .ftk-chart-viewer-head .ftk-btn.is-sm {
-    min-height: 40px;
-    min-width: 40px;
-  }
-
-  .ftk-crew-size-btns .ftk-btn.is-sm {
-    min-width: 40px !important;
-  }
-
-  /* The shared seed row (input, Roll Seed, Auto) is styled inline by the hub; give it finger height here. */
-  .ftk-mode-card button:not(.ftk-btn),
-  .ftk-mode-card input:not(.ftk-input) {
-    min-height: 40px;
-  }
-
-  /* The shared Jackbox join card is styled by the hub (src/hub/jackbox.css); give its controls finger height here. */
-  .ftk-root .bgh-jb-copy-btn {
-    min-height: 40px;
-  }
-
-  .ftk-root .bgh-jb-iface-row select {
-    min-height: 36px;
-  }
-
-  .ftk-gun-pill {
-    min-height: 46px;
-    min-width: 56px;
-  }
-
-  .ftk-target-btn {
-    min-height: 52px;
-    justify-content: center;
-  }
-
-  .ftk-phone-tab {
-    min-height: 44px;
-  }
-
-  /* :hover sticks to the last tapped control on touch screens — keep every button in its resting colours. */
-  .ftk-btn:hover:not(:disabled) {
-    background: rgba(20, 29, 42, 0.9);
-    border-color: rgba(212, 169, 98, 0.36);
-  }
-
-  .ftk-btn.is-gold:hover:not(:disabled) {
-    background: linear-gradient(180deg, #e5b85c 0%, #b5832c 100%);
-    border-color: #f7d996;
-    filter: none;
-  }
-
-  .ftk-btn.is-danger:hover:not(:disabled) {
-    background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
-    border-color: #fca5a5;
-  }
-
-  .ftk-btn.is-sailor:hover:not(:disabled) {
-    background: linear-gradient(180deg, #0284c7 0%, #075985 100%);
-    border-color: #7dd3fc;
-  }
-
-  .ftk-btn.is-cult:hover:not(:disabled) {
-    background: linear-gradient(180deg, #ca8a04 0%, #854d0e 100%);
-    border-color: #fde047;
-  }
-
-  .ftk-target-btn:hover:not(:disabled) {
-    border-color: rgba(212, 169, 98, 0.34);
-    background: rgba(18, 28, 41, 0.92);
-  }
-
-  .ftk-nav-card:hover {
-    transform: none;
-  }
-
-  /* Pressed feedback replaces the hover cue. */
-  .ftk-btn:active:not(:disabled),
-  .ftk-target-btn:active:not(:disabled),
-  .ftk-gun-pill:active,
-  .ftk-phone-tab:active {
-    filter: brightness(1.22);
-  }
-
-  /* 1 / 2 hotkey caps on navigation cards mean nothing without a keyboard. */
-  .ftk-nav-card-body kbd {
-    display: none;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   PHONE (either orientation) — voyage chart overview + enlarged chart viewer.
-   `.is-phone`, `.is-enlarged`, `.ftk-board-enlarge` and `.ftk-chart-viewer-*`
-   are only rendered when useIsPhone() is true.
-   -------------------------------------------------------------------------- */
-@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
-  .ftk-board-frame.is-phone {
-    border-width: 1.5px;
-    border-radius: 10px;
-  }
-
-  /* Overview: labels would be ~4px tall here, so the whole chart is one "enlarge" target instead. */
-  .ftk-board-frame.is-phone:not(.is-enlarged) .ftk-board-svg text,
-  .ftk-board-frame.is-phone:not(.is-enlarged) .ftk-node-btn > g {
-    display: none;
-  }
-
-  .ftk-board-frame.is-phone:not(.is-enlarged) .ftk-node-btn {
-    cursor: default;
-  }
-
-  .ftk-board-enlarge {
-    position: absolute;
-    inset: 0;
-    z-index: 9;
-    display: block;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: zoom-in;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
-  .ftk-board-enlarge-chip,
-  .ftk-board-where-chip {
-    position: absolute;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    max-width: calc(100% - 12px);
-    padding: 4px 9px;
-    border-radius: 999px;
-    background: rgba(8, 14, 22, 0.86);
-    border: 1px solid rgba(244, 211, 140, 0.55);
-    color: #f4d38c;
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 1.2;
-    white-space: nowrap;
-    pointer-events: none;
-  }
-
-  .ftk-board-enlarge-chip {
-    top: 6px;
-    right: 6px;
-  }
-
-  /* Where the ship is, in words: the overview hides the chart's own labels. */
-  .ftk-board-where-chip {
-    left: 6px;
-    bottom: 6px;
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #f3ece0;
-  }
-
-  /* Course legend sits under the chart instead of on top of its spaces. */
-  .ftk-board-frame.is-phone .ftk-board-legend {
-    position: static;
-    justify-content: center;
-    gap: 5px;
-    padding: 6px 8px;
-    background: rgba(9, 14, 21, 0.94);
-    border-top: 1px solid rgba(212, 169, 98, 0.3);
-  }
-
-  .ftk-board-frame.is-phone .ftk-legend-chip {
-    font-size: 11px;
-    padding: 2px 8px;
-  }
-
-  /* Enlarged chart: full-screen, pans by drag, labels and targets at finger scale. */
-  .ftk-board-frame.is-enlarged {
-    position: fixed;
-    inset: 0;
-    z-index: 55;
-    display: flex;
-    flex-direction: column;
-    width: auto;
-    max-width: none;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: #0a1118;
-  }
-
-  .ftk-chart-viewer-head {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px 6px 12px;
-    background: rgba(9, 14, 21, 0.97);
-    border-bottom: 1px solid rgba(212, 169, 98, 0.34);
-  }
-
-  .ftk-chart-viewer-title {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .ftk-chart-viewer-title > span {
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    color: #f4d38c;
-  }
-
-  .ftk-chart-viewer-title > strong {
-    font-size: 12.5px;
-    line-height: 1.25;
-    color: #f8f3e8;
-    overflow-wrap: anywhere;
-  }
-
-  .ftk-board-frame.is-enlarged .ftk-board-viewport {
-    flex: 1 1 auto;
-    min-height: 0;
-    aspect-ratio: auto;
-    overflow: auto;
-    overscroll-behavior: contain;
-    container-type: size;
-  }
-
-  .ftk-board-frame.is-enlarged .ftk-board-canvas {
-    width: max(100%, 177.78vh);
-    height: auto;
-    aspect-ratio: 16 / 9;
-    transform: none !important;
-    transition: none;
-  }
-
-  /* Contain-fit the short side of the 16:9 chart to the viewer, so only one axis ever needs panning. */
-  @supports (width: 1cqw) {
-    .ftk-board-frame.is-enlarged .ftk-board-canvas {
-      width: max(100cqw, calc(100cqh * 16 / 9));
-    }
-  }
-
-  /* Chart labels are drawn in chart units; at viewer scale these come out at 11px or more. */
-  .ftk-board-frame.is-enlarged .ftk-node-btn > text {
-    font-size: 13.5px;
-  }
-
-  .ftk-board-frame.is-enlarged .ftk-node-btn > g {
-    transform-box: fill-box;
-    transform-origin: 50% 100%;
-    transform: scale(1.2);
-  }
-
-  .ftk-chart-viewer-hint {
-    flex: 0 0 auto;
-    padding: 2px 10px 8px;
-    background: rgba(9, 14, 21, 0.94);
-    color: #94a3b8;
-    font-size: 11px;
-    text-align: center;
-  }
-
-  /* Peeking at the board from a cutscene: the hub's "Return to Cutscene" bar floats over the bottom edge
-     (it is portalled to <body>), so the chart viewer and the TV page end above it. */
-  body:has(> .bgh-cs-peek-bar) .ftk-board-frame.is-enlarged {
-    padding-bottom: 80px;
-  }
-
-  body:has(> .bgh-cs-peek-bar) .ftk-mode-tv .ftk-stage {
-    padding-bottom: 92px;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   PHONE (either orientation) — Sea Bag, crew pickers and navigation cards.
-   Shared by the phone controller and the solo action deck, so the same
-   compact pickers serve a narrow portrait screen and a short landscape one.
-   -------------------------------------------------------------------------- */
-@media (max-width: 720px), (max-height: 500px) and (orientation: landscape) {
-  .ftk-panel {
-    padding: 12px;
-  }
-
-  /* Controller header: [room code] [Rules · TV View · Exit] on one row, the ship's position on the next. */
-  .ftk-phone-head {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 5px 8px !important;
-    padding: 8px 8px 8px 10px !important;
-  }
-
-  .ftk-phone-head-info {
-    display: contents;
-  }
-
-  .ftk-phone-head-pills {
-    grid-area: 1 / 1;
-    min-width: 0;
-  }
-
-  /* The handset badge only helps tell tabs apart on a desktop; the room code stays. */
-  .ftk-phone-head .ftk-pill.is-phone {
-    display: none;
-  }
-
-  .ftk-phone-head .ftk-pill {
-    font-size: 11.5px !important;
-    padding: 4px 10px;
-  }
-
-  .ftk-phone-head-actions {
-    grid-area: 1 / 2;
-  }
-
-  .ftk-phone-head-where {
-    grid-area: 2 / 1 / 3 / -1;
-    margin-top: 0 !important;
-    line-height: 1.3;
-  }
-
-  .ftk-avatar-grid .ftk-btn > span:last-child {
-    font-size: 11px !important;
-  }
-
-  .ftk-seabag-card {
-    padding: 10px 12px;
-  }
-
-  /* Sealed Sea Bag as one slim line: the Peek Role button sits right above it. */
-  .ftk-seabag-sealed {
-    margin-top: 6px !important;
-    padding: 6px 8px 6px 10px !important;
-  }
-
-  .ftk-seabag-hint {
-    display: none;
-  }
-
-  .ftk-seat-head .ftk-pill {
-    font-size: 11px !important;
-    flex-shrink: 0;
-  }
-
-  /* A title tooltip never shows on touch, so long names wrap instead of truncating. */
-  .ftk-seat-name {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  /* Appoint Bridge Crew / Guns Stash: one crewmate per row, name on the left, wide controls on the right. */
-  .ftk-target-grid.ftk-appoint-grid,
-  .ftk-target-grid.ftk-stash-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
-    gap: 6px;
-  }
-
-  .ftk-pick-cell {
-    flex-direction: row !important;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px !important;
-    padding: 6px 6px 6px 10px !important;
-  }
-
-  .ftk-pick-cell > :first-child {
-    flex: 1 1 auto;
-    min-width: 0;
-    gap: 6px;
-    overflow-wrap: anywhere;
-  }
-
-  .ftk-pick-cell > :last-child {
-    flex: 0 0 auto;
-  }
-
-  .ftk-appoint-grid .ftk-pick-cell .ftk-btn.is-sm {
-    flex: 0 0 auto !important;
-    min-width: 80px;
-  }
-
-  .ftk-stash-grid .ftk-pick-cell .ftk-btn.is-sm {
-    min-width: 46px;
-    font-size: 16px;
-  }
-
-  /* The confirm button stays in thumb reach while a long picker scrolls behind it. */
-  .ftk-action-deck > .ftk-panel > .ftk-btn:last-child {
-    position: sticky;
-    bottom: 8px;
-    z-index: 2;
-    display: flex;
-    width: 100%;
-    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.6);
-  }
-
-  .ftk-action-deck > .ftk-panel > .ftk-btn:last-child:disabled {
-    opacity: 1;
-    background: #1c2634;
-    border-color: rgba(212, 169, 98, 0.3);
-    color: #7f8b99;
-  }
-
-  /* Both navigation cards side by side on one screen: the art becomes a header band behind the title. */
-  .ftk-nav-cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .ftk-nav-card {
-    position: relative;
-    max-width: none !important;
-  }
-
-  .ftk-nav-card-art {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 34px;
-    aspect-ratio: auto;
-  }
-
-  .ftk-nav-card-art::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, rgba(8, 13, 21, 0.9) 0%, rgba(8, 13, 21, 0.62) 55%, rgba(8, 13, 21, 0.2) 100%);
-  }
-
-  .ftk-nav-card-body {
-    position: relative;
-    padding: 0 8px 8px;
-    gap: 5px;
-  }
-
-  .ftk-nav-card-body > :first-child {
-    display: flex;
-    align-items: center;
-    min-height: 34px;
-    margin-bottom: 2px;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-  }
-
-  .ftk-nav-card .ftk-btn {
-    padding: 7px 6px;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   PHONE — PORTRAIT
-   -------------------------------------------------------------------------- */
-@media (max-width: 720px) {
-  /* ---- Shared type & chrome ---- */
-  .ftk-pill {
-    font-size: 11px;
-  }
-
-  .ftk-status-tag,
-  .ftk-ribbon-tag {
-    font-size: 11px;
-  }
-
-  .ftk-topbar {
-    padding: 6px 10px;
-    gap: 8px;
-  }
-
-  .ftk-brand {
-    flex: 1 1 auto;
-    gap: 8px;
-  }
-
-  .ftk-brand > svg {
-    flex-shrink: 0;
-  }
-
-  .ftk-brand-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 14px;
-  }
-
-  /* A wrapped row of buttons stays against the right edge, never stranded on the left. */
-  .ftk-topbar-right {
-    flex: 0 1 auto;
-    max-width: 100%;
-    margin-left: auto;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  /* The topbar zoom steps crop the chart without a way to pan; phones enlarge the chart by tapping it. */
-  .ftk-zoom-btn {
-    display: none;
-  }
-
-  /* ---- Setup screen ---- */
-  .ftk-mode-setup .ftk-topbar {
-    flex-wrap: nowrap;
-    padding: 6px 8px;
-    gap: 6px;
-  }
-
-  .ftk-mode-setup .ftk-brand {
-    gap: 6px;
-  }
-
-  .ftk-mode-setup .ftk-topbar-right {
-    flex-wrap: nowrap;
-    flex-shrink: 0;
-  }
-
-  .ftk-mode-setup .ftk-brand .ftk-pill {
-    display: none;
-  }
-
-  .ftk-setup-wrap {
-    margin: 10px auto 28px;
-    padding: 0 10px;
-    gap: 10px;
-  }
-
-  .ftk-setup-hero {
-    min-height: 0;
-    border-radius: 14px;
-  }
-
-  .ftk-setup-hero-scrim {
-    padding: 16px 14px 14px;
-  }
-
-  .ftk-setup-hero-scrim h1 {
-    font-size: 26px !important;
-  }
-
-  .ftk-mode-grid {
-    gap: 10px;
-  }
-
-  .ftk-mode-card {
-    padding: 14px;
-  }
-
-  /* On a phone the likely choices are joining a room or sailing solo; hosting the TV comes last. */
-  .ftk-mode-card:nth-child(1) {
-    order: 3;
-  }
-
-  .ftk-mode-card:nth-child(2) {
-    order: 1;
-  }
-
-  .ftk-mode-card:nth-child(3) {
-    order: 2;
-  }
-
-  .ftk-crew-size-row {
-    flex-direction: column;
-    align-items: stretch !important;
-  }
-
-  .ftk-crew-size-btns {
-    display: grid !important;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 5px !important;
-  }
-
-  .ftk-crew-size-btns .ftk-btn.is-sm {
-    min-width: 0 !important;
-    padding: 4px 2px !important;
-    font-size: 13px;
-  }
-
-  /* ---- TV lobby opened on a phone ---- */
-  .ftk-mode-lobby-tv .ftk-brand,
-  .ftk-mode-tv .ftk-brand {
-    flex-wrap: wrap;
-    row-gap: 5px;
-  }
-
-  .ftk-tv-lobby-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .ftk-mode-lobby-tv .ftk-btn.is-sm {
-    white-space: nowrap;
-  }
-
-  /* ---- Phone controller shell ---- */
-  .ftk-phone-shell {
-    padding: 8px 8px 28px;
-    gap: 8px;
-  }
-
-  .ftk-phone-tabs {
-    position: sticky;
-    top: 4px;
-    z-index: 5;
-    background: rgba(11, 18, 28, 0.97);
-    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45);
-  }
-
-  .ftk-phone-tab {
-    padding: 6px 4px;
-    line-height: 1.15;
-  }
-
-  .ftk-avatar-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  }
-
-  /* ---- Crew strip and target pickers: two columns ---- */
-  .ftk-crew-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .ftk-target-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  /* ---- Overlays ---- */
-  .ftk-modal-backdrop {
-    padding: 8px;
-  }
-
-  .ftk-modal {
-    width: 100%;
-    max-height: 94vh;
-    max-height: 94dvh;
-    padding: 0 14px 14px;
-    border-radius: 14px;
-  }
-
-  /* Title + Close stay pinned while the guide scrolls. */
-  .ftk-modal > div:first-child {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin: 0 -14px;
-    padding: 12px 14px 8px;
-    background: #0e1622;
-    border-radius: 14px 14px 0 0;
-  }
-
-  .ftk-modal > div:first-child h2 {
-    font-size: 17px !important;
-  }
-
-  .ftk-drawer {
-    width: min(400px, 94vw);
-    padding: 0 12px 12px;
-  }
-
-  .ftk-drawer > div:first-child {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin: 0 -12px;
-    padding: 10px 12px 8px;
-    background: #0d1520;
-    border-bottom: 1px solid rgba(212, 169, 98, 0.22);
-  }
-
-  .ftk-log-item > span {
-    font-size: 11px !important;
-  }
-
-  .ftk-ai-toast {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    max-width: none;
-  }
-
-  /* ---- TV board opened on a phone: an ordinary scrolling page, never wider than the screen ---- */
-  .ftk-mode-tv .ftk-topbar {
-    position: static;
-  }
-
-  .ftk-mode-tv .ftk-ribbon {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 8px 10px;
-  }
-
-  .ftk-mode-tv .ftk-stage {
-    padding: 8px 8px 16px;
-  }
-
-  /* ------------------------------------------------------------------------
-     Solo / tabletop match: one fixed screen —
-     slim bar · prompt · pinned chart · scrolling actions, crew and Sea Bag
-     ------------------------------------------------------------------------ */
-  .ftk-root.ftk-mode-tabletop {
-    height: 100vh;
-    height: 100dvh;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .ftk-mode-tabletop .ftk-topbar {
-    position: relative;
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-    height: 46px;
-    padding: 0 8px;
-    gap: 6px;
-  }
-
-  /* The setup hero already carried the name; the bar keeps round, deck, log and menu. */
-  .ftk-mode-tabletop .ftk-brand > svg,
-  .ftk-mode-tabletop .ftk-brand-title {
-    display: none;
-  }
-
-  .ftk-mode-tabletop .ftk-brand {
-    gap: 5px;
-    overflow: hidden;
-  }
-
-  .ftk-mode-tabletop .ftk-brand .ftk-pill {
-    display: block;
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding: 4px 8px;
-  }
-
-  .ftk-mode-tabletop .ftk-brand-title + .ftk-pill {
-    flex-shrink: 0;
-  }
-
-  .ftk-mode-tabletop .ftk-topbar-right {
-    flex-wrap: nowrap;
-  }
-
-  /* Scroll icon + entry count is enough in a 46px bar; the round and deck pills keep their words. */
-  .ftk-mode-tabletop .ftk-log-word {
-    display: none;
-  }
-
-  /* Prompt as one flowing paragraph: [PHASE TAG] headline … [Your Turn to Act] — two lines, not three rows. */
-  .ftk-mode-tabletop .ftk-ribbon {
-    flex: 0 0 auto;
-    display: block;
-    padding: 6px 10px;
-    font-size: 12.5px;
-    line-height: 1.4;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon-main,
-  .ftk-mode-tabletop .ftk-ribbon > div:last-child {
-    display: contents !important;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon-tag {
-    display: inline-block;
-    margin-right: 7px;
-    padding: 1px 7px;
-    line-height: 1.3;
-    white-space: nowrap;
-  }
-
-  /* The chart chip right below names the ship's space. */
-  .ftk-mode-tabletop .ftk-ribbon-where {
-    display: none;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon .ftk-status-tag,
-  .ftk-mode-tabletop .ftk-ribbon .ftk-btn {
-    margin-left: 7px;
-    vertical-align: middle;
-    white-space: nowrap;
-  }
-
-  .ftk-mode-tabletop .ftk-stage {
-    display: block;
-    flex: 1 1 auto;
-    min-height: 0;
-    max-width: none;
-    padding: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .ftk-mode-tabletop .ftk-desktop-grid {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 0 6px 16px;
-  }
-
-  /* Seatless spectator in a room: no action deck, so the chart column simply scrolls. */
-  .ftk-mode-tabletop .ftk-stage > .ftk-board-col {
-    padding: 6px 6px 16px;
-  }
-
-  .ftk-mode-tabletop .ftk-desktop-grid > .ftk-board-col,
-  .ftk-mode-tabletop .ftk-action-deck {
-    display: contents !important;
-  }
-
-  /* Edge-to-edge chart pinned under the prompt; everything else scrolls beneath it. */
-  .ftk-mode-tabletop .ftk-desktop-grid .ftk-board-frame:not(.is-enlarged) {
-    order: 0;
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    flex: 0 0 auto;
-    width: auto;
-    margin: 0 -6px;
-    border-width: 1px 0;
-    border-radius: 0;
-    box-shadow: 0 10px 18px rgba(0, 0, 0, 0.55);
-  }
-
-  .ftk-mode-tabletop .ftk-board-frame:not(.is-enlarged) .ftk-board-legend {
-    display: none;
-  }
-
-  .ftk-mode-tabletop .ftk-action-deck > .ftk-panel {
-    order: 1;
-  }
-
-  .ftk-mode-tabletop .ftk-crew-strip {
-    order: 2;
-  }
-
-  .ftk-mode-tabletop .ftk-seabag-card {
-    order: 3;
-  }
-
-  /* Opening briefing: the role card is the thing to read, so it sits above its "Ready" prompt. */
-  .ftk-mode-tabletop[data-phase='role_briefing'] .ftk-seabag-card {
-    order: 1;
-  }
-
-  /* AI toasts float over the chart, clear of the prompt above and the action buttons below. */
-  .ftk-mode-tabletop .ftk-ai-toast {
-    top: 150px;
-    bottom: auto;
-    text-align: center;
-  }
-
-  /* Peeking at the board from a cutscene: the last rows scroll clear of the floating return bar. */
-  body:has(> .bgh-cs-peek-bar) .ftk-mode-tabletop .ftk-desktop-grid {
-    padding-bottom: 92px;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   PHONE — LANDSCAPE: chart column on the left, prompt + actions on the right
-   (Small phones match the portrait query too, so the shell rules are restated.)
-   -------------------------------------------------------------------------- */
+.ftk-caption > b { display: block; font-size: 1.55em; line-height: 1.15; font-weight: 900; }
+.ftk-caption > span { display: block; margin-top: .3em; }
+.ftk-veil { position: absolute; inset: 0; z-index: 14; display: grid; align-content: center; justify-items: center; gap: .5em; text-align: center; background: radial-gradient(ellipse at center, #16202dd9, #04090ff5 70%); font-size: clamp(14px, 1.6cqw, 50px); }
+.ftk-veil > img { width: 12em; border-radius: 1em; border: .2em solid #e9b92c; box-shadow: 0 0 3em #e9b92c66; }
+.ftk-veil > b { font-size: 1.9em; line-height: 1.15; font-weight: 900; }
+.ftk-veil > span { font-size: 1.15em; color: #ffe39a; }
+.ftk-veil > p { display: grid; justify-items: center; gap: .4em; margin-top: .5em; font-size: 1.1em; font-weight: 800; }
+.ftk-veil > p > i { display: flex; gap: .45em; }
+.ftk-veil s { width: 1.2em; height: 1.2em; border-radius: 50%; border: .16em solid #e9b92c; }
+.ftk-veil s[data-done] { background: #e9b92c; box-shadow: 0 0 .9em #e9b92c99; }
+
+/* ---------- Crew and logbook of the voyage ---------- */
+.ftk-crew { display: grid; align-content: start; gap: .4em; }
+.ftk-crew > li { position: relative; display: flex; align-items: center; gap: .6em; min-width: 0; min-height: 3.3em; padding: .3em .6em .3em .45em; border-radius: .75em; background: #14293af2; border: 2px solid #ffffff24; }
+.ftk-crew > li > i { font-size: 1.35em; }
+.ftk-crew > li > span:not(.ftk-guns) { flex: 1; min-width: 0; }
+/* A computer player wears it on the animal, so a long name keeps its line. */
+.ftk-crew > li > i { position: relative; }
+.ftk-crew > li > i > svg { position: absolute; right: -.32em; bottom: -.38em; width: .92em; height: .92em; padding: .08em; border-radius: 50%; background: #0c1d2b; color: #a9d3ee; box-shadow: 0 0 0 .07em #a9d3ee; }
+.ftk-crew b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.12em; font-weight: 900; line-height: 1.25; }
+.ftk-crew small { display: block; font-size: .9em; line-height: 1.25; color: var(--soft); }
+.ftk-crew small > em { margin-right: .4em; padding: .05em .45em; border-radius: .4em; font-style: normal; font-weight: 900; background: #ffffff24; color: #fff; }
+.ftk-crew > li[data-captain] small > em { background: var(--brass); color: var(--ink); }
+.ftk-crew > li[data-captain] { border-color: var(--brass); }
+.ftk-crew > li[data-turn] { background: #24506d; }
+.ftk-crew > li[data-out] { background: #101a22; color: #b9c5ce; }
+.ftk-crew > li[data-out] > i { filter: grayscale(1) brightness(.7); }
+.ftk-crew > li[data-out] b { text-decoration: line-through; }
+.ftk-crew .ftk-bag { width: 2.1em; }
+.ftk-crew > li > svg:not(.ftk-bag) { flex: none; color: #8ff0b3; }
+.ftk-crew .ftk-guns { font-size: 1.12em; }
+.ftk-said { position: absolute; left: -.12em; top: 50%; z-index: 3; padding: .12em .28em .16em; border-radius: .7em .7em .7em .1em; background: #fff; font-size: 2.1em; line-height: 1; text-decoration: none; translate: 0 -50%; box-shadow: 0 .1em .35em #000b; }
+
+.ftk-voyage { display: grid; gap: .45em; }
+.ftk-voyage > li { display: flex; align-items: center; gap: .6em; min-width: 0; padding: .4em .8em .4em .5em; border-radius: .7em; background: #14293af2; border-left: .45em solid var(--c); }
+.ftk-voyage > li > b { flex: none; display: grid; place-items: center; width: 1.75em; height: 1.75em; border-radius: 50%; background: #ffffff24; font-weight: 900; }
+.ftk-voyage > li > span { min-width: 0; line-height: 1.25; }
+.ftk-voyage strong { margin-right: .15em; color: var(--cl); font-weight: 900; }
+.ftk-voyage small { display: flex; flex-wrap: wrap; gap: 0 .7em; font-size: .95em; color: var(--soft); }
+.ftk-voyage :is(span, small) img { width: 1.35em; height: 1.35em; margin-right: .2em; vertical-align: -.33em; }
+.ftk-voyage.is-long > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .3em .7em; padding: .65em .8em .7em .5em; }
+.ftk-voyage.is-long > li > div { display: grid; gap: .5em; min-width: 0; line-height: 1.3; }
+.ftk-voyage.is-long p { display: flex; gap: .45em; }
+.ftk-voyage.is-long p > img { flex: none; margin: 0; }
+.ftk-voyage.is-long p > span { min-width: 0; }
+.ftk-voyage.is-long p[data-won] small { color: #ffb1a8; font-weight: 800; }
+.ftk-voyage.is-long dl { display: flex; flex-wrap: wrap; gap: .15em .8em; margin: 0; }
+.ftk-voyage.is-long dl > div { display: flex; align-items: center; gap: .3em; }
+.ftk-voyage.is-long :is(dt, dd) { margin: 0; }
+.ftk-voyage.is-long :is(p, dt) > img { display: block; width: 1.4em; height: 1.4em; object-fit: contain; }
+.ftk-voyage.is-long > li > strong { margin: .15em 0 0; font-size: 1.08em; white-space: nowrap; }
+.ftk-voyage-empty { padding: .5em .6em; color: var(--soft); }
+:is(.bgh-tv-footer, .ftk-desk-left) > .ftk-voyage { grid-template-columns: repeat(var(--n), minmax(0, 17em)); }
+.ftk-desk-left > .ftk-voyage { grid-template-columns: repeat(auto-fill, minmax(12.5em, 1fr)); }
+
+/* ---------- TV ---------- */
+.ftk-tvboard { position: absolute; inset: 0; display: grid; place-items: center; container-type: size; }
+.ftk-tvboard > .ftk-board-frame { width: min(100cqw - .8em, (100cqh - .8em) * 16 / 9); }
+/* The same height from the first round to the last, or the whole chart would move whenever a card is added. */
+.ftk-root .bgh-tv-footer { display: grid; align-items: center; height: 5.6em; overflow: hidden; }
+.ftk-root .bgh-tv-footer :is(.ftk-voyage span > span, .ftk-voyage small) { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ftk-root .bgh-tv-side .ftk-crew { flex: 1; }
+.ftk-root .bgh-tv-side .ftk-crew b { white-space: normal; overflow-wrap: anywhere; line-height: 1.12; }
+/* Room for two lines on narrower screens, so the chart stays where it is when the words change. */
+@media (max-aspect-ratio: 8/5) { .ftk-root .bgh-tv-prompt { min-height: 5.7em; } }
+.ftk-land { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.ftk-root .bgh-tv-side .ftk-crew[data-n='many'] { font-size: .95em; gap: .3em; }
+.ftk-tvboard > .ftk-back { position: absolute; top: 1em; right: 1em; z-index: 20; width: auto; font-size: 1em; min-height: 3em; }
+
+/* ---------- A phone ---------- */
+.ftk-phone { --foot: calc(72px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; font-size: 16.5px; }
+.ftk-phone[data-bare] { --foot: calc(12px + env(safe-area-inset-bottom)); }
+.ftk-bar { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 5px 12px; padding-top: max(5px, env(safe-area-inset-top)); background: #091420f5; border-bottom: 2px solid #f4d38c59; }
+.ftk-bar > .ftk-mate { font-size: 1.1em; }
+.ftk-bar > em { padding: 2px 9px; border-radius: 8px; background: var(--brass); color: var(--ink); font-style: normal; font-size: .92em; font-weight: 900; }
+.ftk-bar > .ftk-guns { font-size: 1.12em; }
+.ftk-bar > .hm-tools { margin-left: auto; }
+.ftk-logo { font-size: 1.2em; font-weight: 900; }
+.ftk-nowwrap { position: sticky; top: 0; z-index: 20; display: grid; gap: 9px; padding: 9px 12px 7px; background: linear-gradient(#0b1826 88%, #0b182600); }
+.ftk-phone .pc-now { position: static; box-shadow: 0 6px 18px #0009; }
+/* Always room for two lines, so nothing below it jumps when the words change. */
+.ftk-phone .pc-now-in { min-height: 88px; }
+.ftk-phone > main { flex: 1; display: grid; align-content: start; gap: 13px; padding: 6px 12px 20px; }
+.ftk-phone > main[hidden] { display: none; }
+.ftk-phone > main > h3 { margin-top: 5px; font-size: 1.1em; }
+.ftk-phone > .pl-error { margin: 10px 12px 0; }
+/* The button that ends a turn is always in reach of the thumb. */
+.ftk-phone :is(.ftk-do, .ftk-letter) > .ftk-go:not(:disabled), .ftk-phone .ftk-final > footer { position: sticky; bottom: var(--foot); z-index: 12; }
+.ftk-phone .ftk-do > .ftk-go { box-shadow: 0 4px 0 #96702a, 0 0 0 7px #0b1826cc; }
+.ftk-phone .ftk-do > .ftk-go:disabled { box-shadow: 0 0 0 7px #0b1826cc; }
+.ftk-tabs { position: sticky; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom); background: #091420; border-top: 2px solid #f4d38c59; }
+.ftk-tabs > button { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 60px; padding: 4px; border: 0; background: none; color: #c4d2dd; font: inherit; font-size: 14px; font-weight: 800; line-height: 1.1; cursor: pointer; touch-action: manipulation; }
+.ftk-tabs > button[aria-current] { color: var(--brass); box-shadow: inset 0 4px 0 var(--brass); }
+.ftk-tabs > button[data-call]::after { content: ''; position: absolute; top: 8px; left: calc(50% + 12px); width: 12px; height: 12px; border-radius: 50%; background: #ff5a4a; border: 2px solid #091420; }
+.ftk-root :is(.ftk-do, .ftk-phonescene) .pc-tip > div { font-size: 16.5px; }
+
+@media (max-height: 700px) { .ftk-phone .ftk-do .ftk-course > img { height: 4.4em; } }
+@media (max-width: 380px) { .ftk-pack { grid-template-columns: 88px minmax(0, 1fr); } }
 @media (max-height: 500px) and (orientation: landscape) {
-  .ftk-zoom-btn {
-    display: none;
-  }
-
-  .ftk-status-tag,
-  .ftk-ribbon-tag {
-    font-size: 11px;
-  }
-
-  /* Phone controller: status and tabs share the top row; the Sea Bag sits beside the current action. */
-  .ftk-phone-shell {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: stretch;
-    max-width: 900px;
-    padding: 6px 10px 20px;
-    gap: 8px;
-  }
-
-  .ftk-phone-shell > * {
-    grid-column: 1 / -1;
-  }
-
-  .ftk-phone-shell > .ftk-phone-head {
-    grid-column: 1;
-  }
-
-  .ftk-phone-shell > .ftk-phone-tabs {
-    grid-column: 2;
-    position: static;
-    box-shadow: none;
-  }
-
-  .ftk-phone-shell > .ftk-action-deck {
-    display: grid !important;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    align-items: start;
-    gap: 8px !important;
-  }
-
-  /* Chart tab: the whole chart fits the short screen, with its hint beside it. */
-  .ftk-phone-chart-tab {
-    flex-direction: row !important;
-    align-items: flex-start;
-  }
-
-  .ftk-phone-chart-tab > .ftk-board-frame:not(.is-enlarged) {
-    flex: 0 1 auto;
-    width: min(100%, calc((100vh - 142px) * 16 / 9));
-    width: min(100%, calc((100dvh - 142px) * 16 / 9));
-    min-width: 300px;
-  }
-
-  .ftk-phone-chart-tab > .ftk-panel {
-    flex: 1 1 180px;
-    min-width: 0;
-  }
-
-  .ftk-phone-crew-tab {
-    display: grid !important;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  }
-
-  .ftk-modal-backdrop {
-    padding: 6px;
-  }
-
-  .ftk-modal {
-    max-height: 96vh;
-    max-height: 96dvh;
-    padding: 0 14px 12px;
-  }
-
-  .ftk-modal > div:first-child {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin: 0 -14px;
-    padding: 10px 14px 6px;
-    background: #0e1622;
-    border-radius: 14px 14px 0 0;
-  }
-
-  .ftk-drawer {
-    padding: 0 12px 12px;
-  }
-
-  .ftk-drawer > div:first-child {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    margin: 0 -12px;
-    padding: 10px 12px 8px;
-    background: #0d1520;
-    border-bottom: 1px solid rgba(212, 169, 98, 0.22);
-  }
-
-  .ftk-log-item > span {
-    font-size: 11px !important;
-  }
-
-  .ftk-mode-tv .ftk-topbar {
-    position: static;
-  }
-
-  .ftk-root.ftk-mode-tabletop {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(290px, 42%);
-    grid-template-rows: 42px auto minmax(0, 1fr);
-    grid-template-areas:
-      'top top'
-      'ribbon ribbon'
-      'board deck';
-    height: 100vh;
-    height: 100dvh;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .ftk-mode-tabletop .ftk-topbar {
-    grid-area: top;
-    position: relative;
-    flex-wrap: nowrap;
-    height: 42px;
-    padding: 0 10px;
-    gap: 8px;
-  }
-
-  .ftk-mode-tabletop .ftk-brand > svg,
-  .ftk-mode-tabletop .ftk-brand-title {
-    display: inline-block;
-  }
-
-  .ftk-mode-tabletop .ftk-topbar-right {
-    flex-wrap: nowrap;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon {
-    grid-area: ribbon;
-    display: block;
-    padding: 5px 10px;
-    font-size: 12.5px;
-    line-height: 1.4;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon-main,
-  .ftk-mode-tabletop .ftk-ribbon > div:last-child {
-    display: contents !important;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon-tag {
-    display: inline-block;
-    margin-right: 7px;
-    padding: 1px 7px;
-    line-height: 1.3;
-    white-space: nowrap;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon-where {
-    display: none;
-  }
-
-  .ftk-mode-tabletop .ftk-ribbon .ftk-status-tag,
-  .ftk-mode-tabletop .ftk-ribbon .ftk-btn {
-    margin-left: 7px;
-    vertical-align: middle;
-    white-space: nowrap;
-  }
-
-  .ftk-mode-tabletop .ftk-stage,
-  .ftk-mode-tabletop .ftk-desktop-grid {
-    display: contents;
-  }
-
-  .ftk-mode-tabletop .ftk-desktop-grid > .ftk-board-col {
-    grid-area: board;
-    display: flex !important;
-    min-height: 0;
-    padding: 6px;
-    gap: 6px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
-  .ftk-mode-tabletop .ftk-desktop-grid .ftk-board-frame:not(.is-enlarged) {
-    order: 0;
-    position: relative;
-    top: auto;
-    flex: 0 0 auto;
-    width: 100%;
-    margin: 0;
-    border-width: 1.5px;
-    border-radius: 10px;
-    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.55);
-  }
-
-  .ftk-mode-tabletop .ftk-board-frame:not(.is-enlarged) .ftk-board-legend {
-    display: none;
-  }
-
-  .ftk-mode-tabletop .ftk-crew-strip {
-    order: 0;
-    grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
-  }
-
-  .ftk-mode-tabletop .ftk-action-deck {
-    grid-area: deck;
-    display: flex !important;
-    min-height: 0;
-    padding: 6px 8px 12px;
-    gap: 8px !important;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border-left: 1px solid rgba(212, 169, 98, 0.22);
-  }
-
-  /* The prompt's action comes first; the Sea Bag follows (except at the opening briefing, where it is the thing to read). */
-  .ftk-mode-tabletop .ftk-action-deck > .ftk-panel {
-    order: 0;
-  }
-
-  .ftk-mode-tabletop .ftk-seabag-card {
-    order: 1;
-  }
-
-  .ftk-mode-tabletop[data-phase='role_briefing'] .ftk-seabag-card {
-    order: -1;
-  }
-
-  .ftk-mode-tabletop .ftk-action-deck > .ftk-panel > .ftk-btn:last-child {
-    bottom: 0;
-  }
-
-  /* AI toasts sit over the chart column, clear of the action column. */
-  .ftk-mode-tabletop .ftk-ai-toast {
-    top: auto;
-    left: 10px;
-    right: auto;
-    bottom: 10px;
-    max-width: min(46vw, 340px);
-    text-align: left;
-  }
-
-  body:has(> .bgh-cs-peek-bar) .ftk-mode-tabletop .ftk-desktop-grid > .ftk-board-col,
-  body:has(> .bgh-cs-peek-bar) .ftk-mode-tabletop .ftk-action-deck {
-    padding-bottom: 84px;
-  }
+  .ftk-phone { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr); }
+  .ftk-phone > :is(.ftk-bar, .ftk-nowwrap, main, .pl-error) { grid-column: 1; }
+  .ftk-phone > .ftk-tabs { grid-column: 2; grid-row: 1 / span 5; top: 0; bottom: auto; height: 100dvh; grid-template-columns: 74px; border-top: 0; border-left: 2px solid #f4d38c59; padding-right: env(safe-area-inset-right); }
+  .ftk-tabs > button[aria-current] { box-shadow: inset 4px 0 0 var(--brass); }
+  .ftk-bar { min-height: 48px; padding-block: 1px; }
+  .ftk-phone .pc-now-in { min-height: 54px; padding-block: 4px; }
+  .ftk-phone .pc-now-in strong { font-size: 17px; }
+  .ftk-nowwrap { padding-top: 6px; }
+  /* Everything to read on the left, the button on the right: it never lies on top of something. */
+  .ftk-phone { --foot: 8px; }
+  .ftk-phone:not([data-tab='play']) .ftk-nowwrap { grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; }
+  .ftk-phone :is(.ftk-do, .ftk-letter):has(> .ftk-go) { grid-template-columns: minmax(0, 1fr) 186px; align-items: start; }
+  .ftk-phone :is(.ftk-do, .ftk-letter):has(> .ftk-go) > :not(.ftk-go) { grid-column: 1; }
+  .ftk-phone :is(.ftk-do, .ftk-letter) > .ftk-go { grid-column: 2; grid-row: 1 / span 12; top: 78px; bottom: auto; min-height: 96px; }
+  .ftk-phone .ftk-do > .ftk-letter { grid-column: 1 / -1; }
+  .ftk-phone .ftk-do:has(> .ftk-two) { grid-template-columns: minmax(0, 1fr) 210px; align-items: start; }
+  .ftk-phone .ftk-do:has(> .ftk-two) > * { grid-column: 1; }
+  .ftk-phone .ftk-do > .ftk-two { grid-column: 2; grid-row: 1 / span 6; grid-template-columns: 1fr; position: sticky; top: 78px; }
+  .ftk-phone .ftk-do > .ftk-two > button { min-height: 84px; }
+  .ftk-crew3 img { display: none; }
+  .ftk-crew3 > li { padding-block: 4px; }
+  .ftk-pack { grid-template-columns: 78px minmax(0, 1fr); padding-block: 4px; }
+  .ftk-pack > figure > i { width: 56px; }
+  .ftk-gestures button { min-height: 44px; }
+  .ftk-phone .ftk-board-frame:not(.is-enlarged) { width: min(100%, 58dvh * 16 / 9); }
+  .ftk-names { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* ---------- A desk ---------- */
+.ftk-desk { display: flex; flex-direction: column; }
+.ftk-desk > main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(336px, 30vw, 480px); gap: 14px; align-items: start; width: min(1900px, 100%); margin: 0 auto; padding: 12px 14px; }
+.ftk-desk-left { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.ftk-desk-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ftk-desk-right > * { flex: none; }
+.ftk-desk-left > .ftk-board-frame { width: min(100%, max(520px, (100dvh - 270px) * 16 / 9)); }
+.ftk-desk-left > .ftk-voyage-empty { padding: .7em 1em; border-radius: .75em; background: #0f2434e0; }
+.ftk-desk-right { position: sticky; top: 12px; max-height: calc(100dvh - 82px); overflow: auto; padding: 2px 4px 2px 2px; scrollbar-width: thin; }
+.ftk-desk-right > .pc-now { z-index: 20; }
+.ftk-desk-right > .ftk-do:empty { display: none; }
+.ftk-desk .ftk-do > .ftk-go { position: sticky; bottom: 4px; z-index: 12; }
+.ftk-desk .ftk-pack { grid-template-columns: 88px minmax(0, 1fr); }
+/* A tablet held upright: what to do on top, the chart below it at full width. */
+@media (max-width: 1000px) and (orientation: portrait) {
+  .ftk-desk > main { display: flex; flex-direction: column-reverse; justify-content: flex-end; align-items: stretch; }
+  .ftk-desk-right { position: static; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; max-height: none; overflow: visible; padding: 0; }
+  .ftk-desk-right > .pc-now { grid-column: 1 / -1; }
+  .ftk-desk-right > .ftk-do { grid-row: 2 / span 3; }
+  .ftk-desk-right > :not(.pc-now, .ftk-do) { grid-column: 2; }
+  .ftk-desk[data-over] .ftk-desk-right > :not(.pc-now) { grid-column: 1 / -1; }
+  .ftk-desk-left > .ftk-board-frame { width: 100%; }
+}
+
+/* ---------- Scenes ---------- */
+.ftk-stage {
+  --z: 1;
+  position: relative; display: grid; place-items: center; width: 100%; height: min(430px, 47dvh / var(--z)); overflow: hidden; container-type: size;
+  border-radius: 14px; background: radial-gradient(ellipse at 50% 30%, #24526b, #0a1a27 78%);
+}
+.ftk-stage > * { font-size: clamp(12px, 4.9cqh, 24px); line-height: 1.25; }
+.ftk-cinema .bgh-cs-modal { width: min(1060px, 96vw); }
+.ftk-cinema .bgh-cs-title { font-size: 27px; min-height: 1.2em; }
+.ftk-cinema .bgh-cs-sub { font-size: 16.5px; min-height: 1.4em; color: #e8eef3; }
+.ftk-cinema .bgh-cs-kicker { font-size: 13.5px; letter-spacing: .02em; text-transform: none; }
+.ftk-cinema .bgh-cs-head > div:first-child { min-height: 84px; }
+@media (min-width: 1600px) and (min-height: 850px) { [data-bgh-tv] .ftk-stage { --z: 1.4; } }
+@media (min-width: 3000px) and (min-height: 1700px) { [data-bgh-tv] .ftk-stage { --z: 2.6; } }
+.ftk-phonescene { display: grid; text-align: center; }
+.ftk-phonescene > .ftk-stage { height: clamp(250px, calc(100dvh - 300px), 400px); }
+/* The plank fills the width of a phone, from the ship to the last tentacle. */
+.ftk-phonescene:is([data-kind='fed'], [data-kind='overboard']) > .ftk-stage { height: auto; aspect-ratio: 670 / 440; }
+.ftk-phonescene > .ftk-stage > .ftk-plank { position: absolute; left: -19.4cqw; top: 0; width: 149.3cqw; }
+.ftk-phonescene > .ftk-stage > * { font-size: clamp(11px, min(4.9cqh, 3.9cqw), 24px); }
+.ftk-phonescene :is(.ftk-handover, .ftk-cabin, .ftk-flog, .ftk-tongue) { gap: 1em; }
+.ftk-phonescene .ftk-token { width: 7em; }
+.ftk-phonescene .ftk-token small { font-size: 1.08em; }
+.ftk-phonescene .ftk-door { width: 8.5em; height: 12.5em; }
+.ftk-phonescene .ftk-flog { gap: .7em; }
+.ftk-phonescene .ftk-whip { z-index: 1; width: 4.4em; height: 4.4em; margin: 0 -1.1em 0 -1.5em; }
+.ftk-phonescene .ftk-flog > :is(.ftk-flip, .ftk-unseen) { width: 6.9em; height: 10.8em; }
+.ftk-phonescene .ftk-blah { max-width: 8.4em; }
+.ftk-phonescene .ftk-cross { gap: .5em; padding: 0 .3em; }
+.ftk-phonescene .ftk-cross > figure > img { width: 6em; height: 7.4em; }
+.ftk-phonescene .ftk-cross > figure > span { width: calc(6em / 3.6); height: calc(7.4em / 3.6); }
+.ftk-phonescene[data-kind='course'] > .ftk-stage { height: clamp(210px, calc(100dvh - 470px), 340px); }
+.ftk-phonescene > .ftk-stage > .ftk-course { width: 15em; font-size: clamp(11.5px, 5.6cqh, 17px); }
+.ftk-phonescene > .ftk-stage > .ftk-course > img { height: 5.4em; }
+.ftk-phonescene > .ftk-stage > .ftk-course.is-back { width: 10em; font-size: clamp(14px, 6cqh, 20px); }
+.ftk-phonescene > .ftk-stage > .ftk-course.is-back > img { height: auto; }
+
+.ftk-bags { display: grid; gap: .7em; width: 100%; }
+.ftk-bags > ul { display: flex; flex-wrap: wrap; justify-content: center; gap: .4em; }
+.ftk-bags li { container-type: inline-size; display: grid; justify-items: center; align-content: end; width: 6.7em; padding: .5em .2em .3em; border-radius: .8em; border: 2px solid transparent; text-align: center; }
+.ftk-bags li > span { position: relative; width: 4.5em; }
+.ftk-bags li .ftk-bag { width: 100%; }
+.ftk-bags li > span > i { position: absolute; left: 50%; top: -.35em; display: flex; justify-content: center; transform: translateX(-50%); }
+.ftk-bags li > span > i > img { width: 2.6em; height: 2.6em; margin: 0 -.55em; object-fit: contain; filter: drop-shadow(0 .1em .15em #000a); }
+.ftk-bags li > span > u { position: absolute; left: -.5em; bottom: 0; display: grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; font-size: 1.05em; line-height: 1; text-decoration: none; background: #fff3d8; border: .1em solid #6b4417; }
+.ftk-bags-cap { position: absolute; left: 50%; top: -2.2em; width: 3.4em; height: 3.4em; margin-left: -1.7em; filter: drop-shadow(0 .2em .3em #000c); }
+.ftk-bags li > b { max-width: 100%; font-size: min(1em, 100cqw / var(--t)); line-height: 1.25; white-space: nowrap; font-weight: 800; }
+.ftk-bags li > em { font-style: normal; font-size: 1.35em; line-height: 1.15; font-weight: 900; }
+.ftk-bags li:not([data-guns]) > em { font-size: .95em; line-height: 1.6; font-weight: 700; color: var(--soft); }
+.ftk-bags li[data-guns='0'] > em { color: #a9bccb; }
+.ftk-bags li[data-top] { border-color: var(--brass); background: #f4d38c2e; }
+.ftk-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3em; }
+.ftk-need > img { width: 2.2em; height: 2.2em; padding: .2em; object-fit: contain; border-radius: .5em; border: 2px dashed #ffffff5c; filter: grayscale(1) brightness(.8) opacity(.55); }
+.ftk-need > img[data-in] { border: 2px solid #ffb1a8; background: #a32a20; filter: none; }
+.ftk-need > b { margin-left: .5em; font-size: 1.25em; font-weight: 900; }
+.ftk-need[data-full] > b { color: #ffb1a8; }
+.ftk-bags[data-n='many'] { gap: .4em; }
+.ftk-stage > .ftk-bags { font-size: clamp(11px, min(7.2cqh, 2.2cqw), 36px); }
+.ftk-stage > .ftk-bags[data-n='many'] { font-size: clamp(11px, min(4.5cqh, 2.6cqw), 24px); }
+.ftk-stage > .ftk-bags[data-n='many'] > ul { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 9.5em)); }
+.ftk-stage > .ftk-bags[data-n='many'] li { width: 100%; }
+.ftk-phonescene > .ftk-stage > .ftk-bags { font-size: clamp(11px, min(4.6cqh, 4.4cqw), 17px); }
+.ftk-phonescene > .ftk-stage > .ftk-bags[data-crowd] { font-size: clamp(10.5px, min(4cqh, 3.3cqw), 15px); }
+.ftk-phonescene .ftk-bags[data-crowd] li > b { min-height: 2.2em; font-size: min(1em, 100cqw / var(--w)); line-height: 1.1; white-space: normal; }
+/* Held sideways: the chart on the left, the card on the right, and big bags in one row. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .ftk-phone > main:has(> .ftk-do > .ftk-phonescene[data-kind='course']) { grid-template-columns: auto minmax(0, 1fr); }
+  .ftk-phone > main:has(> .ftk-do > .ftk-phonescene[data-kind='course']) > :not(.ftk-board-frame, .ftk-do) { grid-column: 1 / -1; }
+  .ftk-phone > main:has(> .ftk-do > .ftk-phonescene[data-kind='course']) > .ftk-board-frame { width: min(54vw, 58dvh * 16 / 9); }
+  .ftk-phonescene > .ftk-stage { height: clamp(210px, calc(100dvh - 140px), 340px); }
+  .ftk-phonescene[data-kind='course'] > .ftk-stage { height: clamp(120px, calc(100dvh - 255px), 260px); }
+  .ftk-phonescene > .ftk-stage > .ftk-course { display: grid; grid-template-columns: 6em minmax(0, 1fr); align-content: center; gap: .15em .8em; width: calc(100% - 1.2em); height: calc(100% - 1.2em); padding: .4em .8em .4em 0; font-size: clamp(12px, 10cqh, 15px); }
+  .ftk-phonescene > .ftk-stage > .ftk-course > * { grid-column: 2; }
+  .ftk-phonescene > .ftk-stage > .ftk-course > img { grid-area: auto; position: absolute; inset: 0 auto 0 0; width: 6em; height: 100%; margin: 0; }
+  .ftk-phonescene > .ftk-stage > .ftk-course.is-back { display: grid; grid-template-columns: 1fr; width: auto; aspect-ratio: 5 / 6; padding: 0; }
+  .ftk-phonescene > .ftk-stage > .ftk-course.is-back > img { position: static; grid-column: 1; width: 66%; height: auto; }
+  .ftk-phonescene > .ftk-stage > .ftk-bags:not([data-n]) { font-size: clamp(11px, min(6.4cqh, 2.2cqw), 18px); }
+  .ftk-phonescene .ftk-bags:not([data-n]) > ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 7.5em); }
+  .ftk-phonescene .ftk-bags:not([data-n]) li { width: 100%; }
+  .ftk-phonescene > .ftk-stage > .ftk-bags[data-n='many'] { gap: .2em; font-size: clamp(11px, min(4.8cqh, 2.1cqw), 16px); }
+  .ftk-phonescene .ftk-bags[data-n='many'] li { padding-block: .3em .1em; }
+  .ftk-phonescene .ftk-bags[data-crowd='true'] li > b { min-height: 0; white-space: nowrap; }
+  .ftk-phonescene:is([data-kind='fed'], [data-kind='overboard']) > .ftk-stage { height: clamp(210px, calc(100dvh - 140px), 340px); width: auto; justify-self: center; }
+}
+.ftk-pin .ftk-bags > ul { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: .15em; }
+.ftk-pin .ftk-bags li { width: 100%; padding: .1em 0; }
+.ftk-pin .ftk-bags li > span { width: 3.2em; }
+.ftk-pin .ftk-bags[data-n='many'] li > b { font-size: .92em; }
+/* Ten names would not fit, and the list of the crew shows them with the same animals. */
+.ftk-pin .ftk-bags[data-crowd] li > b { display: none; }
+.ftk-pin .ftk-bags[data-crowd] li > span { width: 3.7em; }
+.ftk-pin .ftk-bags[data-crowd] li > span > u { font-size: 1.3em; }
+.ftk-pin .ftk-bags[data-n='many'] li > span { width: 2.6em; }
+.ftk-pin .ftk-bags li > em { display: none; }
+/* Little room, and the harbor sign above it has to stay free: the number says it all. */
+.ftk-pin .ftk-need > img { display: none; }
+.ftk-pin .ftk-need > b { margin: 0; font-size: 1.05em; }
+
+.ftk-plank { position: relative; width: max(100cqw, 100cqh * 1000 / 440); aspect-ratio: 1000 / 440; }
+.ftk-plank > svg { display: block; width: 100%; height: 100%; }
+.ftk-arms { transform: translateY(330px); transition: transform 2.2s cubic-bezier(.3, .1, .2, 1); }
+.ftk-eye { opacity: 0; transform: translateY(80px); transition: opacity 1.4s .7s, transform 2s .5s cubic-bezier(.3, .1, .2, 1), filter .8s; }
+.ftk-plank[data-kraken]:is([data-step='sea'], [data-step='drop'], [data-step='fall']) .ftk-arms { transform: translateY(70px); }
+.ftk-plank[data-kraken]:is([data-step='sea'], [data-step='drop'], [data-step='fall']) .ftk-eye { opacity: .95; transform: none; }
+.ftk-plank[data-leader] .ftk-arms { transform: none; }
+.ftk-plank[data-leader] .ftk-eye { opacity: 1; transform: translateY(-16px); filter: drop-shadow(0 0 26px #ffcf3f); }
+.ftk-walker { position: absolute; left: 22.5%; top: 33.6%; transform: translate(-50%, -94%); font-size: clamp(26px, 11cqh, 54px); line-height: 1; }
+.ftk-walker > i { font-size: 1em; }
+.ftk-plank:not([data-step='plank']) > .ftk-walker { left: 44.6%; top: 35.6%; }
+.ftk-plank:is([data-step='drop'], [data-step='fall'], [data-step='truth'], [data-step='splash']) > .ftk-walker { opacity: 0; top: 84%; }
+.ftk-splash > circle { opacity: 0; }
+
+:is(.ftk-handover, .ftk-cabin, .ftk-flog, .ftk-tongue) { position: relative; display: flex; align-items: center; justify-content: center; gap: 1.6em; }
+.ftk-token { position: relative; display: grid; justify-items: center; gap: .35em; width: 8em; text-align: center; }
+.ftk-token > i { font-size: 4.4em; }
+.ftk-token > em { position: absolute; top: -.35em; right: .1em; font-size: 2.8em; font-style: normal; line-height: 1; }
+.ftk-token b { display: block; font-size: 1.35em; line-height: 1.15; font-weight: 900; }
+.ftk-token small { font-size: 1em; color: var(--soft); }
+.ftk-book { width: 7em; height: 7em; transform: translateX(-2.2em) rotate(-9deg); transition: transform 1.5s cubic-bezier(.5, 0, .2, 1); filter: drop-shadow(0 .4em .5em #000a); }
+.ftk-handover[data-step='pass'] > .ftk-book { transform: translateX(2.2em) rotate(7deg); }
+.ftk-door { position: relative; width: 9.5em; height: 14em; overflow: hidden; border: .55em solid #7b4d25; border-bottom: 0; border-radius: .7em .7em 0 0; background: #140a03; perspective: 34em; }
+.ftk-door > span { position: absolute; inset: 0; display: grid; place-items: center; }
+.ftk-door > span > img { width: 100%; height: 100%; object-fit: cover; filter: brightness(.28) blur(2px); }
+.ftk-door > span > b { position: absolute; font-size: 5em; font-weight: 900; color: var(--brass); }
+.ftk-door > i { position: absolute; inset: 0; background: linear-gradient(90deg, #0006, transparent 12% 88%, #0006), repeating-linear-gradient(90deg, #9a6533 0 1.9em, #7f5126 1.9em 2em); transform-origin: 0 50%; transition: transform 1.3s cubic-bezier(.4, .1, .3, 1); }
+.ftk-door > i::after { content: ''; position: absolute; right: .7em; top: 50%; width: .9em; height: .9em; border-radius: 50%; background: var(--brass); box-shadow: 0 0 0 .15em #4a2c10; }
+.ftk-door > img { position: absolute; left: 50%; top: 12%; width: 5em; transform: translateX(-50%); transition: opacity .3s; }
+.ftk-cabin[data-step='known'] .ftk-door > i { transform: rotateY(-74deg); }
+.ftk-cabin[data-step='known'] .ftk-door > img { opacity: 0; }
+.ftk-whip { width: 6.5em; height: 6.5em; transform-origin: 80% 80%; }
+.ftk-flog > :is(.ftk-flip, .ftk-unseen) { width: 9.6em; height: 13.2em; aspect-ratio: auto; }
+.ftk-flog > .ftk-unseen { transition: opacity .6s; }
+.ftk-flog[data-step='truth'] > .ftk-unseen { opacity: .4; }
+.ftk-flip > .is-back > .ftk-unseen { width: 100%; height: 100%; aspect-ratio: auto; }
+.ftk-mast { position: absolute; left: 50%; bottom: 4%; z-index: 12; display: flex; align-items: center; gap: 1em; padding: .8em 1.6em .8em 1em; transform: translateX(-50%); pointer-events: none; border-radius: 1.2em; border: .16em solid var(--brass); background: #071320f0; box-shadow: 0 1em 3em #000c; font-size: clamp(9px, 1.15cqw, 38px); }
+.ftk-mast > .ftk-unseen { width: 6.4em; font-size: .9em; transition: width .8s, margin .8s, opacity .5s, transform .8s; }
+.ftk-mast[data-left='2'] > .ftk-unseen:last-child { width: 0; margin-left: -1.6em; opacity: 0; transform: translateY(4em) rotate(14deg); }
+.ftk-flog > .ftk-flip > .is-front { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; overflow: hidden; border-radius: .8em; border: .25em solid #ffb1a8; background: #fdf4e0; color: #20160a; text-align: center; }
+.ftk-flog > .ftk-flip > .is-front > img { width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 20%; filter: grayscale(.85); }
+.ftk-flog > .ftk-flip > .is-front::after { content: ''; position: absolute; left: -12%; top: 31%; width: 124%; height: .6em; background: #c8372d; transform: rotate(-38deg); }
+.ftk-flog > .ftk-flip > .is-front > b { position: relative; z-index: 1; display: block; padding: .35em .2em; font-size: 1.25em; line-height: 1.15; font-weight: 900; background: #fdf4e0; }
+.ftk-final .ftk-flip > .is-back { border-radius: .16em; border: .05em solid #d8b56a; background: repeating-linear-gradient(45deg, #17364b 0 .1em, #1d4159 .1em .2em); font-size: 5em; font-weight: 900; color: var(--brass); }
+.ftk-flog[data-step='truth'] > .ftk-flip { transform: none; }
+.ftk-blah { padding: .8em 1.1em; max-width: 13em; border-radius: 1.4em 1.4em 1.4em .2em; background: #fff; color: #20160a; font-size: 1.5em; font-weight: 900; line-height: 1.2; transform-origin: 0 100%; }
+.ftk-tongue[data-step='mute'] > .ftk-blah { background: #c9d3da; font-size: 1.15em; font-style: italic; animation: ftk-pop .4s; }
+.ftk-ritual { display: grid; justify-items: center; gap: .8em; }
+.ftk-ritual > img { height: 11.5em; border-radius: .9em; border: .2em solid #e9b92c; box-shadow: 0 0 3em #e9b92c80; }
+.ftk-ritual > span { display: flex; gap: .7em; }
+.ftk-ritual > span > img { height: 4.6em; border-radius: .5em; }
+.ftk-ritual:has(> .ftk-gifts) > img { height: 6.5em; }
+.ftk-gifts { display: flex; justify-content: center; gap: 1em; }
+.ftk-gifts > div { display: grid; justify-items: center; gap: .4em; }
+.ftk-gifts .ftk-token > i { font-size: 3em; }
+.ftk-gifts > div > b { display: inline-flex; align-items: center; gap: .2em; padding: .1em .6em; border-radius: 99px; background: var(--brass); color: var(--ink); font-size: 1.5em; font-weight: 900; }
+.ftk-gifts > div > b > img { height: 1.5em; }
+.ftk-cross { display: flex; align-items: stretch; justify-content: center; gap: 1.3em; width: 100%; padding: 0 1em; }
+.ftk-cross > figure { flex: 1 1 0; max-width: 13em; display: grid; justify-items: center; align-content: center; gap: .5em; padding: .8em .4em; border-radius: 1em; background: color-mix(in srgb, var(--cd) 55%, #0a1826); border: .2em solid var(--c); text-align: center; }
+.ftk-cross > figure > b { font-size: 1.5em; font-weight: 900; color: var(--cl); }
+.ftk-cross > figure i { font-style: normal; }
+.ftk-cross > figure > :is(img, span) { display: grid; place-items: center; width: 7em; height: 8.4em; border-radius: .7em; object-fit: cover; }
+.ftk-cross > figure > span { width: calc(7em / 3.6); height: calc(8.4em / 3.6); border-radius: .2em; font-size: 3.6em; line-height: 1; background: #0a182680; }
+.ftk-cross > figure > figcaption { font-size: 1.2em; font-weight: 900; line-height: 1.15; }
+.ftk-cross > figure[data-end] { box-shadow: 0 0 2em color-mix(in srgb, var(--c) 60%, transparent); }
+
+/* ---------- The end ---------- */
+.ftk-final { display: grid; align-content: center; gap: 1.1em; width: 100%; padding: 1em; }
+.ftk-final > header { display: flex; align-items: center; justify-content: center; gap: 1.3em; min-height: 11em; }
+.ftk-final > header > div:last-child { max-width: 34em; }
+.ftk-final h2 { font-size: 2.3em; line-height: 1.1; color: color-mix(in srgb, var(--team) 60%, #fff); }
+.ftk-final header p { margin-top: .4em; font-size: 1.12em; }
+.ftk-final .ftk-flip { flex: none; width: 9em; perspective: none; }
+.ftk-final .ftk-flip > .is-front > img { display: block; width: 100%; border-radius: .8em; border: .25em solid var(--team); box-shadow: 0 0 2.4em color-mix(in srgb, var(--team) 60%, transparent); }
+.ftk-final:not([data-step='hush']) .ftk-flip { transform: none; }
+.ftk-final[data-step='hush'] h2 { color: var(--brass); }
+.ftk-final > ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(15.5em, 1fr)); gap: .55em; width: min(74em, 100%); margin: 0 auto; }
+.ftk-final > ul > li { display: flex; align-items: center; justify-content: space-between; gap: .7em; min-height: 3.6em; padding: .4em .9em .4em .6em; border-radius: .8em; background: #10212ff2; border: 2px solid #ffffff2b; }
+.ftk-final > ul > li > strong { flex: none; font-weight: 700; }
+.ftk-final > ul small { display: block; white-space: normal; font-size: .84em; font-weight: 500; line-height: 1.3; color: var(--soft); }
+.ftk-final > ul > li[data-open] { border-color: var(--team); }
+.ftk-final > ul > li[data-open] > strong { color: color-mix(in srgb, var(--team) 55%, #fff); font-weight: 900; }
+.ftk-final > ul > li[data-won] { background: color-mix(in srgb, var(--team) 32%, #10212f); }
+.ftk-nose { display: grid; gap: .3em; text-align: center; font-size: 1.08em; }
+.ftk-final > [data-soon] { visibility: hidden; }
+.ftk-final > footer { display: flex; flex-wrap: wrap; justify-content: center; gap: .9em; }
+.ftk-final > footer > .ftk-go { width: auto; min-width: min(100%, 19em); }
+.ftk-tvboard > .ftk-final { max-height: 100%; overflow: hidden; font-size: clamp(14px, min(1.62cqw, 2.7cqh), 60px); }
+.ftk-tvboard > .ftk-final > ul { display: flex; flex-wrap: wrap; justify-content: center; width: min(58em, 100%); }
+.ftk-tvboard > .ftk-final > ul > li { width: calc((100% - 1.1em) / 3); }
+.ftk-tvboard > .ftk-final > ul[data-n='many'] { width: 100%; font-size: .9em; }
+.ftk-tvboard > .ftk-final > ul[data-n='many'] > li { width: calc((100% - 1.65em) / 4); }
+.ftk-phone .ftk-final { padding: 0; }
+.ftk-phone .ftk-final > header { gap: 14px; min-height: 0; }
+.ftk-phone .ftk-final .ftk-flip { width: 104px; font-size: 14px; }
+.ftk-phone .ftk-final h2 { font-size: 1.75em; }
+.ftk-phone .ftk-final > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.ftk-phone .ftk-final > ul > li { container-type: inline-size; display: grid; align-content: center; gap: 1px; min-height: 58px; padding: 5px 7px; }
+.ftk-phone .ftk-final > ul > li > strong { padding-left: 2.5em; line-height: 1.2; }
+.ftk-phone .ftk-final > ul .ftk-mate > b { font-size: min(1em, (100cqw - 2.52em) / var(--w)); line-height: 1.2; white-space: normal; }
+/* Nothing of the list looks out below the button. */
+.ftk-phone .ftk-final > footer { bottom: calc(var(--foot) - 11px); margin: 0 -12px; padding: 10px 12px 11px; background: linear-gradient(#0b182600, #0b1826 12px); }
+@media (max-width: 379px) {
+  .ftk-phone .ftk-final .ftk-flip { width: 82px; font-size: 11px; }
+  .ftk-phone .ftk-final h2 { font-size: 1.45em; }
+  .ftk-phone .ftk-final > ul > li > .ftk-mate { gap: .35em; }
+  .ftk-phone .ftk-final > ul > li > .ftk-mate > i { font-size: 1em; }
+  .ftk-phone .ftk-final > ul > li > strong { padding-left: 2.1em; }
+}
+/* Held sideways there is room for it at the top. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .ftk-phone .ftk-final { grid-template-columns: minmax(0, 1fr) 220px; align-items: center; }
+  .ftk-phone .ftk-final > * { grid-column: 1 / -1; }
+  .ftk-phone .ftk-final > header { grid-column: 1; }
+  .ftk-phone .ftk-final > footer { grid-area: 1 / 2; position: static; margin: 0; padding: 0; background: none; }
+  .ftk-phone .ftk-final > ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.ftk-truth { display: grid; align-content: start; gap: .7em; }
+.ftk-truth > h2 { font-size: 1.45em; color: var(--brass); }
+.ftk-truth > p { color: var(--soft); }
+.ftk-truth > ol { display: grid; gap: .5em; }
+.ftk-truth > ol > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .7em; padding: .6em .75em; border-radius: .8em; background: #10212ff2; border: 1px solid var(--line); }
+.ftk-truth > ol > li > i { display: grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 50%; background: #ffffff24; font-style: normal; font-weight: 900; }
+.ftk-truth-turns { display: grid; gap: .55em; min-width: 0; }
+.ftk-truth-turns > p { color: #ffe39a; line-height: 1.3; }
+.ftk-truth-turn { display: grid; gap: .5em; }
+.ftk-truth-turn > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25em .7em; min-width: 0; }
+.ftk-truth-turn > div > span:first-child { display: flex; align-items: center; gap: .3em; min-width: 0; }
+.ftk-truth-turn img { flex: none; width: 1.7em; height: 1.7em; }
+.ftk-truth-turn em { font-style: normal; font-weight: 800; color: #ffb1a8; }
+.ftk-truth > footer { display: flex; flex-wrap: wrap; justify-content: center; gap: .9em; }
+.ftk-tvboard > .ftk-truth { align-self: stretch; align-content: center; width: 100%; padding: .8em 1.4em; font-size: clamp(11px, min(1.22cqw, 100cqh / (var(--rows) * 3.9 + 11)), 46px); }
+.ftk-tvboard > .ftk-truth > :is(h2, p) { text-align: center; }
+.ftk-tvboard > .ftk-truth .ftk-truth-turn { grid-template-columns: 1.2fr 1.2fr .85fr; gap: 1.4em; }
+.ftk-tvboard > .ftk-truth .ftk-truth-turn > div { flex-wrap: nowrap; justify-content: flex-start; }
+.ftk-tvboard > .ftk-truth .ftk-truth-turn > div > span:first-child { width: 11em; }
+.ftk-phone .ftk-truth .ftk-mini :is(small, i) { display: none; }
+.ftk-phone .ftk-truth .ftk-mini > b { font-size: .92em; }
+.ftk-phone .ftk-truth-turn > div { gap: .25em .4em; }
+.ftk-tvboard > .ftk-truth > footer > .ftk-go { width: auto; }
+.ftk-tvboard > .ftk-truth > footer > * { min-height: 2.8em; font-size: 1.05em; }
+
+/* ---------- Lists and rules ---------- */
+.ftk-log { position: fixed; z-index: 70; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: min(430px, 100vw); color: #fff; background: #0c1b29; border-left: 2px solid var(--brass); box-shadow: -14px 0 40px #000a; font-size: 16px; line-height: 1.4; }
+.ftk-log > header { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+.ftk-log h2 { font-size: 20px; }
+.ftk-log > header > button { width: 48px; padding: 0; }
+.ftk-log > div { flex: 1; overflow: auto; padding: 0 16px 30px; overscroll-behavior: contain; }
+.ftk-log h3 { position: sticky; top: 0; padding: 11px 0 6px; background: #0c1b29; color: var(--brass); font-size: 16px; }
+.ftk-log li { padding: 9px 0; border-bottom: 1px solid #ffffff1f; }
+.ftk-pages { display: flex; border: 2px solid #ffffff4d; border-radius: 13px; overflow: hidden; }
+.ftk-pages > button { flex: 1; min-height: 46px; border: 0; background: none; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
+.ftk-pages > button[aria-selected='true'] { background: var(--brass); color: var(--ink); }
+.ftk-teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.ftk-teams > li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 0 11px; align-items: center; padding: 8px; border-radius: 14px; background: #0f2434; border: 2px solid var(--team); }
+.ftk-teams img { grid-row: span 2; width: 62px; height: 74px; object-fit: cover; border-radius: 9px; }
+.ftk-teams b { align-self: end; font-size: 18px; }
+.ftk-teams p { align-self: start; font-size: 14.5px; line-height: 1.3; }
+.ftk-pop h3 { font-size: 18px; }
+.ftk-steps { display: grid; gap: 9px; counter-reset: s; }
+.ftk-steps > li { position: relative; padding-left: 40px; counter-increment: s; }
+.ftk-steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--brass); color: var(--ink); font-weight: 900; }
+.ftk-help-row { display: flex; align-items: center; gap: 13px; }
+.ftk-help-row > img { width: 58px; height: 58px; flex: none; object-fit: contain; }
+.ftk-more > summary { min-height: 44px; padding: 10px 0; font-weight: 800; cursor: pointer; }
+.ftk-more > ul, .ftk-effects { display: grid; gap: 6px; }
+.ftk-howto { display: flex; align-items: center; justify-content: center; gap: .6em; width: 100%; height: var(--art, 7em); }
+.ftk-howto > * { height: 100%; width: auto; min-width: 0; }
+.ftk-howto > img { border-radius: .5em; object-fit: cover; }
+.ftk-howto > .ftk-course { flex: none; width: auto; height: 100%; aspect-ratio: 384 / 440; }
+.ftk-howto.is-round > * { height: 80%; border-radius: 0; object-fit: contain; }
+
+/* ---------- Things that move ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .ftk-pin > *, .ftk-caption { animation: ftk-in .5s cubic-bezier(.2, .9, .3, 1.1); }
+  .ftk-caption { animation-name: ftk-pop; }
+  .ftk-veil, .ftk-log { animation: ftk-fade .5s; }
+  .ftk-lane-now { animation: ftk-lane .8s ease-in-out infinite alternate; }
+  .ftk-land { animation: ftk-land 1.5s ease-out 2; }
+  .ftk-wake-new { stroke-dashoffset: 1; animation: ftk-draw linear forwards; }
+  .ftk-ship-piece[data-sailing] > img { animation: ftk-rock 1.3s ease-in-out infinite; }
+  :is(.ftk-board-canvas[data-tour='sailor'] [data-spot='sailor'], .ftk-board-canvas[data-tour='pirate'] [data-spot='pirate'], .ftk-board-canvas[data-tour='cult'] [data-spot='cult'], .ftk-board-canvas[data-tour='stops'] [data-spot='stops']) { transform-box: fill-box; transform-origin: 50% 50%; animation: ftk-lit 1.5s ease-in-out infinite; }
+  .ftk-board-canvas[data-tour='ship'] > .ftk-ship-piece { animation: ftk-lit 1.5s ease-in-out infinite; }
+  .ftk-board-frame:has(.ftk-wheel[data-turning]) .ftk-ship-piece > img { animation: ftk-rock .5s ease-in-out infinite; }
+  .ftk-wheel[data-turning] > g { animation: ftk-steer 2.2s ease-in-out infinite; }
+  .ftk-logbook figure[data-full] > .ftk-course { animation: ftk-card .6s cubic-bezier(.2, .9, .3, 1.1); }
+  .ftk-reveal[data-step='dealt'] > .ftk-flip { animation: ftk-tremble .16s linear infinite; }
+  .ftk-round > ul > li[data-busy] img, .ftk-crew > li[data-turn] > i { animation: ftk-nod 1.6s ease-in-out infinite; }
+  .ftk-bags li[data-guns] > span > i > img { animation: ftk-gun .5s backwards cubic-bezier(.2, .9, .3, 1.5); }
+  .ftk-bags li[data-guns] .ftk-bag { animation: ftk-bump .4s; }
+  .ftk-need > img[data-in] { animation: ftk-bump .4s; }
+  .ftk-bags-cap { animation: ftk-badge .8s cubic-bezier(.3, .1, .3, 1.25); }
+  .ftk-arm { animation: ftk-sway 3.2s ease-in-out infinite alternate; }
+  .ftk-wave { animation: ftk-wave linear infinite; }
+  .ftk-plank[data-step='plank'] > .ftk-walker { animation: ftk-walk 2.9s linear forwards; }
+  .ftk-plank[data-step='sea'] > .ftk-walker { animation: ftk-shiver .13s linear infinite; }
+  .ftk-plank:is([data-step='drop'], [data-step='fall'], [data-step='splash']) > .ftk-walker { animation: ftk-fall .95s cubic-bezier(.5, 0, .9, .6) both; }
+  .ftk-plank:is([data-step='drop'], [data-step='fall'], [data-step='splash']) .ftk-splash > circle { animation: ftk-drop .8s ease-out both; }
+  .ftk-plank[data-kraken]:is([data-step='drop'], [data-step='fall']) .ftk-arms { animation: ftk-snatch 2.2s ease-in-out both; }
+  .ftk-moth { animation: ftk-moth 1.1s ease-in-out infinite alternate; }
+  .ftk-veil s[data-done] { animation: ftk-bump .4s; }
+  .ftk-bets[data-open] > li[data-hit] { animation: ftk-bump .55s; }
+  .ftk-ship-piece > img { animation: ftk-bob 5.5s ease-in-out infinite; }
+  .ftk-gull { animation: ftk-gull 52s 9s linear infinite; }
+  .ftk-gull > g { animation: ftk-flap .7s ease-in-out infinite alternate; transform-origin: 30px 18px; }
+  .ftk-said { animation: ftk-said 3.2s both; }
+  .ftk-cross > figure[data-end] { animation: ftk-breathe 1.3s ease-in-out infinite; }
+  .ftk-gifts > div { animation: ftk-badge .8s backwards cubic-bezier(.3, .1, .3, 1.25); }
+  .ftk-gifts > div:nth-child(2) { animation-delay: .5s; }
+  .ftk-gifts > div:nth-child(3) { animation-delay: 1s; }
+  .ftk-cabin[data-step='knock'] .ftk-door > i { animation: ftk-knock .5s .3s 2; }
+  .ftk-flog[data-step='oath'] > .ftk-whip { animation: ftk-swing 1.1s ease-in-out infinite; }
+  .ftk-tongue[data-step='grab'] > .ftk-blah { animation: ftk-talk .32s ease-in-out infinite alternate; }
+  .ftk-handover[data-step='hic'] > .ftk-token:first-child > i { animation: ftk-drunk 1.1s ease-in-out infinite; }
+  .ftk-ritual > img, .ftk-veil > img { animation: ftk-breathe 2.8s ease-in-out infinite; }
+  .ftk-final > ul > li[data-open] { animation: ftk-swell .5s; }
+  .ftk-final:not([data-step='hush']) h2 { animation: ftk-pop .6s cubic-bezier(.2, .9, .3, 1.3); }
+  .ftk-pack > figure > i > img { animation: ftk-into .5s cubic-bezier(.4, 0, .7, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ftk-root, .ftk-cinema) *, .ftk-root *::before { transition-duration: .01s !important; }
+  .ftk-ship-piece { transition-duration: var(--sail) !important; }
+  .ftk-arms, .ftk-eye { transition-delay: 0s !important; }
+}
+@keyframes ftk-lit { 50% { scale: 1.12; } }
+@keyframes ftk-moth { from { translate: -5px 5px; } to { translate: 7px -6px; } }
+@keyframes ftk-in { from { opacity: 0; translate: 0 .8em; } }
+@keyframes ftk-pop { from { opacity: 0; scale: .88; } }
+@keyframes ftk-fade { from { opacity: 0; } }
+@keyframes ftk-lane { from { stroke-opacity: .55; } to { stroke-opacity: 1; stroke-width: 9; } }
+@keyframes ftk-land { from { opacity: 1; transform: scale(.5); } to { opacity: 0; transform: scale(2.1); } }
+@keyframes ftk-draw { to { stroke-dashoffset: 0; } }
+@keyframes ftk-rock { 0%, 100% { rotate: -5deg; } 50% { rotate: 5deg; } }
+@keyframes ftk-steer { 0%, 100% { transform: rotate(-70deg); } 50% { transform: rotate(80deg); } }
+@keyframes ftk-card { from { opacity: 0; translate: 0 -2em; rotate: -8deg; } }
+@keyframes ftk-tremble { 0%, 100% { translate: -1.5px .5px; } 50% { translate: 1.5px -.5px; } }
+@keyframes ftk-nod { 0%, 100% { translate: 0 0; } 50% { translate: 0 -.14em; } }
+@keyframes ftk-gun { from { opacity: 0; transform: translateY(2.4em) rotate(-40deg) scale(.5); } }
+@keyframes ftk-into { 0% { opacity: 1; translate: 120px -10px; scale: 1.05; } 55% { translate: 6px -44px; rotate: -50deg; } 88% { opacity: 1; } 100% { opacity: 0; translate: 0 14px; rotate: -80deg; scale: .7; } }
+@keyframes ftk-badge { from { opacity: 0; translate: 0 -3em; scale: 2.2; rotate: -30deg; } }
+@keyframes ftk-swell { 40% { scale: 1.035; filter: brightness(1.5); } }
+@keyframes ftk-bump { 0% { scale: 1; } 40% { scale: 1.16; } 100% { scale: 1; } }
+@keyframes ftk-sway { from { transform: rotate(-7deg); } to { transform: rotate(8deg); } }
+@keyframes ftk-wave { to { transform: translateX(200px); } }
+@keyframes ftk-walk {
+  0% { left: 22.5%; top: 33.6%; } 12% { top: 31.5%; } 24% { left: 28%; top: 34.1%; } 36% { top: 32%; } 48% { left: 33.5%; top: 34.6%; }
+  60% { top: 32.6%; } 72% { left: 39%; top: 35.1%; } 86% { top: 33.2%; } 100% { left: 44.6%; top: 35.6%; }
+}
+@keyframes ftk-shiver { 0%, 100% { translate: -1.5px 0; } 50% { translate: 1.5px 0; } }
+@keyframes ftk-fall { 0% { left: 44.6%; top: 35.6%; opacity: 1; rotate: 0deg; } 25% { left: 49%; top: 29%; } 82% { opacity: 1; } 100% { left: 54.5%; top: 84%; opacity: 0; rotate: 210deg; } }
+@keyframes ftk-drop { 0% { opacity: 0; transform: none; } 2% { opacity: 1; } 55% { opacity: 1; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(calc(var(--dx) * 1.5), 40px); } }
+@keyframes ftk-snatch { 0% { transform: translateY(70px); } 38% { transform: translateY(-16px); } 60% { transform: translateY(18px); } 100% { transform: translateY(70px); } }
+@keyframes ftk-bob { 0%, 100% { rotate: -1.8deg; translate: 0 0; } 50% { rotate: 1.8deg; translate: 0 -2.5%; } }
+@keyframes ftk-gull { 0% { left: -6%; top: 34%; opacity: 1; } 8% { top: 22%; } 16% { top: 27%; } 24% { top: 14%; } 30% { left: 104%; top: 18%; opacity: 1; } 30.1%, 100% { left: 104%; opacity: 0; } }
+@keyframes ftk-flap { from { transform: scaleY(1.1); } to { transform: scaleY(-.35); } }
+@keyframes ftk-said { 0% { opacity: 0; scale: .2; } 9% { opacity: 1; scale: 1.25; } 16%, 86% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: .8; } }
+@keyframes ftk-knock { 0%, 100% { translate: 0; } 25% { translate: .22em 0; } 60% { translate: -.16em 0; } }
+@keyframes ftk-swing { 0%, 100% { rotate: -26deg; } 50% { rotate: 30deg; } }
+@keyframes ftk-talk { from { scale: .97; } to { scale: 1.05 1.09; } }
+@keyframes ftk-drunk { 0%, 100% { rotate: -16deg; translate: -.08em 0; } 50% { rotate: 16deg; translate: .08em 0; } }
+@keyframes ftk-breathe { 0%, 100% { scale: 1; } 50% { scale: 1.045; } }

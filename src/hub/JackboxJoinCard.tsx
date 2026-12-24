@@ -94,7 +94,7 @@ export const JackboxJoinCard: React.FC<JackboxJoinCardProps> = ({
 
       <div className="bgh-jb-details">
         <div className="bgh-jb-kicker">
-          {view ? <Tv size={13} /> : <Smartphone size={13} />} {view ? 'JACKBOX TV ROOM' : 'PLAY FROM ANY DEVICE'}
+          {view ? <Tv size={13} /> : <Smartphone size={13} />} {view ? 'PLAY ON YOUR PHONE' : 'PLAY FROM ANY DEVICE'}
         </div>
         <h3 className="bgh-jb-title">{title}</h3>
         {!compact && <p className="bgh-jb-sub">{subtitle}</p>}

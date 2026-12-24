@@ -23,7 +23,7 @@ export interface GameModule {
   description: string;
   features: string[];
   ctaLabel: string;
-  turnLabel: 'Turn' | 'Round';
+  turnLabel: 'Turn' | 'Round' | 'Race' | 'Day';
   playersSeparator: string;
   maxPlayers: number;
   /** How the game is best held on a phone. Defaults to 'portrait'; 'landscape' asks players to turn the phone. */

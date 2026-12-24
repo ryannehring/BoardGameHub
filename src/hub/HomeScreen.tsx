@@ -9,8 +9,8 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Tv,
   Users,
-  Wifi,
   X,
 } from 'lucide-react';
 import { GAME_REGISTRY, getGameById } from '../games/registry';
@@ -20,11 +20,14 @@ import {
   fetchActiveRoomsOrThrow,
   fetchRoomState,
   type GameType,
+  placeHere,
   sanitizeRoomCode,
 } from './lanSync';
 import type { JackboxViewMode } from './lanNetwork';
 import { getPublicUrl } from './publicUrl';
 import { PlayFullScreen } from './PlayFullScreen';
+import { savedPlayerName } from './saved';
+import { useIsTouch } from './useViewport';
 import type { GameGenreGroup } from './types';
 import './HomeScreen.css';
 
@@ -51,8 +54,35 @@ const hasSharedBoard = (room: ActiveRoomSummary) =>
   room.gameType === 'feed-the-kraken' ||
   Boolean(room.hostAsDisplay);
 
+/** Long enough for a dinner break, short enough to forget last week's match. */
+const HALF_A_DAY = 12 * 60 * 60 * 1000;
+
+/** The way back for whoever closed the tab, or came to this page by accident. */
+const BackToGame: React.FC<{ room: ActiveRoomSummary; as: 'tv' | 'player'; onBack: () => void }> = ({ room, as, onBack }) => {
+  const game = getGameById(room.gameType);
+  const name = savedPlayerName();
+  const hi = name ? `Hi ${name}!` : 'Welcome back!';
+  return (
+    <section className="hub-back" aria-label="Back to your game">
+      {game?.coverImage && <img src={game.coverImage} alt="" />}
+      <p>
+        <strong>
+          {as === 'tv' ? 'This was the big screen' : room.phase === 'lobby' ? `${hi} Your game is about to start` : `${hi} Your game is still going on`}
+        </strong>
+        <span>
+          {game?.name ?? 'Your game'}, room&nbsp;{room.roomId}
+        </span>
+      </p>
+      <button type="button" className="btn btn-success" onClick={onBack}>
+        {as === 'tv' ? 'Show it again' : 'Back to your game'}
+      </button>
+    </section>
+  );
+};
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const publicUrl = getPublicUrl();
+  const onTouch = useIsTouch();
   const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
   const [listUnavailable, setListUnavailable] = useState(false);
   const [roomToDelete, setRoomToDelete] = useState<ActiveRoomSummary | null>(null);
@@ -72,7 +102,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
     const snap = await fetchRoomState(code);
     setJoiningPhone(false);
     if (!snap) {
-      setNotice(`Room ${code} was not found on this network.`);
+      setNotice(`There is no room ${code} right now. Please check the code on the big screen.`);
       return;
     }
     onSelectGame(snap.gameType, snap.roomId, 'phone');
@@ -167,9 +197,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
     });
   }, [genreFilter, searchQuery]);
 
+  const mine = rooms
+    .flatMap((room) => {
+      const as = placeHere(room.instanceId);
+      return as && (room.connectedClients > 0 || Date.now() - room.updatedAt < HALF_A_DAY) ? [{ room, as }] : [];
+    })
+    .slice(0, 2);
+
   return (
     <div className="hub-home-shell">
       <div className="hub-home-container">
+        {mine.map(({ room, as }) => (
+          <BackToGame
+            key={room.instanceId}
+            room={room}
+            as={as}
+            onBack={() => onSelectGame(room.gameType, room.roomId, as === 'tv' ? 'screen' : hasSharedBoard(room) ? 'phone' : null)}
+          />
+        ))}
         {/* DELUXE TABLETOP HERO BANNER */}
         <header className="hub-hero-banner">
           <div className="hub-hero-top">
@@ -194,7 +239,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
               <form
                 onSubmit={handleQuickJoinPhone}
                 className="hub-join-form"
-                aria-label="Join a TV room on your phone"
+                aria-label="Join a game with the code from the big screen"
               >
                 <input
                   type="text"
@@ -213,9 +258,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                   type="submit"
                   className="btn btn-primary btn-sm"
                   disabled={joiningPhone || !phoneRoomCode.trim()}
-                  title="Join a projected TV room from your phone"
+                  title="Type the code from the big screen to join from your phone"
                 >
-                  <Smartphone size={14} /> {joiningPhone ? 'Joining…' : 'Join on Phone'}
+                  <Smartphone size={14} /> {joiningPhone ? 'Joining…' : 'Join a game'}
                 </button>
               </form>
               <button
@@ -279,149 +324,80 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
 
         <PlayFullScreen />
 
-        {/* ACTIVE LAN ROOMS BAR */}
+        {/* GAMES GOING ON NOW */}
         {rooms.length > 0 && (
-          <section
-            aria-labelledby="lan-rooms-title"
-            className="dash-card-panel"
-            style={{
-              marginBottom: 20,
-              padding: '14px 18px',
-              borderColor: 'rgba(52, 211, 153, 0.55)',
-              background: 'rgba(6, 78, 59, 0.24)',
-            }}
-          >
-            <h2
-              id="lan-rooms-title"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 12,
-                fontWeight: 700,
-                color: '#6ee7b7',
-                letterSpacing: '0.07em',
-                margin: '0 0 10px',
-                fontFamily: 'inherit',
-              }}
-            >
-              <Radio size={15} aria-hidden="true" /> {publicUrl ? 'ROOMS ON THIS TABLE' : 'LAN ROOMS ON YOUR NETWORK'}
+          <section aria-labelledby="lan-rooms-title" className="hub-rooms">
+            <h2 id="lan-rooms-title" className="hub-rooms-title">
+              <Radio size={16} aria-hidden="true" /> Games going on now
             </h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {rooms.map((r) => {
-                const mod = getGameById(r.gameType);
-                const gameBadge = mod?.shortBadge ?? r.gameType.toUpperCase();
-                const badgeBg = mod?.badgeBg ?? 'rgba(148, 163, 184, 0.22)';
-                const badgeColor = mod?.badgeColor ?? '#cbd5e1';
-                const turnLabel = mod?.turnLabel ?? 'Turn';
-                const sep = mod?.playersSeparator ?? ', ';
-                const isDeleting = deleting !== null && sameRoomSnapshot(r, deleting);
-
-                return (
-                  <div
-                    key={`${r.roomId}/${r.instanceId}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                      flexWrap: 'wrap',
-                      padding: '10px 14px',
-                      borderRadius: 9,
-                      background: 'rgba(9, 17, 26, 0.72)',
-                      border: '1px solid rgba(52, 211, 153, 0.3)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 800,
-                          padding: '2px 8px',
-                          borderRadius: 5,
-                          background: badgeBg,
-                          color: badgeColor,
-                        }}
-                      >
-                        {gameBadge}
-                      </span>
-                      <strong style={{ color: 'var(--gold-bright)', letterSpacing: '0.05em' }}>
-                        ROOM: {r.roomId}
-                      </strong>
-                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        {r.phase === 'lobby' ? 'Lobby Open' : `${turnLabel} ${r.turn}`} •{' '}
-                        {r.playersSummary.join(sep)}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          color: r.connectedClients ? '#6ee7b7' : 'var(--text-secondary)',
-                          fontWeight: 700,
-                        }}
-                      >
-                        ({r.connectedClients} online)
-                      </span>
-                    </div>
-                    <div className="lan-room-actions">
-                      {hasSharedBoard(r) && (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={isDeleting && r.connectedClients === 0}
-                          onClick={() => onSelectGame(r.gameType, r.roomId, 'phone')}
-                        >
-                          <Smartphone size={13} aria-hidden="true" />
-                          Join on Phone
-                        </button>
-                      )}
+            {rooms.map((r) => {
+              const mod = getGameById(r.gameType);
+              const isDeleting = deleting !== null && sameRoomSnapshot(r, deleting);
+              const shared = hasSharedBoard(r);
+              const busy = isDeleting && r.connectedClients === 0;
+              const join = (
+                <button
+                  key="join"
+                  type="button"
+                  className={`btn ${onTouch || !shared ? 'btn-success' : 'btn-ghost'}`}
+                  disabled={busy}
+                  onClick={() => onSelectGame(r.gameType, r.roomId, shared ? 'phone' : null)}
+                >
+                  <Smartphone size={15} aria-hidden="true" /> {r.phase === 'lobby' ? 'Join in' : 'Go in'}
+                </button>
+              );
+              const screen = shared && (
+                <button
+                  key="screen"
+                  type="button"
+                  className={`btn ${onTouch ? 'btn-ghost' : 'btn-success'}`}
+                  disabled={busy}
+                  onClick={() => onSelectGame(r.gameType, r.roomId, 'screen')}
+                >
+                  <Tv size={15} aria-hidden="true" /> Use as the big screen
+                </button>
+              );
+              return (
+                <div key={`${r.roomId}/${r.instanceId}`} className="hub-room">
+                  <div className="hub-room-text">
+                    <strong>{mod?.name ?? r.gameType}</strong>
+                    <span>
+                      Room <b>{r.roomId}</b> · {r.phase === 'lobby' ? 'not started yet' : `${mod?.turnLabel ?? 'Turn'} ${r.turn}`} ·{' '}
+                      <b className={r.connectedClients ? 'is-on' : undefined}>
+                        {r.connectedClients
+                          ? `${r.connectedClients} ${r.connectedClients === 1 ? 'device' : 'devices'} connected`
+                          : 'nobody connected'}
+                      </b>
+                    </span>
+                    {r.playersSummary.length > 0 && <span>{r.playersSummary.join(mod?.playersSeparator ?? ', ')}</span>}
+                  </div>
+                  <div className="lan-room-actions">
+                    {onTouch ? [join, screen] : [screen, join]}
+                    {r.connectedClients === 0 && (
                       <button
                         type="button"
-                        className="btn btn-success btn-sm"
-                        disabled={isDeleting && r.connectedClients === 0}
-                        onClick={() =>
-                          onSelectGame(
-                            r.gameType,
-                            r.roomId,
-                            hasSharedBoard(r)
-                              ? 'screen'
-                              : null
-                          )
-                        }
+                        className="btn btn-ghost"
+                        aria-label={`Delete room ${r.roomId}`}
+                        aria-haspopup="dialog"
+                        disabled={!!deleting}
+                        onClick={() => {
+                          setNotice('');
+                          setRoomToDelete(r);
+                        }}
                       >
-                        <Wifi size={13} aria-hidden="true" />
-                        {hasSharedBoard(r)
-                          ? 'Open Shared Board'
-                          : r.phase === 'lobby'
-                          ? 'Join Lobby'
-                          : 'Join Match'}
+                        <Trash2 size={15} aria-hidden="true" /> {isDeleting ? 'Deleting…' : 'Delete'}
                       </button>
-                      {r.connectedClients === 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          aria-label={`Delete room ${r.roomId}`}
-                          aria-haspopup="dialog"
-                          disabled={!!deleting}
-                          onClick={() => {
-                            setNotice('');
-                            setRoomToDelete(r);
-                          }}
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                          {isDeleting ? 'Deleting…' : 'Delete room'}
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </section>
         )}
 
         <div className="lan-room-notice" role="status" aria-atomic="true" tabIndex={-1} ref={noticeRef}>
           {notice && <p>{notice}</p>}
-          {listUnavailable && <p>Could not refresh LAN rooms. Retrying…</p>}
+          {listUnavailable && <p>Could not refresh the list of games. Trying again…</p>}
         </div>
 
         <dialog
@@ -438,7 +414,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
             Delete room {roomToDelete?.roomId}?
           </h2>
           <p id="room-delete-description" className="modal-subtitle">
-            This permanently removes the LAN room and its saved match for everyone.
+            This removes the room and its saved match for everyone. It cannot be undone.
           </p>
           <div className="lan-room-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setRoomToDelete(null)}>

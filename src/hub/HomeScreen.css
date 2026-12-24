@@ -307,6 +307,115 @@
   display: none;
 }
 
+/* The way back into a running match, above everything else */
+.hub-back {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 12px 16px 12px 12px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(52, 211, 153, 0.7);
+  background: linear-gradient(100deg, rgba(6, 95, 70, 0.7), rgba(6, 47, 45, 0.85));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+.hub-back > img {
+  width: 104px;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 9px;
+}
+
+.hub-back > p {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.hub-back strong {
+  font-size: 19px;
+  line-height: 1.25;
+  color: #ecfdf5;
+}
+
+.hub-back span {
+  font-size: 15px;
+  color: #a7f3d0;
+}
+
+.hub-back > .btn {
+  flex: 0 0 auto;
+  min-height: 50px;
+  padding: 0 22px;
+  font-size: 17px;
+}
+
+/* Games going on now */
+.hub-rooms {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  background: rgba(6, 78, 59, 0.24);
+}
+
+.hub-rooms-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 2px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.hub-room {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: rgba(9, 17, 26, 0.72);
+}
+
+.hub-room-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.hub-room-text > strong {
+  font-size: 18px;
+  color: #f8fafc;
+}
+
+.hub-room-text b {
+  color: var(--gold-bright);
+  letter-spacing: 0.03em;
+}
+
+.hub-room-text b.is-on {
+  color: #6ee7b7;
+}
+
+.hub-room .btn {
+  min-height: 42px;
+  font-size: 15px;
+}
+
 /* Preserved LAN Rooms & Safe Dialog Styles */
 .lan-room-actions {
   display: flex;
@@ -341,6 +450,38 @@
 
 /* === PHONE SHELF: two compact columns so 24 boxes stay scannable === */
 @media (max-width: 720px) {
+  .hub-back {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+
+  .hub-back > img {
+    width: 74px;
+  }
+
+  .hub-back > p {
+    flex: 1 1 170px;
+  }
+
+  .hub-back > .btn {
+    flex: 1 1 100%;
+  }
+
+  .hub-rooms {
+    padding: 12px 10px;
+    margin-bottom: 14px;
+  }
+
+  .hub-room .lan-room-actions {
+    width: 100%;
+  }
+
+  .hub-room .lan-room-actions > .btn {
+    flex: 1 1 auto;
+  }
+
   .hub-home-shell {
     padding: 10px 10px 32px;
   }

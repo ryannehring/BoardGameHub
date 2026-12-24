@@ -14,18 +14,19 @@ export const MIN_PLAYERS = 5;
 export const MAX_PLAYERS = 11;
 export const STARTING_GUNS = 3;
 
+/** Animals only: a flag or a tentacle would look like a hint about somebody's team. */
 export const CREW_AVATARS = [
-  { id: 'admiral', label: 'Admiral', emoji: '⚓', color: '#38bdf8' },
-  { id: 'corsair', label: 'Corsair', emoji: '🏴‍☠️', color: '#f87171' },
-  { id: 'mystic', label: 'Mystic', emoji: '🐙', color: '#facc15' },
-  { id: 'boatswain', label: 'Bosun', emoji: '🧭', color: '#34d399' },
-  { id: 'gunner', label: 'Gunner', emoji: '🔫', color: '#fb923c' },
-  { id: 'quartermaster', label: 'Quartermaster', emoji: '🗝️', color: '#a78bfa' },
-  { id: 'cartographer', label: 'Cartographer', emoji: '🗺️', color: '#2dd4bf' },
-  { id: 'cook', label: 'Ship Cook', emoji: '🍖', color: '#f472b6' },
-  { id: 'lookout', label: 'Lookout', emoji: '🔭', color: '#60a5fa' },
-  { id: 'carpenter', label: 'Shipwright', emoji: '🛠️', color: '#fbbf24' },
-  { id: 'stowaway', label: 'Stowaway', emoji: '🕯️', color: '#c084fc' },
+  { id: 'parrot', label: 'Parrot', emoji: '🦜' },
+  { id: 'crab', label: 'Crab', emoji: '🦀' },
+  { id: 'turtle', label: 'Turtle', emoji: '🐢' },
+  { id: 'whale', label: 'Whale', emoji: '🐋' },
+  { id: 'penguin', label: 'Penguin', emoji: '🐧' },
+  { id: 'cat', label: 'Ship’s cat', emoji: '🐈' },
+  { id: 'duck', label: 'Duck', emoji: '🦆' },
+  { id: 'shark', label: 'Shark', emoji: '🦈' },
+  { id: 'puffer', label: 'Pufferfish', emoji: '🐡' },
+  { id: 'flamingo', label: 'Flamingo', emoji: '🦩' },
+  { id: 'monkey', label: 'Monkey', emoji: '🐒' },
 ] as const;
 
 export const DEFAULT_AI_NAMES = [
@@ -33,7 +34,7 @@ export const DEFAULT_AI_NAMES = [
   'Anne Bonny',
   'Calico Jack',
   'Ching Shih',
-  'Bartholomew',
+  'Black Bart',
   'Grace O’Malley',
   'Stede Bonnet',
   'Mary Read',
@@ -44,56 +45,57 @@ export const DEFAULT_AI_NAMES = [
 
 export const FACTION_META: Record<
   Faction,
-  { name: string; plural: string; destination: string; color: string; bg: string; summary: string }
+  { name: string; plural: string; team: string; destination: string; color: string; bg: string; summary: string }
 > = {
   sailor: {
     name: 'Sailor',
-    plural: 'Loyal Sailors',
-    destination: 'Bluewater Bay (East)',
+    plural: 'Sailors',
+    team: 'The sailors',
+    destination: 'Bluewater Bay',
     color: '#38bdf8',
     bg: 'rgba(14, 116, 144, 0.28)',
-    summary: 'Steer The Instabil East into Bluewater Bay using Blue navigation cards. Root out Pirates & Cultists!',
+    summary: 'Win when the ship reaches Bluewater Bay in the east. They want blue cards, and nobody knows who they are.',
   },
   pirate: {
     name: 'Pirate',
-    plural: 'Cutthroat Pirates',
-    destination: 'Crimson Cove (West)',
+    plural: 'Pirates',
+    team: 'The pirates',
+    destination: 'Crimson Cove',
     color: '#f87171',
     bg: 'rgba(185, 28, 28, 0.28)',
-    summary: 'Coordinate with your fellow Pirates to steer West into Crimson Cove using Red cards. You know your allies!',
+    summary: 'Win when the ship reaches Crimson Cove in the west. They want red cards, and they know each other.',
   },
   cult: {
-    name: 'Cult',
+    name: 'Cult member',
     plural: 'Cult of the Kraken',
-    destination: 'The Kraken’s Maw (North) or Sacrifice Cult Leader',
+    team: 'The cult',
+    destination: 'the Kraken',
     color: '#facc15',
     bg: 'rgba(161, 98, 7, 0.3)',
-    summary: 'Steer North into the Kraken’s Maw — OR trick the Captain into feeding the Cult Leader to the Kraken!',
+    summary: 'Wins when the ship reaches the Kraken in the north, or when the cult leader is fed to it. They want yellow cards.',
   },
 };
 
 export const ROLE_META: Record<RoleId, { name: string; faction: Faction; description: string }> = {
   sailor: {
-    name: 'Loyal Sailor',
+    name: 'Sailor',
     faction: 'sailor',
-    description: 'You serve the Crown. Sail East to Bluewater Bay and stop the Pirates and Cult.',
+    description: 'Get the ship to Bluewater Bay in the east. You know nobody’s team, so watch what everyone does.',
   },
   pirate: {
     name: 'Pirate',
     faction: 'pirate',
-    description: 'You know who your fellow Pirates are. Hijack command and steer West to Crimson Cove.',
+    description: 'Get the ship to Crimson Cove in the west. Pretend to be a sailor.',
   },
   cult_leader: {
-    name: 'Cult Leader',
+    name: 'Cult leader',
     faction: 'cult',
-    description:
-      'Convert crewmates during Cult Rituals. Win if the ship reaches the Kraken OR if YOU are fed to the Kraken!',
+    description: 'You win if the ship reaches the Kraken in the north, and also if a captain feeds YOU to the Kraken. Yellow cards let you do something in secret.',
   },
   cultist: {
     name: 'Cultist',
     faction: 'cult',
-    description:
-      'Sworn to the Deep. Help the Cult Leader reach the Kraken’s Maw — or get the Cult Leader sacrificed on a Kraken space!',
+    description: 'Get the ship to the Kraken in the north, or talk a captain into feeding your cult leader to it.',
   },
 };
 
@@ -117,89 +119,120 @@ export function buildRolePool(playerCount: number, rngNext: () => number): RoleI
     bag.push('cult_leader');
     return bag;
   }
-  const table: Record<number, { sailors: number; pirates: number; cultLeaders: number; cultists: number }> = {
-    6: { sailors: 3, pirates: 2, cultLeaders: 1, cultists: 0 },
-    7: { sailors: 4, pirates: 2, cultLeaders: 1, cultists: 0 },
-    8: { sailors: 4, pirates: 3, cultLeaders: 1, cultists: 0 },
-    9: { sailors: 5, pirates: 3, cultLeaders: 1, cultists: 0 },
-    10: { sailors: 5, pirates: 4, cultLeaders: 1, cultists: 0 },
-    11: { sailors: 5, pirates: 4, cultLeaders: 1, cultists: 1 },
-  };
-  const cfg = table[Math.min(11, Math.max(6, playerCount))];
+  const { sailors, pirates, cultists } = CREWS[Math.min(11, Math.max(6, playerCount))];
   const pool: RoleId[] = [];
-  for (let i = 0; i < cfg.sailors; i++) pool.push('sailor');
-  for (let i = 0; i < cfg.pirates; i++) pool.push('pirate');
-  for (let i = 0; i < cfg.cultLeaders; i++) pool.push('cult_leader');
-  for (let i = 0; i < cfg.cultists; i++) pool.push('cultist');
+  for (let i = 0; i < sailors; i++) pool.push('sailor');
+  for (let i = 0; i < pirates; i++) pool.push('pirate');
+  pool.push('cult_leader');
+  for (let i = 0; i < cultists; i++) pool.push('cultist');
   return pool;
 }
 
-export const NAV_EFFECT_INFO: Record<NavEffect, { title: string; short: string; description: string }> = {
+const CREWS: Record<number, { sailors: number; pirates: number; cultists: number }> = {
+  6: { sailors: 3, pirates: 2, cultists: 0 },
+  7: { sailors: 4, pirates: 2, cultists: 0 },
+  8: { sailors: 4, pirates: 3, cultists: 0 },
+  9: { sailors: 5, pirates: 3, cultists: 0 },
+  10: { sailors: 5, pirates: 4, cultists: 0 },
+  11: { sailors: 5, pirates: 4, cultists: 1 },
+};
+
+/** The same as numbers. With five players one of the five team cards stays in the box, and nobody knows which. */
+export function crewOf(playerCount: number): Record<Faction, number> {
+  if (playerCount === 5) return { sailor: 2.4, pirate: 1.6, cult: 1 };
+  const { sailors, pirates, cultists } = CREWS[Math.min(11, Math.max(6, playerCount))];
+  return { sailor: sailors, pirate: pirates, cult: 1 + cultists };
+}
+
+/** How many of each team are on board. Everybody may know this. */
+export function teamCounts(playerCount: number): { sailors: string; pirates: string; cult: string } {
+  if (playerCount === 5) return { sailors: '2 or 3 sailors', pirates: '1 or 2 pirates', cult: '1 cult leader' };
+  const { sailors, pirates, cultists } = CREWS[Math.min(11, Math.max(6, playerCount))];
+  return { sailors: `${sailors} sailors`, pirates: `${pirates} pirates`, cult: cultists ? '1 cult leader and 1 cultist' : '1 cult leader' };
+}
+
+/** `brief` finishes the sentence "The card: …". `card` is what stands on the card itself. */
+export const NAV_EFFECT_INFO: Record<NavEffect, { title: string; short: string; brief: string; card: string; description: string }> = {
   drunk: {
-    title: 'Drunk Captain',
+    title: 'Drunk captain',
     short: 'Drunk',
-    description:
-      'The Captain drinks too much rum and loses office! Captaincy passes clockwise to the next eligible crewmate with the fewest résumés.',
+    brief: 'the captain is drunk and loses the job.',
+    card: 'The captain loses the job.',
+    description: 'The captain had too much rum. Whoever has finished the fewest rounds as captain takes over. If several are equal, it is the first of them after the old captain in the crew list.',
   },
   disarmed: {
     title: 'Disarmed',
     short: 'Disarmed',
-    description: 'The Navigator drops 1 Gun overboard into the Deep Sea (if they have any).',
+    brief: 'the navigator loses a gun.',
+    card: 'The navigator loses a gun.',
+    description: 'The navigator loses a gun.',
   },
   armed: {
     title: 'Armed',
     short: 'Armed',
-    description: 'The Navigator claims +1 Gun from the ship’s armory!',
+    brief: 'the navigator gets a gun.',
+    card: 'The navigator gets a gun.',
+    description: 'The navigator gets a gun.',
   },
   mermaid: {
     title: 'Mermaid',
     short: 'Mermaid',
-    description:
-      'The Captain chooses another player to secretly inspect up to 3 discarded navigation cards from the Deep Sea.',
+    brief: 'somebody sees which cards were thrown away.',
+    card: 'Somebody sees the last cards that were thrown away.',
+    description: 'The captain picks another player. They secretly see the last three cards that were thrown away.',
   },
   telescope: {
     title: 'Telescope',
     short: 'Telescope',
-    description:
-      'The Captain chooses another player to secretly peek at the top navigation card and keep it or discard it.',
+    brief: 'somebody sees the next card.',
+    card: 'Somebody secretly sees the next card.',
+    description: 'The captain picks another player. They secretly see the next card and may throw it away.',
   },
   cult_uprising: {
-    title: 'Cult Uprising',
-    short: 'Cult Ritual',
-    description:
-      'Dark waters stir! Draw the top Cult Ritual card: the Cult Leader secretly converts a crewmate, distributes 3 guns, or searches the bridge.',
+    title: 'Cult ritual',
+    short: 'Ritual',
+    brief: 'the cult leader performs a ritual.',
+    card: 'The cult leader does something in secret.',
+    description: 'The cult leader secretly recruits a player, hides three guns, or finds out the crew’s teams.',
   },
 };
 
+/** `brief` is what happens on that space. `tiny` has to fit on one line, big enough to read from the sofa. */
 export const MAP_ACTION_INFO = {
   none: {
-    title: 'Open Sea',
-    short: 'Open Sea',
-    description: 'Calm sailing waters. No special map action triggers here.',
+    title: 'Open sea',
+    short: 'Open sea',
+    brief: 'Nothing happens here.',
+    tiny: 'Nothing happens there',
+    description: 'Nothing happens here.',
   },
   cabin_search: {
-    title: 'Cabin Search',
-    short: 'Cabin Search',
-    description:
-      'The Captain secretly inspects another player’s faction. That player becomes immune to future Cult Conversion.',
+    title: 'Cabin search',
+    short: 'Cabin search',
+    brief: 'The captain secretly sees one player’s team.',
+    tiny: 'The captain sees one team',
+    description: 'The captain secretly sees one player’s team. The cult can’t recruit that player any more.',
   },
   flogging: {
     title: 'Flogging',
     short: 'Flogging',
-    description:
-      'The Captain chooses a player to flog. That player publicly proves ONE faction they do NOT belong to (and becomes immune to Cult Conversion).',
+    brief: 'Everybody learns one team that a player is NOT on.',
+    tiny: 'Shows who somebody is NOT',
+    description: 'The captain picks a player and blindly turns over one of two cards. It shows a team that player is NOT on, and it is always true. The cult can’t recruit them any more.',
   },
   off_with_tongue: {
-    title: 'Off with the Tongue',
+    title: 'Silence',
     short: 'Silence',
-    description:
-      'The Captain silences another player for the rest of the voyage! They can no longer become Captain (and cannot speak aloud).',
+    brief: 'The captain silences one player.',
+    tiny: 'One player must be silent',
+    description: 'The captain picks a player, who may not talk any more and can never be captain again. Hands and faces are allowed, and they still vote and steer.',
   },
   feed_the_kraken: {
     title: 'Feed the Kraken',
-    short: 'Feed Kraken',
-    description:
-      'The Captain must sacrifice ANY alive player (even themselves!) to the Kraken. If the Cult Leader is sacrificed, the Cult WINS instantly!',
+    short: 'Feed the Kraken',
+    brief: 'The captain throws somebody to the Kraken.',
+    tiny: 'It eats one player',
+    description: 'The captain has to throw another player to the Kraken. If it is the cult leader, the cult wins at once.',
   },
 } as const;
 
@@ -227,7 +260,7 @@ export function buildNavigationDeck(journey: JourneyType): NavigationCard[] {
         id: `nav_${spec.color}_${spec.effect}_${seq++}`,
         color: spec.color,
         effect: spec.effect,
-        title: `${spec.color === 'blue' ? 'Blue' : spec.color === 'red' ? 'Red' : 'Yellow'} • ${info.short}`,
+        title: `${spec.color === 'blue' ? 'Blue' : spec.color === 'red' ? 'Red' : 'Yellow'}: ${info.short.toLowerCase()}`,
         description: info.description,
       });
     }
@@ -241,32 +274,32 @@ export function buildCultRitualDeck(): CultRitualCard[] {
     {
       id: 'ritual_conv_1',
       type: 'conversion',
-      title: 'Conversion to the Cult',
-      description: 'The Cult Leader secretly converts 1 eligible crewmate into a devoted Cultist.',
+      title: 'A new follower',
+      description: 'The cult leader secretly recruits one player.',
     },
     {
       id: 'ritual_conv_2',
       type: 'conversion',
-      title: 'Conversion to the Cult',
-      description: 'The Cult Leader secretly converts 1 eligible crewmate into a devoted Cultist.',
+      title: 'A new follower',
+      description: 'The cult leader secretly recruits one player.',
     },
     {
       id: 'ritual_conv_3',
       type: 'conversion',
-      title: 'Conversion to the Cult',
-      description: 'The Cult Leader secretly converts 1 eligible crewmate into a devoted Cultist.',
+      title: 'A new follower',
+      description: 'The cult leader secretly recruits one player.',
     },
     {
       id: 'ritual_guns',
       type: 'guns_stash',
-      title: 'The Cult’s Guns Stash',
-      description: 'The Cult Leader secretly distributes 3 bonus Guns from the hidden cache among the crew.',
+      title: 'Hidden guns',
+      description: 'The cult leader secretly hands out three guns.',
     },
     {
       id: 'ritual_search',
       type: 'cult_cabin_search',
-      title: 'Cult Cabin Search',
-      description: 'The Cult Leader secretly inspects the loyalties of the current Captain, Lieutenant, and Navigator.',
+      title: 'The cult searches',
+      description: 'The cult leader secretly sees the teams of the captain, the lieutenant and the navigator.',
     },
   ];
 }
@@ -378,16 +411,16 @@ export const QUICK_JOURNEY_NODES: readonly MapNode[] = [
     x: 38,
     y: 56,
     row: 2,
-    action: 'flogging',
+    action: 'cabin_search',
     edges: { red: 'q_3ww', yellow: 'q_3w', blue: 'q_3c' },
   },
   {
     id: 'q_2c',
-    name: 'Kraken’s Crossing',
+    name: 'Whale Crossing',
     x: 50,
     y: 55,
     row: 2,
-    action: 'feed_the_kraken',
+    action: 'flogging',
     edges: { red: 'q_3w', yellow: 'q_3c', blue: 'q_3e' },
   },
   {
@@ -429,7 +462,7 @@ export const QUICK_JOURNEY_NODES: readonly MapNode[] = [
   },
   {
     id: 'q_3c',
-    name: 'Silent Deep',
+    name: 'Hollow Deep',
     x: 50,
     y: 40,
     row: 3,
@@ -470,7 +503,7 @@ export const QUICK_JOURNEY_NODES: readonly MapNode[] = [
     x: 50,
     y: 28,
     row: 4,
-    action: 'feed_the_kraken',
+    action: 'flogging',
     edges: { red: 'q_pirate_win', yellow: 'q_kraken_win', blue: 'q_sailor_win' },
   },
   {
@@ -623,11 +656,11 @@ export const LONG_JOURNEY_NODES: readonly MapNode[] = [
   },
   {
     id: 'l_3c',
-    name: 'Kraken’s Crossing',
+    name: 'Whale Crossing',
     x: 50,
     y: 49,
     row: 3,
-    action: 'feed_the_kraken',
+    action: 'flogging',
     edges: { red: 'l_4w', yellow: 'l_4c', blue: 'l_4e' },
   },
   {
@@ -669,7 +702,7 @@ export const LONG_JOURNEY_NODES: readonly MapNode[] = [
   },
   {
     id: 'l_4c',
-    name: 'Silent Deep',
+    name: 'Hollow Deep',
     x: 50,
     y: 37,
     row: 4,

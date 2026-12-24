@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   claimSeatInGame,
+  comeBackToRoom,
   createGameLobby,
-  fetchRoomState,
+  findRoom,
   GameType,
   getClientId,
   joinLanLobby,
   kickLanLobbyMember,
+  forgetPlace,
   leaveLanLobby,
+  placesIn,
+  rememberPlace,
+  reopenLanLobby,
   LobbyState,
+  RoomSignal,
   RoomSyncPayload,
   sanitizeRoomCode,
+  sendRoomSignal,
   setUrlParams,
   startLanLobbyGame,
   subscribeToRoom,
@@ -27,6 +34,18 @@ export interface UseLanRoomOptions<TState> {
   spectatorAutoJoin?: boolean;
   setLocalState?: GameStateSetter<TState>;
   onStateSync: (state: TState | null, payload: RoomSyncPayload<TState>, isInitialOrStart: boolean) => void;
+  /** Gestures from other devices, such as cheers. This device's own are not sent back to it. */
+  onSignal?: (signal: RoomSignal) => void;
+  /** On when there is an `onSignal`. Screens that show no signals can switch it off, so the server does not send them any. */
+  hearSignals?: boolean;
+}
+
+/** A right code, but for another game: go where it belongs. */
+function openInOtherGame(gameType: string, roomId: string): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('game', gameType);
+  url.searchParams.set('room', roomId);
+  window.location.assign(url);
 }
 
 /**
@@ -41,17 +60,25 @@ export function useLanRoom<TState>({
   spectatorAutoJoin = false,
   setLocalState,
   onStateSync,
+  onSignal,
+  hearSignals = Boolean(onSignal),
 }: UseLanRoomOptions<TState>) {
   const clientIdRef = useRef<string>(getClientId());
   const onStateSyncRef = useRef(onStateSync);
   onStateSyncRef.current = onStateSync;
+  const onSignalRef = useRef(onSignal);
+  onSignalRef.current = onSignal;
 
   const [roomId, setRoomId] = useState<string | null>(null);
   const [phase, setPhase] = useState<'lobby' | 'playing' | null>(null);
   const [lobby, setLobby] = useState<LobbyState | null>(null);
   const [seatOwners, setSeatOwners] = useState<Record<string, string>>({});
   const [connected, setConnected] = useState(false);
+  // A dropped Wi-Fi shows at once. The room connection itself may take a minute to notice.
+  const [unplugged, setUnplugged] = useState(false);
   const [clientsCount, setClientsCount] = useState(1);
+  const [here, setHere] = useState<string[] | null>(null);
+  const [asleep, setAsleep] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const clientId = clientIdRef.current;
@@ -96,31 +123,47 @@ export function useLanRoom<TState>({
     [patchMe]
   );
 
-  const { applySnapshot, enterRoom, mutateShared, roomInstanceId } = useRoomMoves(
+  const { applySnapshot, enterRoom, mutateShared, unsent, roomInstanceId } = useRoomMoves(
     roomId, gameType, clientId, showSnapshot, setError, setLocalState
   );
 
   // Auto-join when launched with ?room=CODE
+  const [looking, setLooking] = useState(Boolean(initialRoomCode));
+  const answeredRef = useRef(false);
   useEffect(() => {
     if (!initialRoomCode) return;
     let alive = true;
-    fetchRoomState<TState>(initialRoomCode).then(async (existing) => {
-      if (!alive || !existing || existing.gameType !== gameType) return;
-      if (existing.phase === 'lobby' && !spectatorAutoJoin) {
-        const res = await joinLanLobby<TState>(initialRoomCode, clientId);
-        if (!alive || !res.data) return;
-        setRoomId(res.data.roomId);
-        setUrlParams(gameType, res.data.roomId);
-        enterRoom(res.data, true);
-      } else if (existing.phase === 'lobby' && spectatorAutoJoin) {
-        setRoomId(existing.roomId);
-        setUrlParams(gameType, existing.roomId);
-        enterRoom(existing, true);
-      } else if (existing.phase === 'playing' && existing.state) {
-        setRoomId(existing.roomId);
-        setUrlParams(gameType, existing.roomId);
-        enterRoom(existing, true);
+    const enter = async (): Promise<string | null> => {
+      let found = await findRoom<TState>(initialRoomCode);
+      // A phone that has just woken up may need a moment to get online.
+      for (let i = 0; i < 3 && found.offline && alive; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        found = await findRoom<TState>(initialRoomCode);
       }
+      if (!found.room) return found.error;
+      let payload = found.room;
+      if (!alive) return null;
+      if (payload.gameType !== gameType) {
+        openInOtherGame(payload.gameType, initialRoomCode);
+        return null;
+      }
+      if (payload.phase === 'lobby' && !spectatorAutoJoin) {
+        const res = await joinLanLobby<TState>(initialRoomCode, clientId, undefined, placesIn(payload.instanceId, clientId)[0]);
+        if (!res.data) return res.error ?? 'Could not join the room.';
+        payload = res.data;
+      } else if (payload.phase === 'playing' && !payload.state) return null;
+      if (!alive) return null;
+      setRoomId(payload.roomId);
+      setUrlParams(gameType, payload.roomId);
+      enterRoom(payload, true);
+      return null;
+    };
+    void enter().then((problem) => {
+      if (!alive) return;
+      // Only whoever has just opened a link wants to know why it does not work.
+      if (problem && !answeredRef.current) setError(problem);
+      answeredRef.current = true;
+      setLooking(false);
     });
     return () => {
       alive = false;
@@ -132,17 +175,71 @@ export function useLanRoom<TState>({
     if (!roomId || !roomInstanceId) {
       setConnected(false);
       setClientsCount(1);
+      setHere(null);
       return;
     }
     return subscribeToRoom<TState>(roomId, {
       onSync: (payload) => {
         setClientsCount(payload.connectedClients || 1);
+        setUnplugged(false);
         applySnapshot(payload);
       },
       onPresence: (count) => setClientsCount(count || 1),
+      onHere: (ids, sleeping) => {
+        setHere((old) => (old && old.join() === ids.join() ? old : ids));
+        setAsleep(sleeping.join());
+      },
       onStatusChange: (isConn) => setConnected(isConn),
-    }, roomInstanceId);
-  }, [roomId, roomInstanceId, applySnapshot]);
+      ...(hearSignals && {
+        onSignal: (signal: RoomSignal) => {
+          if (signal.from !== clientId) onSignalRef.current?.(signal);
+        },
+      }),
+    }, roomInstanceId, clientId);
+  }, [roomId, roomInstanceId, applySnapshot, hearSignals, clientId]);
+
+  // A tab that was closed and opened again gets its old seat back, or the whole table if it was the host.
+  const holds = useCallback(
+    (id: string) => Boolean(lobby && (lobby.hostClientId === id || lobby.members.some((m) => m.clientId === id))) || Object.values(seatOwners).includes(id),
+    [lobby, seatOwners]
+  );
+  const isIn = holds(clientId);
+  const isTv = Boolean(lobby?.hostAsDisplay && lobby.hostClientId === clientId);
+  useEffect(() => {
+    if (roomInstanceId && isIn) rememberPlace(roomInstanceId, clientId, isTv);
+  }, [roomInstanceId, isIn, isTv, clientId]);
+  const [wasIn, setWasIn] = useState<string | null>(null);
+  if (isIn && roomInstanceId && wasIn !== roomInstanceId) setWasIn(roomInstanceId);
+  const old = useMemo(
+    // Whoever has given up a seat since this page was opened does not want it back.
+    () => (roomInstanceId && here && !isIn && wasIn !== roomInstanceId ? placesIn(roomInstanceId, clientId).find((id) => holds(id) && !here.includes(id)) : undefined),
+    [roomInstanceId, here, isIn, wasIn, clientId, holds]
+  );
+  useEffect(() => {
+    if (!roomId || !old) return;
+    void comeBackToRoom<TState>(roomId, clientId, old).then((res) => { if (res.data) applySnapshot(res.data, true); });
+  }, [roomId, old, clientId, applySnapshot]);
+
+  useEffect(() => {
+    const off = () => setUnplugged(true);
+    const on = () => setUnplugged(false);
+    window.addEventListener('offline', off);
+    window.addEventListener('online', on);
+    return () => {
+      window.removeEventListener('offline', off);
+      window.removeEventListener('online', on);
+    };
+  }, []);
+
+  const awake = useMemo(() => {
+    const out = asleep.split(',');
+    return here && here.filter((id) => !out.includes(id));
+  }, [here, asleep]);
+
+  /** Sends a passing gesture to the other screens. It never touches the game. */
+  const sendSignal = useCallback((kind: string, what?: string, count?: number) => {
+    if (roomId && roomInstanceId) sendRoomSignal(roomId, roomInstanceId, { from: clientId, kind, what, count });
+  }, [roomId, roomInstanceId, clientId]);
 
   const createLobby = useCallback(
     async (
@@ -180,17 +277,17 @@ export function useLanRoom<TState>({
     async (rawCode: string, playerName: string) => {
       setError(null);
       const code = sanitizeRoomCode(rawCode);
-      const existing = await fetchRoomState<TState>(code);
+      const { room: existing, error: problem } = await findRoom<TState>(code);
       if (!existing) {
-        setError('Room not found.');
+        setError(problem);
         return false;
       }
       if (existing.gameType !== gameType) {
-        setError(`Room ${code} is playing a different game (${existing.gameType}).`);
+        openInOtherGame(existing.gameType, code);
         return false;
       }
       if (existing.phase === 'lobby') {
-        const res = await joinLanLobby<TState>(code, clientId, playerName);
+        const res = await joinLanLobby<TState>(code, clientId, playerName, placesIn(existing.instanceId, clientId)[0]);
         if (res.error || !res.data) {
           setError(res.error || 'Could not join lobby');
           return false;
@@ -232,8 +329,9 @@ export function useLanRoom<TState>({
     if (nameTimerRef.current) clearTimeout(nameTimerRef.current);
   }, []);
 
+  /** `quiet`: something this device tries by itself, so nobody has to hear that it did not work. */
   const updateMember = useCallback(
-    async (patch: Parameters<typeof updateLobbyMember<TState>>[2]) => {
+    async (patch: Parameters<typeof updateLobbyMember<TState>>[2], quiet = false) => {
       if (!roomId) return;
       const keys = Object.keys(patch) as Array<keyof typeof patch>;
       if (keys.length === 1 && keys[0] === 'name' && typeof patch.name === 'string') {
@@ -265,7 +363,7 @@ export function useLanRoom<TState>({
       }
       const res = await updateLobbyMember<TState>(roomId, clientId, merged);
       if (res.error) {
-        setError(res.error);
+        if (!quiet) setError(res.error);
         typedNameRef.current = null;
         setLobby(serverLobbyRef.current);
       }
@@ -312,6 +410,14 @@ export function useLanRoom<TState>({
     [roomId, clientId, applySnapshot, flushPendingName]
   );
 
+  /** Ends the match and opens the waiting room again, so others can join before the next one. */
+  const reopenLobby = useCallback(async () => {
+    if (!roomId) return;
+    const res = await reopenLanLobby<TState>(roomId, clientId);
+    if (res.error) setError(res.error);
+    else if (res.data) applySnapshot(res.data);
+  }, [roomId, clientId, applySnapshot]);
+
   const claimSeat = useCallback(
     async (playerId: string, force = false) => {
       if (!roomId) return;
@@ -343,6 +449,7 @@ export function useLanRoom<TState>({
     typedNameRef.current = null;
     if (roomId && phase === 'lobby') {
       await leaveLanLobby(roomId, clientId);
+      if (roomInstanceId) forgetPlace(roomInstanceId, clientId);
     }
     setRoomId(null);
     setPhase(null);
@@ -350,7 +457,7 @@ export function useLanRoom<TState>({
     setSeatOwners({});
     setError(null);
     setUrlParams(gameType, null);
-  }, [roomId, phase, clientId, gameType]);
+  }, [roomId, roomInstanceId, phase, clientId, gameType]);
 
   const pushState = useCallback((nextState: TState) => {
     if (roomId) mutateShared(() => nextState);
@@ -363,8 +470,14 @@ export function useLanRoom<TState>({
     lobby,
     seatOwners,
     controlledPlayerId,
-    connected,
+    connected: connected && !unplugged && !unsent,
+    /** Something this player tapped is still waiting on this device. It goes out as soon as there is a connection. */
+    unsent,
     clientsCount,
+    /** The devices that are connected and that somebody can see, or null until the server has said so. */
+    here: awake,
+    /** A link to a room was opened, and this device is not in that room yet. */
+    looking,
     error,
     setError,
     createLobby,
@@ -374,8 +487,10 @@ export function useLanRoom<TState>({
     kickMember,
     startGame,
     claimSeat,
+    reopenLobby,
     leaveRoom,
     pushState,
     mutateShared,
+    sendSignal,
   };
 }

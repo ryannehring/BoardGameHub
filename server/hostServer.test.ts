@@ -118,6 +118,9 @@ describe('standalone public host', () => {
     await lobby('join', 'guest');
     expect(await (await poll('b')).json()).toMatchObject({ version: 2, connectedClients: 2 });
     expect(await (await poll('a', 1)).json()).toMatchObject({ version: 2, connectedClients: 2 });
+    // Only a page that says who it is hears which devices are there.
+    expect((await (await poll('a&who=host')).json()).here).toEqual(['host']);
+    expect((await (await poll('b&who=guest', 2)).json()).here).toEqual(['host', 'guest']);
     // A held poll answers when the room changes, not on a timer.
     const held = fetch(room + '?pollId=a&wait=1&version=2&instanceId=' + created.instanceId, { headers });
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -166,6 +169,40 @@ describe('standalone public host', () => {
     for (const query of ['patch=1&version=99', 'patch=1&version=1', 'patch=1', 'version=2']) {
       expect((await poll(query)).state).toEqual(second);
     }
+  });
+
+  it('answers a held poll with a cheer at once, but only on screens that listen for them', async () => {
+    const auth = await login();
+    const headers = { cookie: auth.headers.get('set-cookie')!.split(';')[0], 'content-type': 'application/json' };
+    const room = origin + '/api/rooms/SHIP';
+    const post = (path: string, body: object) =>
+      fetch(room + path, { method: 'POST', headers, body: JSON.stringify({ clientId: 'host', ...body }) });
+    const { instanceId } = await (await post('/lobby', { action: 'create', gameType: 'patchwork' })).json();
+    const poll = async (id: string, query: string) =>
+      (await fetch(`${room}?pollId=${id}&wait=1&instanceId=${instanceId}&${query}`, { headers })).json();
+    const cheer = (what: string) => post('/signal', { instanceId, kind: 'cheer', what });
+
+    const first = await poll('tv', 'signal=');
+    expect(first).toMatchObject({ version: 1, signals: [] });
+    await poll('phone', '');
+    let phoneAnswered = false;
+    const phone = poll('phone', 'version=1').then((data) => { phoneAnswered = true; return data; });
+    const tv = poll('tv', `version=1&signal=${first.signal}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const sentAt = performance.now();
+    await cheer('fern');
+    const heard = await tv;
+    expect(performance.now() - sentAt).toBeLessThan(1000);
+    expect(heard).toMatchObject({ waited: true, signals: [{ kind: 'cheer', what: 'fern', count: 1 }] });
+    expect(phoneAnswered).toBe(false);
+
+    // Sent between two polls: the next one brings it, and it comes only once.
+    await cheer('lefty');
+    const next = await poll('tv', `version=1&signal=${heard.signal}`);
+    expect(next.signals.map((s: { what: string }) => s.what)).toEqual(['lefty']);
+    await post('/lobby', { action: 'join', clientId: 'guest' });
+    expect(await poll('tv', `version=1&signal=${next.signal}`)).toMatchObject({ version: 2, signals: [] });
+    expect(await phone).toMatchObject({ version: 2 });
   });
 
   it('lets devices keep files, checks them cheaply, compresses text and serves the fonts', async () => {

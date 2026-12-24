@@ -120,11 +120,24 @@ export function getClientId(): string {
   return id;
 }
 
+const OPENED_AT = Date.now();
+/** Whatever the server says, a page never loads itself again more often than this. */
+const LOGIN_AGAIN_MS = 10_000;
+
+/**
+ * A server that has been started again does not know anybody any more. Then the page loads itself again: that
+ * brings up the passcode form, and after it the game goes on in the same seat.
+ */
+function checkLogin(res: Response): void {
+  if (res.status === 401 && Date.now() - OPENED_AT > LOGIN_AGAIN_MS) window.location.reload();
+}
+
 export async function fetchActiveRoomsOrThrow(
   gameType?: GameType
 ): Promise<ActiveRoomSummary[]> {
   const qs = gameType ? `?gameType=${encodeURIComponent(gameType)}` : '';
   const res = await fetch(`/api/rooms${qs}`, { cache: 'no-store' });
+  checkLogin(res);
   if (!res.ok) throw new Error('Could not refresh the room list.');
   const data = (await res.json()) as { rooms: ActiveRoomSummary[] };
   if (!Array.isArray(data.rooms)) throw new Error('Could not read the room list.');
@@ -154,21 +167,26 @@ export async function deleteOfflineRoom(room: ActiveRoomSummary): Promise<{ erro
   }
 }
 
-export async function fetchRoomState<TState = unknown>(
+/** Looks up a room. Without one, it says why, in words a player can do something with. */
+export async function findRoom<TState = unknown>(
   roomId: string
-): Promise<RoomSyncPayload<TState> | null> {
+): Promise<{ room: RoomSyncPayload<TState>; error?: undefined; offline?: undefined } | { room?: undefined; error: string; offline: boolean }> {
+  const code = sanitizeRoomCode(roomId);
   try {
-    const res = await fetch(
-      `/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}`,
-      { cache: 'no-store' }
-    );
-    if (!res.ok) return null;
-    const payload = (await res.json()) as RoomSyncPayload<TState>;
-    rememberRoomInstance(payload.roomId, payload.instanceId);
-    return payload;
+    const res = await fetch(`/api/rooms/${encodeURIComponent(code)}`, { cache: 'no-store' });
+    checkLogin(res);
+    if (res.status === 404) return { error: `There is no room ${code}. Check the code, or ask for a new one.`, offline: false };
+    if (!res.ok) return { error: 'The room does not answer. Try again in a moment.', offline: true };
+    const room = (await res.json()) as RoomSyncPayload<TState>;
+    rememberRoomInstance(room.roomId, room.instanceId);
+    return { room };
   } catch {
-    return null;
+    return { error: 'No connection. Check your internet, then try again.', offline: true };
   }
+}
+
+export async function fetchRoomState<TState = unknown>(roomId: string): Promise<RoomSyncPayload<TState> | null> {
+  return (await findRoom<TState>(roomId)).room ?? null;
 }
 
 async function postLobbyAction<TState = unknown>(
@@ -198,7 +216,7 @@ async function postLobbyAction<TState = unknown>(
     rememberRoomInstance(json.roomId, json.instanceId);
     return { data: json };
   } catch {
-    return { error: 'Network error' };
+    return { error: 'No connection. Check your internet, then try again.' };
   }
 }
 
@@ -255,14 +273,60 @@ export function createLanLobby<TState = unknown>(
 export function joinLanLobby<TState = unknown>(
   roomId: string,
   clientId: string,
-  name?: string
+  name?: string,
+  /** What this device was called here before its tab was closed. */
+  was?: string
 ) {
   return postLobbyAction<TState>(roomId, {
     action: 'join',
     clientId,
     name,
+    was,
   });
 }
+
+/** Gives this device back the seat it had before its tab was closed. */
+export function comeBackToRoom<TState = unknown>(roomId: string, clientId: string, was: string) {
+  return postLobbyAction<TState>(roomId, { action: 'come_back', clientId, was });
+}
+
+const PLACES_KEY = 'bgh.places';
+type Place = [instanceId: string, clientId: string, tv?: boolean];
+
+const readPlaces = (): Place[] => {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(PLACES_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((p): p is Place => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+const savePlaces = (places: Place[]) => {
+  try {
+    localStorage.setItem(PLACES_KEY, JSON.stringify(places.slice(0, 12)));
+  } catch {
+    // Private windows may not keep anything.
+  }
+};
+const placesBut = (instanceId: string, clientId: string) => readPlaces().filter(([room, id]) => room !== instanceId || id !== clientId);
+
+/** Remembers on this device who it is in a room. The tab itself forgets when it is closed. */
+export const rememberPlace = (instanceId: string, clientId: string, tv = false): void =>
+  savePlaces([[instanceId, clientId, tv], ...placesBut(instanceId, clientId)]);
+
+/** Somebody has left a room for good. */
+export const forgetPlace = (instanceId: string, clientId: string): void => savePlaces(placesBut(instanceId, clientId));
+
+/** What this device was in a room the last time, or null if it has never been in. */
+export function placeHere(instanceId: string): 'tv' | 'player' | null {
+  const last = readPlaces().find(([room]) => room === instanceId);
+  return last ? (last[2] ? 'tv' : 'player') : null;
+}
+
+/** Who this device has been in a room, newest first. */
+export const placesIn = (instanceId: string, clientId: string): string[] =>
+  readPlaces().flatMap(([room, id]) => (room === instanceId && id !== clientId ? [id] : []));
 
 export function updateLobbyMember<TState = unknown>(
   roomId: string,
@@ -334,6 +398,11 @@ export function startLanLobbyGame<TState = unknown>(
   });
 }
 
+/** Ends the match and opens the waiting room again, with the same people and the same code. Host only. */
+export function reopenLanLobby<TState = unknown>(roomId: string, clientId: string) {
+  return postLobbyAction<TState>(roomId, { action: 'reopen', clientId });
+}
+
 export function claimSeatInGame<TState = unknown>(
   roomId: string,
   clientId: string,
@@ -351,6 +420,8 @@ export function claimSeatInGame<TState = unknown>(
 export interface MoveResult<TState> {
   snapshot?: RoomSyncPayload<TState>;
   error?: string;
+  /** No answer came. The move may or may not have arrived, so only send it again with the same `moveId`. */
+  offline?: boolean;
 }
 
 export type CanReplayMove<TState> = (original: TState, current: TState) => boolean;
@@ -366,14 +437,15 @@ export async function pushRoomState<TState>(
   state: TState,
   clientId: string,
   base: Pick<RoomSyncPayload<TState>, 'instanceId' | 'version'> & { state?: TState | null },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  moveId?: string
 ): Promise<MoveResult<TState>> {
   const send = (move: object) =>
     fetch(`/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}/state`, {
       method: 'POST',
       signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...move, clientId, instanceId: base.instanceId, baseVersion: base.version }),
+      body: JSON.stringify({ ...move, clientId, moveId, instanceId: base.instanceId, baseVersion: base.version }),
     });
   try {
     // Phones upload slowly: send only what this move changed.
@@ -390,7 +462,7 @@ export async function pushRoomState<TState>(
       snapshot: res.status === 409 ? reply.snapshot : undefined,
     };
   } catch {
-    return { error: 'Could not confirm the move. Check the board after reconnecting.' };
+    return { error: 'That did not go through. Check your internet, then try again.', offline: true };
   }
 }
 
@@ -400,20 +472,21 @@ export async function commitRoomMove<TState>(
   clientId: string,
   update: (state: TState) => TState,
   canReplay?: CanReplayMove<TState>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  moveId?: string
 ): Promise<MoveResult<TState>> {
   const seat = Object.keys(original.seatOwners).find(id => original.seatOwners[id] === clientId);
   const isDisplayHost = Boolean(original.lobby?.hostAsDisplay && original.lobby.hostClientId === clientId);
   if ((!seat && !isDisplayHost) || original.phase !== 'playing' || original.state === null) {
     return { error: 'Claim a seat in this match before making a move.' };
   }
-  const conflict = 'The board changed before this move was saved. Check the board and try your move again.';
+  const conflict = 'The game moved on before your move arrived. Look at it again, and try once more.';
   let base = original;
   // Bound retries if other players keep changing the board (up to 12 for 11-player simultaneous phone votes).
   for (let attempt = 0; attempt < 12 && base.state !== null; attempt++) {
     const next = update(base.state);
     if (next === base.state) return base === original ? {} : { snapshot: base, error: conflict };
-    const result = await pushRoomState(base.roomId, next, clientId, base, signal);
+    const result = await pushRoomState(base.roomId, next, clientId, base, signal, moveId);
     if (!result.error || !result.snapshot) return result;
     const current = result.snapshot;
     if (current.roomId !== original.roomId || current.instanceId !== original.instanceId) {
@@ -431,15 +504,46 @@ export async function commitRoomMove<TState>(
   return { snapshot: base, error: conflict };
 }
 
+/** A passing gesture from another device, such as a cheer. Never part of the game state. */
+export interface RoomSignal {
+  n: number;
+  /** The sender's client ID. */
+  from: string;
+  kind: string;
+  what: string;
+  count: number;
+}
+
+/** Fire and forget: a lost cheer is not worth an error message. */
+export function sendRoomSignal(
+  roomId: string, instanceId: string, signal: { from: string; kind: string; what?: string; count?: number }
+): void {
+  const { from, kind, what, count } = signal;
+  void fetch(`/api/rooms/${encodeURIComponent(sanitizeRoomCode(roomId))}/signal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clientId: from, instanceId, kind, what, count }),
+  }).catch(() => {});
+}
+
 interface RoomCallbacks<TState> {
   onSync: (payload: RoomSyncPayload<TState>) => void;
   onPresence: (connectedClients: number) => void;
+  /** The devices that are connected right now, and the phones among them that nobody is looking at. Only sent to a page that says who it is. */
+  onHere?: (clientIds: string[], asleep: string[]) => void;
   onStatusChange: (connected: boolean) => void;
+  /** Leave it out on devices that show no signals: over the internet, each one costs them a request. */
+  onSignal?: (signal: RoomSignal) => void;
 }
 
 // One presence lease per page, even if React recreates the subscription.
 let pagePollId: string | undefined;
 const POLL_INTERVAL_MS = 1500;
+
+/** How often a phone says that somebody can see the game on it */
+const REPORT_MS = 5000;
+/** Hidden for longer than this, a phone looks for a new connection. */
+const SLEPT_MS = 5000;
 
 /** A held poll is answered within 9 s. Past this, the connection is dead. */
 const POLL_TIMEOUT_MS = 14000;
@@ -460,11 +564,14 @@ function rebuild(base: unknown, change: { patch: Patch | null; hash: string }): 
 function pollRoom<TState>(
   code: string,
   callbacks: RoomCallbacks<TState>,
-  instanceId?: string
+  instanceId?: string,
+  who?: string
 ): () => void {
   pagePollId ??= crypto.randomUUID();
   const params = new URLSearchParams({ pollId: pagePollId, wait: '1', patch: '1' });
   if (instanceId) params.set('instanceId', instanceId);
+  if (who) params.set('who', who);
+  if (callbacks.onSignal) params.set('signal', '');
   let stopped = false;
   let delay = POLL_INTERVAL_MS;
   let timer: ReturnType<typeof setTimeout>;
@@ -491,12 +598,18 @@ function pollRoom<TState>(
         callbacks.onStatusChange(false);
         return;
       }
+      checkLogin(response);
       if (!response.ok) throw new Error('Could not refresh the room.');
-      const data:
+      const data: { signal?: number; signals?: RoomSignal[]; here?: string[]; asleep?: string[] } & (
         | (RoomSyncPayload<TState> & { change?: { patch: Patch | null; hash: string } })
-        | { connectedClients: number; waited?: boolean } = await response.json();
+        | { connectedClients: number; waited?: boolean }) = await response.json();
       if (stopped) return;
       callbacks.onStatusChange(true);
+      if (data.here) callbacks.onHere?.(data.here, data.asleep ?? []);
+      if (callbacks.onSignal && data.signal !== undefined) {
+        params.set('signal', String(data.signal));
+        data.signals?.forEach(callbacks.onSignal);
+      }
       if ('version' in data) {
         const { change } = data;
         if (change) {
@@ -546,6 +659,7 @@ function pollRoom<TState>(
     }
   }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', wake);
+  if (typeof window !== 'undefined') window.addEventListener?.('online', wake);
 
   void poll();
   return () => {
@@ -553,54 +667,94 @@ function pollRoom<TState>(
     clearTimeout(timer);
     request.abort();
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', wake);
+    if (typeof window !== 'undefined') window.removeEventListener?.('online', wake);
   };
 }
 
 export function subscribeToRoom<TState = unknown>(
   roomId: string,
   callbacks: RoomCallbacks<TState>,
-  instanceId?: string
+  instanceId?: string,
+  who?: string
 ): () => void {
   const code = sanitizeRoomCode(roomId);
-  if (getPublicUrl()) return pollRoom(code, callbacks, instanceId);
-  const query = instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : '';
-  const es = new EventSource(`/api/rooms/${encodeURIComponent(code)}/events${query}`);
+  if (getPublicUrl()) return pollRoom(code, callbacks, instanceId, who);
+  const room = `/api/rooms/${encodeURIComponent(code)}`;
+  const params = [instanceId && `instanceId=${encodeURIComponent(instanceId)}`, who && `who=${encodeURIComponent(who)}`].filter(Boolean);
+  const query = params.length ? `?${params.join('&')}` : '';
+  const { onSignal } = callbacks;
 
-  es.onopen = () => {
-    callbacks.onStatusChange(true);
-  };
-
-  es.onerror = () => {
-    callbacks.onStatusChange(false);
-  };
-
-  es.addEventListener('sync', (evt) => {
-    try {
-      const data = JSON.parse(
-        (evt as MessageEvent).data
-      ) as RoomSyncPayload<TState>;
-      rememberRoomInstance(data.roomId, data.instanceId);
+  function open(): EventSource {
+    const es = new EventSource(`${room}/events${query}`);
+    es.onopen = () => {
       callbacks.onStatusChange(true);
-      callbacks.onSync(data);
-    } catch {
-      // ignore malformed event
-    }
-  });
-
-  es.addEventListener('presence', (evt) => {
-    try {
-      const data = JSON.parse((evt as MessageEvent).data) as {
-        connectedClients?: number;
-      };
-      if (typeof data.connectedClients === 'number') {
-        callbacks.onPresence(data.connectedClients);
+      report();
+    };
+    es.onerror = () => {
+      callbacks.onStatusChange(false);
+    };
+    es.addEventListener('sync', (evt) => {
+      try {
+        const data = JSON.parse((evt as MessageEvent).data) as RoomSyncPayload<TState>;
+        rememberRoomInstance(data.roomId, data.instanceId);
+        callbacks.onStatusChange(true);
+        callbacks.onSync(data);
+      } catch {
+        // ignore malformed event
       }
-    } catch {
-      // ignore
+    });
+    es.addEventListener('presence', (evt) => {
+      try {
+        const data = JSON.parse((evt as MessageEvent).data) as { connectedClients?: number; here?: string[]; asleep?: string[] };
+        if (typeof data.connectedClients === 'number') callbacks.onPresence(data.connectedClients);
+        if (data.here) callbacks.onHere?.(data.here, data.asleep ?? []);
+      } catch {
+        // ignore
+      }
+    });
+    if (onSignal) {
+      es.addEventListener('signal', (evt) => {
+        try {
+          onSignal(JSON.parse((evt as MessageEvent).data) as RoomSignal);
+        } catch {
+          // ignore
+        }
+      });
     }
-  });
+    return es;
+  }
+  let es = open();
+  function reopen() {
+    es.close();
+    es = open();
+  }
+
+  // A phone also says every few seconds that somebody can see the game on it. Once it is locked, it can't.
+  const phone = Boolean(who) && typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+  function report() {
+    if (!phone || document.visibilityState !== 'visible') return;
+    const asked = es;
+    fetch(`${room}/alive?who=${encodeURIComponent(who!)}`, { method: 'POST' })
+      // The server has lost this phone, and the phone does not know it yet.
+      .then((res) => { if (res.status === 410 && asked === es && es.readyState === EventSource.OPEN) reopen(); })
+      .catch(() => {});
+  }
+  let hiddenAt = 0;
+  function onVisibility() {
+    if (document.visibilityState !== 'visible') hiddenAt = Date.now();
+    // After a sleep the old connection may be dead without a word.
+    else if (hiddenAt && Date.now() - hiddenAt > SLEPT_MS) reopen();
+    else report();
+  }
+  const reports = phone ? setInterval(report, REPORT_MS) : undefined;
+  if (phone) document.addEventListener('visibilitychange', onVisibility);
+  // Back in the Wi-Fi: the old connection belongs to the time before, so don't wait for it to fail.
+  if (phone) window.addEventListener('online', reopen);
 
   return () => {
     es.close();
+    clearInterval(reports);
+    if (phone) document.removeEventListener('visibilitychange', onVisibility);
+    if (phone) window.removeEventListener('online', reopen);
   };
 }

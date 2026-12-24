@@ -1,5 +1,5 @@
 import { createSeededRng } from '../../hub/random';
-import { getMapNode, getMutinyThreshold } from './data';
+import { buildNavigationDeck, crewOf, getMapNode, getMutinyThreshold } from './data';
 import {
   appointEmergencyNavigator,
   appointNavigationTeam,
@@ -7,19 +7,19 @@ import {
   confirmRoleBriefing,
   decideTelescopeCard,
   eliminateMutinyTieContender,
+  endsFrom,
   getActiveActors,
   getAlivePlayers,
   getCultLeader,
   getEligibleConversionTargets,
   getEligibleOfficers,
-  getLegalFloggingChoices,
   getPlayer,
   lieutenantPickNavCard,
   navigatorJumpOverboard,
   navigatorPlayNavCard,
+  putTeamCardAway,
   resolveCabinSearch,
   resolveFeedTheKraken,
-  resolveFloggingReveal,
   resolveMermaidTarget,
   resolveOffWithTongue,
   resolveRitualConversion,
@@ -28,447 +28,300 @@ import {
   selectFloggingTarget,
   selectTelescopeTarget,
   submitMutinyBid,
+  turnFloggingCard,
 } from './engine';
-import type { Faction, FeedTheKrakenState, NavColor, NavigationCard, PlayerState } from './types';
+import type { Faction, FeedTheKrakenState, JourneyType, NavColor, NavigationCard, PlayerState } from './types';
 
-function desiredColorFor(faction: Faction): NavColor {
-  if (faction === 'sailor') return 'blue';
-  if (faction === 'pirate') return 'red';
-  return 'yellow';
+/*
+ * How the computer players think. They only use what somebody in their seat would know: the cards on the
+ * table, what came out at the mast, and their own secrets.
+ */
+
+type PerTeam = Record<Faction, number>;
+
+const TEAMS = ['sailor', 'pirate', 'cult'] as const;
+const COLORS = ['red', 'yellow', 'blue'] as const;
+const FAVORITE: Record<Faction, NavColor> = { sailor: 'blue', pirate: 'red', cult: 'yellow' };
+
+// ---- The chart ----
+
+const known = new Map<string, PerTeam>();
+
+/** How likely each team gets home from a space if only the deck decides. It has far more red cards than blue ones. */
+function chances(journey: JourneyType, nodeId: string): PerTeam {
+  const seen = known.get(nodeId);
+  if (seen) return seen;
+  const { harborWinner, edges } = getMapNode(journey, nodeId);
+  const out: PerTeam = { sailor: 0, pirate: 0, cult: 0 };
+  if (harborWinner) out[harborWinner] = 1;
+  else {
+    const deck = buildNavigationDeck(journey);
+    for (const color of COLORS) {
+      const next = chances(journey, edges[color]!);
+      const share = deck.filter((c) => c.color === color).length / deck.length;
+      for (const t of TEAMS) out[t] += share * next[t];
+    }
+  }
+  known.set(nodeId, out);
+  return out;
 }
 
-function colorAlignmentScore(faction: Faction, color: NavColor, state: FeedTheKrakenState): number {
-  const node = getMapNode(state.journey, state.shipNodeId);
-  const destId = node.edges[color];
-  if (destId) {
-    const dest = getMapNode(state.journey, destId);
-    if (dest.harborWinner === faction) return 100;
-    if (dest.harborWinner && dest.harborWinner !== faction) return -100;
-    // Cult Leader LOVES Feed the Kraken spaces!
-    if (faction === 'cult' && dest.action === 'feed_the_kraken' && !state.consumedActionNodes.includes(dest.id)) {
-      return 35;
-    }
+/** What a color does for this player's team, in percent. */
+function worth(state: FeedTheKrakenState, me: PlayerState, color: NavColor): number {
+  const to = getMapNode(state.journey, getMapNode(state.journey, state.shipNodeId).edges[color] ?? state.shipNodeId);
+  const next = chances(state.journey, to.id);
+  const cult = me.faction === 'cult';
+  let score = next[me.faction] * 100 + (color === FAVORITE[me.faction] ? 3 : 0);
+  // A lost sailor would still rather land with the pirates than with the Kraken.
+  if (!cult) score += (1 - next.cult) * 8;
+  // Yellow cards wake the cult.
+  if (color === 'yellow') score += cult ? 6 : -4;
+  if (to.action === 'feed_the_kraken' && !state.consumedActionNodes.includes(to.id)) {
+    const [captain, leader] = [getPlayer(state, state.captainId), getCultLeader(state)];
+    if (!cult) score -= me.id === state.captainId ? 0 : 6;
+    else if (leader && !leader.overboard && leader.id !== state.captainId) score += captain?.faction === 'cult' && (me === captain || me === leader) ? 100 : 10;
   }
-  const desired = desiredColorFor(faction);
-  if (color === desired) return 20;
-  // Sailors prefer avoiding red slightly more than yellow early, Pirates prefer avoiding blue
-  if (faction === 'sailor') return color === 'yellow' ? -4 : -14;
-  if (faction === 'pirate') return color === 'yellow' ? -6 : -14;
-  return color === 'blue' ? -8 : -8;
-}
-
-/** Estimate how much `observer` trusts `target` (higher = more aligned with observer's faction). */
-function trustScore(state: FeedTheKrakenState, observer: PlayerState, target: PlayerState): number {
-  if (observer.id === target.id) return 50;
-  let score = 0;
-
-  // Pirates know fellow Pirates!
-  if (observer.role === 'pirate' && target.role === 'pirate') return 45;
-  if (observer.role === 'pirate' && target.role !== 'pirate') score -= 10;
-
-  // Cult Leader knows converted Cultists; Cultists know Cult Leader!
-  if (observer.role === 'cult_leader' && target.faction === 'cult') return 45;
-  if (observer.role === 'cultist' && target.initialRole === 'cult_leader') return 45;
-
-  // Check private intel (Cabin Search / Cult Search)
-  const intel = state.privateIntel[observer.id] ?? [];
-  for (const entry of intel) {
-    if (entry.targetPlayerId === target.id && entry.revealedFaction) {
-      return entry.revealedFaction === observer.faction ? 40 : -40;
-    }
-  }
-
-  // Public Flogging clue
-  if (target.floggedNotFaction) {
-    if (target.floggedNotFaction === observer.faction) score -= 28;
-    else score += 8;
-  }
-
-  // History of played navigation cards when target was Captain or Navigator
-  const wanted = desiredColorFor(observer.faction);
-  for (const h of state.playedNavHistory) {
-    if (h.navigatorId === target.id) {
-      score += h.card.color === wanted ? 10 : -11;
-    }
-    if (h.captainId === target.id) {
-      score += h.card.color === wanted ? 5 : -6;
-    }
-  }
-
   return score;
 }
 
-function chooseBestNavCard(
-  state: FeedTheKrakenState,
-  actor: PlayerState,
-  cards: NavigationCard[]
-): NavigationCard {
-  let best = cards[0];
-  let bestScore = -Infinity;
-  for (const card of cards) {
-    let sc = colorAlignmentScore(actor.faction, card.color, state);
-    // Bonus for helpful card effects
-    if (card.effect === 'cult_uprising' && actor.faction === 'cult') sc += 12;
-    if (card.effect === 'armed' && actor.id === state.navigatorId) sc += 3;
-    if (card.effect === 'disarmed' && actor.id === state.navigatorId) sc -= 3;
-    if (sc > bestScore) {
-      bestScore = sc;
-      best = card;
-    }
+/** Every one of these cards loses the game now or for good, and there still is something to lose. */
+function onlyBadCards(state: FeedTheKrakenState, me: PlayerState, cards: readonly NavigationCard[]): boolean {
+  const { edges } = getMapNode(state.journey, state.shipNodeId);
+  return chances(state.journey, state.shipNodeId)[me.faction] > 0 && cards.every((c) => edges[c.color] && chances(state.journey, edges[c.color]!)[me.faction] === 0);
+}
+
+function bestCard(state: FeedTheKrakenState, me: PlayerState, cards: readonly NavigationCard[]): NavigationCard {
+  const steers = me.id === state.navigatorId;
+  const score = (c: NavigationCard) => worth(state, me, c.color) + (steers && c.effect === 'armed' ? 2 : steers && c.effect === 'disarmed' ? -2 : 0);
+  return cards.reduce((best, c) => (score(c) > score(best) ? c : best));
+}
+
+// ---- The others ----
+
+/** How often each team plays a color, and so what a color says about whoever steered. */
+const HABITS: Record<Faction, Record<NavColor, number>> = {
+  sailor: { red: 0.24, yellow: 0.19, blue: 0.57 },
+  pirate: { red: 0.84, yellow: 0.1, blue: 0.06 },
+  cult: { red: 0.25, yellow: 0.42, blue: 0.33 },
+};
+
+const sure = (team: Faction): PerTeam => ({ sailor: 0, pirate: 0, cult: 0, [team]: 1 });
+
+/** Which team somebody started in, as far as this player can tell. */
+function firstTeam(state: FeedTheKrakenState, me: PlayerState, other: PlayerState): PerTeam {
+  if (other.id === me.id) return sure(me.faction);
+  if (me.faction === 'cult' && other.initialRole === 'cult_leader') return sure('cult');
+  if (me.initialRole === 'cult_leader' && other.faction === 'cult') return sure('cult');
+  const seen = state.privateIntel[me.id]?.find((x) => x.kind === 'cabin_search' && x.targetPlayerId === other.id)?.revealedFaction;
+  if (seen) return sure(seen);
+  if (me.initialRole === 'pirate' && other.initialRole === 'pirate') return sure('pirate');
+  const odds: PerTeam = crewOf(state.players.length);
+  if (me.initialRole === 'pirate') odds.pirate = 0; // They know all of theirs.
+  else if (me.faction === 'cult') odds.cult = 0;
+  else odds.sailor -= 1;
+  for (const { card, captainId, lieutenantId, navigatorId } of state.playedNavHistory) {
+    const say = navigatorId === other.id ? 1 : captainId === other.id || lieutenantId === other.id ? 0.8 : 0;
+    if (say) for (const t of TEAMS) odds[t] *= HABITS[t][card.color] ** say;
   }
-  return best;
+  if (other.floggedNotFaction) odds[other.floggedNotFaction] = 0;
+  const all = odds.sailor + odds.pirate + odds.cult;
+  return all > 0 ? { sailor: odds.sailor / all, pirate: odds.pirate / all, cult: odds.cult / all } : { sailor: 1 / 3, pirate: 1 / 3, cult: 1 / 3 };
+}
+
+/** The same for now: the cult may have recruited them in the meantime. */
+function teamNow(state: FeedTheKrakenState, me: PlayerState, other: PlayerState): PerTeam {
+  const first = firstTeam(state, me, other);
+  if (other.id === me.id || other.immuneToConversion || me.initialRole === 'cult_leader') return first;
+  const recruits = state.players.filter((p) => p.role !== p.initialRole).length;
+  const turned = Math.min(0.5, recruits / Math.max(1, state.players.filter((p) => !p.immuneToConversion).length));
+  return { sailor: first.sailor * (1 - turned), pirate: first.pirate * (1 - turned), cult: first.cult + (1 - first.cult) * turned };
+}
+
+/** How good it is for this player's team if somebody else has the say over the next card: 0 is the worst, 1 the best. */
+function goodHands(state: FeedTheKrakenState, me: PlayerState, other: PlayerState): number {
+  const teams = teamNow(state, me, other);
+  const by = TEAMS.map((t) => worth(state, me, FAVORITE[t]));
+  const low = Math.min(...by);
+  return TEAMS.reduce((sum, t, i) => sum + teams[t] * (by[i] - low), 0) / Math.max(1, Math.max(...by) - low);
+}
+
+/** How little this player knows about somebody. Whoever is safe from the cult already is less interesting. */
+const doubt = (state: FeedTheKrakenState, me: PlayerState, other: PlayerState): number =>
+  1 - Math.max(...Object.values(teamNow(state, me, other))) - (other.immuneToConversion === (me.faction !== 'cult') ? 0.3 : 0);
+
+/** How much this player would like to be rid of them, without giving the cult what it wants. */
+function goodRiddance(state: FeedTheKrakenState, me: PlayerState, other: PlayerState): number {
+  if (me.faction === 'cult') return other.faction === 'cult' && me.initialRole === 'cult_leader' ? -10 : other.guns;
+  return -2.5 * firstTeam(state, me, other).cult - teamNow(state, me, other)[me.faction];
+}
+
+const change = (state: FeedTheKrakenState, id: string, patch: Partial<PlayerState>): FeedTheKrakenState => ({
+  ...state, players: state.players.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+});
+
+/** Somebody has left, and the others wait for them. The computer plays for them until they are back. */
+export function standIn(state: FeedTheKrakenState, id: string): FeedTheKrakenState {
+  const p = getPlayer(state, id);
+  return p && !p.isAi && state.phase !== 'game_over' ? change(state, id, { isAi: true, sub: true }) : state;
+}
+
+/** They are back, and play for themselves again. */
+export const takeBack = (state: FeedTheKrakenState, id: string): FeedTheKrakenState =>
+  getPlayer(state, id)?.sub ? change(state, id, { isAi: false, sub: undefined }) : state;
+
+/** How many guns this player risks to get another captain. */
+function gunsAgainst(state: FeedTheKrakenState, me: PlayerState, luck: number, temper: number): number {
+  if (me.guns === 0) return 0;
+  const hands = (id: string | null) => goodHands(state, me, getPlayer(state, id) ?? me);
+  const crew = 0.35 * hands(state.captainId) + 0.25 * hands(state.lieutenantId) + 0.4 * hands(state.navigatorId);
+  const others = getAlivePlayers(state).filter((p) => p.id !== me.id);
+  const usual = others.reduce((sum, p) => sum + goodHands(state, me, p), 0) / others.length;
+  // One new captain per round is enough, unless this crew is really dangerous.
+  const again = state.votes?.some((v) => v.round === state.round && v.won) ? 0.3 : 0;
+  const danger = usual - crew - again + luck * 0.06;
+  // The longer somebody has been captain, the less it takes.
+  const captains = [...state.playedNavHistory].reverse().map((h) => h.captainId);
+  const inARow = captains.findIndex((id) => id !== state.captainId);
+  const terms = inARow < 0 ? captains.length : inARow;
+  // Pirates and the cult know more than they should. Too many guns would give them away, above all in a big crew.
+  const big = getMutinyThreshold(state.players.length) - 3;
+  const calm = (me.faction === 'sailor' ? 0.04 - big * 0.02 : 0.2 + big * 0.05) - terms * 0.05;
+  const lastCall = Object.values(endsFrom(state)).some((f) => f !== me.faction);
+  if (danger <= calm - (lastCall ? 0.05 : 0)) return 0;
+  // Some go all in, others only join. If everybody did the same, half the crew would tie for captain.
+  const bold = temper + (danger > calm + 0.14 ? 0.5 : 0) + (lastCall ? 0.5 : 0);
+  return Math.min(me.guns, bold > 1.2 ? 3 : bold > 0.55 ? 2 : 1);
 }
 
 /**
- * Execute ONE AI decision step for the first eligible AI actor in the current phase.
- * Returns null if no AI currently needs to act.
+ * One decision for the first computer player who has to act, or for `standInFor`: a secret choice that
+ * nobody may know who was asked for. Null if nobody it plays for has to act.
  */
-export function runSingleAiStep(
-  state: FeedTheKrakenState
-): { nextState: FeedTheKrakenState; summary: string; actorName: string } | null {
+export function runSingleAiStep(state: FeedTheKrakenState, standInFor?: string): { nextState: FeedTheKrakenState } | null {
   if (state.phase === 'game_over') return null;
-
-  const actors = getActiveActors(state);
-  const aiActor = actors
+  const me = getActiveActors(state)
     .map((id) => getPlayer(state, id))
-    .find((p): p is PlayerState => Boolean(p && p.isAi));
-  if (!aiActor) return null;
-
-  const rng = createSeededRng((state.seed ^ Math.imul(state.round * 31 + state.nextId * 17 + aiActor.seatIndex, 0x9e3779b1)) >>> 0);
+    .find((p) => Boolean(p && (standInFor ? p.id === standInFor : p.isAi)));
+  if (!me) return null;
+  const rng = createSeededRng((state.seed ^ Math.imul(state.round * 31 + state.nextId * 17 + me.seatIndex, 0x9e3779b1)) >>> 0);
+  /** Between -1 and 1. Nobody weighs things up exactly the same way twice. */
+  const luck = () => rng.next() * 2 - 1;
+  const best = (people: readonly PlayerState[], score: (p: PlayerState) => number): PlayerState | undefined => {
+    const scored = people.map((p) => ({ p, at: score(p) }));
+    return scored.sort((a, b) => b.at - a.at)[0]?.p;
+  };
+  const others = getAlivePlayers(state).filter((p) => p.id !== me.id);
+  const trusted = (p: PlayerState) => goodHands(state, me, p) + luck() * 0.06;
+  const then = (nextState: FeedTheKrakenState) => ({ nextState });
 
   switch (state.phase) {
-    case 'role_briefing': {
-      return {
-        nextState: confirmRoleBriefing(state, aiActor.id),
-        actorName: aiActor.name,
-        summary: `${aiActor.name} checked their Sea Bag.`,
-      };
-    }
+    case 'role_briefing':
+      return then(confirmRoleBriefing(state, me.id));
 
     case 'appoint_team': {
-      const eligible = getEligibleOfficers(state, false);
-      if (eligible.length < 2) {
-        const next = appointNavigationTeam(state, null, eligible[0]?.id ?? aiActor.id);
-        return { nextState: next, actorName: aiActor.name, summary: `${aiActor.name} sets course.` };
+      const ranked = getEligibleOfficers(state, false).map((p) => ({ p, at: trusted(p) })).sort((a, b) => b.at - a.at);
+      if (ranked.length < 2) return then(appointNavigationTeam(state, null, ranked[0]?.p.id ?? me.id));
+      const navigator = ranked[0].p;
+      let lieutenant = ranked[1].p;
+      // Whoever sits at the table wants something to do. So one of the three is a person, unless none can be trusted at all.
+      if (navigator.isAi && lieutenant.isAi) {
+        const jobs = (p: PlayerState) => state.playedNavHistory.filter((h) => [h.captainId, h.lieutenantId, h.navigatorId].includes(p.id)).length;
+        const usual = ranked.reduce((sum, r) => sum + r.at, 0) / ranked.length;
+        lieutenant = best(ranked.filter((r) => !r.p.isAi && r.at > usual - 0.35).map((r) => r.p), (p) => -jobs(p)) ?? lieutenant;
       }
-      const ranked = eligible
-        .slice()
-        .sort(
-          (a, b) =>
-            trustScore(state, aiActor, b) -
-            trustScore(state, aiActor, a) +
-            (rng.next() - 0.5) * 6
-        );
-      const navigator = ranked[0];
-      const lieutenant = ranked[1];
-      const next = appointNavigationTeam(state, lieutenant.id, navigator.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} appointed ${lieutenant.name} (Lt) & ${navigator.name} (Nav).`,
-      };
+      return then(appointNavigationTeam(state, lieutenant.id, navigator.id));
     }
 
-    case 'mutiny': {
-      const cap = getPlayer(state, state.captainId);
-      const nav = getPlayer(state, state.navigatorId);
-      const lt = getPlayer(state, state.lieutenantId);
-      const teamTrust =
-        (cap ? trustScore(state, aiActor, cap) : 0) * 0.4 +
-        (lt ? trustScore(state, aiActor, lt) : 0) * 0.25 +
-        (nav ? trustScore(state, aiActor, nav) : 0) * 0.35;
+    case 'mutiny':
+      return then(submitMutinyBid(state, me.id, gunsAgainst(state, me, luck(), rng.next())));
 
-      // Check danger of ship being 1 step away from an enemy harbor
-      const node = getMapNode(state.journey, state.shipNodeId);
-      const nearEnemyWin = (['red', 'yellow', 'blue'] as NavColor[]).some((c) => {
-        const d = node.edges[c];
-        if (!d) return false;
-        const w = getMapNode(state.journey, d).harborWinner;
-        return Boolean(w && w !== aiActor.faction);
-      });
+    case 'mutiny_tiebreak':
+      // The least trusted name is crossed out.
+      return then(eliminateMutinyTieContender(state, best(others.concat(me).filter((p) => state.mutinyTiedIds.includes(p.id)), (p) => -trusted(p))!.id));
 
-      const threshold = getMutinyThreshold(state.players.length);
-      let bid = 0;
-      if (aiActor.guns > 0) {
-        if (nearEnemyWin && teamTrust < 15) {
-          bid = Math.min(aiActor.guns, Math.max(1, Math.ceil(threshold / 2)));
-        } else if (teamTrust < -12) {
-          bid = Math.min(aiActor.guns, rng.next() < 0.65 ? 1 : 2);
-        } else if (teamTrust < 0 && state.round >= 2 && rng.next() < 0.28) {
-          bid = 1;
-        }
-      }
-      // If AI is silenced, still help mutiny against enemies if urgent, otherwise conserve
-      if (aiActor.silenced && !nearEnemyWin && bid > 1) bid = 1;
-
-      const next = submitMutinyBid(state, aiActor.id, bid);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `${aiActor.name} locked in their secret Mutiny fist.`,
-      };
-    }
-
-    case 'mutiny_tiebreak': {
-      const contenders = state.mutinyTiedIds
-        .map((id) => getPlayer(state, id))
-        .filter((p): p is PlayerState => Boolean(p));
-      // Eliminate the contender the outgoing Captain trusts LEAST
-      contenders.sort((a, b) => trustScore(state, aiActor, a) - trustScore(state, aiActor, b));
-      const drop = contenders[0];
-      const next = eliminateMutinyTieContender(state, drop.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `${aiActor.name} eliminated ${drop.name} from the Mutiny tie-break.`,
-      };
-    }
-
-    case 'nav_captain': {
-      const cards = state.pendingNav?.captainDraw ?? [];
-      if (cards.length === 0) return null;
-      const pick = chooseBestNavCard(state, aiActor, cards);
-      const next = captainPickNavCard(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} sealed a secret course in the Logbook.`,
-      };
-    }
-
+    case 'nav_captain':
     case 'nav_lieutenant': {
-      const cards = state.pendingNav?.lieutenantDraw ?? [];
-      if (cards.length === 0) return null;
-      const pick = chooseBestNavCard(state, aiActor, cards);
-      const next = lieutenantPickNavCard(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Lieutenant ${aiActor.name} sealed a secret course in the Logbook.`,
-      };
+      const captain = state.phase === 'nav_captain';
+      const cards = (captain ? state.pendingNav?.captainDraw : state.pendingNav?.lieutenantDraw) ?? [];
+      if (!cards.length) return null;
+      const { id } = bestCard(state, me, cards);
+      return then(captain ? captainPickNavCard(state, id) : lieutenantPickNavCard(state, id));
     }
 
     case 'nav_navigator': {
-      const options = state.pendingNav?.navigatorOptions ?? [];
-      if (options.length === 0) return null;
-      const node = getMapNode(state.journey, state.shipNodeId);
-      const allCauseEnemyWin = options.every((c) => {
-        const d = node.edges[c.color];
-        if (!d) return false;
-        const w = getMapNode(state.journey, d).harborWinner;
-        return Boolean(w && w !== aiActor.faction);
-      });
-      // Jump overboard if every available card hands immediate victory to an enemy faction (and > 3 alive)
-      if (allCauseEnemyWin && getAlivePlayers(state).length > 3) {
-        const next = navigatorJumpOverboard(state);
-        return {
-          nextState: next,
-          actorName: aiActor.name,
-          summary: `${aiActor.name} jumped overboard to stop an enemy victory!`,
-        };
-      }
-      const pick = chooseBestNavCard(state, aiActor, options);
-      const next = navigatorPlayNavCard(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Navigator ${aiActor.name} played ${pick.title}.`,
-      };
+      const cards = state.pendingNav?.navigatorOptions ?? [];
+      if (!cards.length) return null;
+      // Better overboard than steering the ship to somebody else's harbor. But one hero per round is enough.
+      const jumped = state.truths?.some((t) => t.round === state.round && !t.played);
+      if (!jumped && getAlivePlayers(state).length > 3 && onlyBadCards(state, me, cards)) return then(navigatorJumpOverboard(state));
+      return then(navigatorPlayNavCard(state, bestCard(state, me, cards).id));
     }
 
     case 'emergency_navigator': {
-      const candidates = getAlivePlayers(state).filter(
-        (p) => p.id !== state.captainId && p.id !== state.lieutenantId
-      );
-      candidates.sort((a, b) => trustScore(state, aiActor, b) - trustScore(state, aiActor, a));
-      const pick = candidates[0];
-      if (!pick) return null;
-      const next = appointEmergencyNavigator(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} appointed ${pick.name} as Emergency Navigator.`,
-      };
+      const pick = best(others.filter((p) => p.id !== state.lieutenantId), trusted);
+      return pick ? then(appointEmergencyNavigator(state, pick.id)) : null;
     }
 
     case 'map_cabin_search': {
-      const others = getAlivePlayers(state).filter((p) => p.id !== aiActor.id);
-      // Prefer searching someone we don't know yet
-      others.sort((a, b) => {
-        const aKnown = Math.abs(trustScore(state, aiActor, a));
-        const bKnown = Math.abs(trustScore(state, aiActor, b));
-        return aKnown - bKnown;
-      });
-      const pick = others[0];
-      if (!pick) return null;
-      const next = resolveCabinSearch(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} searched ${pick.name}’s cabin.`,
-      };
+      const pick = best(others, (p) => doubt(state, me, p) + luck() * 0.05);
+      return pick ? then(resolveCabinSearch(state, pick.id)) : null;
     }
 
     case 'map_flogging_target': {
-      const others = getAlivePlayers(state).filter((p) => p.id !== aiActor.id);
-      // Flog the most suspicious/unverified player
-      others.sort((a, b) => {
-        const aScore = (a.floggedNotFaction ? 15 : 0) + trustScore(state, aiActor, a);
-        const bScore = (b.floggedNotFaction ? 15 : 0) + trustScore(state, aiActor, b);
-        return aScore - bScore;
-      });
-      const pick = others[0];
-      if (!pick) return null;
-      const next = selectFloggingTarget(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} ordered ${pick.name} to be flogged.`,
-      };
+      const pick = best(others, (p) => doubt(state, me, p) + luck() * 0.05);
+      return pick ? then(selectFloggingTarget(state, pick.id)) : null;
     }
 
-    case 'map_flogging_reveal': {
-      const choices = getLegalFloggingChoices(aiActor);
-      // Prefer revealing "Not Cult" if Pirate/Sailor, or "Not Pirate" if Cultist to blend in
-      let pick = choices[0];
-      if (aiActor.faction === 'cult' && choices.includes('pirate')) pick = 'pirate';
-      else if (aiActor.faction === 'pirate' && choices.includes('cult')) pick = 'cult';
-      else if (aiActor.faction === 'sailor' && choices.includes('pirate')) pick = 'pirate';
-      const next = resolveFloggingReveal(state, pick);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `${aiActor.name} publicly proved they are not a ${pick}.`,
-      };
-    }
+    case 'map_flogging_reveal':
+      return then(putTeamCardAway(state, me.faction));
+
+    case 'map_flogging_turn':
+      return then(turnFloggingCard(state, luck() < 0 ? 0 : 1));
 
     case 'map_tongue': {
-      const unsilenced = getAlivePlayers(state).filter((p) => p.id !== aiActor.id && !p.silenced);
-      unsilenced.sort((a, b) => trustScore(state, aiActor, a) - trustScore(state, aiActor, b));
-      const pick = unsilenced[0];
-      if (!pick) return null;
-      const next = resolveOffWithTongue(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} silenced ${pick.name}!`,
-      };
+      const pick = best(others.filter((p) => !p.silenced), (p) => -trusted(p));
+      return pick ? then(resolveOffWithTongue(state, pick.id)) : null;
     }
 
     case 'map_feed_kraken': {
-      const alive = getAlivePlayers(state);
-      // If Captain IS the Cult Leader, sacrifice SELF for instant Cult Victory!!
-      if (aiActor.initialRole === 'cult_leader') {
-        const next = resolveFeedTheKraken(state, aiActor.id);
-        return {
-          nextState: next,
-          actorName: aiActor.name,
-          summary: `${aiActor.name} leaped into the Kraken’s Maw as Cult Leader!`,
-        };
-      }
-      // If Captain is a converted Cultist, sacrifice the Cult Leader for instant Cult Victory!!
-      const leader = getCultLeader(state);
-      if (aiActor.faction === 'cult' && leader && !leader.overboard) {
-        const next = resolveFeedTheKraken(state, leader.id);
-        return {
-          nextState: next,
-          actorName: aiActor.name,
-          summary: `${aiActor.name} sacrificed ${leader.name} to the Kraken!`,
-        };
-      }
-      // Otherwise sacrifice someone suspected of being an enemy (avoid suspected Cult Leader if possible — prefer known Pirate/Sailor enemy or high-gun threat)
-      const others = alive.filter((p) => p.id !== aiActor.id);
-      others.sort((a, b) => {
-        const aSafeNotCult = a.floggedNotFaction === 'cult' ? -18 : 0;
-        const bSafeNotCult = b.floggedNotFaction === 'cult' ? -18 : 0;
-        return (
-          trustScore(state, aiActor, a) + aSafeNotCult - (trustScore(state, aiActor, b) + bSafeNotCult)
-        );
-      });
-      const pick = others[0] ?? alive[0];
-      const next = resolveFeedTheKraken(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} fed ${pick.name} to the Kraken!`,
-      };
+      // For a cultist who is captain, this is how the cult wins.
+      const leader = me.faction === 'cult' ? others.find((p) => p.initialRole === 'cult_leader') : undefined;
+      const pick = leader ?? best(others, (p) => goodRiddance(state, me, p) + luck() * 0.05);
+      return pick ? then(resolveFeedTheKraken(state, pick.id)) : null;
     }
 
     case 'nav_mermaid_target': {
-      const others = getAlivePlayers(state).filter((p) => p.id !== aiActor.id);
-      others.sort((a, b) => trustScore(state, aiActor, b) - trustScore(state, aiActor, a));
-      const pick = others[0];
-      if (!pick) return null;
-      const next = resolveMermaidTarget(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} granted Mermaid sight to ${pick.name}.`,
-      };
+      const pick = best(others, trusted);
+      return pick ? then(resolveMermaidTarget(state, pick.id)) : null;
     }
 
     case 'nav_telescope_target': {
-      const others = getAlivePlayers(state).filter((p) => p.id !== aiActor.id);
-      others.sort((a, b) => trustScore(state, aiActor, b) - trustScore(state, aiActor, a));
-      const pick = others[0];
-      if (!pick) return null;
-      const next = selectTelescopeTarget(state, pick.id);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `Captain ${aiActor.name} handed the Telescope to ${pick.name}.`,
-      };
+      const pick = best(others, trusted);
+      return pick ? then(selectTelescopeTarget(state, pick.id)) : null;
     }
 
     case 'nav_telescope_decide': {
-      const card = state.telescopeCard;
-      const keep = card ? colorAlignmentScore(aiActor.faction, card.color, state) >= 0 : true;
-      const next = decideTelescopeCard(state, keep);
-      return {
-        nextState: next,
-        actorName: aiActor.name,
-        summary: `${aiActor.name} used the Telescope and ${keep ? 'kept' : 'discarded'} the top card.`,
-      };
+      // The next card is worth keeping if most others would be worse.
+      const color = state.telescopeCard?.color;
+      const usual = COLORS.reduce((sum, c) => sum + worth(state, me, c), 0) / COLORS.length;
+      return then(decideTelescopeCard(state, !color || worth(state, me, color) >= usual));
     }
 
     case 'ritual_conversion': {
-      const targets = getEligibleConversionTargets(state);
-      // Prefer converting an active, non-silenced, high-gun crewmate!
-      targets.sort((a, b) => (b.guns - (b.silenced ? 2 : 0)) - (a.guns - (a.silenced ? 2 : 0)));
-      const pick = targets[0];
-      if (!pick) return null;
-      const next = resolveRitualConversion(state, pick.id);
-      return {
-        nextState: next,
-        actorName: 'Cult Leader',
-        summary: 'The Cult Leader completed a dark Conversion Ritual.',
-      };
+      // Somebody who can still become captain, and who has guns.
+      const pick = best(getEligibleConversionTargets(state), (p) => p.guns - (p.silenced ? 2 : 0) + luck() * 0.4);
+      return pick ? then(resolveRitualConversion(state, pick.id)) : null;
     }
 
     case 'ritual_guns_stash': {
-      const alive = getAlivePlayers(state);
-      const cultists = alive.filter((p) => p.faction === 'cult');
-      const dist: Record<string, number> = {};
-      for (let i = 0; i < 3; i++) {
-        const recipient = cultists[i % cultists.length] ?? alive[0];
-        dist[recipient.id] = (dist[recipient.id] ?? 0) + 1;
-      }
-      const next = resolveRitualGunsStash(state, dist);
-      return {
-        nextState: next,
-        actorName: 'Cult Leader',
-        summary: 'The Cult Leader secretly distributed 3 hidden Guns.',
-      };
+      const cult = getAlivePlayers(state).filter((p) => p.faction === 'cult');
+      const gifts: Record<string, number> = {};
+      for (let i = 0; i < 3; i++) gifts[cult[i % cult.length].id] = (gifts[cult[i % cult.length].id] ?? 0) + 1;
+      return then(resolveRitualGunsStash(state, gifts));
     }
 
-    case 'ritual_cult_search': {
-      const next = resolveRitualCultSearch(state);
-      return {
-        nextState: next,
-        actorName: 'Cult Leader',
-        summary: 'The Cult Leader completed a Cult Cabin Search.',
-      };
-    }
+    case 'ritual_cult_search':
+      return then(resolveRitualCultSearch(state));
 
     default:
       return null;

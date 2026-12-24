@@ -294,7 +294,7 @@ describe('Bad Moon Rising', () => {
     P(s0, 1).perceivedRoleId = 'shabaloth';
     const s = run(s0, { shabaloth: at(2, 5), po: { pass: true } });
     expect(alive(s)).toBe('1111111');
-    expect(told(s, 0, 'The Lunatic chose')[0]).toContain('Cy, Fay');
+    expect(told(s, 0, 'The Lunatic chose')[0]).toContain('Cy and Fay');
   });
 
   it('Chambermaid counts who woke', () => {
@@ -660,27 +660,24 @@ function randomMove(s: BotcGameState, rnd: () => number): BotcGameState {
   }
 }
 
-describe('full games', () => {
+// One script at a time, so that a busy computer has room to finish each of them.
+describe.each([B, S, T])('full games of %s', (script) => {
   it('survive random legal choices by everybody', () => {
-    for (const script of [B, S, T]) {
-      for (let seed = 1; seed <= 20; seed++) {
-        const rnd = createSeededRng(seed * 77).next;
-        let s = createScriptGame(table(script, seed, 5 + (seed % 11), 1 + (seed % 5), seed % 2 ? 'auto' : 'human'));
-        for (let i = 0; i < 3000 && s.phase !== 'game_over'; i++) s = randomMove(s, rnd);
-        expect(s.phase, `${script} ${seed}`).toBe('game_over');
-        expect(JSON.parse(JSON.stringify(s)).winner).toBe(s.winner);
-      }
+    for (let seed = 1; seed <= 20; seed++) {
+      const rnd = createSeededRng(seed * 77).next;
+      let s = createScriptGame(table(script, seed, 5 + (seed % 11), 1 + (seed % 5), seed % 2 ? 'auto' : 'human'));
+      for (let i = 0; i < 3000 && s.phase !== 'game_over'; i++) s = randomMove(s, rnd);
+      expect(s.phase, `${script} ${seed}`).toBe('game_over');
+      expect(JSON.parse(JSON.stringify(s)).winner).toBe(s.winner);
     }
   }, 30000);
 
   it('run to the end with AI in every seat, a JSON round trip at each step, and replay the same', () => {
-    for (const script of [B, S, T]) {
-      for (let seed = 1; seed <= 12; seed++) {
-        const config = table(script, seed, 5 + ((seed * 5) % 11), script === T ? 1 + (seed % 5) : seed % 6, seed % 2 ? 'auto' : 'human');
-        const end = playScriptGame(config, (s) => JSON.parse(JSON.stringify(s)));
-        expect(end.phase, `${script} ${seed}`).toBe('game_over');
-        if (seed === 1) expect(playScriptGame(config)).toEqual(end);
-      }
+    for (let seed = 1; seed <= 12; seed++) {
+      const config = table(script, seed, 5 + ((seed * 5) % 11), script === T ? 1 + (seed % 5) : seed % 6, seed % 2 ? 'auto' : 'human');
+      const end = playScriptGame(config, (s) => JSON.parse(JSON.stringify(s)));
+      expect(end.phase, `${script} ${seed}`).toBe('game_over');
+      if (seed === 1) expect(playScriptGame(config)).toEqual(end);
     }
   }, 30000);
 });

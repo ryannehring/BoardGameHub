@@ -1,12 +1,12 @@
 ---
 description: >-
   Workspace rules, architecture map, engineering invariants, and skill router
-  for BoardGameHub (28 React + TypeScript + Vite + Vitest board games).
+  for BoardGameHub (29 React + TypeScript + Vite + Vitest board games).
 ---
 
 # BoardGameHub — Agent Operating Manual (`AGENTS.md`)
 
-`BoardGameHub` is a local-first + LAN multiplayer web tabletop hosting **28 full-rules board games** built with React 19, TypeScript, Vite 6, and Vitest 3.
+`BoardGameHub` is a local-first + LAN multiplayer web tabletop hosting **29 full-rules board games** built with React 19, TypeScript, Vite 6, and Vitest 3.
 
 ## Quick Commands
 
@@ -25,10 +25,10 @@ description: >-
 
 ## Repository Map
 
-- `src/hub/` — Shared Hub primitives (`GameMenu`, `CombatCutsceneShell` [`CombatCutsceneModal` + `HotkeysGuideModal`], `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useTabletopPreferences`, `useLanRoom`, `random.ts`). **Always reuse these instead of duplicating.**
+- `src/hub/` — Shared Hub primitives (`GameMenu`, `CombatCutsceneShell` [`CombatCutsceneModal` + `HotkeysGuideModal`], `CardHandFan`, `RollingDie`, `SeedControls`, `useSetupChoreography`, `useTabletopPreferences`, `useLanRoom`, `random.ts`). For party games on a TV with phones: `tvRoom` (big screen), `partyLobby` (first screen, waiting room, "Who are you?"), `partyCoach` (what to do now, how-to cards, first-time tips), `PartyDialog`, `useStory` / `useSteps` (reveals that play in step on every screen, also after a reload), `useAwaySeats`, `BackAgain`, `PlayAgain`. **Always reuse these instead of duplicating.**
 - `src/games/<game-id>/` — Self-contained game module:
   - `types.ts` (serializable state & actions), `data.ts` (printed catalog), `engine.ts` (pure deterministic rules), `ai.ts` (automated opponents), `assets.ts` / `*CutoutAssets.ts`, `<Game>App.tsx`, `<Game>HelpCard.tsx`, `*.css`, `engine.test.ts`, `index.ts`.
-- `src/games/registry.ts` — Central `GAME_REGISTRY` (all 28 lazy `GameModule`s).
+- `src/games/registry.ts` — Central `GAME_REGISTRY` (all 29 lazy `GameModule`s).
 - `public/assets/<game-id>/` — Optimized `.webp` boards, cards, dark-mode `1920×1080` `bg-tabletop.webp` playmats, `128×128` transparent cutouts, and Hub covers (`public/assets/hub/`).
 - `server/` — Vite LAN room sync plugin over SSE + HTTP polling (`lanSyncPlugin.ts`).
 - `tool.md` — Canonical BoardGameHub UI/UX design philosophy blueprint.

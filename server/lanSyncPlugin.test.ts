@@ -4,7 +4,7 @@ import { Socket } from 'node:net';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { Connect, ViteDevServer } from 'vite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lanSyncPlugin } from './lanSyncPlugin';
 
 // Exercise the actual middleware without opening a LAN port.
@@ -116,6 +116,20 @@ describe('saved LAN rooms', () => {
     expect((await roomApi(saveFile)('GET', room)).json()).toMatchObject(current);
   });
 
+  it('saves a move only once, although a phone that never heard the answer sends it again', async () => {
+    await request('POST', lobby, create);
+    const playing = (await request('POST', lobby, start)).json();
+    const move = { ...revision(playing), clientId: host, moveId: 'host-1', state: { ...initial, turn: 2 } };
+    expect((await request('POST', state, move)).json()).toMatchObject({ version: playing.version + 1 });
+    const other = await request('POST', state, { ...revision(playing), baseVersion: playing.version + 1, clientId: guest, moveId: 'guest-1', state: { ...initial, turn: 3 } });
+    expect(other.status).toBe(200);
+    const again = await request('POST', state, move);
+    expect(again.status).toBe(200);
+    expect(again.json()).toMatchObject({ version: playing.version + 2, state: { ...initial, turn: 3 } });
+    // Somebody else's old move is still refused.
+    expect((await request('POST', state, { ...move, moveId: 'host-2' })).status).toBe(409);
+  });
+
   it('requires the match revision, a game in progress and a current seat', async () => {
     const created = (await request('POST', lobby, create)).json();
     const move = { state: { ...initial, turn: 2 }, clientId: host };
@@ -150,6 +164,10 @@ describe('saved LAN rooms', () => {
       roomId: 'MATCH', instanceId: created.instanceId, connectedClients: 1,
     });
     expect((await request('DELETE', room, revision(listed))).status).toBe(409);
+    const named = await request('GET', room + '/events?who=' + host);
+    expect(first.text()).toContain(`"connectedClients":3,"here":["${host}"]`);
+    named.disconnect();
+    expect(first.text()).toMatch(/"connectedClients":2,"here":\[\]\}\s*$/);
     first.disconnect();
     expect((await request('GET', room)).json().connectedClients).toBe(1);
     expect((await request('DELETE', room, revision(listed))).status).toBe(409);
@@ -157,6 +175,32 @@ describe('saved LAN rooms', () => {
     const removed = await request('DELETE', room, revision(listed));
     expect(removed.status).toBe(200);
     expect(removed.json()).toEqual({ deleted: true });
+  });
+
+  it('notices a phone nobody looks at, although its connection still seems fine', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      const api = roomApi(saveFile);
+      await api('POST', lobby, create);
+      const alive = room + '/alive?who=' + guest;
+      expect((await api('POST', alive)).status).toBe(410);
+      const tv = await api('GET', room + '/events?who=' + host);
+      await api('GET', room + '/events?who=' + guest);
+      const last = () => JSON.parse(tv.text().trim().split('\n\n').filter((x) => x.includes('event: presence')).at(-1)!.split('\ndata: ')[1]);
+      // The phone reports for a while. The TV never does, and is never missed.
+      for (let i = 0; i < 6; i++) {
+        expect((await api('POST', alive)).status).toBe(204);
+        vi.advanceTimersByTime(10_000);
+      }
+      expect(last()).toMatchObject({ here: [host, guest] });
+      expect(last()).not.toHaveProperty('asleep');
+      vi.advanceTimersByTime(25_000);
+      expect(last()).toMatchObject({ here: [host, guest], asleep: [guest] });
+      expect((await api('POST', alive)).status).toBe(204);
+      expect(last()).not.toHaveProperty('asleep');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ends subscriptions to missing or replaced rooms without counting them in the new room', async () => {
@@ -320,6 +364,136 @@ describe('saved LAN rooms', () => {
       state: { round: 3, players: [{ name: 'Alice' }, { name: 'Bot' }] },
     });
     expect(outsider.status).toBe(403);
+  });
+
+  it('passes cheers to connected screens without saving them or changing the game', async () => {
+    const api = roomApi(saveFile);
+    await api('POST', lobby, create);
+    const made = (await api('POST', lobby, start)).json();
+    const saved = fs.readFileSync(saveFile, 'utf-8');
+    const tv = await api('GET', room + '/events');
+    const cheer = { clientId: guest, instanceId: made.instanceId, kind: 'cheer', what: 'fern', count: 3 };
+    expect((await api('POST', room + '/signal', cheer)).status).toBe(204);
+    expect(tv.text()).toContain('event: signal');
+    const heard = tv.text().split('event: signal\ndata: ')[1].split('\n')[0];
+    expect(JSON.parse(heard)).toMatchObject({ from: guest, kind: 'cheer', what: 'fern', count: 3 });
+    expect((await api('GET', room)).json().version).toBe(made.version);
+    expect(fs.readFileSync(saveFile, 'utf-8')).toBe(saved);
+
+    expect((await api('POST', room + '/signal', { ...cheer, clientId: 'stranger' })).status).toBe(403);
+    expect((await api('POST', room + '/signal', { ...cheer, instanceId: 'old' })).status).toBe(404);
+    for (const bad of [{ kind: 'Cheer!' }, { what: '<b>' }, { count: 99 }, { count: 0.5 }, { clientId: '' }]) {
+      expect((await api('POST', room + '/signal', { ...cheer, ...bad })).status).toBe(400);
+    }
+    const burst = await Promise.all(Array.from({ length: 30 }, () => api('POST', room + '/signal', cheer)));
+    expect(burst.filter((r) => r.status === 204).length).toBeLessThan(16);
+    expect(burst.some((r) => r.status === 429)).toBe(true);
+    tv.disconnect();
+  });
+
+  it('gives the place of somebody who never said who they are, and has gone, to whoever comes', async () => {
+    await request('POST', lobby, { ...create, maxPlayers: 3 });
+    const join = (clientId: string, name?: string) => request('POST', lobby, { action: 'join', clientId, name });
+    expect((await join('ghost')).json().lobby.members[1].name).toBe('Player 2');
+    expect((await join('robin', 'Robin')).status).toBe(200);
+    // Alex opened the room, and Robin has a name: only the ghost has to go. The next made-up name is a new one.
+    const names = (await join('late')).json().lobby.members.map((m: { name: string }) => m.name);
+    expect(names).toEqual(['Alex', 'Robin', 'Player 3']);
+    const watching = await request('GET', `${room}/events?who=late`);
+    const full = await join('too-late', 'Kim');
+    expect(full.status).toBe(409);
+    expect(full.json().error).toMatch(/full/);
+    watching.disconnect();
+    expect((await join('kim', 'Kim')).status).toBe(200);
+  });
+
+  it('makes place for a new room only by dropping a waiting room that everybody has forgotten', async () => {
+    const days = (n: number) => vi.spyOn(Date, 'now').mockReturnValue(now + n * 24 * 60 * 60 * 1000);
+    const now = Date.now();
+    try {
+      // The oldest one of all is a game that has begun.
+      await request('POST', lobby, create);
+      await request('POST', lobby, { action: 'join', name: 'Robin', clientId: guest });
+      const joined = (await request('GET', room)).json();
+      expect((await request('POST', lobby, { ...start, ...revision(joined) })).status).toBe(200);
+      for (let i = 1; i < 32; i++) {
+        days(i / 1000);
+        expect((await request('POST', `/ROOM${i}/lobby`, create)).status).toBe(200);
+      }
+      const full = await request('POST', '/PARTY/lobby', create);
+      expect(full.status).toBe(429);
+      expect(full.json().error).toMatch(/home page/);
+
+      // By now one of them has been empty for a day.
+      days(1.0015);
+      expect((await request('POST', '/PARTY/lobby', create)).status).toBe(200);
+      const left = (await request('GET', '')).json().rooms.map((r: { roomId: string }) => r.roomId);
+      expect(left).toHaveLength(32);
+      expect(left).toEqual(expect.arrayContaining(['MATCH', 'ROOM2', 'PARTY']));
+      expect(left).not.toContain('ROOM1');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('opens the waiting room again after a match, with whoever holds a seat by then', async () => {
+    const call = (body: unknown) => request('POST', '/PARTY/lobby', body);
+    const phones = ['ann-phone', 'ben-phone'];
+    await call({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'feed-the-kraken', hostAsDisplay: true, maxPlayers: 11 });
+    for (const [i, clientId] of phones.entries()) {
+      await call({ action: 'join', clientId, name: ['Ann', 'Ben'][i] });
+      await call({ action: 'update_member', clientId, meta: { avatarId: `animal-${i}` }, ready: true });
+    }
+    const match = { players: [{ id: 'p_1', name: 'Ann' }, { id: 'p_2', name: 'Ben' }] };
+    const started = (await call({ action: 'start', clientId: 'tv', state: match, seatOwners: { p_1: phones[0], p_2: phones[1] } })).json();
+    // Ben's battery is empty: he goes on with another phone.
+    await call({ action: 'claim_seat', clientId: 'ben-tablet', playerId: 'p_2', force: true });
+
+    expect((await call({ action: 'reopen', clientId: phones[0] })).status).toBe(403);
+    const open = (await call({ action: 'reopen', clientId: 'tv' })).json();
+    expect(open).toMatchObject({ phase: 'lobby', state: null, seatOwners: {}, instanceId: started.instanceId });
+    expect(open.version).toBeGreaterThan(started.version);
+    expect(open.lobby.members.map((m: { clientId: string; name: string; ready: boolean }) => [m.clientId, m.name, m.ready])).toEqual([
+      ['ann-phone', 'Ann', false], ['ben-tablet', 'Ben', false],
+    ]);
+    expect(open.lobby.members[0].meta).toEqual({ avatarId: 'animal-0' });
+
+    expect((await call({ action: 'join', clientId: 'cat-phone', name: 'Cat' })).json().lobby.members).toHaveLength(3);
+    const again = await call({ action: 'start', clientId: 'tv', state: match, seatOwners: { p_1: 'cat-phone' } });
+    expect(again.json()).toMatchObject({ phase: 'playing', seatOwners: { p_1: 'cat-phone' } });
+  });
+
+  it('gives a closed tab its old place back, but never while the old one is connected', async () => {
+    const call = (body: unknown) => request('POST', '/PARTY/lobby', body);
+    const listen = (who: string) => request('GET', `/PARTY/events?who=${who}`);
+    await call({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'feed-the-kraken', hostAsDisplay: true, maxPlayers: 11 });
+    await call({ action: 'join', clientId: 'ann-1', name: 'Ann' });
+    await call({ action: 'join', clientId: 'ben-1', name: 'Ben' });
+    await call({ action: 'update_member', clientId: 'ann-1', meta: { avatarId: 'parrot' }, ready: true });
+
+    // The waiting room: Ann opens the link again and is still Ann, not a third player.
+    const ids = (r: { json: () => { lobby: { members: { clientId: string }[] } } }) => r.json().lobby.members.map((m) => m.clientId);
+    const annIsHere = await listen('ann-1');
+    expect(ids(await call({ action: 'join', clientId: 'ann-2', was: 'ann-1' }))).toEqual(['ann-1', 'ben-1', 'ann-2']);
+    await call({ action: 'leave', clientId: 'ann-2' });
+    annIsHere.disconnect();
+    const back = await call({ action: 'join', clientId: 'ann-2', was: 'ann-1' });
+    expect(ids(back)).toEqual(['ann-2', 'ben-1']);
+    expect(back.json().lobby.members[0]).toMatchObject({ name: 'Ann', ready: true, meta: { avatarId: 'parrot' } });
+
+    // During the match: her seat, and the TV with the whole table.
+    const match = { players: [{ id: 'p_1', name: 'Ann' }, { id: 'p_2', name: 'Ben' }] };
+    const seats = { p_1: 'ann-2', p_2: 'ben-1' };
+    const started = (await call({ action: 'start', clientId: 'tv', state: match, seatOwners: seats })).json();
+    const benIsHere = await listen('ben-1');
+    const same = await call({ action: 'come_back', clientId: 'stranger', was: 'ben-1' });
+    expect(same.json()).toMatchObject({ version: started.version, seatOwners: seats });
+    expect((await call({ action: 'come_back', clientId: 'ann-3', was: 'ann-2' })).json().seatOwners).toEqual({ p_1: 'ann-3', p_2: 'ben-1' });
+    expect((await call({ action: 'come_back', clientId: 'tv-2', was: 'tv' })).json().lobby.hostClientId).toBe('tv-2');
+    // Whoever already has a place cannot collect another one.
+    expect((await call({ action: 'come_back', clientId: 'ben-1', was: 'ann-3' })).json().seatOwners).toEqual({ p_1: 'ann-3', p_2: 'ben-1' });
+    expect((await call({ action: 'come_back', clientId: 'x', was: 'nobody' })).json().seatOwners).toEqual({ p_1: 'ann-3', p_2: 'ben-1' });
+    benIsHere.disconnect();
   });
 
   it('rejects cross-origin and non-JSON room mutations while allowing same-origin JSON', async () => {

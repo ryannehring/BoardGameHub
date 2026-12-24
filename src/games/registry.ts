@@ -27,6 +27,7 @@ import { cascadiaModule } from './cascadia';
 import { forestShuffleModule } from './forest-shuffle';
 import { everdellModule } from './everdell';
 import { magicalAthleteModule } from './magical-athlete';
+import { foamheadDerbyModule } from './foamhead-derby';
 
 /**
  * Central BoardGameHub registry.
@@ -65,6 +66,7 @@ export const GAME_REGISTRY: readonly GameModule[] = [
   forestShuffleModule,
   everdellModule,
   magicalAthleteModule,
+  foamheadDerbyModule,
 ];
 
 export const GAME_IDS: readonly string[] = GAME_REGISTRY.map((g) => g.id);

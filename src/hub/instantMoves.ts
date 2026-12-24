@@ -39,7 +39,7 @@ export function createInstantMoves<T>({ latest, commit, accept, show, setError }
       let result: MoveResult<T>;
       const overtaken = savedVersion !== null && base.version !== savedVersion;
       if (overtaken && (base.state === null || !move.canReplay?.(move.from, base.state))) {
-        result = { error: 'The board changed before this move was saved. Check the board and try your move again.' };
+        result = { error: 'The game moved on before your move arrived. Look at it again, and try once more.' };
       } else {
         const { from, to, update } = move;
         result = await commit(base, (state) => (state === from ? to : update(state)), move.canReplay);

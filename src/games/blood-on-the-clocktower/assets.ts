@@ -1,8 +1,7 @@
-import type { CharacterTeam } from './types';
-
 export const BOTC_ASSETS = {
   cover: '/assets/hub/cover-blood-on-the-clocktower.webp',
   bgTabletop: '/assets/blood-on-the-clocktower/bg-tabletop.webp',
+  platform: '/assets/blood-on-the-clocktower/platform.webp',
   townSquareBoard: '/assets/blood-on-the-clocktower/town-square-board.webp',
   tokens: {
     townsfolk: '/assets/blood-on-the-clocktower/tokens/token-townsfolk.webp',
@@ -16,7 +15,3 @@ export const BOTC_ASSETS = {
     storyteller: '/assets/blood-on-the-clocktower/tokens/token-storyteller.webp',
   },
 } as const;
-
-export function getTeamTokenAsset(team: CharacterTeam): string {
-  return BOTC_ASSETS.tokens[team];
-}

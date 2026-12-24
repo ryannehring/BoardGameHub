@@ -24,3 +24,11 @@ export const FTK_ASSETS = {
     ritual: '/assets/feed-the-kraken/cards/card-ritual.webp',
   },
 } as const;
+
+/** The picture of what happens on a space. */
+export const SPACE_ICON = {
+  cabin_search: FTK_ASSETS.pieces.cabinSearch,
+  flogging: FTK_ASSETS.pieces.flogging,
+  off_with_tongue: FTK_ASSETS.pieces.offDuty,
+  feed_the_kraken: FTK_ASSETS.pieces.kraken,
+} as const;

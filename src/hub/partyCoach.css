@@ -1,0 +1,103 @@
+/* First-timer help shared by the party games. Each game sets --pc-accent, --pc-ink and --pc-panel. */
+
+.pc-now {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; border-radius: 16px; overflow: hidden;
+  background: var(--pc-panel, #1b2433); color: #fff;
+  border: 2px solid #ffffff26;
+}
+.pc-now-say { flex: 1; min-width: 0; }
+.pc-now[data-mine='true'] {
+  background: var(--pc-accent, #f7c531); color: var(--pc-ink, #1d1300);
+  border-color: transparent;
+  box-shadow: 0 6px 22px color-mix(in srgb, var(--pc-accent, #f7c531) 45%, transparent);
+}
+/* Eyes up! It has to be seen from the corner of an eye. */
+.pc-now[data-look] { background: #fdf7e8; color: #1b1330; border-color: var(--pc-accent, #f7c531); box-shadow: 0 0 0 4px color-mix(in srgb, var(--pc-accent, #f7c531) 45%, transparent); }
+.pc-now-in > svg { flex: none; }
+.pc-now-in { display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 62px; }
+.pc-now-in > img { width: 44px; height: 44px; flex: none; object-fit: contain; }
+.pc-now-in strong { display: block; font-size: 19px; line-height: 1.2; font-weight: 900; }
+.pc-now-in span { display: block; margin-top: 2px; font-size: 15px; line-height: 1.35; opacity: .92; }
+
+/* --art: how high the pictures are. The games’ own pictures use it, too. */
+.pc-howto { --art: 116px; display: grid; gap: 8px; min-width: 0; }
+.pc-howto ol {
+  display: flex; gap: 12px; margin: 0; padding: 2px 9%; list-style: none;
+  overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.pc-howto ol::-webkit-scrollbar { display: none; }
+.pc-howto li {
+  flex: 0 0 100%; min-width: 0; scroll-snap-align: center; box-sizing: border-box;
+  display: flex; flex-direction: column; padding: 14px 16px 16px; border-radius: 18px;
+  background: var(--pc-panel, #1b2433); border: 2px solid #ffffff24; color: #fff;
+}
+.pc-howto-art { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: var(--art); margin-bottom: 8px; }
+.pc-howto-art > img { max-width: 100%; height: var(--art); object-fit: contain; }
+.pc-howto li strong { display: flex; align-items: center; gap: 9px; font-size: 20px; line-height: 1.2; font-weight: 900; }
+.pc-howto li strong > i {
+  flex: none; display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%;
+  font-size: 15px; font-style: normal; background: var(--pc-accent, #f7c531); color: var(--pc-ink, #1d1300);
+}
+.pc-howto li p { margin: 7px 0 0; font-size: 16.5px; line-height: 1.42; color: #e6ecf7; }
+.pc-howto-nav { display: flex; align-items: center; justify-content: space-between; }
+.pc-howto-nav > button {
+  display: grid; place-items: center; width: 48px; height: 44px; border-radius: 13px;
+  border: 1px solid #ffffff3d; background: #ffffff17; color: #fff; cursor: pointer;
+}
+.pc-howto-nav > button:disabled { opacity: .3; cursor: default; }
+.pc-howto-nav > span { display: flex; gap: 8px; }
+.pc-howto-nav > span > i { width: 9px; height: 9px; border-radius: 50%; background: #ffffff45; }
+.pc-howto-nav > span > i[data-on='true'] { background: var(--pc-accent, #f7c531); transform: scale(1.35); }
+/* On a small phone the arrows below the card stay in sight. */
+@media (max-height: 700px) and (orientation: portrait) {
+  .pc-howto { --art: 76px; }
+  .pc-howto li { padding: 8px 14px 12px; }
+}
+@media (max-height: 660px) and (orientation: portrait) {
+  .pc-howto { --art: 58px; gap: 6px; }
+  .pc-howto li { padding: 6px 14px 9px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .pc-howto { --art: 48px; }
+  .pc-howto li { padding: 7px 14px 10px; }
+  .pc-howto-art { margin-bottom: 4px; }
+}
+
+/* Small on purpose: a tip sits next to the thing it explains and never pushes it off the screen. */
+.pc-tip {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 10px; padding: 7px 8px 10px 14px; border-radius: 16px; color: #14253b;
+  background: #e2f1ff; border: 2px solid #8cc8ff;
+}
+.pc-tip > strong { display: flex; align-items: center; gap: 7px; font-size: 17px; line-height: 1.2; font-weight: 900; }
+.pc-tip > strong > svg { color: #0b65b8; flex: none; }
+.pc-tip > div { grid-column: 1 / -1; padding-right: 6px; font-size: 15.5px; line-height: 1.4; }
+.pc-tip button { font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+.pc-tip-ok { min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: #0b5aa6; color: #fff; }
+.pc-tip-off { margin: -12px 0; padding: 12px 4px; border: 0; background: none; color: #27476b; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+
+.pc-call {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px; padding: 8px 14px; border: 0; border-radius: 0;
+  background: var(--pc-accent, #f7c531); color: var(--pc-ink, #1d1300); font: inherit; font-size: 16px; line-height: 1.25; text-align: left; cursor: pointer;
+}
+.pc-call b { display: block; font-size: 18px; font-weight: 900; }
+.pc-call > svg { flex: none; }
+
+.pc-help { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin-left: auto; border: 2px solid var(--pc-accent, #f7c531); border-radius: 50%; background: none; color: var(--pc-accent, #f7c531); font: inherit; font-size: 21px; font-weight: 900; line-height: 1; cursor: pointer; }
+:has(> .pc-help) > .pc-help + .hm-tools { margin-left: 0; }
+
+/* What is new fades in, so that nobody presses what they have not even seen yet. */
+[data-fresh] { animation: pc-appear .32s ease-in; }
+@keyframes pc-appear { from { opacity: .15; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pc-call > svg { animation: pc-ring 1.1s ease-in-out infinite; transform-origin: 50% 10%; }
+  .pc-now-in { animation: pc-in .38s cubic-bezier(.2, .9, .3, 1.15); }
+  .pc-now[data-mine='true'] .pc-now-in { animation: pc-mine .62s cubic-bezier(.2, .9, .3, 1.2); }
+  .pc-now[data-look] .pc-now-in > svg { animation: pc-nudge 1s ease-in-out infinite; }
+  .pc-tip { animation: pc-in .35s ease-out; }
+}
+@keyframes pc-ring { 0%, 60%, 100% { transform: none; } 15%, 45% { transform: rotate(14deg); } 30% { transform: rotate(-14deg); } }
+@keyframes pc-in { from { opacity: 0; transform: translateY(-7px); } }
+@keyframes pc-mine { 0% { opacity: 0; transform: scale(.93); } 55% { transform: scale(1.03); } 100% { transform: none; } }
+@keyframes pc-nudge { 0%, 100% { transform: none; } 50% { transform: translateY(-5px); } }

@@ -5,6 +5,7 @@ import {
   byId,
   canUse,
   charName,
+  copyState,
   describeStatement,
   displayAlive,
   evalStatement,
@@ -12,6 +13,7 @@ import {
   goodCharacters,
   hasStatus,
   holder,
+  effective,
   impairment,
   inPlay,
   isNightPhase,
@@ -36,6 +38,7 @@ import {
   arbitraryDeaths,
   barberSwap,
   demonInfo,
+  GUESS,
   inventStatement,
   minionInfo,
   moonchildKills,
@@ -48,8 +51,10 @@ import type {
   BotcGameState,
   BotcSetupConfig,
   CharacterId,
+  ExecutionCause,
   PlayerState,
   PromptAnswer,
+  ScriptPrompt,
   ScriptTask,
   Statement,
 } from './types';
@@ -125,6 +130,7 @@ export function createScriptGame(config: BotcSetupConfig): BotcGameState {
       nightReady: false,
       nightInbox: [],
       publicClaim: teamOf(roleId) === 'traveller' ? roleId : null,
+      look: seat.look,
       v: {
         gained: null,
         inert: false,
@@ -161,7 +167,9 @@ export function createScriptGame(config: BotcSetupConfig): BotcGameState {
     lastCutscene: null,
     speeches: [],
     log: [],
-    dawnAnnouncement: 'Night 1. Check your own screen in secret.',
+    story: [],
+    together: Boolean(config.together),
+    dawnAnnouncement: 'The first night. Look at your own screen in secret.',
     aiSpokeOnDay: 0,
     aiNominationsToday: 0,
     v2: {
@@ -217,7 +225,7 @@ function setupTask(r: Run): void {
     p.alignment = r.st(
       `align:${p.id}`,
       `${p.name} is the ${charName(p.roleId)}`,
-      'Choose this Traveller’s alignment. Nobody else is told.',
+      'Are they good or evil? Only they find out.',
       [
         { id: 'good', label: 'Good' },
         { id: 'evil', label: 'Evil' },
@@ -228,11 +236,11 @@ function setupTask(r: Run): void {
   const unused = (c: CharacterId) => !inPlay(s, c);
   for (const p of s.players) {
     if (p.roleId === 'drunk') {
-      p.perceivedRoleId = r.stChar('drunkAs', `${p.name} is the Drunk`, 'Choose the Townsfolk they think they are.', teamCharacters(s, 'townsfolk').filter(unused));
+      p.perceivedRoleId = r.stChar('drunkAs', `${p.name} is the Drunk`, 'But they don’t know it. Which Townsfolk do they think they are?', teamCharacters(s, 'townsfolk').filter(unused));
     }
     if (p.roleId === 'lunatic') {
       const real = s.players.find((q) => teamOf(q.roleId) === 'demon')!.roleId;
-      p.perceivedRoleId = r.stChar('loonAs', `${p.name} is the Lunatic`, 'Choose the Demon they think they are.', teamCharacters(s, 'demon'), () =>
+      p.perceivedRoleId = r.stChar('loonAs', `${p.name} is the Lunatic`, 'But they don’t know it. Which Demon do they think they are?', teamCharacters(s, 'demon'), () =>
         r.rand() < 0.5 ? real : r.pick(teamCharacters(s, 'demon'))
       );
     }
@@ -242,22 +250,25 @@ function setupTask(r: Run): void {
   if (s.players.some((p) => acting(p) === 'fortune_teller')) {
     r.stPlayer(
       'herring',
-      'Fortune Teller',
-      'Choose the good player who registers as a Demon to the Fortune Teller.',
+      'A false alarm for the Fortune Teller',
+      'One good player always looks like the Demon to the Fortune Teller. Who?',
       s.players.filter((p) => p.alignment === 'good' && !isTraveller(p))
     ).isRedHerring = true;
   }
   const bluffs: CharacterId[] = [];
   const shownTo = s.players.filter((p) => p.roleId === 'drunk').map((p) => p.perceivedRoleId);
-  for (let i = 0; i < 3; i++) {
+  // With fewer than 7 the Demon gets no such help, so there is nothing to choose.
+  const helped = s.players.length - guests.length >= 7;
+  for (let i = 0; helped && i < 3; i++) {
     const pool = goodCharacters(s).filter((c) => unused(c) && !bluffs.includes(c) && !shownTo.includes(c));
     if (!pool.length) break;
-    bluffs.push(r.stChar(`bluff${i}`, 'Demon bluffs', `Choose not-in-play character ${i + 1} of 3 for the Demon.`, pool));
+    bluffs.push(r.stChar(`bluff${i}`, `Safe lie ${i + 1} of 3 for the Demon`, 'The Demon hears about 3 characters that nobody has, and can pretend to be one of them.', pool));
   }
   s.demonBluffs = bluffs;
   v.ready = true;
   v.shown = Object.fromEntries(s.players.map((p) => [p.id, p.alive]));
-  r.log(`Night 1 begins in Ravenswood Bluff (${SCRIPTS[s.scriptId].name}, ${s.players.length} players).`, true);
+  r.log(`The first night begins (${SCRIPTS[s.scriptId].name}, ${s.players.length} players).`, true);
+  r.tell({ kind: 'dusk' });
   r.log(`Grimoire: ${s.players.map((p) => `${p.name} is the ${charName(p.roleId)}`).join(', ')}.`);
   const demon = s.players.find((p) => teamOf(p.roleId) === 'demon');
   for (const p of guests) {
@@ -273,21 +284,6 @@ function setupTask(r: Run): void {
 }
 
 // ── TASK RUNNER ──
-
-function copy<T>(x: T): T {
-  if (Array.isArray(x)) return x.map(copy) as T;
-  if (x && typeof x === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const k in x) out[k] = k === 'nightInbox' ? [...(x[k] as unknown[])] : copy(x[k]);
-    return out as T;
-  }
-  return x;
-}
-
-/** Copies the state. Log entries, speeches and messages never change, so they are shared. */
-function copyState(s: BotcGameState): BotcGameState {
-  return { ...copy({ ...s, log: [], speeches: [] }), log: [...s.log], speeches: [...s.speeches] };
-}
 
 function runTask(r: Run, t: ScriptTask): void {
   const { s, v } = r;
@@ -373,7 +369,7 @@ function sync(s: BotcGameState): void {
 export function advance(start: BotcGameState): BotcGameState {
   let s = start;
   for (let guard = 0; guard < 600; guard++) {
-    if (s.phase === 'game_over') break;
+    if (s.phase === 'game_over' || stillAwake(s).length) break;
     const tasks = s.v2!.tasks;
     if (!tasks.length) {
       // Moonchild and Klutz choose as soon as the town learns that they died.
@@ -399,6 +395,15 @@ export function advance(start: BotcGameState): BotcGameState {
     } catch (e) {
       if (e instanceof NeedInput) {
         s = copyState(s);
+        // Whoever chose at the start of the night is not asked again, as long as the choice still fits.
+        const early = s.v2!.early?.[e.prompt.to];
+        if (early?.answer && early.prompt.key === e.prompt.key && early.prompt.char === e.prompt.char) {
+          delete s.v2!.early![e.prompt.to];
+          if (validAnswer(e.prompt, early.answer)) {
+            s.v2!.answers[e.prompt.key] = early.answer;
+            continue;
+          }
+        }
         s.nextId += 1;
         s.v2!.prompt = { id: `q${s.nextId}`, ...e.prompt };
         sync(s);
@@ -411,6 +416,31 @@ export function advance(start: BotcGameState): BotcGameState {
   }
   sync(s);
   return s;
+}
+
+/** People who have not chosen yet while everybody chooses at the same time. */
+export const stillAwake = (s: BotcGameState): PlayerState[] =>
+  s.players.filter((p) => s.v2?.early?.[p.id] && !s.v2.early[p.id].answer);
+
+/** So that people find their own choices on their phone again. */
+function remember(s: BotcGameState, q: Omit<ScriptPrompt, 'id'>, a: PromptAnswer): void {
+  const p = byId(s, q.to);
+  if (!p || (p.isAI && !p.sub) || !isNightPhase(s) || q.key === GUESS) return;
+  const say = a.pass ? q.pass : q.options?.find((o) => o.id === a.option)?.label;
+  // The same question again, because the first answer did not fit any more.
+  const before = (s.chosen ?? []).filter((x) => x.day !== s.day || x.by !== p.id || x.key !== q.key);
+  s.chosen = [...before, { day: s.day, by: p.id, key: q.key, ids: a.pass ? [] : a.players ?? [], ...(!a.pass && a.character && { character: a.character }), ...(say && { say }) }];
+}
+
+/** A choice made while everybody chooses at the same time. */
+export function answerEarly(prev: BotcGameState, playerId: string, answer: PromptAnswer): BotcGameState {
+  const mine = prev.v2?.early?.[playerId];
+  if (!mine || mine.answer || !validAnswer(mine.prompt, answer)) return prev;
+  const s = copyState(prev);
+  s.v2!.early![playerId].answer = answer;
+  remember(s, mine.prompt, answer);
+  if (mine.prompt.key === GUESS) s.guesses = [...(s.guesses ?? []), { day: s.day, by: playerId, who: answer.players![0] }];
+  return advance(s);
 }
 
 function push(prev: BotcGameState, ...tasks: ScriptTask[]): BotcGameState {
@@ -434,6 +464,7 @@ export function answerPrompt(
   const s = copyState(prev);
   s.v2!.answers[q.key] = answer;
   s.v2!.prompt = null;
+  remember(s, q, answer);
   return advance(s);
 }
 
@@ -446,14 +477,17 @@ function nightEnd(r: Run): void {
   for (const p of s.players) {
     const other = byId(s, p.v!.mem.twin);
     if (other && other.alignment === p.alignment && works(s, p, 'evil_twin')) {
-      pickTwin(r, p, 'The twins are now on the same side. Choose a new twin.');
+      pickTwin(r, p, 'The twins are on the same team now. Who is the new twin?');
       const t = byId(s, p.v!.mem.twin)!;
       r.inform(p, 'Your twin', `${t.name} is your twin. They are the ${charName(t.perceivedRoleId)}.`);
       r.inform(t, 'You have an Evil Twin', `${p.name} is the Evil Twin.`, { revealCharacterIds: ['evil_twin'] });
     }
   }
   s.phase = 'night_info';
-  s.dawnAnnouncement = `Night ${s.day} is over. Read your messages, then tap Ready for Dawn.`;
+  const late = Object.entries(r.v.early ?? {}).filter(([, x]) => x.answer && x.prompt.key !== GUESS).map(([id]) => id);
+  if (late.length) s.chosen = s.chosen?.map((x) => (x.day === s.day && late.includes(x.by) ? { ...x, lost: true } : x));
+  r.v.early = null;
+  s.dawnAnnouncement = 'The night is almost over. Read your message in secret.';
   for (const p of s.players) p.nightReady = p.isAI;
   if (s.storytellerMode === 'auto' && s.players.every((p) => p.isAI)) r.v.tasks.push({ k: 'dawn' });
 }
@@ -477,13 +511,8 @@ export function scriptDawn(prev: BotcGameState): BotcGameState {
 
 function dawn(r: Run): void {
   const { s, v } = r;
-  const was = v.shown ?? {};
   const names = (ps: PlayerState[]) => ps.map((p) => p.name).join(' and ');
-  const died = s.players.filter((p) => was[p.id] && !p.alive);
-  const back = s.players.filter((p) => was[p.id] === false && p.alive);
-  // A player who died and came back the same night is announced only as back.
-  s.phase = 'day_discussion';
-  v.shown = null;
+  const { died, back } = r.sunrise();
   v.raisedTonight = [];
   v.diedToday = [];
   v.outsiderDied = false;
@@ -515,20 +544,14 @@ function dawn(r: Run): void {
   s.executedTodayId = null;
   s.executedTodayRoleId = null;
   s.aiNominationsToday = 0;
+  s.sleepy = [];
+  s.roused = [];
 
   const deaths = died.length ? `${names(died)} died in the night.` : s.day > 1 ? 'Nobody died in the night.' : 'The game begins.';
   const raised = back.length ? ` ${names(back)} ${back.length > 1 ? 'are' : 'is'} alive again.` : '';
   s.dawnAnnouncement = plain(`Day ${s.day}. ${deaths}${raised}`.trim());
   r.log(`${s.dawnAnnouncement}`, true);
-  if (s.day === 1 && !died.length) return;
-  r.cutscene({
-    kind: died.length ? 'dawn_death' : 'dawn_peaceful',
-    kicker: `DAWN OF DAY ${s.day}`,
-    title: died.length ? `${names(died)} Died in the Night` : 'Nobody Died',
-    subtitle: raised.trim() || (died.length ? 'Dead players keep talking and have one vote left.' : 'The town wakes safely.'),
-    subjectPlayerId: died[0]?.id,
-    tone: died.length ? 'evil' : 'good',
-  });
+  r.tell({ kind: 'dawn', died: died.map((p) => p.id), back: back.map((p) => p.id) });
 }
 
 /** The Moonchild and the Klutz choose a player when they learn that they died. */
@@ -556,6 +579,12 @@ function mourn(r: Run): void {
     const t = byId(s, a.players![0])!;
     p.publicClaim = c;
     r.log(`${p.name} (${charName(c)}) publicly chose ${t.name}.`, true);
+    r.tell({
+      kind: 'news',
+      title: plain(`${p.name}, the ${charName(c)}, points at ${t.name}`),
+      text: c === 'klutz' ? 'If that player is evil, the Klutz’s team loses right away.' : 'If that player is good, they die tonight.',
+      whoId: p.id,
+    });
     if (c === 'moonchild') {
       p.v!.mem.moon = { night: s.day + 1, id: t.id, good: t.alignment === 'good' };
     } else if (worksDead(s, p, 'klutz') && t.alignment === 'evil') {
@@ -633,6 +662,15 @@ function storytellerPick(r: Run, t: ScriptTask): void {
   openVote(r, '', q);
 }
 
+/** A computer player only gets a vote out of the town. The people who had talked enough still have. */
+const byPerson = (s: BotcGameState, id: string | undefined): boolean => (id ? !byId(s, id)?.isAI : s.storytellerMode === 'human');
+
+/** Something has happened, so everybody is asked again if they have talked enough. */
+function rouse(s: BotcGameState): void {
+  s.roused = [...new Set([...(s.roused ?? []), ...(s.sleepy ?? [])])];
+  s.sleepy = [];
+}
+
 function openVote(r: Run, nominatorId: string, q: PlayerState): void {
   const { s, v } = r;
   q.wasNominatedToday = true;
@@ -653,10 +691,12 @@ function openVote(r: Run, nominatorId: string, q: PlayerState): void {
     previousHigh: v.highVotes,
   };
   s.phase = 'day_voting';
+  if (byPerson(s, nominatorId)) rouse(s);
   r.log(
     `${byId(s, nominatorId)?.name ?? 'The Storyteller'} nominated ${q.name} (${s.nomination.votesRequired} votes needed).`,
     true
   );
+  r.tell({ kind: 'nominated', byId: nominatorId || null, whoId: q.id, needed: s.nomination.votesRequired });
 }
 
 function nominate(r: Run, t: ScriptTask): void {
@@ -673,11 +713,11 @@ function nominate(r: Run, t: ScriptTask): void {
     const folk =
       teamOf(p.roleId) === 'townsfolk' ||
       (works(s, p, 'spy') &&
-        r.stYesNo('spy', `${p.name} is the Spy`, 'Do they register as a Townsfolk to the Virgin?', () => r.rand() < 0.5));
+        r.stYesNo('spy', `${p.name} is the Spy`, 'They nominated the Virgin. Does the Spy look like a Townsfolk to them, and get executed right away?', () => r.rand() < 0.5));
     if (able && folk) {
       q.wasNominatedToday = true;
       r.log(`${p.name} nominated ${q.name} and is executed at once.`, true);
-      execute(r, p);
+      execute(r, p, 'virgin', q.id);
       return;
     }
     if (folk) r.abnormal(q);
@@ -685,14 +725,7 @@ function nominate(r: Run, t: ScriptTask): void {
   if (hasStatus(s, p, 'cursed') && villageCount(s) > 3) {
     if (r.kill(p, { cause: 'ability' })) {
       r.log(`${p.name} died while nominating ${q.name}. The vote goes on.`, true);
-      r.cutscene({
-        kind: 'day_death',
-        kicker: `DAY ${s.day}`,
-        title: `${p.name} Dies`,
-        subtitle: `They nominated ${q.name}. The vote goes on.`,
-        subjectPlayerId: p.id,
-        tone: 'evil',
-      });
+      r.tell({ kind: 'cursed', whoId: p.id, aboutId: q.id });
       r.checkEnd();
     }
   }
@@ -727,7 +760,9 @@ function startExile(r: Run, t: ScriptTask): void {
     exile: true,
   };
   s.phase = 'day_voting';
+  if (byPerson(s, t.p)) rouse(s);
   r.log(`${byId(s, t.p)?.name} called for the exile of ${q.name} (${s.nomination.votesRequired} of ${n} players needed).`, true);
+  r.tell({ kind: 'nominated', byId: t.p!, whoId: q.id, needed: s.nomination.votesRequired, exile: true });
 }
 
 export function scriptCanVote(
@@ -737,6 +772,7 @@ export function scriptCanVote(
   const no = (reason: string) => ({ allowed: false, isGhostVote: false, reason });
   if (s.phase !== 'day_voting' || !s.nomination) return no('No vote now');
   if (!idle(s)) return no('Waiting for a decision');
+  if (handPassed(s, p.id)) return no('The hand has already passed you');
   // Exile is a group decision that abilities do not touch, and it costs no vote token.
   if (s.nomination.exile) return { allowed: true, isGhostVote: false };
   if (voudonActive(s)) {
@@ -746,29 +782,63 @@ export function scriptCanVote(
   }
   if (p.alive) {
     if (p.roleId === 'beggar' && p.v!.tokens < 1) return no('Beggar: you need a vote token');
-    const master = byId(s, p.butlerMasterId);
-    if (master && works(s, p, 'butler') && s.nomination.votes[master.id] !== 'yes') {
-      return no(`Butler: ${master.name} must vote first`);
-    }
     return { allowed: true, isGhostVote: false };
   }
   return p.hasGhostVote ? { allowed: true, isGhostVote: true } : no('Ghost vote already spent');
 }
 
+/** Raises or lowers a hand. It counts once the clock hand gets to that seat. */
 export function scriptVote(prev: BotcGameState, id: string, choice: 'yes' | 'no'): BotcGameState {
   const p = byId(prev, id);
-  if (!p || !prev.nomination || prev.phase !== 'day_voting') return prev;
+  if (!p || !prev.nomination || prev.phase !== 'day_voting' || handPassed(prev, id)) return prev;
   if (choice === 'yes' && !scriptCanVote(prev, p).allowed) return prev;
   const s = copyState(prev);
   s.nomination!.votes[id] = choice;
-  if (choice === 'no') {
-    for (const b of s.players) {
-      if (b.butlerMasterId === id && works(s, b, 'butler') && s.nomination!.votes[b.id] === 'yes') {
-        s.nomination!.votes[b.id] = 'no';
-      }
-    }
-  }
+  s.nomination!.late = s.nomination!.late?.filter((x) => x !== id);
   return s;
+}
+
+/** The player whose hand has to be up for this Butler’s vote to count, if there is one. */
+export function butlerMaster(s: BotcGameState, p: PlayerState): PlayerState | undefined {
+  const master = byId(s, p.butlerMasterId);
+  return master && !s.nomination?.exile && p.alive && works(s, p, 'butler') ? master : undefined;
+}
+
+// ── THE COUNT ──
+
+/** The clock hand has already counted this seat, so its vote is final. */
+export function handPassed(s: BotcGameState, id: string): boolean {
+  const nom = s.nomination;
+  return nom?.counted !== undefined && nom.clockOrder.indexOf(id) < nom.counted;
+}
+
+/** People who could vote but have not said yes or no. */
+export const stillChoosing = (s: BotcGameState): PlayerState[] =>
+  s.players.filter((p) => !p.isAI && !s.nomination?.votes[p.id] && scriptCanVote(s, p).allowed);
+
+/** Somebody does not want to wait any longer. Whoever has not voted gets a few more seconds, and the whole town sees it. */
+export function hurryVote(prev: BotcGameState, id: string): BotcGameState {
+  const nom = prev.nomination;
+  if (prev.phase !== 'day_voting' || !nom || nom.counted !== undefined || nom.hurry || !byId(prev, id) || !stillChoosing(prev).length) return prev;
+  return { ...prev, nomination: { ...nom, hurry: id } };
+}
+
+/** Sends the clock hand around the table. */
+export function startCount(prev: BotcGameState): BotcGameState {
+  if (prev.phase !== 'day_voting' || !prev.nomination || prev.nomination.counted !== undefined || !idle(prev)) return prev;
+  return { ...prev, nomination: { ...prev.nomination, counted: 0, late: stillChoosing(prev).map((p) => p.id) } };
+}
+
+/** Counts the next seat. Whoever has not raised a hand by now does not vote. */
+export function countSeat(prev: BotcGameState, choice?: 'yes' | 'no'): BotcGameState {
+  const nom = prev.nomination;
+  const id = nom?.clockOrder[nom.counted ?? Infinity];
+  if (prev.phase !== 'day_voting' || !nom || !id || !idle(prev)) return prev;
+  const p = byId(prev, id)!;
+  const wish = choice ?? nom.votes[id] ?? 'no';
+  const master = butlerMaster(prev, p);
+  const vote = scriptCanVote(prev, p).allowed && (!master || nom.votes[master.id] === 'yes') ? wish : 'no';
+  return { ...prev, nomination: { ...nom, votes: { ...nom.votes, [id]: vote }, counted: nom.counted! + 1 } };
 }
 
 /** Bureaucrat and Thief change what a vote is worth. */
@@ -798,30 +868,32 @@ function tally(r: Run): void {
   const { s, v } = r;
   const nom = s.nomination!;
   const q = byId(s, nom.nomineeId)!;
+  // A Butler’s hand only counts while the Master’s is up. The clock hand has checked that already.
+  if (nom.counted === undefined) {
+    for (const p of s.players) {
+      const master = butlerMaster(s, p);
+      if (master && nom.votes[p.id] === 'yes' && nom.votes[master.id] !== 'yes') nom.votes[p.id] = 'no';
+    }
+  }
   const voters = s.players.filter((p) => nom.votes[p.id] === 'yes');
   const count = countVotes(s);
+  const about = { kind: 'counted' as const, whoId: q.id, votes: count, needed: nom.votesRequired, voters: voters.map((p) => p.id) };
 
   if (nom.exile) {
     s.nomination = null;
     s.phase = 'day_discussion';
     if (count < nom.votesRequired) {
       r.log(`${q.name} is not exiled (${count} of ${nom.votesRequired}).`, true);
+      r.tell({ ...about, exile: true, result: 'stays' });
       return;
     }
     const joked = s.speeches.some((x) => x.playerId === q.id && x.day === s.day);
     const funny =
       works(s, q, 'deviant') &&
-      r.stYesNo('funny', `${q.name} is the Deviant`, 'Were they funny today? If so they survive the exile.', () => joked);
+      r.stYesNo('funny', `${q.name} is the Deviant`, 'Were they funny today? Then they survive the exile.', () => joked);
     const died = !funny && r.kill(q, { cause: 'exile' });
     r.log(`${q.name} is exiled${died ? ' and dies' : ' but does not die'}.`, true);
-    r.cutscene({
-      kind: 'exile',
-      kicker: 'EXILE',
-      title: `${q.name} Is Exiled`,
-      subtitle: died ? 'The Traveller dies outside the town.' : 'The Traveller does not die.',
-      subjectPlayerId: q.id,
-      tone: 'neutral',
-    });
+    r.tell({ ...about, exile: true, result: died ? 'exiled' : 'unharmed' });
     return;
   }
 
@@ -835,13 +907,16 @@ function tally(r: Run): void {
   const half = free ? 1 : Math.ceil(s.players.filter((p) => p.alive).length / 2);
   const names = voters.map((p) => p.name).join(', ') || 'nobody';
   let result = `needs ${nom.votesRequired}, so they are safe`;
+  let outcome: 'block' | 'tie' | 'safe' = 'safe';
   if (count >= half && count > v.highVotes) {
     s.onTheBlock = { playerId: q.id, votes: count };
     v.highVotes = count;
     result = 'now about to die';
+    outcome = 'block';
   } else if (count >= half && count === v.highVotes && s.onTheBlock) {
     s.onTheBlock = null;
     result = 'a tie, so nobody is about to die';
+    outcome = 'tie';
   }
   // A later nominee needs more votes than any nominee today, even one who fell short of half.
   v.highVotes = Math.max(v.highVotes, count);
@@ -849,6 +924,9 @@ function tally(r: Run): void {
   r.log(`${q.name} got ${count} vote${count === 1 ? '' : 's'} (${names}): ${result}.`, true);
   s.nomination = null;
   s.phase = 'day_discussion';
+  // Alone with computer players there is no last call, so whoever wanted to end the day may answer this first.
+  if (!s.together && outcome !== 'safe') rouse(s);
+  r.tell({ ...about, result: outcome });
   v.tallies += 1;
   if (v.tallies === 1 && voters.length) {
     for (const g of s.players) {
@@ -875,21 +953,13 @@ function gunslinger(r: Run, t: ScriptTask): void {
   const q = byId(s, a.players![0])!;
   const died = works(s, g, 'gunslinger') && r.kill(q, { cause: 'ability', by: g });
   r.log(`${g.name} (Gunslinger) shot ${q.name}${died ? '. They die' : ', who did not die'}.`, true);
-  r.cutscene({
-    kind: 'day_death',
-    kicker: 'GUNSLINGER',
-    title: `${g.name} Shot ${q.name}`,
-    subtitle: died ? 'They die at once.' : 'They did not die.',
-    subjectPlayerId: g.id,
-    secondaryPlayerId: q.id,
-    tone: 'neutral',
-  });
+  r.tell({ kind: 'shot', byId: g.id, whoId: q.id, hit: died, gun: 'gunslinger' });
 }
 
 // ── EXECUTION ──
 
 /** Public wording never explains why somebody lived. */
-function execute(r: Run, chosen: PlayerState): void {
+function execute(r: Run, chosen: PlayerState, cause: ExecutionCause, by?: string): void {
   const { s, v } = r;
   let t = chosen;
   const goat = holder(s, 'scapegoat');
@@ -899,7 +969,7 @@ function execute(r: Run, chosen: PlayerState): void {
       r.stYesNo(
         'goat',
         `${t.name} is about to be executed`,
-        `The Scapegoat (${goat.name}) has the same alignment. Are they executed instead?`,
+        `${goat.name} is the Scapegoat and on the same team. Do they die instead?`,
         () => key || r.rand() < 0.4
       )
     ) {
@@ -911,8 +981,12 @@ function execute(r: Run, chosen: PlayerState): void {
   v.highVotes = 0;
   v.lastNomination = null;
 
+  const swapped = t.id === chosen.id ? {} : { insteadId: chosen.id };
+  const tell = (outcome: 'dies' | 'lives' | 'was_dead') =>
+    r.tell({ kind: 'execution', whoId: t.id, outcome, cause, ...(by && { byId: by }), ...swapped });
   if (v.mastermindDay === s.day) {
     r.log(`${t.name} is executed.`, true);
+    tell('dies');
     r.finish(
       t.alignment === 'good' ? 'evil' : 'good',
       `The Mastermind made the town play one more day, and ${t.name}, who is ${t.alignment}, was executed.`
@@ -930,14 +1004,7 @@ function execute(r: Run, chosen: PlayerState): void {
   const verdict = !wasAlive ? 'but was already dead' : died ? 'and died' : 'but did not die';
   s.dawnAnnouncement = plain(`${t.name} was executed ${verdict}.`);
   r.log(s.dawnAnnouncement, true);
-  r.cutscene({
-    kind: 'execution',
-    kicker: `DAY ${s.day}`,
-    title: `${t.name} Is Executed`,
-    subtitle: !wasAlive ? 'They were already dead.' : died ? 'They die.' : 'They do not die.',
-    subjectPlayerId: t.id,
-    tone: 'neutral',
-  });
+  tell(!wasAlive ? 'was_dead' : died ? 'dies' : 'lives');
   if (died) {
     s.executedTodayId = t.id;
     s.executedTodayRoleId = roleId;
@@ -955,7 +1022,7 @@ function execute(r: Run, chosen: PlayerState): void {
           r.addStatus('drunk', p, m, 'minstrel', { day: s.day + 1, at: 'dusk' });
         }
       }
-      r.log(`A Minion died by execution, so everyone but ${m.name} is drunk until dusk tomorrow (Minstrel).`);
+      r.log(`A Minion died by execution, so everybody but ${m.name} was drunk until the next evening (Minstrel).`);
     }
   }
   if (
@@ -966,7 +1033,7 @@ function execute(r: Run, chosen: PlayerState): void {
     s.players.some((p) => works(s, p, 'mastermind'))
   ) {
     v.mastermindDay = s.day + 1;
-    r.log('The Demon died by execution, but the Mastermind makes the town play one more day.');
+    r.log('The Demon died by execution, but the Mastermind made the town play one more day.');
   }
   r.checkEnd();
   const butcher = s.players.find((p) => p.alive && acting(p) === 'butcher');
@@ -977,8 +1044,52 @@ function execute(r: Run, chosen: PlayerState): void {
 function executeBlock(r: Run): void {
   const { s } = r;
   const t = byId(s, s.onTheBlock?.playerId);
-  if (t) execute(r, t);
+  if (t) execute(r, t, 'vote');
 }
+
+/** Somebody is done talking today, or changed their mind. */
+export function wantNight(prev: BotcGameState, id: string, on = true): BotcGameState {
+  if (!byId(prev, id) || isNightPhase(prev) || prev.phase === 'game_over') return prev;
+  const others = (prev.sleepy ?? []).filter((x) => x !== id);
+  return { ...prev, sleepy: on ? [...others, id] : others, roused: (prev.roused ?? []).filter((x) => x !== id) };
+}
+
+// ── WHISPERS ──
+
+/** Few enough that people still talk out loud. */
+export const WHISPERS_A_DAY = 3;
+export const WHISPER_LENGTH = 140;
+
+export const whispersLeft = (s: BotcGameState, id: string): number =>
+  WHISPERS_A_DAY - (s.whispers ?? []).filter((w) => w.from === id && w.day === s.day).length;
+
+/** Whoever can read one: people with their own screen, dead or alive. */
+export const listeners = (s: BotcGameState, id: string): PlayerState[] => s.players.filter((p) => !p.isAI && p.id !== id);
+
+/** Why somebody can’t whisper right now, or null. A vote that has just begun does not stop the letter on its way. */
+export const whisperBlock = (s: BotcGameState, id: string): string | null =>
+  isNightPhase(s) || s.phase === 'game_over' ? 'Not now' : whispersLeft(s, id) > 0 ? null : 'No more today';
+
+/** A secret message to one other player. */
+export function scriptWhisper(prev: BotcGameState, from: string, to: string, text: string): BotcGameState {
+  const words = text.trim().slice(0, WHISPER_LENGTH);
+  const me = byId(prev, from);
+  const other = listeners(prev, from).find((p) => p.id === to);
+  if (!words || !me || !other || whisperBlock(prev, from)) return prev;
+  const s = copyState(prev);
+  s.whispers = [...(s.whispers ?? []), { id: ++s.nextId, day: s.day, from, to, text: words }];
+  s.log.push({ id: ++s.nextId, day: s.day, phase: s.phase, text: `${me.name} whispered something to ${other.name}.`, public: true });
+  return s;
+}
+
+/** Somebody wants another game with the same people. */
+export function wantAgain(prev: BotcGameState, id: string): BotcGameState {
+  if (!byId(prev, id) || prev.phase !== 'game_over' || prev.again?.includes(id)) return prev;
+  return { ...prev, again: [...(prev.again ?? []), id] };
+}
+
+/** Scenes on or off, for every screen. */
+export const setBrisk = (prev: BotcGameState, brisk: boolean): BotcGameState => ({ ...prev, brisk });
 
 /** Why the day can't end yet, or null. */
 export function endDayBlock(s: BotcGameState): string | null {
@@ -1008,16 +1119,21 @@ function dusk(r: Run): void {
     v.tasks = [];
     return;
   }
+  if (!s.executionOccurredToday) {
+    r.log(`Day ${s.day} ends with no execution.`, true);
+    r.tell({ kind: 'no_execution' });
+  }
   if (v.mastermindDay === s.day) {
     r.finish('good', 'The Demon is dead, and nobody was executed on the Mastermind’s extra day.');
   }
   if (!s.executionOccurredToday) {
-    r.log(`Day ${s.day} ends with no execution.`, true);
     if (villageCount(s) === 3) {
       const mayor = holder(s, 'mayor');
       if (mayor && !(mayor.alignment === 'good' && r.goodBlocked())) {
         r.finish(mayor.alignment, `Only 3 players live, nobody was executed, and ${mayor.name} is the Mayor.`);
       }
+      const dud = !mayor && s.players.find((p) => living(p) && effective(p) === 'mayor' && impairment(s, p));
+      if (dud) r.log(`${dud.name} (Mayor) was ${impairment(s, dud)}, so the town did not win with three players left.`);
     }
     if (s.players.some((p) => works(s, p, 'vortox'))) {
       r.finish('evil', 'Nobody was executed while the Vortox was in play.');
@@ -1042,8 +1158,11 @@ function dusk(r: Run): void {
     p.nightReady = false;
     p.butlerMasterId = null;
   }
-  s.dawnAnnouncement = `Night ${s.day}. Check your own screen in secret.`;
+  s.sleepy = [];
+  s.roused = [];
+  s.dawnAnnouncement = `Night ${s.day}. Look at your own screen in secret.`;
   r.log(`Night ${s.day} begins.`, true);
+  r.tell({ kind: 'dusk' });
   v.tasks.push({ k: 'night' });
 }
 
@@ -1065,7 +1184,7 @@ export function madnessReason(s: BotcGameState, p: PlayerState): string | null {
 function madness(r: Run, t: ScriptTask): void {
   const p = byId(r.s, t.p)!;
   r.log(`The Storyteller executes ${p.name}.`, true);
-  execute(r, p);
+  execute(r, p, 'storyteller');
 }
 
 /**
@@ -1086,7 +1205,7 @@ function judgeMadness(r: Run): void {
     if (said && !slipped) continue;
     // "Might be executed": evil players don't get to profit from it.
     if (p.alignment === 'evil') continue;
-    execute(r, p);
+    execute(r, p, 'storyteller');
     return;
   }
 }
@@ -1096,14 +1215,15 @@ function mutantSlip(r: Run, t: ScriptTask): void {
   const { s } = r;
   const p = byId(s, t.p)!;
   if (s.storytellerMode === 'human' || s.executionOccurredToday || !p.alive) return;
-  if (p.publicClaim && teamOf(p.publicClaim) === 'outsider' && works(s, p, 'mutant')) execute(r, p);
+  if (p.publicClaim && teamOf(p.publicClaim) === 'outsider' && works(s, p, 'mutant')) execute(r, p, 'storyteller');
 }
 
 export function scriptSpeech(
   prev: BotcGameState,
   id: string,
   text: string,
-  claim?: CharacterId | null
+  claim?: CharacterId | null,
+  small?: boolean
 ): BotcGameState {
   const trimmed = text.trim();
   const p = byId(prev, id);
@@ -1119,6 +1239,7 @@ export function scriptSpeech(
     playerName: me.name,
     text: trimmed.slice(0, 220),
     claimedRoleId: isTraveller(me) ? null : (claim ?? me.publicClaim),
+    ...(small && { small }),
   });
   if (!claim || !dayOpen(prev)) return s;
   return push(s, { k: 'speech', p: id });
@@ -1205,22 +1326,16 @@ function slayer(r: Run, t: ScriptTask): void {
   const q = byId(s, t.q)!;
   r.spend(p, 'slayer');
   p.slayerAbilityUsed = true;
+  rouse(s);
   p.publicClaim = isTraveller(p) ? p.publicClaim : 'slayer';
   const demon =
     teamOf(q.roleId) === 'demon' ||
-    (worksDead(s, q, 'recluse') &&
-      r.stYesNo('recluse', `${q.name} is the Recluse`, 'Do they register as the Demon to the Slayer?', () => r.rand() < 0.25));
+    (works(s, p, 'slayer') &&
+      worksDead(s, q, 'recluse') &&
+      r.stYesNo('recluse', `${q.name} is the Recluse`, `${p.name} is the Slayer and shoots them. Does the Recluse look like the Demon, and die?`, () => r.rand() < 0.25));
   const died = demon && works(s, p, 'slayer') && r.kill(q, { cause: 'ability', by: p });
   r.log(`${p.name} claimed Slayer and shot ${q.name}${died ? '. They die' : '. Nothing happened'}.`, true);
-  r.cutscene({
-    kind: died ? 'slayer_hit' : 'slayer_miss',
-    kicker: 'SLAYER SHOT',
-    title: `${p.name} Shot ${q.name}`,
-    subtitle: died ? 'They die at once.' : 'Nothing happens.',
-    subjectPlayerId: p.id,
-    secondaryPlayerId: q.id,
-    tone: died ? 'good' : 'neutral',
-  });
+  r.tell({ kind: 'shot', byId: p.id, whoId: q.id, hit: died, gun: 'slayer' });
 }
 
 const usable = (s: BotcGameState, st: Statement): boolean =>
@@ -1301,7 +1416,7 @@ function artist(r: Run, t: ScriptTask): void {
   const answer = r.st(
     'answer',
     `${p.name} is the Artist and asks`,
-    `“${text}”${lie ? ' Give a false answer.' : ' Answer truthfully.'}`,
+    `Is this true? “${text}” ${lie ? 'They have to hear a wrong answer.' : 'Answer honestly.'}`,
     s.storytellerMode === 'auto' && truth !== null
       ? [{ id: truth !== lie ? 'yes' : 'no', label: 'Answer' }]
       : [
@@ -1332,7 +1447,7 @@ function savant(r: Run, t: ScriptTask): void {
   const rows = r.stTexts(
     'savant',
     `${p.name} is the Savant and visits you`,
-    lie ? 'Two false statements, because of the Vortox, drink or poison.' : 'Give one true and one false statement. They are shown in random order.',
+    lie ? 'Tell them two false things. They are drunk or poisoned, or the Vortox is in play.' : 'Tell them one true and one false thing. They don’t find out which is which.',
     [
       { label: lie ? 'False' : 'True', suggestion: one },
       { label: 'False', suggestion: two },
@@ -1372,15 +1487,19 @@ function matron(r: Run, t: ScriptTask): void {
   p.v!.mem.day = s.day;
   if (!works(s, p, 'matron')) {
     r.log(`${p.name} (Matron) tried to swap seats, but nothing happened.`, true);
+    r.tell({ kind: 'news', title: plain(`${p.name} is the Matron and tries to swap seats`), text: 'But nothing happens.', whoId: p.id });
     return;
   }
+  const swaps: string[] = [];
   for (let i = 0; i < t.ids!.length; i += 2) {
     const a = s.players.findIndex((q) => q.id === t.ids![i]);
     const b = s.players.findIndex((q) => q.id === t.ids![i + 1]);
     [s.players[a], s.players[b]] = [s.players[b], s.players[a]];
     r.log(`${p.name} (Matron) swapped the seats of ${s.players[a].name} and ${s.players[b].name}.`, true);
+    swaps.push(`${s.players[a].name} and ${s.players[b].name}`);
   }
   s.players.forEach((q, i) => (q.seatIndex = i));
+  r.tell({ kind: 'news', title: plain(`${p.name} is the Matron and swaps seats`), text: `New neighbors: ${swaps.join(', ')} trade places.`, whoId: p.id });
 }
 
 export function scriptJudge(prev: BotcGameState, id: string, pass: boolean): BotcGameState {
@@ -1396,6 +1515,12 @@ function judge(r: Run, t: ScriptTask): void {
   const able = works(s, p, 'judge');
   r.spend(p, 'judge');
   r.log(`${p.name} (Judge) rules that ${q.name} is ${t.why === 'pass' ? 'executed' : 'spared'}.`, true);
+  r.tell({
+    kind: 'news',
+    title: plain(`${p.name} is the Judge: ${q.name} is ${t.why === 'pass' ? 'executed' : 'spared'}`),
+    text: able ? undefined : 'But the ruling has no effect.',
+    whoId: p.id,
+  });
   if (!able) {
     r.log('The ruling has no effect.', true);
     return;
@@ -1403,7 +1528,7 @@ function judge(r: Run, t: ScriptTask): void {
   s.nomination = null;
   s.phase = 'day_discussion';
   if (t.why === 'pass') {
-    execute(r, q);
+    execute(r, q, 'judge', p.id);
     return;
   }
   s.onTheBlock = last.previousBlock;
@@ -1435,6 +1560,7 @@ export function storytellerOverride(prev: BotcGameState, o: Override): BotcGameS
   }
   const p = byId(s, o.p);
   if (!p) return prev;
+  let note = '';
   switch (o.k) {
     case 'alive':
       if (living(p)) {
@@ -1443,26 +1569,36 @@ export function storytellerOverride(prev: BotcGameState, o: Override): BotcGameS
       } else {
         p.alive = true;
       }
+      // By night the town finds out in the morning, like about every other death.
+      if (isNightPhase(s)) note = p.alive ? `brought ${p.name} back to life` : `killed ${p.name}`;
+      else r.tell({ kind: 'news', title: plain(p.alive ? `${p.name} is alive again` : `${p.name} is dead`), text: 'The Storyteller says so.', whoId: p.id });
       break;
     case 'ghost':
       p.hasGhostVote = !p.hasGhostVote;
+      note = p.hasGhostVote ? `gave ${p.name} one more last vote` : `took away the last vote of ${p.name}`;
       break;
     case 'drunk':
     case 'poisoned': {
       const mine = (st: { playerId: string; type: string; sourceChar: CharacterId | null }) =>
         st.playerId === p.id && st.type === o.k && st.sourceChar === null;
-      if (s.v2!.statuses.some(mine)) r.dropStatuses(mine);
+      const had = s.v2!.statuses.some(mine);
+      if (had) r.dropStatuses(mine);
       else r.addStatus(o.k, p, null, null, null);
+      note = `${had ? 'cured' : 'made'} ${p.name}${had ? '' : ` ${o.k}`}`;
       break;
     }
     case 'alignment':
       r.setAlignment(p, p.alignment === 'good' ? 'evil' : 'good');
+      note = `made ${p.name} ${p.alignment}`;
       break;
     case 'character':
-      if (p.roleId !== o.c && !isTraveller(p) && teamOf(o.c) !== 'traveller') r.become(p, o.c);
+      if (p.roleId !== o.c && !isTraveller(p) && teamOf(o.c) !== 'traveller') {
+        r.become(p, o.c);
+        note = `turned ${p.name} into the ${charName(o.c)}`;
+      }
       break;
   }
-  r.log(`The Storyteller changed ${p.name} (${o.k}).`);
+  if (note) r.log(`The Storyteller ${note}.`);
   // A waiting question may no longer fit, so it is asked again from the new state.
   if (s.v2!.prompt) {
     s.v2!.prompt = null;
@@ -1486,7 +1622,7 @@ export function reminders(s: BotcGameState, p: PlayerState): string[] {
     votes3: '3 votes',
     negative: 'Negative vote',
     ability: 'Keeps ability',
-    vigor: 'Poisons a neighbour',
+    vigor: 'Poisons a neighbor',
   };
   const bad = impairment(s, p);
   if (bad) out.push(bad === 'drunk' ? 'Drunk' : 'Poisoned');
@@ -1498,7 +1634,7 @@ export function reminders(s: BotcGameState, p: PlayerState): string[] {
   const v = p.v!;
   if (v.gained) out.push(`Has the ${charName(v.gained)} ability${v.inert ? ' (no effect)' : ''}`);
   if (p.perceivedRoleId !== p.roleId) out.push(`Thinks: ${charName(p.perceivedRoleId)}`);
-  if (p.isRedHerring) out.push('Red herring');
+  if (p.isRedHerring) out.push('False alarm');
   if (v.secretAlive) out.push('Still lives');
   if (v.tokens) out.push(`${v.tokens} vote token${v.tokens > 1 ? 's' : ''}`);
   for (const q of s.players) {

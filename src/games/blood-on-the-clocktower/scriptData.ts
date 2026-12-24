@@ -14,7 +14,7 @@ const BMR: Row[] = [
   ["courtier", "Courtier", "townsfolk", "Once per game, at night, choose a character: they are drunk for 3 nights & 3 days.", 19, 8],
   ["professor", "Professor", "townsfolk", "Once per game, at night*, choose a dead player: if they are a Townsfolk, they are resurrected.", null, 43],
   ["minstrel", "Minstrel", "townsfolk", "When a Minion dies by execution, all other players (except Travellers) are drunk until dusk tomorrow.", null, null],
-  ["tea_lady", "Tea Lady", "townsfolk", "If both your alive neighbours are good, they can't die.", null, null],
+  ["tea_lady", "Tea Lady", "townsfolk", "If both your alive neighbors are good, they can't die.", null, null],
   ["pacifist", "Pacifist", "townsfolk", "Executed good players might not die.", null, null],
   ["fool", "Fool", "townsfolk", "The first time you die, you don't.", null, null],
   ["tinker", "Tinker", "outsider", "You might die at any time.", null, 49],
@@ -54,8 +54,8 @@ const SNV: Row[] = [
   ["cerenovus", "Cerenovus", "minion", "Each night, choose a player & a good character: they are “mad” they are this character tomorrow, or might be executed.", 25, 15],
   ["pit_hag", "Pit-Hag", "minion", "Each night*, choose a player & a character they become (if not-in-play). If a Demon is made, deaths tonight are arbitrary.", null, 16],
   ["fang_gu", "Fang Gu", "demon", "Each night*, choose a player: they die. The 1st Outsider this kills becomes an evil Fang Gu & you die instead. [+1 Outsider]", null, 29, "+1 Outsider"],
-  ["vigormortis", "Vigormortis", "demon", "Each night*, choose a player: they die. Minions you kill keep their ability & poison 1 Townsfolk neighbour. [−1 Outsider]", null, 32, "−1 Outsider"],
-  ["no_dashii", "No Dashii", "demon", "Each night*, choose a player: they die. Your 2 Townsfolk neighbours are poisoned.", null, 30],
+  ["vigormortis", "Vigormortis", "demon", "Each night*, choose a player: they die. Minions you kill keep their ability & poison 1 Townsfolk neighbor. [−1 Outsider]", null, 32, "−1 Outsider"],
+  ["no_dashii", "No Dashii", "demon", "Each night*, choose a player: they die. Your 2 Townsfolk neighbors are poisoned.", null, 30],
   ["vortox", "Vortox", "demon", "Each night*, choose a player: they die. Townsfolk abilities yield false info. Each day, if no-one is executed, evil wins.", null, 31],
 ];
 

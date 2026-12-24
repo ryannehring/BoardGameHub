@@ -1,12 +1,15 @@
+import { listNames } from '../../hub/words';
 import { CHARACTERS } from './data';
 import {
   acting,
   byId,
   canUse,
   charName,
+  copyState,
   describeStatement,
   displayAlive,
   evalStatement,
+  GameOver,
   goodCharacters,
   hasStatus,
   impairment,
@@ -16,13 +19,15 @@ import {
   living,
   livingNeighbours,
   nearestTownsfolk,
+  NeedInput,
+  Run,
   scriptCharacters,
+  shownAlignment,
   teamCharacters,
   teamOf,
   villageCount,
   works,
   worksDead,
-  type Run,
 } from './scriptCore';
 import type {
   BotcGameState,
@@ -30,6 +35,7 @@ import type {
   CharacterTeam,
   PlayerState,
   PromptOption,
+  ScriptPrompt,
   ScriptTask,
   Statement,
 } from './types';
@@ -41,9 +47,11 @@ const SPECIAL_FIRST: Step[] = [
   { order: 5, c: '@minions' },
   { order: 8, c: '@lunatic' },
   { order: 8.5, c: '@demon' },
+  { order: 9, c: '@early' },
   { order: 90, c: '@end' },
 ];
 const SPECIAL_OTHER: Step[] = [
+  { order: 0.5, c: '@early' },
   { order: 20, c: '@lunatic' },
   { order: 32.5, c: '@arbitrary' },
   { order: 40, c: '@barber' },
@@ -78,6 +86,54 @@ function actors(s: BotcGameState, c: CharacterId): PlayerState[] {
   });
 }
 
+// ── EVERYBODY CHOOSES AT THE SAME TIME ──
+
+/** Prompt key of the tap that changes nothing, for people who have no choice to make tonight. */
+export const GUESS = 'guess';
+
+/** What this player will be asked tonight, as far as that is known at the start of the night. */
+function firstQuestion(s: BotcGameState, p: PlayerState): Omit<ScriptPrompt, 'id'> | null {
+  const steps = (s.day === 1 ? FIRST : OTHER).slice(s.v2!.step);
+  for (const { c } of steps) {
+    const task: ScriptTask | null =
+      c === '@lunatic' && p.roleId === 'lunatic'
+        ? { k: 'lunatic', p: p.id }
+        : c === acting(p) && actors(s, c as CharacterId).some((q) => q.id === p.id)
+          ? { k: 'act', p: p.id, c: c as CharacterId, first: s.day === 1 }
+          : null;
+    if (!task) continue;
+    const run = new Run(copyState(s), {});
+    try {
+      if (task.k === 'lunatic') actLunatic(run, task);
+      else actCharacter(run, task);
+    } catch (e) {
+      // A question for somebody else, such as the Storyteller, has to wait until the night gets there.
+      if (e instanceof NeedInput) return e.prompt.to === p.id ? e.prompt : null;
+      if (!(e instanceof GameOver)) throw e;
+    }
+  }
+  return null;
+}
+
+/** Looks like a real choice from across the table, so nobody can tell who has one. */
+function sleeperQuestion(s: BotcGameState, p: PlayerState): Omit<ScriptPrompt, 'id'> {
+  // Some Travellers choose before everybody else.
+  const chose = (s.day === 1 ? FIRST : OTHER).slice(0, s.v2!.step).some(({ c }) => c === acting(p) && actors(s, c as CharacterId).some((q) => q.id === p.id));
+  const evil = shownAlignment(p) === 'evil';
+  const dead = !displayAlive(s, p);
+  return {
+    key: GUESS,
+    to: p.id,
+    title: chose ? 'You are done' : dead ? 'You are a ghost' : 'You sleep tonight',
+    text: `${chose ? 'You have chosen already.' : dead ? 'Nothing happens to you at night any more.' : 'You have nothing to decide.'} Tap ${evil ? 'any player' : 'the player you suspect most'}, so that nobody can tell.${evil ? '' : ' You find it again under “Secrets”.'}`,
+    players: {
+      min: 1,
+      max: 1,
+      list: s.players.map((q) => ({ id: q.id, label: q.name, ...(q.id === p.id && { reason: 'Not yourself' }) })),
+    },
+  };
+}
+
 /** Queues the next acting characters, or ends the night. */
 export function nextNightStep(r: Run): void {
   const { s, v } = r;
@@ -85,6 +141,16 @@ export function nextNightStep(r: Run): void {
   while (v.step < steps.length) {
     const c = steps[v.step++].c;
     const queue: ScriptTask[] = [];
+    if (c === '@early') {
+      if (!s.together) continue;
+      v.early = Object.fromEntries(
+        s.players
+          .filter((p) => !p.isAI)
+          .map((p) => [p.id, { prompt: firstQuestion(s, p) ?? sleeperQuestion(s, p), answer: null }])
+      );
+      v.tasks.unshift({ k: 'night' });
+      return;
+    }
     if (c === '@end') {
       queue.push({ k: 'night-end' });
     } else if (c === '@late') {
@@ -134,7 +200,7 @@ function touch(r: Run, p: PlayerState, q: PlayerState): void {
   if (v.goonUsed || q.id === p.id || !works(s, q, 'goon')) return;
   v.goonUsed = true;
   r.addStatus('drunk', p, q, 'goon', until(s, TODAY));
-  r.log(`${p.name} chose the Goon (${q.name}) and is drunk.`);
+  r.log(`${p.name} chose the Goon (${q.name}) and got drunk.`);
   r.setAlignment(q, p.alignment);
 }
 
@@ -167,12 +233,14 @@ function choosePlayers(
   });
   if (!a) return null;
   const players = (a.players ?? []).map((id) => byId(r.s, id)!);
+  // A Demon without its ability is a story of its own, and whoever only asks something hears a wrong answer.
+  const off = teamOf(c) !== 'demon' && !works(r.s, p, c) ? impairment(r.s, p) : null;
   if (a.pass) r.log(`${p.name} (${charName(c)}) chose nobody.`);
   else {
     r.log(
-      `${p.name} (${charName(c)}) chose ${players.map((q) => q.name).join(', ')}${
+      `${p.name} (${charName(c)}) chose ${listNames(players.map((q) => (q.id === p.id ? 'themselves' : q.name)))}${
         a.character ? ` as ${charName(a.character)}` : ''
-      }.`
+      }${off ? `, but was ${off}` : ''}.`
     );
   }
   return { players, character: a.character, pass: Boolean(a.pass) };
@@ -211,7 +279,7 @@ function demonTargets(r: Run, p: PlayerState, c: CharacterId): PlayerState[] | n
       : two
         ? 'Choose 2 players: they die in this order.'
         : c === 'imp'
-          ? 'Choose a player: they die. If you choose yourself, a Minion becomes the Imp.'
+          ? 'Choose a player to kill. If you choose yourself, you die, and a Minion becomes the new Imp.'
           : 'Choose a player: they die.',
     { n: two ? 2 : 1, ordered: two, note }
   );
@@ -228,7 +296,8 @@ function demonKill(
   const { s, v } = r;
   if (!works(s, p, c)) {
     if (living(t)) r.abnormal(p);
-    r.log(`${p.name} (${charName(c)}) has no ability, so ${t.name} is unharmed.`);
+    const off = impairment(s, p);
+    r.log(`${p.name} (${charName(c)}) ${off ? `was ${off}` : 'had no ability'}, so ${t.name} was unharmed.`);
     return false;
   }
   if (!living(t)) return false;
@@ -236,7 +305,7 @@ function demonKill(
     const stop = r.stYesNo(
       `spare:${t.id}`,
       `${p.name} attacks ${t.name}`,
-      'The Pit-Hag made a Demon, so deaths tonight are up to you. Spare this player?',
+      'The Pit-Hag made a new Demon, so you decide who dies tonight. Does this player survive?',
       () => v.arbitrary === 'no_deaths'
     );
     if (stop) {
@@ -250,15 +319,15 @@ function demonKill(
     const to = r.st(
       'mayor',
       'The Mayor would die',
-      'Another player may die instead.',
+      'Somebody else may die instead. Who dies?',
       [
-        { id: t.id, label: `${t.name} dies`, detail: 'Mayor' },
+        { id: t.id, label: t.name, detail: 'Mayor' },
         ...others.map((q) => ({ id: q.id, label: q.name, detail: charName(q.roleId) })),
       ],
       () => (others.length && r.rand() < 0.65 ? r.pick(others).id : t.id)
     );
     victim = byId(s, to)!;
-    if (victim.id !== t.id) r.log(`${victim.name} is attacked instead of the Mayor.`);
+    if (victim.id !== t.id) r.log(`The Mayor was lucky: ${victim.name} was attacked instead.`);
   }
   return r.kill(victim, { cause: 'demon', by: p, instead });
 }
@@ -275,8 +344,8 @@ function demonAct(r: Run, p: PlayerState, c: CharacterId, first: boolean): void 
     if (back.length && works(s, p, c)) {
       const id = r.st(
         'regurgitate',
-        'Shabaloth',
-        'Is a player chosen last night brought back to life?',
+        `${p.name} is the Shabaloth`,
+        'Does somebody they killed last night come back to life?',
         [
           { id: 'none', label: 'Nobody' },
           ...back.map((q) => ({ id: q.id, label: q.name, detail: charName(q.roleId) })),
@@ -324,7 +393,7 @@ function demonAct(r: Run, p: PlayerState, c: CharacterId, first: boolean): void 
         const already = s.players.some((q) => living(q) && teamOf(q.roleId) === 'demon');
         if (minions.length && !already) {
           r.become(
-            r.stPlayer('starpass', 'The Imp died', 'Choose which Minion becomes the Imp.', minions),
+            r.stPlayer('starpass', 'The Imp died', 'Which Minion is the new Imp?', minions),
             'imp'
           );
         }
@@ -350,7 +419,7 @@ function demonAct(r: Run, p: PlayerState, c: CharacterId, first: boolean): void 
         const side = r.st(
           'vigor',
           `The Vigormortis killed ${t.name}`,
-          'Choose which Townsfolk neighbour is poisoned.',
+          'Which Townsfolk beside them is poisoned?',
           cw.id === ccw.id
             ? [{ id: '1', label: cw.name }]
             : [
@@ -374,7 +443,7 @@ function lunaticAct(r: Run, p: PlayerState, first: boolean): void {
   if (c === 'shabaloth') p.v!.mem.chosen = targets.map((t) => t.id);
   for (const t of targets) touch(r, p, t);
   v.lunaticNote = `The Lunatic (${p.name}) chose ${
-    targets.length ? targets.map((t) => t.name).join(', ') : 'nobody'
+    targets.length ? listNames(targets.map((t) => t.name)) : 'nobody'
   }.`;
   for (const d of first ? [] : s.players) {
     if (living(d) && teamOf(d.roleId) === 'demon') {
@@ -391,8 +460,8 @@ function seemsEvil(r: Run, q: PlayerState, who: string): boolean {
   if (worksDead(s, q, 'recluse') || worksDead(s, q, 'spy')) {
     return r.stYesNo(
       `evil:${q.id}:${who}`,
-      `${q.name} (${charName(q.roleId)})`,
-      `Does this player register as evil to the ${who}?`,
+      `${q.name} is the ${charName(q.roleId)}`,
+      `They can look good or evil. Do they look evil to the ${who}?`,
       () => r.rand() < 0.5
     );
   }
@@ -407,8 +476,8 @@ function seemsTeam(r: Run, q: PlayerState, team: CharacterTeam, who: string): bo
   if (may) {
     return r.stYesNo(
       `team:${q.id}:${who}:${team}`,
-      `${q.name} (${charName(q.roleId)})`,
-      `Does this player register as a ${CHARACTERS_LABEL[team]} to the ${who}?`,
+      `${q.name} is the ${charName(q.roleId)}`,
+      `But do they look like ${team === 'outsider' ? 'an' : 'a'} ${CHARACTERS_LABEL[team]} to the ${who}?`,
       () => r.rand() < 0.35
     );
   }
@@ -430,12 +499,18 @@ function shownCharacter(r: Run, q: PlayerState, who: string): CharacterId {
     const teams: CharacterTeam[] =
       q.roleId === 'recluse' ? ['minion', 'demon'] : ['townsfolk', 'outsider'];
     const pool = [q.roleId, ...teams.flatMap((t) => teamCharacters(s, t))];
-    return r.stChar(`shown:${q.id}`, `${q.name} (${charName(q.roleId)})`, `Which character does the ${who} learn?`, pool, () =>
+    return r.stChar(`shown:${q.id}`, `${q.name} is the ${charName(q.roleId)}`, `But which character does the ${who} see?`, pool, () =>
       r.rand() < 0.6 ? q.roleId : r.pick(pool)
     );
   }
   return q.roleId;
 }
+
+/** Who a question to the Storyteller is about. */
+const about = (p: PlayerState, c: CharacterId): string =>
+  p.roleId === c ? `${p.name} is the ${charName(c)}` : p.v!.gained === c ? `${p.name} has the ability of the ${charName(c)}` : `${p.name} thinks they are the ${charName(c)}`;
+
+const WRONG = 'What they hear tonight is wrong.';
 
 /** Tells a number, true or false. */
 function tellNumber(
@@ -451,7 +526,7 @@ function tellNumber(
   let n = truth;
   if (r.lies(p, c)) {
     const from = Array.from({ length: Math.max(max, 1) + 1 }, (_, i) => i).filter((x) => x !== truth);
-    n = r.stNumber('number', charName(c), `The true number is ${truth}. Choose a false one.`, from, truth);
+    n = r.stNumber('number', about(p, c), `${WRONG} The true number is ${truth}. Which number do they hear?`, from, truth);
   }
   r.inform(p, charName(c), body(n), { suspicion: suspicion?.(n) });
 }
@@ -471,6 +546,14 @@ function tellYesNo(
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** What people learn at night. The stories computer players make up use the same words. */
+export const TOLD = {
+  pair: (a: string, b: string, character: string) => `${a} or ${b} is the ${character}.`,
+  chef: (n: number) => (n === 1 ? 'There is 1 pair of evil players who sit side by side.' : `There are ${n} pairs of evil players who sit side by side.`),
+  empath: (n: number, near: string[]) => `${n} of your living neighbors (${near.join(' and ')}) ${n === 1 ? 'is' : 'are'} evil.`,
+  fortuneTeller: (yes: boolean, a: string, b: string) => `${a} and ${b}: ${yes ? 'YES, one of them is a Demon.' : 'NO, neither is a Demon.'}`,
+};
+
 function pairInfo(r: Run, p: PlayerState, c: CharacterId, team: CharacterTeam): void {
   const { s } = r;
   const others = s.players.filter((q) => q.id !== p.id && !isTraveller(q));
@@ -485,24 +568,24 @@ function pairInfo(r: Run, p: PlayerState, c: CharacterId, team: CharacterTeam): 
       r.inform(p, who, `There are no ${CHARACTERS_LABEL[team]}s in play.`);
       return;
     }
-    real = r.stPlayer('real', who, `Choose the ${CHARACTERS_LABEL[team]} to show.`, match);
+    real = r.stPlayer('real', about(p, c), `They see two players. One of them really is ${team === 'outsider' ? 'an' : 'a'} ${CHARACTERS_LABEL[team]}. Who?`, match);
     shown =
       teamOf(real.roleId) === team
         ? real.roleId
-        : r.stChar('as', who, `${real.name} registers as which character?`, teamCharacters(s, team));
+        : r.stChar('as', about(p, c), `Which character do they see for ${real.name}?`, teamCharacters(s, team));
   } else {
-    shown = r.stChar('as', who, 'Choose the false character to show.', teamCharacters(s, team));
-    real = r.stPlayer('real', who, 'Choose the first player to point at.', others.filter((q) => q.roleId !== shown));
+    shown = r.stChar('as', about(p, c), `${WRONG} Which character do they hear about?`, teamCharacters(s, team));
+    real = r.stPlayer('real', about(p, c), 'They see two players, but both are wrong. Who is the first?', others.filter((q) => q.roleId !== shown));
   }
   const decoy = r.stPlayer(
     'decoy',
-    who,
-    'Choose the other player to point at.',
+    about(p, c),
+    'Who is the other player they see?',
     others.filter((q) => q.id !== real!.id && (!lie || q.roleId !== shown))
   );
   const pair = r.shuffle([real, decoy]);
   const weight = team === 'minion' ? 22 : -6;
-  r.inform(p, who, `${pair[0].name} or ${pair[1].name} is the ${charName(shown)}.`, {
+  r.inform(p, who, TOLD.pair(pair[0].name, pair[1].name, charName(shown)), {
     highlightPlayerIds: pair.map((q) => q.id),
     revealCharacterIds: [shown],
     suspicion: Object.fromEntries(pair.map((q) => [q.id, weight])),
@@ -515,8 +598,8 @@ function learnCharacter(r: Run, p: PlayerState, c: CharacterId, q: PlayerState, 
   const shown = r.lies(p, c)
     ? r.stChar(
         'false',
-        charName(c),
-        `${q.name} is the ${charName(q.roleId)}. Choose the false character to show.`,
+        about(p, c),
+        `${WRONG} ${q.name} is the ${charName(q.roleId)}. What do they hear instead?`,
         scriptCharacters(s).filter((x) => x !== q.roleId),
         q.publicClaim && q.publicClaim !== q.roleId ? () => q.publicClaim! : undefined
       )
@@ -562,7 +645,7 @@ export function inventStatement(r: Run, truth: boolean, avoid: string[] = []): S
 }
 
 /** The Twin: a player of the opposite alignment, chosen by the Storyteller. */
-export function pickTwin(r: Run, p: PlayerState, note = 'Choose the player who is the other twin.'): void {
+export function pickTwin(r: Run, p: PlayerState, note = 'Who is their twin on the other team?'): void {
   const { s } = r;
   const village = s.players.filter((q) => q.id !== p.id && !isTraveller(q));
   const pool = village.filter((q) => q.alignment !== p.alignment);
@@ -570,7 +653,7 @@ export function pickTwin(r: Run, p: PlayerState, note = 'Choose the player who i
   const alive = pool.filter((q) => q.alive);
   p.v!.mem.twin = r.stPlayer(
     `twin:${p.id}`,
-    'Evil Twin',
+    `${p.name} is the Evil Twin`,
     note,
     pool,
     () => r.pick(alive.length ? alive : pool)
@@ -598,7 +681,7 @@ export function pickGrandchild(r: Run, p: PlayerState): void {
     (q) => q.id !== p.id && !isTraveller(q) && q.alignment === 'good' && CHARACTERS[q.roleId].alignment === 'good'
   );
   if (!pool.length) return;
-  p.v!.mem.grandchild = r.stPlayer('grandchild', 'Grandmother', 'Choose her grandchild.', pool).id;
+  p.v!.mem.grandchild = r.stPlayer('grandchild', about(p, 'grandmother'), 'Which good player is their grandchild?', pool).id;
 }
 
 // ── ONE CHARACTER ACTS ──
@@ -630,7 +713,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
     case 'thief': {
       const a = choosePlayers(
         r, p, c,
-        c === 'thief' ? 'Choose a player: their vote counts negatively tomorrow.' : 'Choose a player: their vote counts as 3 votes tomorrow.',
+        c === 'thief' ? 'Choose a player: tomorrow their vote counts as minus 1.' : 'Choose a player: tomorrow their vote counts as 3 votes.',
         { not: self(p) }
       );
       if (!a) return;
@@ -645,7 +728,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       );
       const gained = r.stChar(
         'apprentice', `${p.name} is the Apprentice`,
-        `This player is ${p.alignment}. Choose the ability they gain.`,
+        `They are ${p.alignment}. Which ability do they get?`,
         pool.length ? pool : good ? teamCharacters(s, 'townsfolk') : teamCharacters(s, 'minion')
       );
       r.wake(p);
@@ -662,13 +745,13 @@ export function actCharacter(r: Run, task: ScriptTask): void {
     case 'barista': {
       const pool = s.players.filter((q) => q.id !== p.id);
       const alive = pool.filter((q) => q.alive);
-      const t = r.stPlayer('who', 'Barista', 'Choose the player the Barista affects tonight.', pool, () =>
+      const t = r.stPlayer('who', `${p.name} is the Barista`, 'Who gets a drink from them tonight?', pool, () =>
         r.pick(alive.length ? alive : pool)
       );
       const how = r.st(
-        'how', 'Barista', `What happens to ${t.name}?`,
+        'how', `${p.name} is the Barista`, `What does the drink do to ${t.name}?`,
         [
-          { id: 'sober', label: 'Sober, healthy and gets true info' },
+          { id: 'sober', label: 'They are sober and healthy, and hear the truth' },
           { id: 'twice', label: 'Their ability works twice' },
         ],
         () => (impairment(s, t) || r.rand() < 0.4 ? 'sober' : 'twice')
@@ -703,7 +786,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       if (!ok()) return;
       const ends = teamOf(t.roleId) === 'demon' || villageCount(s) <= 3;
       if (
-        r.stYesNo('both', 'Harlot', `Do ${p.name} and ${t.name} both die?`, () => !ends && r.rand() < 0.35)
+        r.stYesNo('both', `${p.name} is the Harlot`, `${t.name} told them who they are. Do both of them die?`, () => !ends && r.rand() < 0.35)
       ) {
         r.kill(t, { cause: 'ability', by: p });
         r.kill(p, { cause: 'ability' });
@@ -750,7 +833,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       p.v!.pendingFirst = true;
       p.v!.gainedDay = s.day;
       if (!real) r.abnormal(p);
-      r.log(`${p.name} (Philosopher) gained the ${charName(took)} ability${real ? '' : ', but it does not work'}.`);
+      r.log(`${p.name} (Philosopher) gained the ${charName(took)} ability${real ? '' : ', but it did not work'}.`);
       r.inform(p, 'Philosopher', `You gained the ${charName(took)} ability: ${CHARACTERS[took].ability}`, {
         revealCharacterIds: [took],
       });
@@ -774,9 +857,9 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       const isGood = CHARACTERS[t.roleId].alignment === 'good';
       const bluff = t.publicClaim && goods.includes(t.publicClaim) ? () => t.publicClaim! : undefined;
       const good =
-        isGood && !lie ? t.roleId : r.stChar('good', 'Dreamer', `${t.name} is the ${charName(t.roleId)}. Choose the good character to show.`, goods, bluff);
+        isGood && !lie ? t.roleId : r.stChar('good', about(p, c), `${t.name} is the ${charName(t.roleId)}. Which good character do they see?`, goods, bluff);
       const evil =
-        !isGood && !lie ? t.roleId : r.stChar('evil', 'Dreamer', `${t.name} is the ${charName(t.roleId)}. Choose the evil character to show.`, evils);
+        !isGood && !lie ? t.roleId : r.stChar('evil', about(p, c), `${t.name} is the ${charName(t.roleId)}. Which evil character do they see?`, evils);
       r.inform(p, 'Dreamer', `${t.name} is either the ${charName(good)} or the ${charName(evil)}.`, {
         highlightPlayerIds: [t.id],
         revealCharacterIds: [good, evil],
@@ -829,8 +912,8 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       r.addStatus('mad', t, p, c, until(s, 'dawn', 1), { character: a.character });
       r.inform(
         t, 'The Cerenovus chose you',
-        `You are mad that you are the ${charName(a.character!)}. Until the next dawn, convince everyone that you are, or you might be executed.${
-          s.storytellerMode === 'auto' ? ' The app only hears claims posted to the town feed, so post this claim today.' : ''
+        `Until the next morning, make everybody believe that you are the ${charName(a.character!)}. If you don’t try, you might be executed.${
+          s.storytellerMode === 'auto' ? ' So say it today, with “Say who you are”.' : ''
         }`,
         { revealCharacterIds: [a.character!] }
       );
@@ -850,7 +933,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
         return;
       }
       if (inPlay(s, to)) {
-        r.log(`The ${charName(to)} is already in play, so nothing happens.`);
+        r.log(`The ${charName(to)} was already in the game, so nothing happened.`);
         return;
       }
       const wasDemon = teamOf(t.roleId) === 'demon';
@@ -918,10 +1001,10 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       const pool = s.players.filter((q) => q.id !== p.id && !isTraveller(q));
       const lie = r.lies(p, c) || !worksDead(s, p, c);
       const a = lie
-        ? r.stPlayer('a', 'Sage', 'Choose the first player to point at. The Demon must not be one of them.', pool.filter((q) => q.id !== killer.id))
+        ? r.stPlayer('a', about(p, c), `${WRONG} They see two players, but not the Demon. Who is the first?`, pool.filter((q) => q.id !== killer.id))
         : killer;
       const b = r.stPlayer(
-        'b', 'Sage', 'Choose the other player to point at.',
+        'b', about(p, c), lie ? 'Who is the other player they see?' : 'They see two players. One is the Demon that killed them. Who is the other?',
         pool.filter((q) => q.id !== a.id && q.id !== killer.id),
         () => {
           const alive = pool.filter((q) => q.alive && q.id !== a.id && q.id !== killer.id);
@@ -946,11 +1029,11 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       const who =
         t.id === p.id
           ? p
-          : r.stPlayer('drunk', 'Sailor', 'Choose who is drunk until dusk.', [p, t], () =>
+          : r.stPlayer('drunk', about(p, c), 'Which of the two is drunk until the next evening?', [p, t], () =>
               teamOf(t.roleId) === 'townsfolk' ? t : p
             );
       r.addStatus('drunk', who, p, c, dusk);
-      r.log(`${who.name} is drunk (Sailor).`);
+      r.log(`${who.name} got drunk (Sailor).`);
       return;
     }
     case 'courtier': {
@@ -968,7 +1051,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       r.log(`${p.name} (Courtier) chose the ${charName(a.character!)}.`);
       const match = s.players.filter((q) => q.roleId === a.character);
       if (!match.length) return;
-      const t = r.stPlayer('which', 'Courtier', 'Choose which one is drunk.', match);
+      const t = r.stPlayer('which', about(p, c), 'Which one is drunk?', match);
       touch(r, p, t);
       if (ok()) r.addStatus('drunk', t, p, c, until(s, 'dusk', 2));
       else r.abnormal(p);
@@ -979,13 +1062,13 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       if (!a) return;
       for (const q of a.players) touch(r, p, q);
       if (!ok()) return;
-      const t = r.stPlayer('drunk', 'Innkeeper', 'Choose which of them is drunk until dusk.', a.players, () => {
+      const t = r.stPlayer('drunk', about(p, c), 'Which of the two is drunk until the next evening?', a.players, () => {
         const good = a.players.filter((q) => q.alignment === 'good' && q.id !== p.id);
         return r.pick(good.length ? good : a.players);
       });
       for (const q of a.players) r.addStatus('safe', q, p, c, dawn);
       r.addStatus('drunk', t, p, c, dusk);
-      r.log(`${t.name} is drunk (Innkeeper).`);
+      r.log(`${t.name} got drunk (Innkeeper).`);
       return;
     }
     case 'gambler': {
@@ -1044,7 +1127,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
         const lie = out.length > 0 && r.lies(p, c);
         const shown = lie
           ? out.map((x, i) =>
-              r.stChar(`out${i}`, 'Godfather', `Choose a false Outsider to show instead of the ${charName(x)}.`, teamCharacters(s, 'outsider'))
+              r.stChar(`out${i}`, about(p, c), `${WRONG} Which Outsider do they hear about instead of the ${charName(x)}?`, teamCharacters(s, 'outsider'))
             )
           : out;
         r.inform(p, 'Godfather', shown.length ? `Outsiders in play: ${[...new Set(shown)].map(charName).join(', ')}.` : 'There are no Outsiders in play.', {
@@ -1063,7 +1146,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
     }
     case 'assassin': {
       if (!canUse(s, p, c)) return;
-      const a = choosePlayers(r, p, c, 'You may choose a player: they die, even if for some reason they could not.', {
+      const a = choosePlayers(r, p, c, 'Once per game you may choose a player to kill. Nothing can save them.', {
         pass: 'Not tonight',
       });
       if (!a || a.pass) return;
@@ -1083,7 +1166,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
         return;
       }
       const pool = s.players.filter((q) => q.alive);
-      const t = r.stPlayer('gossip', 'The Gossip’s statement was true', `“${g.text}” Choose a player to die.`, pool, () => {
+      const t = r.stPlayer('gossip', 'The Gossip’s statement was true', `“${g.text}” Who dies because of it?`, pool, () => {
         const mild = pool.filter((q) => teamOf(q.roleId) !== 'demon' && !hasStatus(s, q, 'safe'));
         return r.pick(mild.length ? mild : pool);
       });
@@ -1108,7 +1191,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
     }
     case 'tinker': {
       if (!ok() || (villageCount(s) <= 3 && s.storytellerMode === 'auto')) return;
-      if (r.stYesNo('tinker', `${p.name} is the Tinker`, 'Does the Tinker die tonight?', () => r.rand() < 0.15)) {
+      if (r.stYesNo('tinker', `${p.name} is the Tinker`, 'Do they die tonight?', () => r.rand() < 0.15)) {
         r.kill(p, { cause: 'ability' });
       }
       return;
@@ -1121,8 +1204,8 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       let who = child;
       let shown = child.roleId;
       if (r.lies(p, c)) {
-        who = r.stPlayer('false', 'Grandmother', 'Choose the player to show as her grandchild.', s.players.filter((q) => q.id !== p.id && !isTraveller(q)));
-        shown = r.stChar('falseChar', 'Grandmother', `Choose the false character to show for ${who.name}.`, goodCharacters(s).filter((x) => x !== who.roleId));
+        who = r.stPlayer('false', about(p, c), `${WRONG} Who do they think is their grandchild?`, s.players.filter((q) => q.id !== p.id && !isTraveller(q)));
+        shown = r.stChar('falseChar', about(p, c), `Which character do they see for ${who.name}?`, goodCharacters(s).filter((x) => x !== who.roleId));
       }
       r.inform(p, 'Grandmother', `${who.name} is your grandchild. They are the ${charName(shown)}.`, {
         highlightPlayerIds: [who.id],
@@ -1147,21 +1230,21 @@ export function actCharacter(r: Run, task: ScriptTask): void {
 
     // ── Trouble Brewing (when played with Travellers) ──
     case 'poisoner': {
-      const a = choosePlayers(r, p, c, 'Choose a player: they are poisoned tonight and tomorrow day.');
+      const a = choosePlayers(r, p, c, 'Choose a player to poison, for tonight and tomorrow. What they learn may be wrong, and what they do fails.');
       if (!a) return;
       touch(r, p, a.players[0]);
       if (ok()) r.addStatus('poisoned', a.players[0], p, c, dusk);
       return;
     }
     case 'monk': {
-      const a = choosePlayers(r, p, c, 'Choose a player: they are safe from the Demon tonight.', { not: self(p) });
+      const a = choosePlayers(r, p, c, 'Choose a player to protect. The Demon can’t kill them tonight.', { not: self(p) });
       if (!a) return;
       touch(r, p, a.players[0]);
       if (ok()) r.addStatus('monk', a.players[0], p, c, dawn);
       return;
     }
     case 'butler': {
-      const a = choosePlayers(r, p, c, 'Choose a player: tomorrow you may only vote if they are voting too.', { not: self(p) });
+      const a = choosePlayers(r, p, c, 'Choose your master. Tomorrow your vote only counts if they vote too.', { not: self(p) });
       if (a) p.butlerMasterId = a.players[0].id;
       return;
     }
@@ -1177,7 +1260,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
     case 'chef': {
       const evil = s.players.map((q) => seemsEvil(r, q, 'Chef'));
       const pairs = evil.filter((e, i) => e && evil[(i + 1) % evil.length]).length;
-      tellNumber(r, p, c, pairs, 3, (n) => `There ${n === 1 ? 'is 1 pair' : `are ${n} pairs`} of evil neighbours.`);
+      tellNumber(r, p, c, pairs, 3, TOLD.chef);
       return;
     }
     case 'empath': {
@@ -1186,20 +1269,20 @@ export function actCharacter(r: Run, task: ScriptTask): void {
       const uniq = near.filter((q, i) => near.findIndex((x) => x.id === q.id) === i);
       tellNumber(
         r, p, c, uniq.filter((q) => seemsEvil(r, q, 'Empath')).length, 2,
-        (n) => `${n} of your alive neighbours (${uniq.map((q) => q.name).join(' and ')}) ${n === 1 ? 'is' : 'are'} evil.`,
+        (n) => TOLD.empath(n, uniq.map((q) => q.name)),
         (n) => Object.fromEntries(uniq.map((q) => [q.id, n === 0 ? -18 : n === 1 ? 14 : 30]))
       );
       return;
     }
     case 'fortune_teller': {
-      const a = choosePlayers(r, p, c, 'Choose 2 players: you learn if either is a Demon.', { n: 2 });
+      const a = choosePlayers(r, p, c, 'Choose 2 players. In the morning you learn if one of them is the Demon.', { n: 2 });
       if (!a) return;
       for (const q of a.players) touch(r, p, q);
       const [x, y] = a.players;
       const hit = a.players.some((q) => q.isRedHerring || seemsTeam(r, q, 'demon', 'Fortune Teller'));
       tellYesNo(
         r, p, c, hit,
-        (yes) => `${x.name} and ${y.name}: ${yes ? 'YES, one of them is a Demon.' : 'NO, neither is a Demon.'}`,
+        (yes) => TOLD.fortuneTeller(yes, x.name, y.name),
         (yes) => ({ [x.id]: yes ? 25 : -15, [y.id]: yes ? 25 : -15 })
       );
       return;
@@ -1213,7 +1296,7 @@ export function actCharacter(r: Run, task: ScriptTask): void {
     case 'ravenkeeper': {
       if (!s.tonightDeaths.includes(p.id) || mem.day === s.day) return;
       mem.day = s.day;
-      const a = choosePlayers(r, p, c, 'You died tonight. Choose a player: you learn their character.');
+      const a = choosePlayers(r, p, c, 'You died tonight! Choose a player, and you learn who they really are.');
       if (!a) return;
       learnCharacter(r, p, c, a.players[0], (n) => `${a.players[0].name} is the ${n}.`);
       return;
@@ -1248,10 +1331,10 @@ export function arbitraryDeaths(r: Run, when: string, auto: () => PlayerState[])
     const pool = s.players.filter((p) => living(p));
     const id = r.st(
       `pit:${when}:${i}`,
-      'The Pit-Hag made a Demon',
-      'Deaths tonight are up to you. Kill a player?',
+      'The Pit-Hag made a new Demon',
+      'So you decide who dies tonight. Does anybody die now?',
       [
-        { id: 'none', label: 'No more deaths now' },
+        { id: 'none', label: 'Nobody else' },
         ...pool.map((p) => ({ id: p.id, label: p.name, detail: charName(p.roleId) })),
       ],
       () => planned.find((x) => living(byId(s, x)!)) ?? 'none'
@@ -1269,7 +1352,7 @@ export function barberSwap(r: Run): void {
   v.haircut = false;
   const demons = s.players.filter((p) => living(p) && teamOf(p.roleId) === 'demon');
   if (!demons.length) return;
-  const d = r.stPlayer('demon', 'The Barber died', 'Choose which Demon may swap two characters.', demons);
+  const d = r.stPlayer('demon', 'The Barber died', 'Which Demon may swap two characters?', demons);
   const a = r.ask(d, 'swap', {
     title: 'The Barber died',
     text: 'You may choose 2 players (not another Demon) to swap characters.',
@@ -1349,13 +1432,13 @@ export function demonInfo(r: Run): void {
     const fake: PlayerState[] = [];
     for (let i = 0; i < minions.length; i++) {
       fake.push(
-        r.stPlayer(`loonMinion${i}`, 'Lunatic', `Choose player ${i + 1} of ${minions.length} to show the Lunatic as a Minion.`, village.filter((p) => p.id !== loon.id && !fake.includes(p)))
+        r.stPlayer(`loonMinion${i}`, `${loon.name} is the Lunatic`, `They think they are the Demon. Who do they think is ${minions.length > 1 ? `Minion ${i + 1} of ${minions.length}` : 'their Minion'}?`, village.filter((p) => p.id !== loon.id && !fake.includes(p)))
       );
     }
     const bluffs: CharacterId[] = [];
     for (let i = 0; i < 3; i++) {
       bluffs.push(
-        r.stChar(`loonBluff${i}`, 'Lunatic', `Choose good character ${i + 1} of 3 to show the Lunatic.`, goodCharacters(s).filter((x) => !bluffs.includes(x)))
+        r.stChar(`loonBluff${i}`, `${loon.name} is the Lunatic`, `They think they are the Demon. Which character do they hear is safe to claim? (${i + 1} of 3)`, goodCharacters(s).filter((x) => !bluffs.includes(x)))
       );
     }
     r.inform(loon, 'Demon info', `Your Minion${fake.length > 1 ? 's are' : ' is'} ${fake.map((m) => m.name).join(', ')}.`, {

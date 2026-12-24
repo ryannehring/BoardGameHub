@@ -227,6 +227,13 @@ const BOARD_PROFILES = {
     piecePattern: /MA_ASSETS|RacerArt|drop-shadow|feDropShadow/,
     upgradeNote: 'Official Steam Workshop 3571528259 assets — 4 tracks, 72 cards, 72 die-cut standees, 13 Twist cards, 8 point/trophy chips, Shared iPad/TV Board + Phone QR Controllers.',
   },
+  'foamhead-derby': {
+    tier: 1,
+    material: 'Painted stadium turf board with a wooden frame (`track-wide.webp`, `track-phone.webp`) under a crowd of wooden pawns (`crowd.webp`) + foam mascot cutouts, race cards and betting slips',
+    liveBoardPattern: /DERBY_ART\.track(Wide|Phone)|foamhead-derby\/track-/,
+    piecePattern: /mascotArt|drop-shadow/,
+    upgradeNote: 'Original art — text-free turf board measured to the pixel, mascots walk every space with soft shadows, tap a mascot to inspect it.',
+  },
 };
 
 function walk(dir, acc = []) {

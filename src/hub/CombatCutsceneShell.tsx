@@ -43,6 +43,8 @@ export interface CombatCutsceneModalProps {
   leftSide?: CombatantPanelData;
   rightSide?: CombatantPanelData;
   centerBadge?: { primary: string; secondary?: string; tone?: 'danger' | 'gold' | 'info' };
+  /** For games that draw their own scene and need more room for it. */
+  className?: string;
   children?: React.ReactNode;
 }
 
@@ -111,6 +113,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
   leftSide,
   rightSide,
   centerBadge,
+  className = '',
   children,
 }) => {
   const modalRef = useRef<HTMLDivElement>(null);
@@ -237,7 +240,7 @@ export const CombatCutsceneModal: React.FC<CombatCutsceneModalProps> = ({
 
   const modal = (
     <div
-      className="bgh-cs-backdrop"
+      className={`bgh-cs-backdrop ${className}`.trim()}
       role="dialog"
       aria-modal="true"
       aria-label={title}

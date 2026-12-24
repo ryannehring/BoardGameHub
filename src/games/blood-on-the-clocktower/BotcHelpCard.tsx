@@ -1,302 +1,62 @@
-import React, { useEffect, useState } from 'react';
-import { TableDialog } from '../../hub/TableDialog';
-import { BookOpen, Moon, Shield, Skull, Smartphone, Tv, Users, X } from 'lucide-react';
-import { getTeamTokenAsset } from './assets';
-import { PLAYER_DISTRIBUTION, SCRIPTS, TEAM_META, TRAVELLER_LIST } from './data';
-import type { CharacterTeam, ScriptId } from './types';
+import React, { useState } from 'react';
+import { PartyDialog } from '../../hub/PartyDialog';
+import { getDistribution, SCRIPTS } from './data';
+import { TEAM_WORDS } from './help';
+import { CharacterList, TEAM_TOKEN } from './pieces';
+import { claimedBy, TeamCounts } from './Secrets';
+import { isTraveller } from './scriptCore';
+import { WHISPERS_A_DAY } from './scriptEngine';
+import type { BotcGameState, ScriptId } from './types';
 
-export interface BotcHelpCardProps {
-  onClose: () => void;
-  initialTab?: 'rules' | 'script' | 'jackbox';
-  /** Script to open on */
-  scriptId?: ScriptId;
-}
+const PAGES = ['The game', 'Characters', 'Good to know'] as const;
 
-const TEAM_ORDER: CharacterTeam[] = ['townsfolk', 'outsider', 'minion', 'demon'];
-
-export const BotcHelpCard: React.FC<BotcHelpCardProps> = ({
-  onClose,
-  initialTab = 'script',
-  scriptId = 'trouble-brewing',
-}) => {
-  const [list, setList] = useState<ScriptId | 'travellers'>(scriptId);
-  const characters = list === 'travellers' ? TRAVELLER_LIST : SCRIPTS[list].characters;
-  const [tab, setTab] = useState<'rules' | 'script' | 'jackbox'>(initialTab);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose]);
-
+export const BotcHelpCard: React.FC<{ state: BotcGameState | null; scriptId: ScriptId; onClose: () => void }> = ({ state, scriptId, onClose }) => {
+  const [page, setPage] = useState<(typeof PAGES)[number]>('The game');
+  const script = SCRIPTS[state?.scriptId ?? scriptId];
   return (
-    <TableDialog
-      className="bgh-dialog-frame"
-      maxWidth={920}
-      label="Blood on the Clocktower Script & Rules"
-      onDismiss={onClose}
-    >
-      <div className="botc-help-modal">
-        <div className="botc-help-head">
-          <div>
-            <div className="botc-kicker">{SCRIPTS[scriptId].name.toUpperCase()} · 5–20 PLAYERS</div>
-            <h2>Ravenswood Bluff Grimoire & Script</h2>
-          </div>
-          <button
-            type="button"
-            className="botc-icon-close"
-            onClick={onClose}
-            aria-label="Close rules and script reference"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="botc-help-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'script'}
-            className={`botc-tab-btn${tab === 'script' ? ' is-active' : ''}`}
-            onClick={() => setTab('script')}
-          >
-            <BookOpen size={14} /> Characters
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'rules'}
-            className={`botc-tab-btn${tab === 'rules' ? ' is-active' : ''}`}
-            onClick={() => setTab('rules')}
-          >
-            <Shield size={14} /> How to Play
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'jackbox'}
-            className={`botc-tab-btn${tab === 'jackbox' ? ' is-active' : ''}`}
-            onClick={() => setTab('jackbox')}
-          >
-            <Tv size={14} /> TV + Phone Jackbox Setup
-          </button>
-        </div>
-
-        <div className="botc-help-body">
-          {tab === 'script' && (
-            <div className="botc-seg-btns botc-sp-help-seg" role="group" aria-label="Characters from">
-              {[...Object.values(SCRIPTS), { id: 'travellers' as const, name: 'Travellers' }].map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-pressed={list === s.id}
-                  className={list === s.id ? 'is-active' : ''}
-                  onClick={() => setList(s.id)}
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          )}
-          {tab === 'script' && (
-            <div className="botc-script-grid">
-              {(list === 'travellers' ? (['traveller'] as CharacterTeam[]) : TEAM_ORDER).map((team) => {
-                const roles = characters.filter((c) => c.team === team);
-                const meta = TEAM_META[team];
-                return (
-                  <section key={team} className="botc-script-section">
-                    <h3 style={{ color: meta.color }}>
-                      <img
-                        src={getTeamTokenAsset(team)}
-                        alt=""
-                        className="botc-help-team-tok"
-                      />
-                      {meta.label} ({roles.length})
-                    </h3>
-                    <div className="botc-role-list">
-                      {roles.map((r) => (
-                        <div
-                          key={r.id}
-                          className="botc-role-row"
-                          style={{ borderColor: meta.border }}
-                        >
-                          <div className="botc-role-row-head">
-                            <strong>{r.name}</strong>
-                            <span className="botc-role-night-pill">
-                              {r.wakesFirstNight && r.wakesOtherNights
-                                ? 'Every Night'
-                                : r.wakesFirstNight
-                                ? 'Night 1'
-                                : r.wakesOtherNights
-                                ? 'Night 2+'
-                                : r.hasDayAbility
-                                ? 'Day Ability'
-                                : 'Passive'}
-                            </span>
-                          </div>
-                          <p>{r.ability}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-          )}
-
-          {tab === 'rules' && (
-            <div className="botc-rules-prose">
-              <div className="botc-rule-cards">
-                <div className="botc-rule-card">
-                  <h4>
-                    <Moon size={15} /> 1. Night Phase
-                  </h4>
-                  <p>
-                    Everyone checks their private phone or secret card. Active roles (Poisoner,
-                    Monk, Imp, Fortune Teller, Butler) choose targets first; then information roles
-                    (Washerwoman, Librarian, Investigator, Chef, Empath, Undertaker, Spy) receive
-                    their visions privately.
-                  </p>
-                </div>
-                <div className="botc-rule-card">
-                  <h4>
-                    <Users size={15} /> 2. Day Discussion & Nominations
-                  </h4>
-                  <p>
-                    At Dawn, the clocktower announces who died in the night (without revealing roles).
-                    Anyone may share claims—or lie! Each living player may nominate once per day,
-                    and each player may be nominated once per day.
-                  </p>
-                </div>
-                <div className="botc-rule-card">
-                  <h4>
-                    <Skull size={15} /> 3. Death Is Never Elimination
-                  </h4>
-                  <p>
-                    Dead players keep talking, keep bluffing, and hold <strong>1 Ghost Vote</strong>{' '}
-                    to spend on a crucial late-game nomination!
-                  </p>
-                </div>
-                <div className="botc-rule-card">
-                  <h4>
-                    <Shield size={15} /> 4. Winning the Game
-                  </h4>
-                  <p>
-                    <strong>Good Wins</strong> by executing the Demon (or reaching Final 3 with a
-                    living Mayor and no execution). <strong>Evil Wins</strong> when only 2 players
-                    remain alive—or if the town executes the Saint!
-                  </p>
-                </div>
-              </div>
-
-              <div className="botc-rule-cards">
-                <div className="botc-rule-card">
-                  <h4>Travellers</h4>
-                  <p>
-                    Up to 5 Travellers can join. Everyone knows their character, but only they know
-                    if they are good or evil. They nominate and vote, but can only be exiled: any
-                    player may call for it, alive or dead, and half of all players must agree. An
-                    exile costs no vote. Travellers don’t count when only 2 players are left.
-                  </p>
-                </div>
-                <div className="botc-rule-card">
-                  <h4>Madness</h4>
-                  <p>
-                    A player who is “mad” about something must try to convince the town of it. A
-                    human Storyteller judges this with “Execute now”. The automatic Storyteller reads
-                    only the town feed: post the claim you were given before the day ends.
-                  </p>
-                </div>
-              </div>
-
-              <h4>Setup by number of players, not counting Travellers</h4>
-              <div className="botc-dist-table-wrap">
-                <table className="botc-dist-table">
-                  <thead>
-                    <tr>
-                      <th>Players</th>
-                      {Object.keys(PLAYER_DISTRIBUTION).map((n) => (
-                        <th key={n}>{n}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>Townsfolk</td>
-                      {Object.values(PLAYER_DISTRIBUTION).map((d, i) => (
-                        <td key={i}>{d.townsfolk}</td>
-                      ))}
-                    </tr>
-                    <tr>
-                      <td>Outsiders</td>
-                      {Object.values(PLAYER_DISTRIBUTION).map((d, i) => (
-                        <td key={i}>{d.outsiders}</td>
-                      ))}
-                    </tr>
-                    <tr>
-                      <td>Minions</td>
-                      {Object.values(PLAYER_DISTRIBUTION).map((d, i) => (
-                        <td key={i}>{d.minions}</td>
-                      ))}
-                    </tr>
-                    <tr>
-                      <td>Demons</td>
-                      {Object.values(PLAYER_DISTRIBUTION).map((d, i) => (
-                        <td key={i}>{d.demons}</td>
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {tab === 'jackbox' && (
-            <div className="botc-rules-prose">
-              <div className="botc-rule-cards">
-                <div className="botc-rule-card">
-                  <h4>
-                    <Tv size={15} /> Step 1: Project the Main Screen
-                  </h4>
-                  <p>
-                    Connect your laptop to a TV or projector and click{' '}
-                    <strong>Launch TV / Jackbox Room</strong>. The big screen displays the circular
-                    Ravenswood Bluff Town Square, live voting clock, and a scannable QR code—with
-                    <strong> zero secret role leaks</strong>.
-                  </p>
-                </div>
-                <div className="botc-rule-card">
-                  <h4>
-                    <Smartphone size={15} /> Step 2: Friends Join on Phones
-                  </h4>
-                  <p>
-                    Everyone scans the QR code (or visits the Hub URL and enters
-                    the 4-letter Room Code). Each phone becomes a private controller for secret role
-                    peeks, midnight actions, detective notes, nominations, and live hand-raising!
-                  </p>
-                </div>
-                <div className="botc-rule-card">
-                  <h4>
-                    <Moon size={15} /> Step 3: Auto-Storyteller or Human Storyteller
-                  </h4>
-                  <p>
-                    Choose <strong>Auto-Storyteller</strong> so everybody in the room can play as a
-                    villager (even adding AI villagers to fill out small 2–4 person groups!). Or
-                    choose <strong>Human Storyteller</strong> so one player runs the full interactive
-                    Grimoire from their phone or tablet.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+    <PartyDialog title="How to play" onClose={onClose} maxWidth={820} className="ct-pop">
+      <div className="ct-pages" role="tablist" aria-label="Pages">
+        {PAGES.map((p) => <button key={p} type="button" role="tab" aria-selected={p === page} onClick={() => setPage(p)}>{p}</button>)}
       </div>
-    </TableDialog>
+      {page === 'The game' && (
+        <>
+          <ul className="ct-sides">
+            {(['townsfolk', 'outsider', 'minion', 'demon'] as const).map((t) => <li key={t} data-team={t}><img src={TEAM_TOKEN[t]} alt="" /><b>{TEAM_WORDS[t].many}</b><p>{TEAM_WORDS[t].text}</p></li>)}
+          </ul>
+          <p><b>Good</b> wins when the Demon is dead. <b>Evil</b> wins when only two players are left alive.</p>
+          {state ? <TeamCounts state={state} usual /> : (
+            <details className="ct-more">
+              <summary>How many of each?</summary>
+              <ul>{[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((n) => { const d = getDistribution(n); return <li key={n}><b>{n} players:</b> {d.townsfolk} Townsfolk, {d.outsiders} {d.outsiders === 1 ? 'Outsider' : 'Outsiders'}, {d.minions} {d.minions === 1 ? 'Minion' : 'Minions'}, 1 Demon</li>; })}</ul>
+            </details>
+          )}
+          <h3>Every day and night</h3>
+          <ol className="ct-steps">
+            <li><b>Night.</b> Everybody taps something on their phone. For some it is only a guess, so that nobody can tell who has something to do. In the morning, everybody gets a message.</li>
+            <li><b>Talk.</b> Say who you are and what you know. You may lie, and evil players have to. {WHISPERS_A_DAY} times a day, your phone can also whisper to one other player: everybody sees that, but not what it says.</li>
+            <li><b>Nominate.</b> Every living player can nominate one player a day, and everybody can be nominated once a day.</li>
+            <li><b>Vote.</b> Everybody says yes or no in secret, and then the clock hand counts. It takes at least half as many votes as there are living players.</li>
+            <li><b>Execute.</b> At the end of the day, whoever got the most votes dies. With a tie, nobody dies. The day ends when more than half of the people are ready for the night.</li>
+          </ol>
+        </>
+      )}
+      {page === 'Characters' && (
+        <>
+          <p>{script.name}: everybody in this game is one of these, and nobody is there twice. Tap one for a tip.</p>
+          <CharacterList scriptId={script.id} guests={state?.players.filter(isTraveller).map((p) => p.roleId) ?? []} said={state ? (c) => claimedBy(state, c, null) : undefined} />
+        </>
+      )}
+      {page === 'Good to know' && (
+        <dl className="ct-know">
+          <div><dt>I’m dead. Am I out?</dt><dd>No! You keep talking, you win or lose with your team, and you have one last vote for the rest of the game. You only can’t nominate any more, and most abilities stop: a dead Slayer can’t shoot.</dd></div>
+          <div><dt>Is everything true that my phone tells me?</dt><dd>Mostly. But a player who is drunk or poisoned may get false information, and nobody tells them. The Drunk even thinks they are somebody else.</dd></div>
+          <div><dt>Who knows whom?</dt><dd>With seven or more players, the evil ones know each other from the start, and the Demon knows three characters that nobody has. Good players know nobody.</dd></div>
+          <div><dt>Who are my neighbors?</dt><dd>The players next to you on the clock. Some characters only count living neighbors: then the dead ones are skipped.</dd></div>
+          <div><dt>Do we learn who somebody was when they die?</dt><dd>No. If the game goes on, the Demon is still alive. That is all you know for sure.</dd></div>
+          <div><dt>What are Travellers?</dt><dd>Guests for people who come late or leave early. Everybody sees their character. The town can send them away with half of all votes, and dead players can vote on that for free.</dd></div>
+          <div><dt>What does the Storyteller do?</dt><dd>Keep the secrets, wake people up, and decide what is left open. The app can do that, or one of you.</dd></div>
+        </dl>
+      )}
+    </PartyDialog>
   );
 };

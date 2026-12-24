@@ -1,5 +1,4 @@
 import { createSeededRng, generateCryptoSeed } from '../../hub/random';
-import { FTK_ASSETS } from './assets';
 import {
   buildCultRitualDeck,
   buildNavigationDeck,
@@ -9,25 +8,26 @@ import {
   FACTION_META,
   getMapNode,
   getMutinyThreshold,
-  MAP_ACTION_INFO,
   MAX_PLAYERS,
   MIN_PLAYERS,
-  NAV_EFFECT_INFO,
   ROLE_META,
   STARTING_GUNS,
 } from './data';
 import type {
+  CourseKey,
   CreateGameOptions,
-  CutsceneEvent,
   Faction,
   FeedTheKrakenState,
+  GamePhase,
   LogEntry,
+  MapNode,
   NavColor,
   NavEffect,
   NavigationCard,
   PlayerState,
   PrivateIntelEntry,
   RoleId,
+  StoryEvent,
 } from './types';
 
 function nextRng(state: { seed: number; rngCounter: number }): () => number {
@@ -72,8 +72,14 @@ function pushIntel(
   });
 }
 
-function setCutscene(state: FeedTheKrakenState, ev: Omit<CutsceneEvent, 'id'>): void {
-  state.lastCutscene = { ...ev, id: state.nextId++ };
+/** A screen never has more than a few of these to catch up on. The log keeps everything. */
+const STORY_LENGTH = 8;
+
+type Untold<T> = T extends StoryEvent ? Omit<T, 'id' | 'round'> : never;
+
+function tell(state: FeedTheKrakenState, event: Untold<StoryEvent>): void {
+  const told = { ...event, id: state.nextId++, round: state.round } as StoryEvent;
+  state.story = [...(state.story ?? []), told].slice(-STORY_LENGTH);
 }
 
 export function getPlayer(state: FeedTheKrakenState, playerId: string | null | undefined): PlayerState | undefined {
@@ -103,11 +109,6 @@ export function getEligibleConversionTargets(state: FeedTheKrakenState): PlayerS
   return state.players.filter(
     (p) => !p.overboard && p.faction !== 'cult' && !p.immuneToConversion
   );
-}
-
-export function getLegalFloggingChoices(player: PlayerState): Faction[] {
-  const all: Faction[] = ['sailor', 'pirate', 'cult'];
-  return all.filter((f) => f !== player.faction);
 }
 
 /**
@@ -149,7 +150,7 @@ function ensureNavDeck(state: FeedTheKrakenState, minThreshold = 4): void {
     const combined = [...state.navDeck, ...state.navDiscard];
     state.navDeck = shuffleWith(combined, rngNext);
     state.navDiscard = [];
-    pushLog(state, 'info', `Navigation deck reshuffled with the Deep Sea (${state.navDeck.length} cards).`);
+    pushLog(state, 'info', `The cards from the sea are shuffled back into the deck (${state.navDeck.length} cards).`);
   }
 }
 
@@ -164,18 +165,6 @@ function drawNavCards(state: FeedTheKrakenState, count: number): NavigationCard[
     if (card) drawn.push(card);
   }
   return drawn;
-}
-
-function navCardArt(color: NavColor): string {
-  if (color === 'blue') return FTK_ASSETS.cards.navBlue;
-  if (color === 'red') return FTK_ASSETS.cards.navRed;
-  return FTK_ASSETS.cards.navYellow;
-}
-
-function factionCardArt(faction: Faction, isLeader = false): string {
-  if (faction === 'sailor') return FTK_ASSETS.cards.sailor;
-  if (faction === 'pirate') return FTK_ASSETS.cards.pirate;
-  return isLeader ? FTK_ASSETS.cards.cultLeader : FTK_ASSETS.cards.cultist;
 }
 
 export function createFeedTheKrakenGame(options: CreateGameOptions): FeedTheKrakenState {
@@ -255,7 +244,9 @@ export function createFeedTheKrakenGame(options: CreateGameOptions): FeedTheKrak
     privateIntel: {},
     log: [],
     nextId: 1,
-    lastCutscene: null,
+    story: [],
+    guesses: [],
+    truths: [],
     winnerFaction: null,
     winReason: null,
   };
@@ -272,16 +263,16 @@ export function createFeedTheKrakenGame(options: CreateGameOptions): FeedTheKrak
       const mates = pirates.filter((m) => m.id !== p.id).map((m) => m.name);
       detail =
         mates.length > 0
-          ? `Your fellow Pirate${mates.length > 1 ? 's' : ''}: ${mates.join(', ')}. Steer West to Crimson Cove!`
-          : 'You are the lone Pirate aboard (5-player random deal)! Sow chaos and steer West to Crimson Cove!';
+          ? `The other pirate${mates.length > 1 ? 's' : ''}: ${mates.join(', ')}.`
+          : 'You are the only pirate this time.';
     } else if (p.role === 'cult_leader' && startingCultists.length > 0) {
-      detail = `Your starting Cultist is ${startingCultists.map((c) => c.name).join(', ')}.`;
+      detail = `Your first follower: ${startingCultists.map((c) => c.name).join(', ')}.`;
     } else if (p.role === 'cultist' && cultLeader) {
-      detail = `Your Cult Leader is ${cultLeader.name}. Help them reach the Kraken or be sacrificed!`;
+      detail = `Your cult leader is ${cultLeader.name}.`;
     }
     pushIntel(state, p.id, {
       kind: 'role_briefing',
-      title: `Secret Allegiance: ${meta.name}`,
+      title: `You are ${p.role === 'cult_leader' ? 'the' : 'a'} ${meta.name.toLowerCase()}`,
       detail,
       revealedFaction: p.faction,
       revealedRole: p.role,
@@ -291,7 +282,7 @@ export function createFeedTheKrakenGame(options: CreateGameOptions): FeedTheKrak
   pushLog(
     state,
     'info',
-    `The Instabil sets sail on the ${journey === 'quick' ? 'Quick' : 'Long'} Journey with ${count} crew. ${captain.name} takes the Captain’s Logbook!`
+    `The ship sets sail with a crew of ${count}. ${captain.name} is the first captain.`
   );
 
   // If all players are AI (e.g. headless self-play), jump straight to appoint_team
@@ -311,7 +302,7 @@ export function confirmRoleBriefing(state: FeedTheKrakenState, playerId: string)
   p.briefingConfirmed = true;
   if (next.players.every((pl) => pl.briefingConfirmed)) {
     next.phase = 'appoint_team';
-    pushLog(next, 'info', 'All crew have checked their Sea Bags. Round 1 begins!');
+    pushLog(next, 'info', 'Everyone knows their team. Round 1 begins.');
   }
   return next;
 }
@@ -322,7 +313,7 @@ export function beginVoyageNow(state: FeedTheKrakenState): FeedTheKrakenState {
   const next = cloneState(state);
   for (const p of next.players) p.briefingConfirmed = true;
   next.phase = 'appoint_team';
-  pushLog(next, 'info', 'The anchor is raised! Round 1 begins.');
+  pushLog(next, 'info', 'Round 1 begins.');
   return next;
 }
 
@@ -331,6 +322,7 @@ function enterAppointTeam(state: FeedTheKrakenState): void {
   state.navigatorId = null;
   state.mutinyBids = {};
   state.mutinyTiedIds = [];
+  state.tieChooserId = null;
   state.pendingNav = null;
   state.pendingActorId = null;
   state.telescopeCard = null;
@@ -341,22 +333,17 @@ function enterAppointTeam(state: FeedTheKrakenState): void {
   const cap = getPlayer(state, state.captainId);
   if (!cap || cap.overboard) {
     const replacement = selectNextDrunkCaptain(state, state.captainId);
-    if (replacement) {
-      state.captainId = replacement.id;
-      replacement.offDuty = false;
-    }
-  } else {
-    cap.offDuty = false;
+    if (replacement) state.captainId = replacement.id;
   }
 
-  // Official rule: if fewer than 2 non-off-duty alive crewmates exist besides Captain, clear all Off-Duty signs
+  // Official rule: with too few people left, the signs are ignored.
   const available = getEligibleOfficers(state, false);
   const totalOtherAlive = getEligibleOfficers(state, true);
   if (available.length < Math.min(2, totalOtherAlive.length)) {
     for (const p of state.players) {
       p.offDuty = false;
     }
-    pushLog(state, 'info', 'All Off-Duty signs are cleared — the entire crew returns to active duty.');
+    pushLog(state, 'info', 'Too few people are left, so nobody has to rest this time.');
   }
 
   state.phase = 'appoint_team';
@@ -382,8 +369,8 @@ function startNavigationDraft(state: FeedTheKrakenState, isEmergency: boolean): 
     state,
     'action',
     isEmergency
-      ? `Emergency Navigation! ${cap?.name ?? 'Captain'} draws 2 navigation cards.`
-      : `Navigation begins! ${cap?.name ?? 'Captain'} draws 2 secret navigation cards.`
+      ? `${cap?.name ?? 'The captain'} draws two cards for the new navigator.`
+      : `${cap?.name ?? 'The captain'} draws two secret cards.`
   );
 }
 
@@ -417,14 +404,26 @@ export function appointNavigationTeam(
   next.navigatorId = nav.id;
   next.mutinyBids = {};
   next.mutinyTiedIds = [];
-  next.phase = 'mutiny';
 
   const cap = getPlayer(next, next.captainId);
   pushLog(
     next,
     'info',
-    `Captain ${cap?.name} appoints ${lt.name} as Lieutenant and ${nav.name} as Navigator. Will the crew mutiny?`
+    `Captain ${cap?.name} wants ${lt.name} as lieutenant and ${nav.name} as navigator.`
   );
+
+  // Guns lie open on the table, so everybody can see when a mutiny is impossible and which bags are empty.
+  const voters = getEligibleMutinyVoters(next);
+  const guns = voters.reduce((n, p) => n + p.guns, 0);
+  const threshold = getMutinyThreshold(next.players.length);
+  if (guns < threshold) {
+    pushLog(next, 'mutiny', `No vote this time: the crew has ${guns === 0 ? 'no guns' : guns === 1 ? 'only 1 gun' : `only ${guns} guns`} left, and a mutiny takes ${threshold}.`);
+    tell(next, { kind: 'no_vote', guns, threshold });
+    startNavigationDraft(next, false);
+    return next;
+  }
+  for (const p of voters) if (p.guns === 0) next.mutinyBids[p.id] = 0;
+  next.phase = 'mutiny';
   return next;
 }
 
@@ -463,29 +462,26 @@ function resolveMutinyReveal(state: FeedTheKrakenState): FeedTheKrakenState {
   }));
   state.lastMutinyReveal = reveal;
   const totalGuns = reveal.reduce((sum, r) => sum + r.guns, 0);
+  const vote = { kind: 'mutiny' as const, captainId: state.captainId, bids: reveal, threshold };
+  const from = gunsFrom(reveal);
+  state.votes = [
+    ...(state.votes ?? []),
+    {
+      round: state.round, captainId: state.captainId, lieutenantId: state.lieutenantId, navigatorId: state.navigatorId,
+      guns: Object.fromEntries(reveal.filter((r) => r.guns > 0).map((r) => [r.playerId, r.guns])), won: totalGuns >= threshold,
+    },
+  ];
 
   if (totalGuns < threshold) {
     // Failed Mutiny -> guns are KEPT!
     pushLog(
       state,
       'mutiny',
-      `Mutiny FAILED (${totalGuns}/${threshold} guns). All guns are kept! Captain ${oldCaptain?.name} holds the bridge.`
+      totalGuns === 0
+        ? `Nobody puts in a gun. ${oldCaptain?.name} stays captain.`
+        : `The mutiny fails with ${totalGuns} of ${threshold} guns (${from}). ${oldCaptain?.name} stays captain.`
     );
-    setCutscene(state, {
-      kind: 'mutiny_failed',
-      kicker: `MUTINY VOTE • ROUND ${state.round}`,
-      title: 'Mutiny Quelled!',
-      subtitle: `${totalGuns} of ${threshold} guns revealed — Captain ${oldCaptain?.name} keeps command (all guns kept).`,
-      accentColor: '#38bdf8',
-      actorName: oldCaptain?.name,
-      actorArt: FTK_ASSETS.pieces.captain,
-      targetName: `${totalGuns} / ${threshold} Guns`,
-      targetArt: FTK_ASSETS.pieces.gun,
-      mutinyTotal: totalGuns,
-      mutinyThreshold: threshold,
-      mutinyBids: reveal,
-      detailLines: reveal.map((r) => `${r.name}: ${r.guns} gun${r.guns === 1 ? '' : 's'}${r.silenced ? ' (Silenced)' : ''}`),
-    });
+    tell(state, { ...vote, newCaptainId: null, tied: [] });
     startNavigationDraft(state, false);
     return state;
   }
@@ -498,6 +494,10 @@ function resolveMutinyReveal(state: FeedTheKrakenState): FeedTheKrakenState {
     }
   }
 
+  const gunsLeft = Object.fromEntries(
+    reveal.filter((r) => r.guns > 0).map((r) => [r.playerId, getPlayer(state, r.playerId)!.guns])
+  );
+
   // Determine highest gun bidder among non-silenced voters (silenced count as 0 for captaincy!)
   let maxGuns = 0;
   for (const r of reveal) {
@@ -507,66 +507,34 @@ function resolveMutinyReveal(state: FeedTheKrakenState): FeedTheKrakenState {
     maxGuns > 0
       ? reveal.filter((r) => !r.silenced && r.guns === maxGuns).map((r) => r.playerId)
       : [];
+  const won = `Mutiny with ${totalGuns} guns (${from})!`;
+  const passed = passedOver(reveal);
+  const because = passed.length ? ` ${joinNames(passed)} put in more, but a silenced player can’t be captain.` : '';
 
   if (contenders.length === 1) {
     const newCap = getPlayer(state, contenders[0])!;
     state.captainId = newCap.id;
-    newCap.offDuty = false;
     pushLog(
       state,
       'mutiny',
-      `MUTINY SUCCEEDS (${totalGuns}/${threshold} guns spent)! ${newCap.name} seizes the Captain’s Logbook with ${maxGuns} gun${maxGuns === 1 ? '' : 's'}!`
+      `${won} ${newCap.name} is the new captain.${because}`
     );
-    setCutscene(state, {
-      kind: 'mutiny_success',
-      kicker: `MUTINY SUCCEEDS • ROUND ${state.round}`,
-      title: `${newCap.name} Seizes Command!`,
-      subtitle: `${totalGuns}/${threshold} guns spent — ${oldCaptain?.name} is overthrown!`,
-      accentColor: '#f87171',
-      actorName: newCap.name,
-      actorArt: FTK_ASSETS.pieces.captain,
-      targetName: oldCaptain?.name ?? 'Former Captain',
-      targetArt: FTK_ASSETS.pieces.gun,
-      mutinyTotal: totalGuns,
-      mutinyThreshold: threshold,
-      mutinyBids: reveal,
-      detailLines: [
-        `All ${totalGuns} committed guns were discarded.`,
-        `${newCap.name} is the new Captain and appoints a fresh bridge crew.`,
-      ],
-    });
+    tell(state, { ...vote, newCaptainId: newCap.id, tied: [], after: { captainId: newCap.id, guns: gunsLeft } });
     enterAppointTeam(state);
     return state;
   }
 
   if (contenders.length > 1) {
-    // Tie-break: outgoing Captain eliminates tied contenders until 1 remains
+    // Official tie-break: the old captain crosses somebody out, who crosses out the next one, until one is left.
     state.mutinyTiedIds = contenders;
+    state.tieChooserId = null;
     state.phase = 'mutiny_tiebreak';
-    const names = contenders.map((id) => getPlayer(state, id)?.name ?? id).join(', ');
     pushLog(
       state,
       'mutiny',
-      `MUTINY SUCCEEDS (${totalGuns}/${threshold} guns spent), tied at ${maxGuns} guns (${names})! Outgoing Captain ${oldCaptain?.name} breaks the tie.`
+      `${won} It’s a tie between ${joinNames(contenders.map((id) => getPlayer(state, id)?.name ?? id))}.${because} ${oldCaptain?.name} crosses somebody out.`
     );
-    setCutscene(state, {
-      kind: 'mutiny_success',
-      kicker: `MUTINY TIE-BREAK • ROUND ${state.round}`,
-      title: 'Deadlock on the Deck!',
-      subtitle: `${totalGuns}/${threshold} guns spent! ${names} tied at ${maxGuns} guns — ${oldCaptain?.name} must eliminate a contender.`,
-      accentColor: '#fb923c',
-      actorName: oldCaptain?.name,
-      actorArt: FTK_ASSETS.pieces.captain,
-      targetName: `${contenders.length}-Way Tie`,
-      targetArt: FTK_ASSETS.pieces.gun,
-      mutinyTotal: totalGuns,
-      mutinyThreshold: threshold,
-      mutinyBids: reveal,
-      detailLines: [
-        `All ${totalGuns} committed guns were discarded.`,
-        `${oldCaptain?.name} chooses which tied mutineer lowers their pistol.`,
-      ],
-    });
+    tell(state, { ...vote, newCaptainId: null, tied: contenders, after: { guns: gunsLeft } });
     return state;
   }
 
@@ -574,18 +542,29 @@ function resolveMutinyReveal(state: FeedTheKrakenState): FeedTheKrakenState {
   const fallback = selectNextDrunkCaptain(state, state.captainId);
   if (fallback) {
     state.captainId = fallback.id;
-    fallback.offDuty = false;
-    pushLog(
-      state,
-      'mutiny',
-      `MUTINY SUCCEEDS (${totalGuns}/${threshold} guns, silenced voters ineligible for office)! ${fallback.name} takes command.`
-    );
+    pushLog(state, 'mutiny', `${won} A silenced player can’t be captain, so ${fallback.name} takes over.`);
+    tell(state, { ...vote, newCaptainId: fallback.id, tied: [], after: { captainId: fallback.id, guns: gunsLeft } });
   }
   enterAppointTeam(state);
   return state;
 }
 
-/** Outgoing Captain eliminates one tied contender during mutiny_tiebreak. */
+const joinNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** “Blackbeard 2, Anne Bonny 1” */
+export const gunsFrom = (bids: readonly { name: string; guns: number }[]): string =>
+  bids.filter((b) => b.guns > 0).sort((a, b) => b.guns - a.guns).map((b) => `${b.name} ${b.guns}`).join(', ');
+
+/** Silenced players who put in more guns than anybody who may be captain. */
+export function passedOver(bids: readonly { name: string; guns: number; silenced: boolean }[]): string[] {
+  const best = Math.max(0, ...bids.filter((b) => !b.silenced).map((b) => b.guns));
+  return bids.filter((b) => b.silenced && b.guns > best).map((b) => b.name);
+}
+
+/** Who decides the tie right now: the old captain first, then whoever has just been crossed out. */
+export const tieChooser = (state: FeedTheKrakenState): string => state.tieChooserId ?? state.captainId;
+
+/** During mutiny_tiebreak one tied player after the other is crossed out. */
 export function eliminateMutinyTieContender(
   state: FeedTheKrakenState,
   eliminatePlayerId: string
@@ -595,14 +574,19 @@ export function eliminateMutinyTieContender(
 
   const next = cloneState(state);
   const dropped = getPlayer(next, eliminatePlayerId);
+  const chooser = getPlayer(next, tieChooser(next));
   next.mutinyTiedIds = next.mutinyTiedIds.filter((id) => id !== eliminatePlayerId);
-  pushLog(next, 'mutiny', `${dropped?.name} lowers their pistol and forfeits the Captaincy.`);
+  const decision = { kind: 'tie_broken' as const, byId: tieChooser(next), droppedId: eliminatePlayerId };
 
-  if (next.mutinyTiedIds.length === 1) {
+  if (next.mutinyTiedIds.length > 1) {
+    next.tieChooserId = eliminatePlayerId;
+    pushLog(next, 'mutiny', `${chooser?.name} crosses out ${dropped?.name}. Now ${dropped?.name} crosses out the next one.`);
+    tell(next, { ...decision, newCaptainId: null });
+  } else {
     const winner = getPlayer(next, next.mutinyTiedIds[0])!;
     next.captainId = winner.id;
-    winner.offDuty = false;
-    pushLog(next, 'mutiny', `${winner.name} wins the tie-break and becomes the new Captain!`);
+    tell(next, { ...decision, newCaptainId: winner.id, after: { captainId: winner.id } });
+    pushLog(next, 'mutiny', `${chooser?.name} crosses out ${dropped?.name}. ${winner.name} is the new captain.`);
     enterAppointTeam(next);
   }
   return next;
@@ -626,7 +610,7 @@ export function captainPickNavCard(
   if (next.lieutenantId && pNav.lieutenantDraw.length > 0) {
     next.phase = 'nav_lieutenant';
     const lt = getPlayer(next, next.lieutenantId);
-    pushLog(next, 'action', `Captain sealed 1 card in the Logbook. Lieutenant ${lt?.name} now chooses.`);
+    pushLog(next, 'action', `The captain’s card is in the logbook. ${lt?.name} chooses next.`);
   } else {
     // 2-player survivor fallback
     pNav.navigatorOptions = [chosen];
@@ -658,9 +642,31 @@ export function lieutenantPickNavCard(
   pushLog(
     next,
     'action',
-    `Lieutenant sealed 1 card in the Logbook. Navigator ${nav?.name} receives 2 secret courses.`
+    `The lieutenant’s card is in the logbook. ${nav?.name} gets both.`
   );
   return next;
+}
+
+const keyOf = ({ color, effect }: NavigationCard): CourseKey => ({ color, effect });
+
+/** Writes down what everyone at the wheel really had. */
+function recordTruth(state: FeedTheKrakenState, played: NavigationCard | null): void {
+  const nav = state.pendingNav;
+  if (!nav || !state.navigatorId) return;
+  const drawn = (cards: NavigationCard[], chosen: NavigationCard | null) =>
+    [...cards].sort((a, b) => Number(b.id === chosen?.id) - Number(a.id === chosen?.id)).map(keyOf);
+  state.truths = [
+    ...(state.truths ?? []),
+    {
+      round: state.round,
+      captainId: state.captainId,
+      captain: drawn(nav.captainDraw, nav.captainChosen),
+      lieutenantId: state.lieutenantId,
+      lieutenant: drawn(nav.lieutenantDraw, nav.lieutenantChosen),
+      navigatorId: state.navigatorId,
+      played: played && keyOf(played),
+    },
+  ];
 }
 
 /** Navigator chooses 1 of the 2 Logbook cards to steer The Instabil! */
@@ -677,6 +683,7 @@ export function navigatorPlayNavCard(
   const discarded = pNav.navigatorOptions.filter((c) => c.id !== chosenCardId);
   next.navDiscard.push(...discarded);
   pNav.playedCard = chosen;
+  recordTruth(next, chosen);
 
   const cap = getPlayer(next, next.captainId);
   const nav = getPlayer(next, next.navigatorId);
@@ -686,6 +693,7 @@ export function navigatorPlayNavCard(
     round: next.round,
     card: chosen,
     captainId: next.captainId,
+    lieutenantId: next.lieutenantId,
     navigatorId: next.navigatorId ?? next.captainId,
   });
 
@@ -696,46 +704,38 @@ export function navigatorPlayNavCard(
   next.shipNodeId = destNode.id;
   next.shipHistory.push(destNode.id);
 
-  const colorLabel = chosen.color === 'blue' ? 'BLUE (East)' : chosen.color === 'red' ? 'RED (West)' : 'YELLOW (North)';
   const tone: LogEntry['tone'] =
     chosen.color === 'blue' ? 'sailor' : chosen.color === 'red' ? 'pirate' : 'cult';
-  const effInfo = NAV_EFFECT_INFO[chosen.effect];
 
   pushLog(
     next,
     tone,
-    `Navigator ${nav?.name} steers ${colorLabel} [${effInfo.short}]! The Instabil sails to ${destNode.name}.`
+    `${nav?.name} plays ${chosen.color}. The ship sails to ${destNode.name}.`
   );
+
+  const hasMapAction = destNode.action !== 'none' && !next.consumedActionNodes.includes(destNode.id);
+  const bets = (next.bets ?? []).filter((b) => b.round === next.round);
+  tell(next, {
+    kind: 'course',
+    card: chosen,
+    captainId: next.captainId,
+    lieutenantId: next.lieutenantId,
+    navigatorId: next.navigatorId ?? next.captainId,
+    from: fromNode.id,
+    to: destNode.id,
+    action: hasMapAction ? destNode.action : 'none',
+    ...(bets.length > 0 && { bets: Object.fromEntries(bets.map((b) => [b.by, b.color])) }),
+    after: { shipNodeId: destNode.id },
+  });
 
   // Check Harbor Victory immediately!
   if (destNode.harborWinner) {
     return finishWithVictory(
       next,
       destNode.harborWinner,
-      `The Instabil sailed into ${destNode.name}! ${FACTION_META[destNode.harborWinner].plural} claim the voyage!`
+      `The ship has reached ${destNode.name}.`
     );
   }
-
-  const hasMapAction = destNode.action !== 'none' && !next.consumedActionNodes.includes(destNode.id);
-  const mapInfo = MAP_ACTION_INFO[destNode.action];
-
-  setCutscene(next, {
-    kind: 'navigation_played',
-    kicker: `COURSE REVEALED • ROUND ${next.round}`,
-    title: `${chosen.title} — ${destNode.name}`,
-    subtitle: `Navigator ${nav?.name} steered ${colorLabel}.`,
-    accentColor: chosen.color === 'blue' ? '#38bdf8' : chosen.color === 'red' ? '#f87171' : '#facc15',
-    navColor: chosen.color,
-    navEffect: chosen.effect,
-    actorName: nav?.name ?? 'Navigator',
-    actorArt: navCardArt(chosen.color),
-    targetName: destNode.name,
-    targetArt: FTK_ASSETS.pieces.ship,
-    detailLines: [
-      `Card Effect: ${effInfo.title} — ${effInfo.description}`,
-      ...(hasMapAction ? [`Map Space: ${mapInfo.title} — ${mapInfo.description}`] : []),
-    ],
-  });
 
   // Resolve unconsumed Map Action FIRST (official rule: Move -> Map Action -> Card Effect)
   if (hasMapAction) {
@@ -758,7 +758,7 @@ export function navigatorPlayNavCard(
         return next;
       }
     }
-    if (destNode.action === 'feed_the_kraken') {
+    if (destNode.action === 'feed_the_kraken' && otherAlive.length > 0) {
       next.phase = 'map_feed_kraken';
       return next;
     }
@@ -776,6 +776,7 @@ export function navigatorJumpOverboard(state: FeedTheKrakenState): FeedTheKraken
   const next = cloneState(state);
   const nextNav = getPlayer(next, nav.id)!;
   nextNav.overboard = true;
+  recordTruth(next, null);
   // Discard both navigation options secretly
   next.navDiscard.push(...next.pendingNav!.navigatorOptions);
   next.pendingNav = null;
@@ -784,23 +785,9 @@ export function navigatorJumpOverboard(state: FeedTheKrakenState): FeedTheKraken
   pushLog(
     next,
     'action',
-    `MAN OVERBOARD! ${nextNav.name} refuses the Logbook and leaps into the dark sea! (Cards discarded secretly.)`
+    `${nextNav.name} refuses to steer and jumps overboard. Both cards are thrown away unseen.`
   );
-  setCutscene(next, {
-    kind: 'jump_overboard',
-    kicker: `MAN OVERBOARD • ROUND ${next.round}`,
-    title: `${nextNav.name} Jumps Overboard!`,
-    subtitle: '“I will not carry out these commands!” Both navigation cards vanish into the Deep Sea.',
-    accentColor: '#fb923c',
-    actorName: nextNav.name,
-    actorArt: FTK_ASSETS.pieces.navigator,
-    targetName: 'Emergency Navigation',
-    targetArt: FTK_ASSETS.pieces.ship,
-    detailLines: [
-      `${nextNav.name} is eliminated from the voyage (but still wins if their faction wins!).`,
-      'The Captain immediately appoints an Emergency Navigator (Off-Duty allowed, no Mutiny!).',
-    ],
-  });
+  tell(next, { kind: 'overboard', playerId: nextNav.id });
 
   // Check if Captain has an eligible Emergency Navigator (Off-Duty allowed, != Captain, != Lieutenant if possible)
   const aliveOthers = getAlivePlayers(next).filter((p) => p.id !== next.captainId);
@@ -830,7 +817,7 @@ export function appointEmergencyNavigator(
 
   const next = cloneState(state);
   next.navigatorId = target.id;
-  pushLog(next, 'action', `Emergency Navigator appointed: ${target.name}. No mutiny permitted!`);
+  pushLog(next, 'action', `${target.name} is the new navigator. There is no vote this time.`);
   startNavigationDraft(next, true);
   return next;
 }
@@ -851,8 +838,8 @@ export function resolveCabinSearch(
 
   pushIntel(next, cap.id, {
     kind: 'cabin_search',
-    title: `Cabin Search: ${nextTarget.name}`,
-    detail: `You secretly searched ${nextTarget.name}’s cabin — they are currently a ${FACTION_META[nextTarget.faction].name.toUpperCase()} (${ROLE_META[nextTarget.role].name}). They are now immune to Cult Conversion.`,
+    title: `${nextTarget.name} is a ${ROLE_META[nextTarget.role].name.toLowerCase()}`,
+    detail: `That is what you found in ${nextTarget.name}’s cabin. You may tell the others, or lie about it.`,
     targetPlayerId: nextTarget.id,
     revealedFaction: nextTarget.faction,
     revealedRole: nextTarget.role,
@@ -860,8 +847,9 @@ export function resolveCabinSearch(
   pushLog(
     next,
     'action',
-    `Cabin Search! Captain ${cap.name} secretly searched ${nextTarget.name}’s cabin (${nextTarget.name} is now immune to Cult Conversion).`
+    `Captain ${cap.name} searched ${nextTarget.name}’s cabin and knows their team now.`
   );
+  tell(next, { kind: 'cabin_searched', captainId: cap.id, playerId: nextTarget.id });
 
   return continueAfterMapAction(next);
 }
@@ -882,47 +870,45 @@ export function selectFloggingTarget(
   pushLog(
     next,
     'action',
-    `Flogging! Captain ${cap?.name} orders ${target.name} to the mast — ${target.name} must publicly prove one faction they do NOT belong to.`
+    `Captain ${cap?.name} has ${target.name} flogged.`
   );
   return next;
 }
 
-/** Map Action Step 2: Flogged player publicly reveals ONE faction they do NOT belong to. */
-export function resolveFloggingReveal(
-  state: FeedTheKrakenState,
-  notFaction: Faction
-): FeedTheKrakenState {
-  if (state.phase !== 'map_flogging_reveal' || !state.pendingActorId) return state;
+/**
+ * Map Action Step 2: whoever is flogged secretly puts the card of their own team away. The other two are
+ * shuffled, so not even they know which is which.
+ */
+export function putTeamCardAway(state: FeedTheKrakenState, team: Faction): FeedTheKrakenState {
+  if (state.phase !== 'map_flogging_reveal') return state;
   const target = getPlayer(state, state.pendingActorId);
-  if (!target || target.faction === notFaction) return state;
+  if (!target || target.faction !== team) return state;
 
   const next = cloneState(state);
-  const nextTarget = getPlayer(next, target.id)!;
+  next.floggingCards = shuffleWith((['sailor', 'pirate', 'cult'] as const).filter((f) => f !== team), nextRng(next));
+  next.phase = 'map_flogging_turn';
+  return next;
+}
+
+/** Map Action Step 3: the captain turns one of the two over. It shows a team this player is NOT on. */
+export function turnFloggingCard(state: FeedTheKrakenState, at: number): FeedTheKrakenState {
+  const notFaction = state.floggingCards?.[at];
+  if (state.phase !== 'map_flogging_turn' || !state.pendingActorId || !notFaction) return state;
+
+  const next = cloneState(state);
+  const nextTarget = getPlayer(next, state.pendingActorId)!;
   nextTarget.floggedNotFaction = notFaction;
   nextTarget.immuneToConversion = true;
   next.pendingActorId = null;
+  next.floggingCards = undefined;
 
-  const label = `NOT a ${FACTION_META[notFaction].name}`;
+  const label = `NOT a ${FACTION_META[notFaction].name.toLowerCase()}`;
   pushLog(
     next,
     'action',
-    `${nextTarget.name} was flogged and publicly proved: “I am ${label}!” (Immune to Cult Conversion.)`
+    `${nextTarget.name} is ${label}. That is certain.`
   );
-  setCutscene(next, {
-    kind: 'flogging_revealed',
-    kicker: `FLOGGING VERDICT • ROUND ${next.round}`,
-    title: `${nextTarget.name} is ${label}!`,
-    subtitle: 'Public truth verified at the mast — and they can no longer be converted by the Cult.',
-    accentColor: FACTION_META[notFaction].color,
-    actorName: nextTarget.name,
-    actorArt: FTK_ASSETS.pieces.flogging,
-    targetName: label,
-    targetArt: factionCardArt(notFaction),
-    detailLines: [
-      `Confirmed publicly: ${nextTarget.name} does NOT belong to the ${FACTION_META[notFaction].plural}.`,
-      `${nextTarget.name} is now immune to future Cult Conversions.`,
-    ],
-  });
+  tell(next, { kind: 'flogged', playerId: nextTarget.id, notFaction, captainId: next.captainId, at });
 
   return continueAfterMapAction(next);
 }
@@ -944,80 +930,46 @@ export function resolveOffWithTongue(
   pushLog(
     next,
     'action',
-    `OFF WITH THE TONGUE! Captain ${cap?.name} silenced ${nextTarget.name} — they may no longer speak or become Captain!`
+    `Captain ${cap?.name} silenced ${nextTarget.name}: no talking, and never captain again.`
   );
-  setCutscene(next, {
-    kind: 'tongue_cut',
-    kicker: `OFF WITH THE TONGUE • ROUND ${next.round}`,
-    title: `${nextTarget.name} Has Been Silenced!`,
-    subtitle: `Captain ${cap?.name} cut ${nextTarget.name}’s tongue — no words allowed, and they can never hold the Captain’s Logbook.`,
-    accentColor: '#f87171',
-    actorName: cap?.name ?? 'Captain',
-    actorArt: FTK_ASSETS.pieces.captain,
-    targetName: nextTarget.name,
-    targetArt: FTK_ASSETS.pieces.offDuty,
-    detailLines: [
-      `${nextTarget.name} may still gesture, vote in mutinies (guns count toward total), and sail as Lieutenant/Navigator.`,
-      'Their guns count as 0 for becoming Captain, and Drunk skips them.',
-    ],
-  });
+  tell(next, { kind: 'tongue_cut', captainId: next.captainId, playerId: nextTarget.id });
 
   return continueAfterMapAction(next);
 }
 
-/** Map Action: Feed the Kraken! Captain throws ANY alive player (even self) to the Kraken! */
+/** Map Action: Feed the Kraken! The captain throws another player to the Kraken. */
 export function resolveFeedTheKraken(
   state: FeedTheKrakenState,
   targetPlayerId: string
 ): FeedTheKrakenState {
   if (state.phase !== 'map_feed_kraken') return state;
   const target = getPlayer(state, targetPlayerId);
-  if (!target || target.overboard) return state;
+  // Official rule: it has to be another player. Or a cult leader who is captain would win on the spot.
+  if (!target || target.overboard || target.id === state.captainId) return state;
 
   const next = cloneState(state);
   const nextTarget = getPlayer(next, targetPlayerId)!;
   const cap = getPlayer(next, next.captainId);
   nextTarget.overboard = true;
 
+  const fed = { kind: 'fed' as const, captainId: next.captainId, playerId: nextTarget.id };
+
   // OFFICIAL RULE: If the Cult Leader is sacrificed on a Feed the Kraken space -> CULT WINS INSTANTLY!
   if (nextTarget.initialRole === 'cult_leader') {
+    tell(next, { ...fed, wasLeader: true });
     return finishWithVictory(
       next,
       'cult',
-      `THE CULT LEADER WAS FED TO THE KRAKEN! ${nextTarget.name} embraced the abyss — the Cult of the Kraken WINS!`
+      `${nextTarget.name} was the cult leader, and was fed to the Kraken.`
     );
   }
 
   pushLog(
     next,
     'cult',
-    `FEED THE KRAKEN! Captain ${cap?.name} cast ${nextTarget.name} into the waves — the Kraken devours them, yet the sea stays quiet (NOT the Cult Leader!).`
+    `Captain ${cap?.name} fed ${nextTarget.name} to the Kraken. It was not the cult leader.`
   );
-  setCutscene(next, {
-    kind: 'feed_kraken',
-    kicker: `SACRIFICE TO THE DEEP • ROUND ${next.round}`,
-    title: `${nextTarget.name} Fed to the Kraken!`,
-    subtitle: 'The tentacles drag them beneath the waves — they were NOT the Cult Leader!',
-    accentColor: '#facc15',
-    actorName: cap?.name ?? 'Captain',
-    actorArt: FTK_ASSETS.pieces.kraken,
-    targetName: nextTarget.name,
-    targetArt: FTK_ASSETS.cards.ritual,
-    detailLines: [
-      `${nextTarget.name} is eliminated from the rest of the voyage (their faction stays secret!).`,
-      'They still win if their team achieves victory.',
-    ],
-  });
-
-  // If the Captain sacrificed themselves, pass Captaincy clockwise
-  if (nextTarget.id === next.captainId) {
-    const replacement = selectNextDrunkCaptain(next, next.captainId);
-    if (replacement) {
-      next.captainId = replacement.id;
-      replacement.offDuty = false;
-      pushLog(next, 'info', `${replacement.name} inherits the Captain’s Logbook.`);
-    }
-  }
+  tell(next, { ...fed, wasLeader: false });
 
   return continueAfterMapAction(next);
 }
@@ -1038,27 +990,19 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
     const nextCap = selectNextDrunkCaptain(state, state.captainId);
     if (nextCap && nextCap.id !== state.captainId) {
       const oldName = cap?.name ?? 'Captain';
+      const fromId = state.captainId;
       state.captainId = nextCap.id;
-      nextCap.offDuty = false;
       pushLog(
         state,
         'action',
-        `Drunk Captain! ${oldName} passes out — ${nextCap.name} (fewest résumés: ${nextCap.captainResumes}) claims the Captain’s Logbook!`
+        `Captain ${oldName} is drunk. ${nextCap.name} has finished the fewest rounds as captain and takes over.`
       );
-      setCutscene(state, {
+      tell(state, {
         kind: 'captain_drunk',
-        kicker: `DRUNK CAPTAIN • ROUND ${state.round}`,
-        title: `${nextCap.name} Takes the Helm!`,
-        subtitle: `${oldName} had too much rum — Captaincy passes clockwise to ${nextCap.name}.`,
-        accentColor: '#fbbf24',
-        actorName: nextCap.name,
-        actorArt: FTK_ASSETS.pieces.captain,
-        targetName: oldName,
-        targetArt: FTK_ASSETS.cards.navBlue,
-        detailLines: [
-          `${nextCap.name} had the fewest captaincy résumés clockwise (${nextCap.captainResumes}).`,
-          `${nextCap.name} will appoint next round’s Lieutenant and Navigator.`,
-        ],
+        fromId,
+        toId: nextCap.id,
+        turns: nextCap.captainResumes,
+        after: { captainId: nextCap.id },
       });
     }
     return finishRound(state);
@@ -1067,7 +1011,8 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
   if (effect === 'armed') {
     if (nav && !nav.overboard) {
       nav.guns += 1;
-      pushLog(state, 'pirate', `Armed! Navigator ${nav.name} claims +1 Gun (now ${nav.guns}).`);
+      pushLog(state, 'pirate', `The card says “armed”: ${nav.name} gets a gun and has ${nav.guns} now.`);
+      tell(state, { kind: 'gun_change', playerId: nav.id, change: 1, after: { guns: { [nav.id]: nav.guns } } });
     }
     return finishRound(state);
   }
@@ -1075,9 +1020,11 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
   if (effect === 'disarmed') {
     if (nav && !nav.overboard && nav.guns > 0) {
       nav.guns -= 1;
-      pushLog(state, 'sailor', `Disarmed! Navigator ${nav.name} loses 1 Gun (now ${nav.guns}).`);
+      pushLog(state, 'sailor', `The card says “disarmed”: ${nav.name} loses a gun and has ${nav.guns} left.`);
+      tell(state, { kind: 'gun_change', playerId: nav.id, change: -1, after: { guns: { [nav.id]: nav.guns } } });
     } else if (nav) {
-      pushLog(state, 'sailor', `Disarmed! Navigator ${nav.name} had no guns to lose.`);
+      pushLog(state, 'sailor', `The card says “disarmed”, but ${nav.name} has no gun to lose.`);
+      tell(state, { kind: 'gun_change', playerId: nav.id, change: 0 });
     }
     return finishRound(state);
   }
@@ -1087,7 +1034,7 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
       state.phase = 'nav_mermaid_target';
       return state;
     }
-    pushLog(state, 'info', 'Mermaid surfaced, but no discarded cards were in the Deep Sea.');
+    pushLog(state, 'info', 'The mermaid has nothing to tell: no cards have been thrown away.');
     return finishRound(state);
   }
 
@@ -1106,49 +1053,39 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
     const ritual = state.ritualDeck.shift() ?? null;
     const leader = getCultLeader(state);
     if (!ritual) {
-      pushLog(state, 'cult', 'Cult Uprising! All 5 Cult Ritual cards have already been performed.');
+      pushLog(state, 'cult', 'The cult has used up all its rituals.');
+      tell(state, { kind: 'ritual_fizzles', why: 'no_cards' });
       return finishRound(state);
     }
     if (!leader || leader.overboard) {
-      pushLog(state, 'cult', `Cult Ritual (${ritual.title}) fizzles — the Cult Leader is no longer aboard.`);
+      pushLog(state, 'cult', 'The ritual fails: the cult leader is no longer on board.');
+      tell(state, { kind: 'ritual_fizzles', why: 'no_leader' });
       return finishRound(state);
     }
 
     state.activeRitual = ritual;
-    pushLog(state, 'cult', `CULT UPRISING! Ritual drawn: “${ritual.title}” — crew close your eyes!`);
+    pushLog(state, 'cult', `The cult performs a ritual: ${ritual.title.toLowerCase()}.`);
 
     if (ritual.type === 'conversion') {
       const targets = getEligibleConversionTargets(state);
       if (targets.length === 0) {
-        pushLog(state, 'cult', 'Conversion Ritual fails — no unconverted, non-immune crew remain!');
+        pushLog(state, 'cult', 'The ritual fails: there is nobody left who could join.');
+        tell(state, { kind: 'ritual_fizzles', why: 'no_target' });
         return finishRound(state);
       }
+      tell(state, { kind: 'ritual_begins', ritual: ritual.type });
       state.phase = 'ritual_conversion';
       return state;
     }
 
     if (ritual.type === 'guns_stash') {
+      tell(state, { kind: 'ritual_begins', ritual: ritual.type });
       state.phase = 'ritual_guns_stash';
       return state;
     }
 
     if (ritual.type === 'cult_cabin_search') {
-      // Immediately record secret intel for the Cult Leader on the current bridge crew
-      const bridgeIds = Array.from(
-        new Set([state.captainId, state.lieutenantId, state.navigatorId].filter((x): x is string => Boolean(x)))
-      );
-      const summary = bridgeIds
-        .map((id) => {
-          const pl = getPlayer(state, id);
-          return pl ? `${pl.name}: ${ROLE_META[pl.role].name}` : '';
-        })
-        .filter(Boolean)
-        .join(' • ');
-      pushIntel(state, leader.id, {
-        kind: 'cult_search',
-        title: 'Cult Cabin Search (Bridge Crew)',
-        detail: `Secretly inspected the navigation team: ${summary}`,
-      });
+      tell(state, { kind: 'ritual_begins', ritual: ritual.type });
       state.phase = 'ritual_cult_search';
       return state;
     }
@@ -1170,19 +1107,19 @@ export function resolveMermaidTarget(
   const cap = getPlayer(next, next.captainId);
   const lastThree = next.navDiscard.slice(-3);
   const shuffled = shuffleWith(lastThree, nextRng(next));
-  const summary = shuffled.map((c) => c.title).join(', ');
 
   pushIntel(next, target.id, {
     kind: 'mermaid',
-    title: 'Mermaid’s Whisper (Deep Sea)',
-    detail: `You secretly inspected ${shuffled.length} discarded navigation card${shuffled.length === 1 ? '' : 's'}: ${summary}.`,
+    title: 'The mermaid’s secret',
+    detail: `${shuffled.length === 1 ? 'This card was' : 'These cards were'} thrown away last. Ask yourself who did it.`,
     cards: shuffled,
   });
   pushLog(
     next,
     'pirate',
-    `Mermaid! Captain ${cap?.name} let ${target.name} secretly inspect ${shuffled.length} discarded card${shuffled.length === 1 ? '' : 's'} from the Deep Sea.`
+    `Captain ${cap?.name} let ${target.name} see the last ${shuffled.length === 1 ? 'card' : `${shuffled.length} cards`} that were thrown away.`
   );
+  tell(next, { kind: 'mermaid', captainId: next.captainId, playerId: target.id, count: shuffled.length });
   return finishRound(next);
 }
 
@@ -1207,7 +1144,7 @@ export function selectTelescopeTarget(
   pushLog(
     next,
     'pirate',
-    `Telescope! Captain ${cap?.name} hands the spyglass to ${target.name} to inspect the top navigation card.`
+    `Captain ${cap?.name} hands ${target.name} the telescope.`
   );
   return next;
 }
@@ -1231,15 +1168,16 @@ export function decideTelescopeCard(
 
   pushIntel(next, actor.id, {
     kind: 'telescope',
-    title: 'Telescope Sighting',
-    detail: `You saw ${peeked.title} on top of the deck and chose to ${keepOnTop ? 'KEEP IT on top' : 'DISCARD IT to the Deep Sea'}.`,
+    title: 'What you saw in the telescope',
+    detail: keepOnTop ? 'This is the next card on the deck.' : 'This was the next card. You threw it away.',
     cards: [peeked],
   });
   pushLog(
     next,
     'pirate',
-    `Telescope: ${actor.name} looked through the spyglass and chose to ${keepOnTop ? 'keep the top card' : 'discard the top card'}.`
+    `${actor.name} saw the next card and ${keepOnTop ? 'left it on the deck' : 'threw it away'}.`
   );
+  tell(next, { kind: 'telescope', playerId: actor.id, kept: keepOnTop });
 
   next.pendingActorId = null;
   next.telescopeCard = null;
@@ -1267,16 +1205,16 @@ export function resolveRitualConversion(
 
   pushIntel(next, leader.id, {
     kind: 'conversion',
-    title: `Converted ${nextTarget.name}!`,
-    detail: `${nextTarget.name} (formerly ${prevRole}) has joined the Cult of the Kraken!`,
+    title: `${nextTarget.name} follows you now`,
+    detail: `${nextTarget.name} was a ${prevRole.toLowerCase()} until tonight.`,
     targetPlayerId: nextTarget.id,
     revealedFaction: 'cult',
     revealedRole: 'cultist',
   });
   pushIntel(next, nextTarget.id, {
     kind: 'conversion',
-    title: 'You Have Been Converted to the Cult!',
-    detail: `The Kraken calls! Your Cult Leader is ${leader.name}. Abandon your old allegiance — steer North to the Kraken or feed ${leader.name} to the Kraken!`,
+    title: 'You are in the cult now!',
+    detail: `Forget your old team. You win with ${leader.name}, your cult leader: get the ship to the Kraken in the north, or get ${leader.name} fed to the Kraken.`,
     targetPlayerId: leader.id,
     revealedFaction: 'cult',
     revealedRole: 'cultist',
@@ -1285,23 +1223,9 @@ export function resolveRitualConversion(
   pushLog(
     next,
     'cult',
-    'Cult Ritual Complete: A crewmate was secretly converted to the Cult of the Kraken!'
+    'Somebody has secretly joined the cult.'
   );
-  setCutscene(next, {
-    kind: 'cult_ritual',
-    kicker: `CULT RITUAL COMPLETE • ROUND ${next.round}`,
-    title: 'Conversion in the Dark!',
-    subtitle: 'Open your eyes — one crewmate now secretly serves the Kraken!',
-    accentColor: '#facc15',
-    actorName: 'Cult of the Kraken',
-    actorArt: FTK_ASSETS.cards.ritual,
-    targetName: 'New Cultist Recruited',
-    targetArt: FTK_ASSETS.pieces.kraken,
-    detailLines: [
-      'Check your phone Sea Bag privately to see if your allegiance has changed!',
-      'Players who have been Cabin Searched or Flogged could not be converted.',
-    ],
-  });
+  tell(next, { kind: 'ritual_done', ritual: 'conversion' });
 
   return finishRound(next);
 }
@@ -1331,79 +1255,103 @@ export function resolveRitualGunsStash(
     if (leader && pid !== leader.id) {
       pushIntel(next, pid, {
         kind: 'guns_stash',
-        title: 'Secret Gun Cache!',
-        detail: `You found +${count} extra flintlock pistol${count === 1 ? '' : 's'} slipped into your bunk during the Cult Ritual.`,
+        title: `${count === 1 ? 'A gun' : `${count} guns`} under your pillow`,
+        detail: 'A gift from the cult leader. That does not make you a member of the cult.',
       });
     }
   }
   if (leader) {
     pushIntel(next, leader.id, {
       kind: 'guns_stash',
-      title: 'Cult’s Guns Stash Distributed',
-      detail: `Distributed 3 hidden guns: ${notes.join(', ')}.`,
+      title: 'Where you hid the guns',
+      detail: `${notes.join(', ')}.`,
     });
   }
 
-  pushLog(
-    next,
-    'cult',
-    'Cult Ritual Complete: The Cult’s Guns Stash (+3 guns) was secretly distributed among the crew!'
-  );
-  setCutscene(next, {
-    kind: 'cult_ritual',
-    kicker: `CULT RITUAL COMPLETE • ROUND ${next.round}`,
-    title: 'The Cult’s Guns Stash!',
-    subtitle: 'Three extra flintlocks have mysteriously appeared among the crew.',
-    accentColor: '#facc15',
-    actorName: 'Hidden Armory',
-    actorArt: FTK_ASSETS.cards.ritual,
-    targetName: '+3 Flintlocks',
-    targetArt: FTK_ASSETS.pieces.gun,
-    detailLines: [
-      'Check your gun count — someone is heavily armed for the next mutiny!',
-    ],
+  pushLog(next, 'cult', `Three hidden guns turn up: ${notes.join(', ')}.`);
+  tell(next, {
+    kind: 'ritual_done',
+    ritual: 'guns_stash',
+    gifts: Object.fromEntries(entries),
+    after: { guns: Object.fromEntries(entries.map(([pid]) => [pid, getPlayer(next, pid)!.guns])) },
   });
 
   return finishRound(next);
+}
+
+/** Whose cabins the Cult Leader searches: this round's captain, lieutenant and navigator. */
+export function getSearchedCrew(state: FeedTheKrakenState): PlayerState[] {
+  return [...new Set([state.captainId, state.lieutenantId, state.navigatorId])]
+    .map((id) => getPlayer(state, id))
+    .filter((p): p is PlayerState => Boolean(p));
 }
 
 /** Cult Ritual 3: Cult Leader acknowledges their secret Cult Cabin Search of the bridge crew. */
 export function resolveRitualCultSearch(state: FeedTheKrakenState): FeedTheKrakenState {
   if (state.phase !== 'ritual_cult_search') return state;
   const next = cloneState(state);
+  const leader = getCultLeader(next);
+  // Written down only now: a letter that arrives during the ritual would give the leader away.
+  if (leader) {
+    pushIntel(next, leader.id, {
+      kind: 'cult_search',
+      title: 'What you found in the cabins',
+      detail: getSearchedCrew(next).filter((p) => p.id !== leader.id).map((p) => `${p.name}: ${ROLE_META[p.role].name.toLowerCase()}`).join(', '),
+    });
+  }
 
   pushLog(
     next,
     'cult',
-    'Cult Ritual Complete: The Cult Leader secretly searched the cabins of the Navigation Team!'
+    'The cult leader knows the teams of this round’s captain, lieutenant and navigator.'
   );
-  setCutscene(next, {
-    kind: 'cult_ritual',
-    kicker: `CULT RITUAL COMPLETE • ROUND ${next.round}`,
-    title: 'Cult Cabin Search!',
-    subtitle: 'The Cult Leader now knows the true loyalties of the Captain, Lieutenant, and Navigator.',
-    accentColor: '#facc15',
-    actorName: 'Cult Leader',
-    actorArt: FTK_ASSETS.cards.ritual,
-    targetName: 'Bridge Exposed',
-    targetArt: FTK_ASSETS.pieces.cabinSearch,
-    detailLines: [
-      'The Cult Leader inspected the Sea Bags of this round’s Navigation Team in secret.',
-    ],
-  });
+  tell(next, { kind: 'ritual_done', ritual: 'cult_cabin_search' });
 
   return finishRound(next);
 }
 
-function finishRound(state: FeedTheKrakenState): FeedTheKrakenState {
-  // Put this round's Lieutenant and Navigator Off-Duty (unless now Captain or overboard)
-  const lt = getPlayer(state, state.lieutenantId);
-  const nav = getPlayer(state, state.navigatorId);
-  if (lt && !lt.overboard && lt.id !== state.captainId) lt.offDuty = true;
-  if (nav && !nav.overboard && nav.id !== state.captainId) nav.offDuty = true;
+/**
+ * After every voyage the off-duty signs move on to whoever has just steered: the navigator, from seven
+ * players on the lieutenant as well, and from nine on even the captain.
+ */
+function passOffDutySigns(state: FeedTheKrakenState): void {
+  const last = state.playedNavHistory[state.playedNavHistory.length - 1];
+  const crew = state.players.length;
+  const tired = last ? [last.navigatorId, crew >= 7 && last.lieutenantId, crew >= 9 && last.captainId] : [];
+  for (const p of state.players) p.offDuty = !p.overboard && tired.includes(p.id);
+}
 
+/** Where the three colors lead from here, if that ends the voyage. */
+export function endsFrom(state: FeedTheKrakenState): Partial<Record<NavColor, Faction>> {
+  const { edges } = getMapNode(state.journey, state.shipNodeId);
+  const ends: Partial<Record<NavColor, Faction>> = {};
+  for (const color of ['red', 'yellow', 'blue'] as const) {
+    const winner = edges[color] && getMapNode(state.journey, edges[color]).harborWinner;
+    if (winner) ends[color] = winner;
+  }
+  return ends;
+}
+
+/** Teams whose harbor the ship can't reach any more, whatever is played. */
+export function teamsWithoutHarbor(state: FeedTheKrakenState): Faction[] {
+  const reached = new Set<Faction>();
+  const seen = new Set<string>();
+  const sail = (node: MapNode) => {
+    if (seen.has(node.id)) return;
+    seen.add(node.id);
+    if (node.harborWinner) reached.add(node.harborWinner);
+    for (const to of Object.values(node.edges)) if (to) sail(getMapNode(state.journey, to));
+  };
+  sail(getMapNode(state.journey, state.shipNodeId));
+  return (['sailor', 'pirate', 'cult'] as const).filter((f) => !reached.has(f));
+}
+
+function finishRound(state: FeedTheKrakenState): FeedTheKrakenState {
+  passOffDutySigns(state);
   state.round += 1;
   enterAppointTeam(state);
+  const ends = endsFrom(state);
+  if (Object.keys(ends).length) tell(state, { kind: 'crossroads', ends, lost: teamsWithoutHarbor(state) });
   return state;
 }
 
@@ -1416,41 +1364,65 @@ function finishWithVictory(
   state.winReason = reason;
   state.phase = 'game_over';
 
-  const winners = state.players.filter((p) => p.faction === winner).map((p) => p.name);
-  pushLog(state, 'victory', `VICTORY — ${FACTION_META[winner].plural.toUpperCase()} WIN! ${reason}`);
+  pushLog(state, 'victory', `${FACTION_META[winner].team} win${winner === 'cult' ? 's' : ''}! ${reason}`);
 
-  setCutscene(state, {
-    kind: 'victory',
-    kicker: `VOYAGE CONCLUDED • ROUND ${state.round}`,
-    title: `${FACTION_META[winner].plural} Win!`,
-    subtitle: reason,
-    accentColor: FACTION_META[winner].color,
-    actorName: FACTION_META[winner].plural,
-    actorArt: factionCardArt(winner, winner === 'cult'),
-    targetName: `${winners.length} Victorious`,
-    targetArt: FTK_ASSETS.pieces.ship,
-    detailLines: [
-      `Winners: ${winners.join(', ')}`,
-      ...state.players.map(
-        (p) =>
-          `${p.name} — ${ROLE_META[p.role].name}${p.role !== p.initialRole ? ` (converted from ${ROLE_META[p.initialRole].name})` : ''}${p.overboard ? ' [Overboard]' : ''}`
-      ),
-    ],
-  });
+  tell(state, { kind: 'victory', winner });
   return state;
 }
+
+/** The round of the ritual that is running or has just ended, for guesses that arrive a moment late. */
+export function ritualRound(state: FeedTheKrakenState): number | null {
+  if (state.phase.startsWith('ritual_')) return state.round;
+  const last = [...(state.story ?? [])].reverse().find((e) => e.kind === 'ritual_done');
+  return last && last.round === state.round - 1 ? last.round : null;
+}
+
+/** While the Cult Leader acts, everyone else names a suspect, so all phones look equally busy. Players overboard may guess along. */
+export function guessLeader(state: FeedTheKrakenState, playerId: string, who: string): FeedTheKrakenState {
+  const round = ritualRound(state);
+  const guesser = getPlayer(state, playerId);
+  if (round === null || !guesser || playerId === who || !getPlayer(state, who)) return state;
+  if (state.guesses?.some((g) => g.by === playerId && g.round === round)) return state;
+  return { ...state, guesses: [...(state.guesses ?? []), { round, by: playerId, who }] };
+}
+
+const STEERING: readonly GamePhase[] = ['nav_captain', 'nav_lieutenant', 'nav_navigator'];
+
+/** Whoever has no hand in this round's cards may bet on the next color. That goes for players overboard, too. */
+export const mayBet = (state: FeedTheKrakenState, playerId: string): boolean =>
+  STEERING.includes(state.phase) && Boolean(getPlayer(state, playerId)) && ![state.captainId, state.lieutenantId, state.navigatorId].includes(playerId);
+
+export const betOf = (state: FeedTheKrakenState, playerId: string): NavColor | undefined =>
+  state.bets?.find((b) => b.by === playerId && b.round === state.round)?.color;
+
+/** It can change until the card lies on the table. */
+export function betOnCourse(state: FeedTheKrakenState, playerId: string, color: NavColor): FeedTheKrakenState {
+  if (!mayBet(state, playerId) || betOf(state, playerId) === color) return state;
+  const others = (state.bets ?? []).filter((b) => b.by !== playerId || b.round !== state.round);
+  return { ...state, bets: [...others, { round: state.round, by: playerId, color }] };
+}
+
+/** When it is over: this player is ready for another voyage. */
+export function wantAgain(state: FeedTheKrakenState, playerId: string): FeedTheKrakenState {
+  if (state.phase !== 'game_over' || !getPlayer(state, playerId) || state.again?.includes(playerId)) return state;
+  return { ...state, again: [...(state.again ?? []), playerId] };
+}
+
+export const setBrisk = (state: FeedTheKrakenState, brisk: boolean): FeedTheKrakenState => ({ ...state, brisk });
 
 /** Helper identifying which player(s) currently need to take an action in `state.phase`. */
 export function getActiveActors(state: FeedTheKrakenState): string[] {
   switch (state.phase) {
     case 'role_briefing':
       return state.players.filter((p) => !p.briefingConfirmed).map((p) => p.id);
-    case 'appoint_team':
     case 'mutiny_tiebreak':
+      return [tieChooser(state)];
+    case 'appoint_team':
     case 'nav_captain':
     case 'emergency_navigator':
     case 'map_cabin_search':
     case 'map_flogging_target':
+    case 'map_flogging_turn':
     case 'map_tongue':
     case 'map_feed_kraken':
     case 'nav_mermaid_target':

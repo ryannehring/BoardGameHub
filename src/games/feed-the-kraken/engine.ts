@@ -1,4 +1,5 @@
 import { createSeededRng, generateCryptoSeed } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import {
   buildCultRitualDeck,
   buildNavigationDeck,
@@ -182,12 +183,13 @@ export function createFeedTheKrakenGame(options: CreateGameOptions): FeedTheKrak
     ? shuffleWith(CHARACTER_CATALOG.map((c) => c.id), nextRng(rngBox))
     : [];
 
+  const names = distinctNames(options.players.map((p, idx) => p.name.trim() || `Sailor ${idx + 1}`));
   const players: PlayerState[] = options.players.map((p, idx) => {
     const role: RoleId = rolePool[idx];
     const faction: Faction = ROLE_META[role].faction;
     return {
       id: p.id || `p_${idx + 1}`,
-      name: p.name.trim() || `Sailor ${idx + 1}`,
+      name: names[idx],
       seatIndex: idx,
       avatarId: p.avatarId || CREW_AVATARS[idx % CREW_AVATARS.length].id,
       isAi: Boolean(p.isAi),
@@ -767,11 +769,14 @@ export function navigatorPlayNavCard(
   return triggerNavCardEffect(next, chosen.effect);
 }
 
+/** Somebody has to steer: the last one on board can't jump, or the ship would lie still for ever. */
+export const mayJump = (state: FeedTheKrakenState): boolean => getAlivePlayers(state).length > 1;
+
 /** Navigator refuses orders and Jumps Overboard -> triggers Emergency Navigation! */
 export function navigatorJumpOverboard(state: FeedTheKrakenState): FeedTheKrakenState {
   if (state.phase !== 'nav_navigator' || !state.pendingNav) return state;
   const nav = getPlayer(state, state.navigatorId);
-  if (!nav || nav.overboard) return state;
+  if (!nav || nav.overboard || !mayJump(state)) return state;
 
   const next = cloneState(state);
   const nextNav = getPlayer(next, nav.id)!;
@@ -1022,7 +1027,7 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
       nav.guns -= 1;
       pushLog(state, 'sailor', `The card says “disarmed”: ${nav.name} loses a gun and has ${nav.guns} left.`);
       tell(state, { kind: 'gun_change', playerId: nav.id, change: -1, after: { guns: { [nav.id]: nav.guns } } });
-    } else if (nav) {
+    } else if (nav && !nav.overboard) {
       pushLog(state, 'sailor', `The card says “disarmed”, but ${nav.name} has no gun to lose.`);
       tell(state, { kind: 'gun_change', playerId: nav.id, change: 0 });
     }
@@ -1040,7 +1045,8 @@ function triggerNavCardEffect(state: FeedTheKrakenState, effect: NavEffect): Fee
 
   if (effect === 'telescope') {
     if (otherAlive.length > 0) {
-      ensureNavDeck(state, 1);
+      // As full as it will be for the next draw, or the telescope would show a card that is shuffled away again.
+      ensureNavDeck(state);
       if (state.navDeck.length > 0) {
         state.phase = 'nav_telescope_target';
         return state;
@@ -1133,7 +1139,7 @@ export function selectTelescopeTarget(
   if (!target || target.overboard || target.id === state.captainId) return state;
 
   const next = cloneState(state);
-  ensureNavDeck(next, 1);
+  ensureNavDeck(next);
   const top = next.navDeck[0] ?? null;
   if (!top) return finishRound(next);
 

@@ -283,11 +283,14 @@ export type Story = Playback<FeedTheKrakenState, StoryEvent>;
 /** A ritual lasts until everybody has tapped a name, or its end would tell who was done first. But never longer than this. */
 const LONGEST_HUSH = 60_000;
 
-/** How many people have had their tap in this ritual. A leader is done once they have chosen, and looks like everybody else. */
-export function tapsOf(s: FeedTheKrakenState, away: ReadonlySet<string>): { done: number; of: number } {
+/**
+ * How many people have had their tap in this ritual. A leader is done once they have chosen, and looks like everybody
+ * else. A phone that is asleep counts, too: without it, a leader's phone would be the only one the game still waits for.
+ */
+export function tapsOf(s: FeedTheKrakenState): { done: number; of: number } {
   const round = ritualRound(s);
-  const people = s.players.filter((p) => !p.isAi && !p.overboard && !away.has(p.id));
-  const done = people.filter((p) => (p.initialRole === 'cult_leader' ? !s.phase.startsWith('ritual_') : s.guesses?.some((g) => g.by === p.id && g.round === round)));
+  const people = s.players.filter((p) => !p.isAi && !p.overboard);
+  const done = round !== null && s.hurried === round ? people : people.filter((p) => (p.initialRole === 'cult_leader' ? !s.phase.startsWith('ritual_') : s.guesses?.some((g) => g.by === p.id && g.round === round)));
   return { done: done.length, of: people.length };
 }
 
@@ -295,17 +298,16 @@ interface Watching {
   brisk: boolean;
   /** Everyone has a screen of their own. */
   phones: boolean;
-  away: ReadonlySet<string>;
   /** This device's last tap has not reached the others yet. */
   hold: boolean;
 }
 
 export const useStory = (
-  state: FeedTheKrakenState | null, { brisk, phones, away, hold }: Watching, onStep?: (event: StoryEvent, step: string, ms: number) => void
+  state: FeedTheKrakenState | null, { brisk, phones, hold }: Watching, onStep?: (event: StoryEvent, step: string, ms: number) => void
 ): Story | null => {
   // After the last tap it stays quiet for as long as after the leader's own. So being last gives nobody away.
   const quiet = useRef({ all: false, since: 0 });
-  const taps = state && tapsOf(state, away);
+  const taps = state && tapsOf(state);
   const all = Boolean(taps && taps.done >= taps.of);
   if (all !== quiet.current.all) quiet.current = { all, since: Date.now() };
   return usePlayback<FeedTheKrakenState, StoryEvent>(state, {

@@ -58,7 +58,7 @@ export const ChartStage: React.FC<{
     : live && ['nav_captain', 'nav_lieutenant', 'nav_navigator'].includes(state.phase) ? <LogbookCard state={state} turning={turning} />
     : inPlay ? <CardInPlay card={last!.card} />
     : state.phase === 'game_over' ? null
-    : <Ponder key={state.round} state={shown} claims={live ? whatComputersSay(state) : []} />;
+    : <Ponder key={shown.round} state={shown} claims={live ? whatComputersSay(state) : []} />;
   const pins = (
     <>
       {!tour && <div className="ftk-pin is-left"><RoundCard state={shown} story={event?.kind ?? null} considered={considered} meId={meId} /></div>}
@@ -102,7 +102,8 @@ export interface KrakenTvProps {
   onInspect: (node: MapNode) => void;
   /** They have left: the next voyage does not wait for them. */
   absent: readonly string[];
-  onRematch: () => void;
+  /** Only on the screen that holds the table. Another one just watches. */
+  onRematch?: () => void;
   onReopen?: () => void;
 }
 
@@ -117,7 +118,7 @@ export const KrakenTv: React.FC<KrakenTvProps> = ({
   const text = over && !story.busy ? rematchText(vote, absent) : nudge ?? now.text;
   const buttons = (
     <>
-      <button type="button" className="ftk-go" onClick={onRematch}>Play again with the same crew</button>
+      {onRematch && <button type="button" className="ftk-go" onClick={onRematch}>Play again with the same crew</button>}
       {onReopen && <button type="button" className="ftk-soft" onClick={onReopen}>Change who plays</button>}
       {page === 'winners' ? <button type="button" className="ftk-soft" onClick={() => onPage('truth')}>What really happened</button> : <button type="button" className="ftk-soft" onClick={() => onPage('winners')}>Who won</button>}
       <button type="button" className="ftk-soft" onClick={() => onPage('chart')}>The chart</button>

@@ -19,8 +19,8 @@ const NO_NOTES: Notes = {};
 export const MARKS: readonly (readonly [string, string])[] = [['👍', 'I trust them'], ['🤔', 'Not sure'], ['😈', 'Suspicious']];
 
 /** What this player thinks of the others. It never leaves this device. */
-export function useNotes(seed: number): [Notes, (id: string, patch: Note) => void] {
-  const [notes, save] = useMatchMemory<Notes>('bgh.clocktower.notes', seed, NO_NOTES);
+export function useNotes(match: string): [Notes, (id: string, patch: Note) => void] {
+  const [notes, save] = useMatchMemory<Notes>('bgh.clocktower.notes', match, NO_NOTES);
   return [notes, (id, patch) => save({ ...notes, [id]: { ...notes[id], ...patch } })];
 }
 

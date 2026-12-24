@@ -19,12 +19,14 @@ import {
   eliminateMutinyTieContender,
   endsFrom,
   getActiveActors,
+  getAlivePlayers,
   getEligibleConversionTargets,
   getEligibleOfficers,
   guessLeader,
   getPlayer,
   lieutenantPickNavCard,
   mayBet,
+  mayJump,
   navigatorJumpOverboard,
   navigatorPlayNavCard,
   putTeamCardAway,
@@ -50,6 +52,11 @@ function makeCrew(count: number, allAi = false) {
 }
 
 describe('Feed the Kraken — official rules engine', () => {
+  it('tells two players with the same name apart, so a pirate knows who the other one is', () => {
+    const players = ['Anna', 'Ben', 'Cy', 'Anna', ''].map((name, i) => ({ id: `p_${i + 1}`, name, isAi: false }));
+    expect(createFeedTheKrakenGame({ players, seed: 1 }).players.map((p) => p.name)).toEqual(['Anna', 'Ben', 'Cy', 'Anna 2', 'Sailor 5']);
+  });
+
   it('deals official role compositions for 5 to 11 players', () => {
     // 5 players: either 3S/1P/1CL or 2S/2P/1CL across seeds
     let saw3S1P = false;
@@ -574,6 +581,34 @@ describe('what the table gets to see, in order', () => {
     expect(kinds(resolveFeedTheKraken({ ...st, phase: 'map_feed_kraken' }, leader.id))).toEqual(['fed', 'victory']);
     const quiet = resolveFeedTheKraken({ ...st, phase: 'map_feed_kraken' }, other.id);
     expect(quiet.story).toEqual([expect.objectContaining({ kind: 'fed', playerId: other.id, wasLeader: false })]);
+  });
+
+  it('says that there is no gun to lose, but not about a navigator who has just been fed to the Kraken', () => {
+    const st = start(12);
+    const [nav, food] = st.players.filter((p) => p.initialRole !== 'cult_leader' && p.id !== st.captainId);
+    const broke = {
+      ...st, phase: 'map_feed_kraken' as const, navigatorId: nav.id, pendingNavEffectAfterMap: 'disarmed' as const,
+      players: st.players.map((p) => (p.id === nav.id ? { ...p, guns: 0 } : p)),
+    };
+    expect(resolveFeedTheKraken(broke, food.id).story!.slice(0, 2)).toMatchObject([{ kind: 'fed', playerId: food.id }, { kind: 'gun_change', playerId: nav.id, change: 0 }]);
+    expect(kinds(resolveFeedTheKraken(broke, nav.id))).not.toContain('gun_change');
+  });
+
+  it('keeps the last one on board at the wheel, however many have jumped', () => {
+    let st = steering(card('blue', 'drunk'));
+    for (let i = 0; i < 80 && getAlivePlayers(st).length > 1; i++) {
+      if (st.phase === 'nav_navigator') st = navigatorJumpOverboard(st);
+      else if (st.phase === 'emergency_navigator') st = appointEmergencyNavigator(st, getAlivePlayers(st).find((p) => p.id !== st.captainId && p.id !== st.lieutenantId)!.id);
+      else if (st.phase === 'nav_captain') st = captainPickNavCard(st, st.pendingNav!.captainDraw[0].id);
+      else st = lieutenantPickNavCard(st, st.pendingNav!.lieutenantDraw[0].id);
+    }
+    expect(getAlivePlayers(st).map((p) => p.id)).toEqual([st.captainId]);
+    st = captainPickNavCard(st, st.pendingNav!.captainDraw[0].id);
+    expect([st.phase, st.navigatorId]).toEqual(['nav_navigator', st.captainId]);
+    expect(mayJump(st)).toBe(false);
+    expect(navigatorJumpOverboard(st)).toBe(st);
+    const from = st.shipNodeId;
+    expect(navigatorPlayNavCard(st, st.pendingNav!.navigatorOptions[0].id).shipNodeId).not.toBe(from);
   });
 
   it('never lets a captain feed themselves to the Kraken, least of all the cult leader', () => {

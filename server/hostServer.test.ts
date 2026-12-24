@@ -138,6 +138,35 @@ describe('standalone public host', () => {
     expect((await poll('a')).status).toBe(204);
   });
 
+  it('knows at once that a page was closed, but never drops one that has only asked again', async () => {
+    const auth = await login();
+    const headers = { cookie: auth.headers.get('set-cookie')!.split(';')[0], 'content-type': 'application/json' };
+    const room = origin + '/api/rooms/TEST';
+    const { instanceId } = await (await fetch(room + '/lobby', {
+      method: 'POST', headers, body: JSON.stringify({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'foamhead-derby', hostAsDisplay: true }),
+    })).json();
+    const ask = (id: string, signal?: AbortSignal) => fetch(`${room}?pollId=${id}&who=${id}&version=1&instanceId=${instanceId}${signal ? '&wait=1' : ''}`, { headers, signal });
+    const here = async () => (await (await ask('tv')).json()).here.sort();
+    const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // Somebody new answers every held poll, so the TV has to be there first.
+    expect(await here()).toEqual(['tv']);
+    const closed = new AbortController();
+    const phone = ask('phone', closed.signal).catch(() => null);
+    await vi.waitFor(async () => expect(await here()).toEqual(['phone', 'tv']));
+    // The page asks again at once, for example when somebody unlocks the phone.
+    const asksAgain = new AbortController();
+    const second = ask('phone', asksAgain.signal).catch(() => null);
+    await later(50);
+    closed.abort();
+    await phone;
+    await later(50);
+    expect(await here()).toEqual(['phone', 'tv']);
+    asksAgain.abort();
+    await second;
+    await vi.waitFor(async () => expect(await here()).toEqual(['tv']));
+  });
+
   it('sends moves and updates as changes, and falls back to the whole game', async () => {
     const auth = await login();
     const headers = { cookie: auth.headers.get('set-cookie')!.split(';')[0], 'content-type': 'application/json' };

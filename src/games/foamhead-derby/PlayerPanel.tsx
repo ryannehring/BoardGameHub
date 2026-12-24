@@ -182,7 +182,9 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({
   // Beside a TV, the card also turns over in the hand that threw it, at the same moment as up there.
   const turned = flipping && tv && view.stage !== 'rise' && view.stage !== 'hold';
   const beat = view.step?.beat ?? (view.stage === 'settle' ? view.flip?.beats[view.flip.beats.length - 1] : null);
-  const home = tv && view.busy && beat?.kind === 'finish' ? { id: beat.who[0], place: beat.after[beat.who[0]]!.place! } : null;
+  // Third place pays nothing, so the scoreboard on the TV is enough for that.
+  const finish = tv && view.busy && beat?.kind === 'finish' ? { id: beat.who[0], place: beat.after[beat.who[0]]!.place! } : null;
+  const home = finish && finish.place <= 2 ? finish : null;
   // Thumbs are busy here. What is new comes in softly, and a tap that was meant for something else does nothing.
   const fresh = useFreshScreen(`${racing ? 'racing' : closing ? 'betting' : state.phase}-${state.race}-${me.sneaked === null}`);
   const zoneBeat = useRef('');

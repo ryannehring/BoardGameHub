@@ -10,7 +10,7 @@ import { HelpButton, NowBar, TurnCall, TurnContext, buzz, savedPlayerName, useBa
 import { LeaveDialog, MissingDialog, PartyDialog } from '../../hub/PartyDialog';
 import { PartyLobby, PartySetup, SeatClaim, statusOf, withoutGhosts } from '../../hub/partyLobby';
 import { usePartySound } from '../../hub/partySound';
-import { PlayAgain, useRematchVote } from '../../hub/PlayAgain';
+import { hasNewcomer, PlayAgain, useRematchVote } from '../../hub/PlayAgain';
 import { resolveGameSeed } from '../../hub/random';
 import { TvLobby, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import type { GameAppProps } from '../../hub/types';
@@ -31,11 +31,11 @@ import { applyDerby, createDerby, getPlayer, isFinal, openSlips, stakes, waiting
 import { FoamheadDerbyHelpCard, MascotCard } from './FoamheadDerbyHelpCard';
 import { HOW_TO_PLAY } from './howto';
 import { NachoButton, NachoRain, PATIENCE_MS, useTosses } from './nachos';
-import { OddsBoard, useUsedCards } from './OddsBoard';
+import { OddsBoard } from './OddsBoard';
 import { ChampionBoard, PayoutShow } from './PayoutShow';
 import { cashText, nowFor, useCrowning, usePayoutShow, type Now } from './payout';
 import { PlayerDot, signedMoney } from './pieces';
-import { BRISK_PACE, SHOW_PACE, isTense, useClosing, useLineup, useOpening, useQuietBoard, useRacePlayback, type Step } from './playback';
+import { BRISK_PACE, SHOW_PACE, isTense, useClosing, useLineup, useOpening, usedCards, useQuietBoard, useRacePlayback, type Step } from './playback';
 import { PlayerPanel } from './PlayerPanel';
 import { RaceStage } from './RaceStage';
 import { SecretBoard } from './Suspects';
@@ -109,6 +109,7 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     },
     onSignal: ({ from, kind, what, count }) => signalRef.current(from, kind, what, count),
     hearSignals: hears,
+    coverForHost: true,
   });
   const inRoom = Boolean(lan.roomId);
   const role = tvView.roleIn(lan);
@@ -166,14 +167,14 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   };
   const view = useRacePlayback(state, pace, onStep, wasHeld, inRoom && lan.unsent);
   const busy = Boolean(view?.busy);
-  const board = useQuietBoard(state, busy);
+  const board = useQuietBoard(state, view);
   const [curtain, endOpening] = useOpening(state);
   const opening = cutscenesEnabled ? curtain : null;
   const [lineup, startNow] = useLineup(state);
   const closing = useClosing(state);
   const payout = usePayoutShow(state, Boolean(view && !view.busy && state?.phase === 'payout'));
   const crowning = useCrowning(state);
-  const used = useUsedCards(state, view);
+  const used = usedCards(view, board);
   const final = Boolean(state && isFinal(state) && state.totalRaces > 1);
 
   useEffect(() => {
@@ -271,8 +272,8 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
 
   // ---- Moves ----
   const mutate = lan.mutateShared;
-  const act = useCallback((action: DerbyAction) => {
-    if (inRoom) mutate((cur) => applyDerby(cur, action), FITS[action.type]);
+  const act = useCallback((action: DerbyAction, quiet = false) => {
+    if (inRoom) mutate((cur) => applyDerby(cur, action), FITS[action.type], quiet);
     else setState((prev) => (prev ? applyDerby(prev, action) : prev));
   }, [inRoom, mutate]);
   const onHold = (on: boolean) => {
@@ -285,7 +286,7 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   const botDelay = inRoom
     ? aiRunnerDelay({
         clientId: lan.clientId, hostClientId: lan.lobby?.hostClientId ?? '',
-        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners,
+        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners, hostGone: lan.hostGone, here: lan.here,
       })
     : 0;
   // Computer players wait until everybody has seen what is on the big screen.
@@ -296,14 +297,14 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     if (!bot) return;
     const timer = window.setTimeout(() => {
       const action = chooseDerbyAction(state, bot.id);
-      if (action) act(action);
+      if (action) act(action, true);
     }, BOT_WAIT[state.phase] + botDelay);
     return () => window.clearTimeout(timer);
   }, [state, showing, botDelay, act]);
   const toChampion = Boolean(state && state.phase === 'payout' && isFinal(state) && payout?.done);
   useEffect(() => {
     if (!toChampion || botDelay === null) return;
-    const timer = window.setTimeout(() => act({ type: 'NEXT_RACE' }), TO_CHAMPION_MS + botDelay);
+    const timer = window.setTimeout(() => act({ type: 'NEXT_RACE' }, true), TO_CHAMPION_MS + botDelay);
     return () => window.clearTimeout(timer);
   }, [toChampion, botDelay, act]);
 
@@ -459,7 +460,7 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   const seats = (state?.players ?? []).flatMap((p, i) => (p.isAi && !p.sub ? [] : [{ id: p.id, name: p.name, look: lookOf(p, i), taken: Boolean(lan.here?.includes(lan.seatOwners[p.id])) }]));
   const vote = useRematchVote({
     open: inRoom && crowning.crowned && state?.phase === 'game_over', people: state?.players.filter((p) => !p.isAi && !away.has(p.id)) ?? [],
-    votes: state?.players.filter((p) => p.ready).map((p) => p.id) ?? [], delay: botDelay, start: rematch,
+    votes: state?.players.filter((p) => p.ready).map((p) => p.id) ?? [], newcomer: hasNewcomer(lan), delay: botDelay, start: rematch,
   });
   const stuck = state && !busy && lineup === null ? waitingFor(state).map((id) => getPlayer(state, id)!).filter((p) => !p.isAi && p.id !== meId) : [];
   const gone = stuck.filter((p) => away.has(p.id)).map((p) => p.name);
@@ -523,7 +524,7 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
       <div className="fd-root">
         <PartyLobby
           gameType={GAME_ID} gameName={NAME} roomId={lan.roomId!} lobby={lobby} clientId={lan.clientId} error={lan.error}
-          minPlayers={MIN_PLAYERS} bots={settings.bots} nameLength={12} howTo={HOW_TO_PLAY} options={options} practice={<PracticeButton />} lookOf={lookOf}
+          minPlayers={MIN_PLAYERS} hostGone={lan.hostGone} bots={settings.bots} nameLength={12} howTo={HOW_TO_PLAY} options={options} practice={<PracticeButton />} lookOf={lookOf}
           onName={(name) => void lan.updateMember({ name })} onReady={(ready) => void lan.updateMember({ ready })}
           onKick={(id) => void lan.kickMember(id)} onStart={startRoom}
           onAskStart={lobby.hostAsDisplay ? () => lan.sendSignal('start') : undefined}
@@ -576,7 +577,7 @@ export const FoamheadDerbyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
         <DerbyTv
           state={state} view={view} payout={payout} lineup={lineup} opening={opening} closing={closing} crowning={crowning} used={used} roomId={lan.roomId!} connected={lan.connected} menu={menu}
           holder={holder} cheers={cheers} cheered={cheered} drums={drums} away={away} showJoin={overlay === 'join'} onShowJoin={(open) => setOverlay(open ? 'join' : null)}
-          onInspect={setInspected} onSkipPayout={() => payout?.skip()} onNextRace={() => act({ type: 'NEXT_RACE' })} gone={goneText(gone)} vote={vote} absent={absent.map((p) => p.name)} onRematch={rematch} onReopen={reopen}
+          onInspect={setInspected} onSkipPayout={() => payout?.skip()} onNextRace={isHost ? () => act({ type: 'NEXT_RACE' }) : undefined} gone={goneText(gone)} vote={vote} absent={absent.map((p) => p.name)} onRematch={isHost ? rematch : undefined} onReopen={reopen}
         />
         <NachoRain tosses={tosses} onSplat={() => sound.play('bonk')} onGone={landed} />
         {overlays}

@@ -1,4 +1,5 @@
 import { createSeededRng, shuffleArray } from '../../hub/random';
+import { distinctNames } from '../../hub/words';
 import { CHARACTERS, DEFAULT_VILLAGER_NAMES, getDistribution, SCRIPTS } from './data';
 import {
   acting,
@@ -97,6 +98,7 @@ export function createScriptGame(config: BotcSetupConfig): BotcGameState {
   const deck = shuffleArray([...folk, ...outsiders, ...minions, demon], rng.next);
 
   const taken = new Set<CharacterId>();
+  const names = distinctNames(table.map((seat, i) => seat.name.trim() || `Villager ${i + 1}`));
   const players: PlayerState[] = table.map((seat, i) => {
     let roleId: CharacterId;
     if (seat.travellerId) {
@@ -110,7 +112,7 @@ export function createScriptGame(config: BotcSetupConfig): BotcGameState {
     return {
       id: seat.id || `p${i + 1}`,
       seatIndex: i,
-      name: seat.name.trim() || `Villager ${i + 1}`,
+      name: names[i],
       isAI: seat.isAI,
       roleId,
       perceivedRoleId: roleId,
@@ -887,10 +889,9 @@ function tally(r: Run): void {
       r.tell({ ...about, exile: true, result: 'stays' });
       return;
     }
-    const joked = s.speeches.some((x) => x.playerId === q.id && x.day === s.day);
     const funny =
       works(s, q, 'deviant') &&
-      r.stYesNo('funny', `${q.name} is the Deviant`, 'Were they funny today? Then they survive the exile.', () => joked);
+      r.stYesNo('funny', `${q.name} is the Deviant`, 'Were they funny today? Then they survive the exile.', () => r.rand() < 0.5);
     const died = !funny && r.kill(q, { cause: 'exile' });
     r.log(`${q.name} is exiled${died ? ' and dies' : ' but does not die'}.`, true);
     r.tell({ ...about, exile: true, result: died ? 'exiled' : 'unharmed' });
@@ -1111,10 +1112,20 @@ export function scriptEndDay(prev: BotcGameState): BotcGameState {
   return push(prev, { k: 'judge-madness' }, { k: 'execute-block' }, { k: 'dusk' });
 }
 
+/** The person who may still nominate somebody after the execution, being the Butcher. */
+export const butcherToGo = (s: BotcGameState): PlayerState | undefined =>
+  s.v2?.butcherOpen && s.executionOccurredToday && !bishopActive(s) ? s.players.find((p) => p.alive && !p.isAI && p.roleId === 'butcher') : undefined;
+
 function dusk(r: Run): void {
   const { s, v } = r;
   if (v.butcherOpen && s.players.some((q) => q.alive && !nomineeBlock(s, q))) {
     s.dawnAnnouncement += ' The Butcher may nominate once more.';
+    // The town was ready for the night. A computer nominates by itself; a person needs the time for it.
+    const butcher = butcherToGo(s);
+    if (butcher) {
+      rouse(s);
+      r.tell({ kind: 'news', title: plain(`${butcher.name} is the Butcher`), text: 'So they may nominate somebody once more today.', whoId: butcher.id });
+    }
     // The offer stands until the day is ended again.
     v.tasks = [];
     return;

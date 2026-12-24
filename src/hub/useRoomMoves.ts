@@ -124,7 +124,8 @@ export function useRoomMoves<T>(
     applySnapshot(snapshot, focusSeat, true);
   }, [applySnapshot]);
 
-  const mutateShared = useCallback((update: (state: T) => T, canReplay?: CanReplayMove<T>) => {
+  /** `quiet`: a computer player's move, which another device may have made already. */
+  const mutateShared = useCallback((update: (state: T) => T, canReplay?: CanReplayMove<T>, quiet = false) => {
     if (!roomId) {
       setLocalState?.(state => state === null ? state : update(state));
       return;
@@ -132,7 +133,7 @@ export function useRoomMoves<T>(
     const signal = connection.current?.signal;
     if (!board || board.roomId !== roomId || !signal || signal.aborted) return;
     setError(null);
-    instant.move(update, canReplay);
+    instant.move(update, canReplay, quiet);
   }, [roomId, board, setError, setLocalState, instant]);
 
   return { applySnapshot, enterRoom, mutateShared, unsent, roomInstanceId: board?.instanceId };

@@ -5,8 +5,8 @@ import { listNames, youFirst } from '../../hub/words';
 import { CHARACTERS, getDistribution } from './data';
 import { FACE, plainAbility, plainTip, TEAM_WORDS } from './help';
 import { animalOf, CardBack, Char, TEAM_TOKEN } from './pieces';
-import { byId, charName, displayAlive, isNightPhase, isTraveller, shownAlignment, teamOf } from './scriptCore';
-import type { BotcGameState, CharacterId, NightMessage, PlayerState } from './types';
+import { byId, charName, displayAlive, isNightPhase, isTraveller, looksDead, shownAlignment, teamOf } from './scriptCore';
+import type { BotcGameState, CharacterId, CharacterTeam, NightMessage, PlayerState } from './types';
 import { WhisperList } from './Whispers';
 
 /*
@@ -14,20 +14,34 @@ import { WhisperList } from './Whispers';
  * finger lifts, so nobody leaves their secrets lying open on the sofa.
  */
 
-/** Written on the card itself, so it is no message of its own. */
-const ON_CARD = ['Minion info', 'Demon info', 'Your alignment'];
+/** Written on the card itself, so it is no message of its own. Each belongs to the team that is told so. */
+const ON_CARD: Record<string, CharacterTeam> = { 'Minion info': 'minion', 'Demon info': 'demon', 'Your alignment': 'traveller' };
+
+/** Who this player was told is on their side. Characters can change, and then it says what it was about. */
+export function sideOf(me: PlayerState): { label: string; ids: readonly string[]; lies: readonly CharacterId[]; past: boolean } | null {
+  const info = [...me.nightInbox].reverse().find((m) => m.title in ON_CARD);
+  if (!info) return null;
+  const ids = info.highlightPlayerIds ?? [];
+  const then = ON_CARD[info.title];
+  const past = then !== teamOf(me.perceivedRoleId);
+  const many = ids.length > 1 && then !== 'traveller';
+  const label = then === 'demon'
+    ? (past ? `When you were the Demon, your ${many ? 'Minions were' : 'Minion was'}:` : `Your ${many ? 'Minions' : 'Minion'}:`)
+    : `${past ? `When you were a ${TEAM_WORDS[then].one}, the` : 'The'} Demon${many ? ' and your fellow Minions' : ''}${past ? (many ? ' were' : ' was') : ''}:`;
+  return { label, ids, lies: then === 'demon' ? info.revealCharacterIds ?? [] : [], past };
+}
 
 /** The card of the character this player believes they are. The same frame for everybody. */
 export const RoleCard: React.FC<{ state: BotcGameState; me: PlayerState }> = ({ state, me }) => {
   const c = me.perceivedRoleId;
   const team = teamOf(c);
   const evil = shownAlignment(me) === 'evil';
-  const info = [...me.nightInbox].reverse().find((m) => ON_CARD.includes(m.title));
-  const mates = (info?.highlightPlayerIds ?? []).map((id) => byId(state, id)!);
-  const lies = info?.title === 'Demon info' ? info.revealCharacterIds ?? [] : [];
+  const side = sideOf(me);
+  const mates = (side?.ids ?? []).map((id) => byId(state, id)!);
+  const lies = side?.lies ?? [];
   const gained = me.v?.gained;
   // The tip about safe lies only fits when there are any.
-  const tip = team === 'demon' && !lies.length ? 'By day, pretend to be a good character. Nobody has told you who your Minion is.' : plainTip(c);
+  const tip = team === 'demon' && !lies.length ? `By day, pretend to be a good character.${side ? '' : ' Nobody has told you who your Minion is.'}` : plainTip(c);
   return (
     <div className="ct-role">
       <header>
@@ -40,9 +54,9 @@ export const RoleCard: React.FC<{ state: BotcGameState; me: PlayerState }> = ({ 
       </header>
       <p>{plainAbility(c)}</p>
       {gained && <p>You also have the ability of the <b>{charName(gained)}</b>: {plainAbility(gained)}</p>}
-      {mates.length > 0 && <p className="ct-mates">{team === 'demon' || me.roleId === 'lunatic' ? (mates.length > 1 ? 'Your Minions:' : 'Your Minion:') : team === 'traveller' || mates.length === 1 ? 'The Demon:' : 'The Demon and your fellow Minions:'} <b>{mates.map((p) => `${animalOf(p)} ${p.name}`).join(', ')}</b></p>}
-      {evil && team === 'minion' && !info && <p>In a small town like this, nobody tells you who the Demon is.</p>}
-      {lies.length > 0 && <p className="ct-mates">Safe lies, because nobody has these: <b>{lies.map((x) => `${FACE[x]} ${charName(x)}`).join(', ')}</b></p>}
+      {mates.length > 0 && <p className="ct-mates">{side!.label} <b>{mates.map((p) => `${animalOf(p)} ${p.name}`).join(', ')}</b></p>}
+      {evil && team === 'minion' && !side && <p>{state.players.filter((p) => !isTraveller(p)).length < 7 ? 'In a small town like this, nobody tells you who the Demon is.' : 'Nobody has told you who the Demon is.'}</p>}
+      {lies.length > 0 && <p className="ct-mates">{side!.past ? 'Nobody had these when the game began:' : 'Safe lies, because nobody has these:'} <b>{lies.map((x) => `${FACE[x]} ${charName(x)}`).join(', ')}</b></p>}
       <p className="ct-roletip">💡 {tip}</p>
     </div>
   );
@@ -67,7 +81,7 @@ export const TeamCounts: React.FC<{ state: BotcGameState; usual?: boolean }> = (
 const numberOf = (id: string) => Number(id.split('_')[1]) || 0;
 
 /** What the Storyteller has told this player, newest first. */
-export const notesFor = (me: PlayerState): NightMessage[] => me.nightInbox.filter((m) => !ON_CARD.includes(m.title)).reverse();
+export const notesFor = (me: PlayerState): NightMessage[] => me.nightInbox.filter((m) => !(m.title in ON_CARD)).reverse();
 
 /** Messages of the night that is just ending. */
 export const tonight = (s: BotcGameState, me: PlayerState): NightMessage[] => notesFor(me).filter((m) => m.night === s.day);
@@ -132,7 +146,7 @@ const FOR_GHOSTS = [
 ] as const;
 
 function tipFor(s: BotcGameState, me: PlayerState): string {
-  const list = !displayAlive(s, me) ? FOR_GHOSTS.slice(me.hasGhostVote ? 0 : 1) : shownAlignment(me) === 'evil' ? FOR_EVIL : ADVICE;
+  const list = !displayAlive(s, me) && !looksDead(s, me) ? FOR_GHOSTS.slice(me.hasGhostVote ? 0 : 1) : shownAlignment(me) === 'evil' ? FOR_EVIL : ADVICE;
   return list[(s.day * 3 + me.seatIndex) % list.length];
 }
 
@@ -140,6 +154,7 @@ function tipFor(s: BotcGameState, me: PlayerState): string {
 const BlankNote: React.FC<{ state: BotcGameState; me: PlayerState; alone: boolean }> = ({ state, me, alone }) => {
   const lost = state.chosen?.some((x) => x.by === me.id && x.day === state.day && x.lost);
   const news = lost ? 'You were about to find something out, and suddenly everything went dark. The morning will show why.'
+    : looksDead(state, me) ? 'Everybody thinks you are a ghost, but you live on. After a day on which nobody dies, you kill again.'
     : !displayAlive(state, me) ? 'You are dead, so nothing can happen to you at night.'
     : 'Nobody told you anything tonight.';
   return (

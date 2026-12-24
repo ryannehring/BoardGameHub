@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runSingleAiStep } from './ai';
 import { CREW_AVATARS } from './data';
-import { createFeedTheKrakenGame, getActiveActors, getPlayer } from './engine';
+import { createFeedTheKrakenGame, decideTelescopeCard, getActiveActors, getPlayer } from './engine';
 import type { FeedTheKrakenState } from './types';
 
 /** A whole voyage, everybody played by the computer. The first `people` count as persons all the same. */
@@ -51,6 +51,30 @@ describe('the computer players', () => {
       expect(n / games).toBeGreaterThan(0.2);
       expect(n / games).toBeLessThan(0.48);
     }
+  });
+
+  it('see the very next card in the telescope, also when the deck is nearly empty', () => {
+    let kept = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      let s = createFeedTheKrakenGame({
+        players: Array.from({ length: 6 }, (_, i) => ({ id: `p_${i + 1}`, name: `Mate${i + 1}`, isAi: true, avatarId: CREW_AVATARS[i].id })), seed,
+      });
+      let next: string | null = null;
+      for (let i = 0; i < 3000 && s.phase !== 'game_over'; i++) {
+        // Two cards are left, and the captain hands over the telescope: before the next draw the deck is shuffled anew.
+        if (s.phase === 'nav_telescope_target') s = { ...s, navDeck: s.navDeck.slice(0, 2), navDiscard: [...s.navDiscard, ...s.navDeck.slice(2)] };
+        if (s.phase === 'nav_telescope_decide') {
+          next = s.telescopeCard!.id;
+          expect(s.navDeck[0].id).toBe(next);
+          s = decideTelescopeCard(s, true);
+        } else s = runSingleAiStep(s)!.nextState;
+        if (!next || !s.pendingNav?.captainDraw.length) continue;
+        expect(s.pendingNav.captainDraw[0].id).toBe(next);
+        next = null;
+        kept++;
+      }
+    }
+    expect(kept).toBeGreaterThan(10);
   });
 
   it('give the people at the table something to do', () => {

@@ -128,6 +128,14 @@ describe('saved LAN rooms', () => {
     expect(again.json()).toMatchObject({ version: playing.version + 2, state: { ...initial, turn: 3 } });
     // Somebody else's old move is still refused.
     expect((await request('POST', state, { ...move, moveId: 'host-2' })).status).toBe(409);
+
+    // One day in a big town: every vote is a move, and the phone sends its own again when it wakes up in the evening.
+    let { version } = again.json();
+    for (let i = 2; i < 400; i++) {
+      const vote = await request('POST', state, { ...revision(playing), baseVersion: version, clientId: guest, moveId: `guest-${i}`, state: { ...initial, turn: i + 2 } });
+      version = vote.json().version;
+    }
+    expect((await request('POST', state, move)).json()).toMatchObject({ version, state: { ...initial, turn: 401 } });
   });
 
   it('requires the match revision, a game in progress and a current seat', async () => {
@@ -494,6 +502,277 @@ describe('saved LAN rooms', () => {
     expect((await call({ action: 'come_back', clientId: 'ben-1', was: 'ann-3' })).json().seatOwners).toEqual({ p_1: 'ann-3', p_2: 'ben-1' });
     expect((await call({ action: 'come_back', clientId: 'x', was: 'nobody' })).json().seatOwners).toEqual({ p_1: 'ann-3', p_2: 'ben-1' });
     benIsHere.disconnect();
+  });
+
+  it('hands the table to another big screen once the first one has gone, and nobody else', async () => {
+    const call = (body: unknown) => request('POST', '/PARTY/lobby', body);
+    const host = async (body: unknown) => (await call(body)).json().lobby.hostClientId;
+    await call({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'foamhead-derby', hostAsDisplay: true, maxPlayers: 8 });
+    await call({ action: 'join', clientId: 'ann', name: 'Ann' });
+    const match = { players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bot' }] };
+    await call({ action: 'start', clientId: 'tv', state: match, seatOwners: { p1: 'ann' } });
+    const tvIsOn = await request('GET', '/PARTY/events?who=tv');
+    expect(await host({ action: 'take_screen', clientId: 'laptop' })).toBe('tv');
+    tvIsOn.disconnect();
+    // A player's phone never becomes the table by accident.
+    expect(await host({ action: 'take_screen', clientId: 'ann' })).toBe('tv');
+    const taken = (await call({ action: 'take_screen', clientId: 'laptop' })).json();
+    expect(taken).toMatchObject({ phase: 'playing', seatOwners: { p1: 'ann' }, lobby: { hostClientId: 'laptop', hostAsDisplay: true } });
+    expect((await call({ action: 'take_screen', clientId: 'laptop' })).json().version).toBe(taken.version);
+
+    // It plays for the computer players from now on, and the old one only watches.
+    const move = (clientId: string, version: number) => request('POST', '/PARTY/state', { clientId, instanceId: taken.instanceId, baseVersion: version, state: { ...match, turn: 2 } });
+    expect((await move('tv', taken.version)).status).toBe(403);
+    expect((await move('laptop', taken.version)).status).toBe(200);
+  });
+
+  it('gives the table back to the big screen that opened the room, as soon as it is there again', async () => {
+    const call = async (body: unknown) => (await request('POST', '/PARTY/lobby', body)).json();
+    await call({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'foamhead-derby', hostAsDisplay: true, maxPlayers: 8 });
+    await call({ action: 'join', clientId: 'ann', name: 'Ann' });
+    await call({ action: 'join', clientId: 'laptop', name: 'Player 2' });
+    // Whoever waits for the match as a player stays one.
+    expect((await call({ action: 'take_screen', clientId: 'laptop' })).lobby.hostClientId).toBe('tv');
+    const match = { players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bot' }] };
+    const started = await call({ action: 'start', clientId: 'tv', state: match, seatOwners: { p1: 'ann' } });
+
+    // The laptop was in the waiting room but got no seat. It may be the table now, and is no player any more.
+    const taken = await call({ action: 'take_screen', clientId: 'laptop' });
+    expect(taken.version).toBe(started.version + 1);
+    expect(taken.lobby).toMatchObject({ hostClientId: 'laptop', standsInFor: 'tv', members: [{ clientId: 'ann' }] });
+    // The laptop goes dark as well, and a tablet is next. It still stands in for the first one, also after a restart.
+    expect((await call({ action: 'take_screen', clientId: 'tablet' })).lobby).toMatchObject({ hostClientId: 'tablet', standsInFor: 'tv' });
+    request = roomApi(saveFile);
+    const tabletIsOn = await request('GET', '/PARTY/events?who=tablet');
+    expect((await call({ action: 'take_screen', clientId: 'laptop' })).lobby.hostClientId).toBe('tablet');
+    const back = (await call({ action: 'take_screen', clientId: 'tv' })).lobby;
+    expect(back.hostClientId).toBe('tv');
+    expect(back).not.toHaveProperty('standsInFor');
+    tabletIsOn.disconnect();
+
+    // The same when its tab was closed and has a new name now.
+    await call({ action: 'take_screen', clientId: 'laptop' });
+    const again = (await call({ action: 'come_back', clientId: 'tv-2', was: 'tv' })).lobby;
+    expect(again.hostClientId).toBe('tv-2');
+    expect(again).not.toHaveProperty('standsInFor');
+  });
+
+  it('still gives the table back when the other screen has started the match in the meantime', async () => {
+    const call = async (body: unknown) => (await request('POST', '/PARTY/lobby', body)).json();
+    await call({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'foamhead-derby', hostAsDisplay: true, maxPlayers: 8 });
+    await call({ action: 'join', clientId: 'ann', name: 'Ann' });
+    await call({ action: 'take_screen', clientId: 'laptop' });
+    const match = { players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bot' }] };
+    expect((await call({ action: 'start', clientId: 'laptop', state: match, seatOwners: { p1: 'ann' } })).lobby).toMatchObject({ hostClientId: 'laptop', standsInFor: 'tv' });
+    await request('GET', '/PARTY/events?who=laptop');
+    expect((await call({ action: 'take_screen', clientId: 'tv' })).lobby.hostClientId).toBe('tv');
+  });
+
+  it('lets no other screen take over where everybody plays on their own device', async () => {
+    const call = async (body: unknown) => (await request('POST', '/HOME/lobby', body)).json();
+    await call({ action: 'create', clientId: 'ann', name: 'Ann', gameType: 'foamhead-derby', maxPlayers: 8 });
+    expect((await call({ action: 'take_screen', clientId: 'laptop' })).lobby.hostClientId).toBe('ann');
+  });
+
+  it('answers a tap that comes too late for the waiting room with the match, and not with an error', async () => {
+    const call = (body: unknown) => request('POST', '/HOME/lobby', body);
+    await call({ action: 'create', clientId: 'ann', name: 'Ann', gameType: 'foamhead-derby', maxPlayers: 8 });
+    await call({ action: 'join', clientId: 'bo', name: 'Bo' });
+    const match = { players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bo' }] };
+    const started = (await call({ action: 'start', clientId: 'ann', state: match, seatOwners: { p1: 'ann', p2: 'bo' } })).json();
+    for (const late of [{ action: 'update_member', clientId: 'bo', name: 'Bobby' }, { action: 'update_member', clientId: 'bo', ready: true }, { action: 'start', clientId: 'ann', state: {}, seatOwners: {} }]) {
+      const answer = await call(late);
+      expect(answer.status).toBe(200);
+      expect(answer.json()).toMatchObject({ phase: 'playing', version: started.version, state: match, seatOwners: { p1: 'ann', p2: 'bo' } });
+    }
+    expect((await call({ action: 'dance', clientId: 'bo' })).status).toBe(400);
+  });
+
+  it('lets somebody who is waiting start the game while the host of a room without a big screen is away', async () => {
+    const lobbyAfter = async (body: unknown) => (await request('POST', '/HOME/lobby', body)).json().lobby;
+    const ask = (clientId: string) => lobbyAfter({ action: 'take_screen', clientId });
+    const looks = (who: string) => request('GET', `/HOME/events?who=${who}`);
+    const ids = (lobby: { members: { clientId: string }[] }) => lobby.members.map((m) => m.clientId);
+    await lobbyAfter({ action: 'create', clientId: 'ann', name: 'Ann', gameType: 'foamhead-derby', maxPlayers: 8 });
+    for (const [clientId, name] of [['bo', 'Bo'], ['cy', 'Cy']]) await lobbyAfter({ action: 'join', clientId, name });
+    const annLooks = await looks('ann');
+    expect((await ask('bo')).hostClientId).toBe('ann');
+    annLooks.disconnect();
+    // Only somebody who is in the waiting room.
+    expect((await ask('eve')).hostClientId).toBe('ann');
+    const covered = await ask('bo');
+    expect(covered).toMatchObject({ hostClientId: 'bo', standsInFor: 'ann' });
+    expect(ids(covered)).toEqual(['ann', 'bo', 'cy']);
+    const boLooks = await looks('bo');
+    expect((await ask('cy')).hostClientId).toBe('bo');
+
+    // Ann is back from sending the link, and it is her room again.
+    const back = await ask('ann');
+    expect(back.hostClientId).toBe('ann');
+    expect(back).not.toHaveProperty('standsInFor');
+    expect(ids(back)).toEqual(['ann', 'bo', 'cy']);
+
+    // She goes home. Bo has to go as well, and Cy takes her name off the list: nothing is kept for her any more.
+    await ask('bo');
+    boLooks.disconnect();
+    const cyLooks = await looks('cy');
+    expect(await lobbyAfter({ action: 'leave', clientId: 'bo' })).toMatchObject({ hostClientId: 'cy', standsInFor: 'ann' });
+    expect(await lobbyAfter({ action: 'kick_member', clientId: 'cy', targetClientId: 'ann' })).not.toHaveProperty('standsInFor');
+    await lobbyAfter({ action: 'join', clientId: 'ann', name: 'Ann' });
+    expect((await ask('ann')).hostClientId).toBe('cy');
+
+    // Cy is away, and Ann leaves while it is her turn to start: then it is Cy's room, or nobody's.
+    cyLooks.disconnect();
+    expect(await ask('ann')).toMatchObject({ hostClientId: 'ann', standsInFor: 'cy' });
+    const left = await lobbyAfter({ action: 'leave', clientId: 'ann' });
+    expect(left.hostClientId).toBe('cy');
+    expect(left).not.toHaveProperty('standsInFor');
+  });
+
+  it('leaves the host’s work with whoever has started the match for them', async () => {
+    const lobbyAfter = async (body: unknown) => (await request('POST', '/HOME/lobby', body)).json().lobby;
+    await lobbyAfter({ action: 'create', clientId: 'ann', name: 'Ann', gameType: 'foamhead-derby', maxPlayers: 8 });
+    await lobbyAfter({ action: 'join', clientId: 'bo', name: 'Bo' });
+    await lobbyAfter({ action: 'take_screen', clientId: 'bo' });
+    const match = { players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bo' }] };
+    const started = await lobbyAfter({ action: 'start', clientId: 'bo', state: match, seatOwners: { p1: 'ann', p2: 'bo' } });
+    expect(started.hostClientId).toBe('bo');
+    expect(started).not.toHaveProperty('standsInFor');
+    expect((await lobbyAfter({ action: 'take_screen', clientId: 'ann' })).hostClientId).toBe('bo');
+  });
+
+  it('counts a big screen nobody can see the game on as gone', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      const api = roomApi(saveFile);
+      const call = async (body: unknown) => (await api('POST', '/PARTY/lobby', body)).json();
+      await call({ action: 'create', clientId: 'ipad', name: 'TV', gameType: 'foamhead-derby', hostAsDisplay: true, maxPlayers: 8 });
+      await api('GET', '/PARTY/events?who=ipad');
+      await api('POST', '/PARTY/alive?who=ipad');
+      vi.advanceTimersByTime(5_000);
+      expect((await call({ action: 'take_screen', clientId: 'laptop' })).lobby.hostClientId).toBe('ipad');
+      // Its screen is locked. The connection stays open for minutes.
+      vi.advanceTimersByTime(20_000);
+      expect((await call({ action: 'take_screen', clientId: 'laptop' })).lobby.hostClientId).toBe('laptop');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the waiting room open for the others when a screen that only stood in leaves', async () => {
+    const call = (body: unknown) => request('POST', '/PARTY/lobby', body);
+    const open = async () => {
+      await call({ action: 'create', clientId: 'tv', name: 'TV', gameType: 'foamhead-derby', hostAsDisplay: true, maxPlayers: 8 });
+      await call({ action: 'join', clientId: 'ann', name: 'Ann' });
+      await call({ action: 'take_screen', clientId: 'laptop' });
+    };
+    await open();
+    const annIsHere = await request('GET', '/PARTY/events?who=ann');
+    const left = (await call({ action: 'leave', clientId: 'laptop' })).json();
+    expect(left.lobby).toMatchObject({ hostClientId: 'tv', members: [{ clientId: 'ann' }] });
+    expect(left.lobby).not.toHaveProperty('standsInFor');
+    // Nobody is waiting any more: then it closes the room, just as the first screen would.
+    await call({ action: 'take_screen', clientId: 'laptop' });
+    annIsHere.disconnect();
+    await call({ action: 'leave', clientId: 'laptop' });
+    expect((await request('GET', '/PARTY')).status).toBe(404);
+    // The screen that opened the room always closes it.
+    await open();
+    await call({ action: 'take_screen', clientId: 'tv' });
+    await request('GET', '/PARTY/events?who=ann');
+    await call({ action: 'leave', clientId: 'tv' });
+    expect((await request('GET', '/PARTY')).status).toBe(404);
+  });
+
+  it('makes one person of two when somebody opens the link again before the old tab counts as gone', async () => {
+    const call = async (body: unknown) => (await request('POST', '/HOME/lobby', body)).json();
+    const people = (r: { lobby: { members: { clientId: string; name: string; ready: boolean }[] } }) => r.lobby.members.map((m) => [m.clientId, m.name, m.ready]);
+    await call({ action: 'create', clientId: 'ann-1', name: 'Ann', gameType: 'blood-on-the-clocktower', maxPlayers: 15, settings: { storyteller: 'ben-1', bots: 3 } });
+    await call({ action: 'join', clientId: 'ben-1', name: 'Ben' });
+    await call({ action: 'update_member', clientId: 'ben-1', ready: true });
+
+    // Ann hosts on her phone. She closes the tab and opens the link at once: for now she is there twice.
+    const annIsHere = await request('GET', '/HOME/events?who=ann-1');
+    const twice = await call({ action: 'join', clientId: 'ann-2', was: 'ann-1' });
+    expect(people(twice)).toEqual([['ann-1', 'Ann', false], ['ben-1', 'Ben', true], ['ann-2', 'Player 3', false]]);
+    expect(twice.lobby.members[2].meta).toEqual({ was: 'ann-1' });
+    expect((await call({ action: 'come_back', clientId: 'ann-2', was: 'ann-1' })).version).toBe(twice.version);
+    annIsHere.disconnect();
+    // Nobody can take her place who has not said from the start who they were.
+    const stranger = await call({ action: 'join', clientId: 'eve' });
+    expect((await call({ action: 'come_back', clientId: 'eve', was: 'ann-1' })).version).toBe(stranger.version);
+    await call({ action: 'leave', clientId: 'eve' });
+    const once = await call({ action: 'come_back', clientId: 'ann-2', was: 'ann-1' });
+    expect(people(once)).toEqual([['ann-2', 'Ann', false], ['ben-1', 'Ben', true]]);
+    expect(once.lobby.hostClientId).toBe('ann-2');
+
+    // Ben says who he is before the old tab counts as gone. What he picks now counts, and he still runs the game.
+    const benIsHere = await request('GET', '/HOME/events?who=ben-1');
+    await call({ action: 'join', clientId: 'ben-2', was: 'ben-1' });
+    await call({ action: 'update_member', clientId: 'ben-2', name: 'Ben', meta: { look: 'crab' }, ready: true });
+    benIsHere.disconnect();
+    const ben = await call({ action: 'come_back', clientId: 'ben-2', was: 'ben-1' });
+    expect(people(ben)).toEqual([['ann-2', 'Ann', false], ['ben-2', 'Ben', true]]);
+    expect(ben.lobby.members[1].meta.look).toBe('crab');
+    expect(ben.lobby.settings).toEqual({ storyteller: 'ben-2', bots: 3 });
+
+    // Cy plays in another tab of Ben's browser. Two names are two people, also while Ben's tab is away.
+    const benAgain = await request('GET', '/HOME/events?who=ben-2');
+    await call({ action: 'join', clientId: 'cy', was: 'ben-2' });
+    const three = await call({ action: 'update_member', clientId: 'cy', name: 'Cy' });
+    benAgain.disconnect();
+    expect((await call({ action: 'come_back', clientId: 'cy', was: 'ben-2' })).version).toBe(three.version);
+    // Somebody who had not said who they were does it now.
+    const nobodyYet = await request('GET', '/HOME/events?who=dee-1');
+    await call({ action: 'join', clientId: 'dee-1' });
+    await call({ action: 'join', clientId: 'dee-2', was: 'dee-1' });
+    await call({ action: 'update_member', clientId: 'dee-2', name: 'Dee' });
+    nobodyYet.disconnect();
+    expect(people(await call({ action: 'come_back', clientId: 'dee-2', was: 'dee-1' })).map(([id, name]) => [id, name])).toEqual([
+      ['ann-2', 'Ann'], ['ben-2', 'Ben'], ['cy', 'Cy'], ['dee-2', 'Dee'],
+    ]);
+  });
+
+  it('makes somebody the host who is there, when the host leaves the waiting room', async () => {
+    const call = async (body: unknown) => (await request('POST', '/HOME/lobby', body)).json();
+    await call({ action: 'create', clientId: 'ann', name: 'Ann', gameType: 'foamhead-derby', maxPlayers: 8 });
+    for (const [clientId, name] of [['lost', ''], ['bo', 'Bo'], ['cy', 'Cy']]) await call({ action: 'join', clientId, name });
+    await request('GET', '/HOME/events?who=bo');
+    expect((await call({ action: 'leave', clientId: 'ann' })).lobby.hostClientId).toBe('bo');
+  });
+
+  it('says in the list of rooms which matches have ended', async () => {
+    const play = async (code: string, phase: string) => {
+      await request('POST', `/${code}/lobby`, { ...create });
+      await request('POST', `/${code}/lobby`, { ...start, state: { ...initial, phase } });
+    };
+    await play('GOES', 'main');
+    await play('DONE', 'game_over');
+    await play('ENDED', 'finished');
+    const list = (await request('GET', '')).json().rooms as { roomId: string; over?: boolean }[];
+    expect(Object.fromEntries(list.map((r) => [r.roomId, r.over]))).toEqual({ GOES: undefined, DONE: true, ENDED: true });
+  });
+
+  it('gives the host’s work to whoever picks up the host’s seat, when there is no shared board', async () => {
+    const call = (body: unknown) => request('POST', '/HOME/lobby', body);
+    const host = async (body: unknown) => (await call(body)).json().lobby.hostClientId;
+    await call({ action: 'create', clientId: 'ann-1', name: 'Ann', gameType: 'everdell', maxPlayers: 4 });
+    await call({ action: 'join', clientId: 'ben-1', name: 'Ben' });
+    const match = { players: [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Ben' }, { id: 'p3', name: 'Bot' }] };
+    await call({ action: 'start', clientId: 'ann-1', state: match, seatOwners: { p1: 'ann-1', p2: 'ben-1' } });
+    expect(await host({ action: 'claim_seat', clientId: 'ben-2', playerId: 'p2', force: true })).toBe('ann-1');
+    expect(await host({ action: 'claim_seat', clientId: 'ann-2', playerId: 'p1', force: true })).toBe('ann-2');
+    // Ben has tapped the wrong name, and Ann takes her seat back.
+    expect(await host({ action: 'claim_seat', clientId: 'ben-2', playerId: 'p1', force: true })).toBe('ben-2');
+    expect(await host({ action: 'claim_seat', clientId: 'ann-2', playerId: 'p1', force: true })).toBe('ann-2');
+    // Cy corrects a wrong tap before Ann is back: her work waits for her with her seat, also after a restart.
+    expect(await host({ action: 'claim_seat', clientId: 'cy', playerId: 'p1', force: true })).toBe('cy');
+    expect(await host({ action: 'claim_seat', clientId: 'cy', playerId: 'p2', force: true })).toBe('cy');
+    request = roomApi(saveFile);
+    expect(await host({ action: 'claim_seat', clientId: 'ann-3', playerId: 'p1' })).toBe('ann-3');
+    expect(await host({ action: 'claim_seat', clientId: 'ben-3', playerId: 'p2', force: true })).toBe('ann-3');
+    // The next match deals new seats.
+    expect((await call({ action: 'reopen', clientId: 'ann-3' })).json().lobby).not.toHaveProperty('hostSeat');
   });
 
   it('rejects cross-origin and non-JSON room mutations while allowing same-origin JSON', async () => {

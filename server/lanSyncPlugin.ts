@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import { applyPatch, diff, fingerprint, type Patch } from '../src/hub/statePatch.ts';
-import { isMadeUp } from '../src/hub/words.ts';
+import { isMadeUp, isSamePerson } from '../src/hub/words.ts';
 
 export type GameType = string;
 
@@ -26,6 +26,13 @@ export interface LobbyState {
   hostClientId: string;
   /** When true, the host browser acts as a Jackbox TV board display without taking a player seat. */
   hostAsDisplay?: boolean;
+  /**
+   * The big screen that opened the room, while another one stands in for it. In a waiting room without a big screen:
+   * the host, while somebody else may start the game. They get their work back as soon as they are there again.
+   */
+  standsInFor?: string;
+  /** Without a shared board: the seat the host's work goes with, once somebody else has picked it up. */
+  hostSeat?: string;
   maxPlayers?: number;
   /** @deprecated Legacy Spirit Island setting; store game-specific options in `settings`. */
   useBlightedIslandCard?: boolean;
@@ -64,7 +71,7 @@ interface SseClient {
  */
 const ASLEEP_AFTER_MS = 14_000;
 /** How many moves per match the server remembers, in case a phone sends one of them again. */
-const REMEMBERED_MOVES = 60;
+const REMEMBERED_MOVES = 1000;
 
 const ALL_BOARDS = ['A', 'B', 'C', 'D'] as const;
 
@@ -235,6 +242,11 @@ function extractSummary(state: unknown): { playersSummary: string[]; turn: numbe
   return { playersSummary: [], turn: 1 };
 }
 
+/** What the games call it when a match has ended. */
+const ENDINGS = new Set(['game_over', 'game-over', 'gameover', 'finished', 'over']);
+const isOver = (state: unknown): boolean =>
+  ENDINGS.has(String((state as { phase?: unknown } | null)?.phase).toLowerCase());
+
 function firstFreeBoard(members: LobbyMember[]): string | null {
   const taken = new Set(members.map((m) => m.boardId).filter(Boolean));
   return ALL_BOARDS.find((b) => !taken.has(b)) ?? null;
@@ -375,6 +387,8 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               lobby: {
                 hostClientId: r.lobby?.hostClientId || '',
                 hostAsDisplay: Boolean(r.lobby?.hostAsDisplay),
+                ...(typeof r.lobby?.standsInFor === 'string' && { standsInFor: r.lobby.standsInFor }),
+                ...(typeof r.lobby?.hostSeat === 'string' && { hostSeat: r.lobby.hostSeat }),
                 maxPlayers: r.lobby?.maxPlayers ?? defaultMaxPlayersFor(gt),
                 useBlightedIslandCard: r.lobby?.useBlightedIslandCard ?? true,
                 terrainId: r.lobby?.terrainId,
@@ -440,6 +454,12 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
     return [...quiet].filter((who) => !awake.has(who)).sort();
   }
 
+  /** The devices that somebody can see the game on. */
+  function whoIsAwake(roomId: string): string[] {
+    const asleep = whoIsAsleep(roomId);
+    return whoIsHere(roomId).filter((who) => !asleep.includes(who));
+  }
+
   /** What everybody may know about the devices in a room. Nobody asleep is the normal case, and goes without saying. */
   function whoIsThere(roomId: string): { here: string[]; asleep?: string[] } {
     const asleep = whoIsAsleep(roomId);
@@ -467,10 +487,22 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
   function takeOldPlace(room: RoomRecord, was: unknown, clientId: string): boolean {
     if (typeof was !== 'string' || !was || was === clientId || whoIsHere(room.roomId).includes(was)) return false;
     const { lobby, seatOwners } = room;
-    const has = (id: string) => lobby.hostClientId === id || lobby.members.some((m) => m.clientId === id) || Object.values(seatOwners).includes(id);
-    if (!has(was) || has(clientId)) return false;
+    // Opened again so fast that the old tab still counted as connected: until now the same person waited here twice.
+    const old = lobby.members.find((m) => m.clientId === was);
+    const twin = room.phase === 'lobby' && lobby.hostClientId !== clientId && old
+      ? lobby.members.find((m) => m.clientId === clientId && m.meta?.was === was && isSamePerson(m.name, old.name)) : undefined;
+    const has = (id: string) => lobby.hostClientId === id || lobby.standsInFor === id || lobby.members.some((m) => m.clientId === id) || Object.values(seatOwners).includes(id);
+    if (!has(was) || (has(clientId) && !twin)) return false;
     if (lobby.hostClientId === was) lobby.hostClientId = clientId;
+    if (lobby.standsInFor === was) {
+      lobby.hostClientId = clientId;
+      delete lobby.standsInFor;
+    }
+    // Whoever has said "I'm ready" again has chosen a look again, too.
+    if (twin) lobby.members = lobby.members.flatMap((m) => (m === twin ? [] : m === old && (twin.ready || isMadeUp(old.name)) ? [twin] : [m]));
     for (const m of lobby.members) if (m.clientId === was) m.clientId = clientId;
+    // A role from the waiting room goes along, such as the Storyteller's.
+    for (const [key, value] of Object.entries(lobby.settings ?? {})) if (value === was) lobby.settings![key] = clientId;
     for (const [seat, owner] of Object.entries(seatOwners)) if (owner === was) seatOwners[seat] = clientId;
     return true;
   }
@@ -629,6 +661,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             connectedClients: getClientCount(r.roomId),
             memberCount: r.lobby.members.length,
             hostAsDisplay: Boolean(r.lobby.hostAsDisplay),
+            ...(isOver(r.state) && { over: true }),
           }));
         sendJson(res, 200, { rooms: active });
         return;
@@ -666,7 +699,8 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
             }
             const isNew = !clients.has(pollId);
             const who = deviceIn(parsedUrl);
-            clients.set(pollId, { until: Date.now() + 12_000, who });
+            const lease = { until: Date.now() + 12_000, who };
+            clients.set(pollId, lease);
             pollers.set(roomId, clients);
             if (isNew) answerWaiting(roomId);
             // Devices that understand patches say so; the rest get the whole game.
@@ -715,6 +749,8 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 clearTimeout(timer);
                 answers.delete(answer);
                 listening.get(roomId)?.delete(answer);
+                // Hung up before the answer: the page was closed, unless it has asked again in the meantime.
+                if (!res.writableEnded && clients.get(pollId) === lease) clients.delete(pollId);
               });
               return;
             }
@@ -899,6 +935,30 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               return;
             }
 
+            // The big screen was switched off, or everybody has a new link. The one opened in its place holds the table
+            // until the first one is back. A player's own phone never does.
+            // Without a big screen, the waiting room of a host who has gone needs one of its people to start the game.
+            if (action === 'take_screen') {
+              const { lobby } = room;
+              const isBack = lobby.standsInFor === clientId;
+              const plays = room.phase === 'playing'
+                ? Object.values(room.seatOwners).includes(clientId)
+                : lobby.members.some((m) => m.clientId === clientId);
+              const may = lobby.hostAsDisplay ? !plays : plays && room.phase === 'lobby';
+              if (!may || lobby.hostClientId === clientId || (!isBack && whoIsAwake(roomId).includes(lobby.hostClientId))) {
+                sendJson(res, 200, buildSyncPayload(current, clientId));
+                return;
+              }
+              if (isBack) delete lobby.standsInFor;
+              else lobby.standsInFor ??= lobby.hostClientId;
+              lobby.hostClientId = clientId;
+              if (lobby.hostAsDisplay) lobby.members = lobby.members.filter((m) => m.clientId !== clientId);
+              room.version += 1;
+              room.updatedAt = Date.now();
+              saveRoom(room, clientId, res);
+              return;
+            }
+
             if (action === 'join') {
               if (takeOldPlace(room, body.was, clientId)) {
                 room.version += 1;
@@ -927,6 +987,8 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                   let number = members.length + 1;
                   while (members.some((m) => m.name === `Player ${number}`)) number += 1;
                   const defaultName = `Player ${number}`;
+                  // The old tab of the same phone counts as connected for a few seconds more. This tells the two apart.
+                  const was = members.find((m) => m.clientId === body.was)?.clientId;
                   const name =
                     String(body.name ?? defaultName).trim().slice(0, 24) || defaultName;
                   room.lobby.members.push({
@@ -938,7 +1000,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                         ? firstFreeBoard(room.lobby.members)
                         : null,
                     fighterIds: [],
-                    meta: {},
+                    meta: was ? { was } : {},
                     ready: false,
                   });
                   room.version += 1;
@@ -1087,6 +1149,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
               room.lobby.members = room.lobby.members.filter(
                 (m) => m.clientId !== targetClientId
               );
+              if (room.lobby.standsInFor === targetClientId) delete room.lobby.standsInFor;
               room.version += 1;
               room.updatedAt = Date.now();
               saveRoom(room, clientId, res);
@@ -1095,8 +1158,15 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
 
             if (action === 'leave' && room.phase === 'lobby') {
               if (room.lobby.hostAsDisplay && room.lobby.hostClientId === clientId) {
-                removeRoom(roomId, res);
-                return;
+                // A screen that only stood in must not close the room for the people who are waiting in it.
+                const { standsInFor, members } = room.lobby;
+                const here = whoIsHere(roomId);
+                if (!standsInFor || !members.some((m) => here.includes(m.clientId))) {
+                  removeRoom(roomId, res);
+                  return;
+                }
+                room.lobby.hostClientId = standsInFor;
+                delete room.lobby.standsInFor;
               }
               room.lobby.members = room.lobby.members.filter(
                 (m) => m.clientId !== clientId
@@ -1106,8 +1176,12 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 return;
               }
               if (room.lobby.hostClientId === clientId && room.lobby.members.length > 0) {
-                room.lobby.hostClientId = room.lobby.members[0].clientId;
+                // Somebody who is looking, if anybody is. Nobody else could start the game.
+                const awake = whoIsAwake(roomId);
+                const next = room.lobby.members.find((m) => awake.includes(m.clientId)) ?? room.lobby.members[0];
+                room.lobby.hostClientId = next.clientId;
               }
+              if ([clientId, room.lobby.hostClientId].includes(room.lobby.standsInFor ?? '')) delete room.lobby.standsInFor;
               room.version += 1;
               room.updatedAt = Date.now();
               saveRoom(room, clientId, res);
@@ -1124,6 +1198,8 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 return;
               }
               const summary = extractSummary(body.state);
+              // Whoever starts the match does the host's work until its end.
+              if (!room.lobby.hostAsDisplay) delete room.lobby.standsInFor;
               room.phase = 'playing';
               room.state = body.state;
               room.seatOwners = body.seatOwners as Record<string, string>;
@@ -1155,6 +1231,7 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 });
               }
               room.lobby.members = members.map((m) => ({ ...m, ready: false }));
+              delete room.lobby.hostSeat;
               room.phase = 'lobby';
               room.state = null;
               room.seatOwners = {};
@@ -1184,9 +1261,23 @@ export function createRoomSyncMiddleware(options: RoomSyncOptions = {}): RoomSyn
                 if (owner === clientId) delete room.seatOwners[pid];
               }
               room.seatOwners[playerId] = clientId;
+              // Without a shared board the host has a seat, too. Whoever picks it up (a new phone, a new link) does the
+              // host's work from now on: the old device may not save anything any more, so computer players would wait forever.
+              // Whoever tapped the host's name by mistake gives that work back along with the seat.
+              const { lobby } = room;
+              if (!lobby.hostAsDisplay) {
+                if (currentOwner === lobby.hostClientId && currentOwner !== clientId) lobby.hostSeat ??= playerId;
+                if (playerId === lobby.hostSeat || !Object.values(room.seatOwners).includes(lobby.hostClientId)) lobby.hostClientId = clientId;
+              }
               room.version += 1;
               room.updatedAt = Date.now();
               saveRoom(room, clientId, res);
+              return;
+            }
+
+            // The match has begun, or the waiting room is open again, while this was on its way: the room as it is now says more than an error.
+            if (['update_member', 'update_settings', 'kick_member', 'leave', 'start', 'reopen', 'claim_seat'].includes(action)) {
+              sendJson(res, 200, buildSyncPayload(current, clientId));
               return;
             }
 

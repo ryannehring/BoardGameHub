@@ -1,5 +1,5 @@
 import { nextStateRandom, shuffleArray } from '../../hub/random';
-import { listNames } from '../../hub/words';
+import { distinctNames, listNames } from '../../hub/words';
 import { mascotNames, whyNothing } from './commentary';
 import {
   FINISH, HUNCH_MIN_PLAYERS, HUNCH_PAY, LONG_SHOTS, LONG_SHOT_IDS, LONG_SHOT_RIVALS, MASCOTS, MASCOT_IDS, MAX_PLAYERS,
@@ -67,6 +67,7 @@ export function createDerby(seats: DerbySeat[], seed: number, totalRaces = TOTAL
   if (seats.length < MIN_PLAYERS || seats.length > MAX_PLAYERS) {
     throw new Error(`Foamhead Derby needs ${MIN_PLAYERS} to ${MAX_PLAYERS} players.`);
   }
+  const names = distinctNames(seats.map((seat) => seat.name));
   const state: DerbyState = {
     seed: seed >>> 0,
     rng: seed >>> 0,
@@ -76,7 +77,7 @@ export function createDerby(seats: DerbySeat[], seed: number, totalRaces = TOTAL
     brisk: false,
     players: seats.map((seat, i) => ({
       id: `p${i + 1}`,
-      name: seat.name,
+      name: names[i],
       color: PLAYER_COLORS[i],
       isAi: seat.isAi,
       cash: START_CASH,

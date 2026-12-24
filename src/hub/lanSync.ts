@@ -1,3 +1,4 @@
+import type { JackboxViewMode } from './lanNetwork';
 import { getPublicUrl } from './publicUrl';
 import { applyPatch, diff, fingerprint, type Patch } from './statePatch';
 
@@ -20,6 +21,8 @@ export interface LobbyState {
   hostClientId: string;
   /** When true, the host browser acts as a Jackbox TV board display without occupying a player seat. */
   hostAsDisplay?: boolean;
+  /** The big screen that opened the room, while another one stands in for it. In a waiting room without one: the host who is away. */
+  standsInFor?: string;
   maxPlayers?: number;
   /** @deprecated Legacy Spirit Island setting; store game-specific options in `settings`. */
   useBlightedIslandCard?: boolean;
@@ -42,6 +45,8 @@ export interface ActiveRoomSummary {
   memberCount: number;
   /** The room was opened from a shared TV / iPad board. */
   hostAsDisplay?: boolean;
+  /** The match has ended. */
+  over?: boolean;
 }
 
 export interface RoomSyncPayload<TState = unknown> {
@@ -285,6 +290,11 @@ export function joinLanLobby<TState = unknown>(
   });
 }
 
+/** This device does the host's work from now on, if the one that did has gone. */
+export function takeOverScreen<TState = unknown>(roomId: string, clientId: string) {
+  return postLobbyAction<TState>(roomId, { action: 'take_screen', clientId });
+}
+
 /** Gives this device back the seat it had before its tab was closed. */
 export function comeBackToRoom<TState = unknown>(roomId: string, clientId: string, was: string) {
   return postLobbyAction<TState>(roomId, { action: 'come_back', clientId, was });
@@ -324,9 +334,13 @@ export function placeHere(instanceId: string): 'tv' | 'player' | null {
   return last ? (last[2] ? 'tv' : 'player') : null;
 }
 
-/** Who this device has been in a room, newest first. */
-export const placesIn = (instanceId: string, clientId: string): string[] =>
-  readPlaces().flatMap(([room, id]) => (room === instanceId && id !== clientId ? [id] : []));
+/**
+ * Who this device has been in a room, newest first. A page opened as the big screen only wants to be that one again,
+ * and a page opened as a player's phone never does.
+ */
+export const placesIn = (instanceId: string, clientId: string, view: JackboxViewMode | null = null): string[] =>
+  readPlaces().flatMap(([room, id, tv]) => (
+    room === instanceId && id !== clientId && !(view === 'screen' && !tv) && !(view === 'phone' && tv) ? [id] : []));
 
 export function updateLobbyMember<TState = unknown>(
   roomId: string,
@@ -532,6 +546,8 @@ interface RoomCallbacks<TState> {
   /** The devices that are connected right now, and the phones among them that nobody is looking at. Only sent to a page that says who it is. */
   onHere?: (clientIds: string[], asleep: string[]) => void;
   onStatusChange: (connected: boolean) => void;
+  /** The room is gone, or its code belongs to another one now. */
+  onClosed?: () => void;
   /** Leave it out on devices that show no signals: over the internet, each one costs them a request. */
   onSignal?: (signal: RoomSignal) => void;
 }
@@ -596,6 +612,7 @@ function pollRoom<TState>(
         // The room closed or its code has been reused.
         stopped = true;
         callbacks.onStatusChange(false);
+        callbacks.onClosed?.();
         return;
       }
       checkLogin(response);
@@ -692,6 +709,8 @@ export function subscribeToRoom<TState = unknown>(
     };
     es.onerror = () => {
       callbacks.onStatusChange(false);
+      // Told not to try again, unlike after a dropped connection.
+      if (es.readyState === EventSource.CLOSED) callbacks.onClosed?.();
     };
     es.addEventListener('sync', (evt) => {
       try {

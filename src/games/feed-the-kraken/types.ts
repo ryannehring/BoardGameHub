@@ -294,6 +294,8 @@ export interface FeedTheKrakenState {
   story?: StoryEvent[];
   /** Who suspects whom. Nobody sees these before the end. */
   guesses?: Guess[];
+  /** The round of a ritual that somebody has left: nobody waits for any more taps. */
+  hurried?: number;
   bets?: CourseBet[];
   votes?: Vote[];
   /** Every draw at the wheel, for the big reveal at the end. */

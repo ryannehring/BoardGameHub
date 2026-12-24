@@ -20,6 +20,17 @@ export const badgeFit = (text: string): CSSProperties => ({ fontSize: `${Math.mi
 /** "Player 3" is a name the room made up. */
 export const isMadeUp = (name: string): boolean => !name.trim() || /^Player \d+$/.test(name.trim());
 
+/** Two people called Anna play as "Anna" and "Anna 2", so that everybody knows who is meant. */
+export function distinctNames(names: readonly string[]): string[] {
+  const taken = new Set<string>();
+  return names.map((name) => {
+    let own = name;
+    for (let n = 2; taken.has(own.toLowerCase()); n++) own = `${[...name].slice(0, 10).join('').trim()} ${n}`;
+    taken.add(own.toLowerCase());
+    return own;
+  });
+}
+
 /** "Ann", "Ann and Max", "Ann, Max and Rose". */
 export const listNames = (names: readonly string[]): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -57,3 +68,10 @@ export function personOf(name: string, me: boolean): Person {
     ? { name: 'You', low: 'you', me, is: 'are', was: 'were', has: 'have', does: 'do', s: '', whose: 'your' }
     : { name, low: name, me, is: 'is', was: 'was', has: 'has', does: 'does', s: 's', whose: `${name}’s` };
 }
+
+/**
+ * Whether somebody in the waiting room is the one from a tab that has gone, or somebody else in the same browser.
+ * Two people have two names.
+ */
+export const isSamePerson = (now: string, before: string): boolean =>
+  isMadeUp(now) || isMadeUp(before) || now.trim().toLowerCase() === before.trim().toLowerCase();

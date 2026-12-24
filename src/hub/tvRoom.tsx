@@ -165,7 +165,7 @@ export const TvLobby: React.FC<TvLobbyProps> = ({
       <header>
         <h1>Join with your phone</h1>
         <button type="button" className="bgh-tv-btn" onClick={onLeave}>
-          <LogOut size={18} /> {isHost ? 'Close room' : 'Leave'}
+          <LogOut size={18} /> {isHost && !lobby.standsInFor ? 'Close room' : 'Leave'}
         </button>
       </header>
       {error && <p role="alert" className="bgh-tv-error">{error}</p>}

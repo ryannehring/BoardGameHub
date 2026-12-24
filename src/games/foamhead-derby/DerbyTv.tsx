@@ -59,13 +59,14 @@ export interface DerbyTvProps {
   onShowJoin: (open: boolean) => void;
   onInspect: (id: MascotId) => void;
   onSkipPayout: () => void;
-  onNextRace: () => void;
+  /** This and the next one: only on the screen that holds the table. Another one just watches. */
+  onNextRace?: () => void;
   /** Whose phone everybody waits for, although nobody is looking at it. */
   gone: string | null;
   vote: RematchVote;
   /** They have left: the next match does not wait for them. */
   absent: readonly string[];
-  onRematch: () => void;
+  onRematch?: () => void;
   onReopen?: () => void;
 }
 
@@ -117,7 +118,7 @@ export const DerbyTv: React.FC<DerbyTvProps> = ({
     board = (
       <div className="fd-tvpad">
         <PayoutShow state={state} payout={payout} onSkip={onSkipPayout} />
-        {payout.done && <button type="button" className="fd-btn is-quiet fd-tvnext" onClick={onNextRace}>{isFinal(state) ? 'Crown the champion now' : `Start race ${state.race + 1} without waiting`}</button>}
+        {payout.done && onNextRace && <button type="button" className="fd-btn is-quiet fd-tvnext" onClick={onNextRace}>{isFinal(state) ? 'Crown the champion now' : `Start race ${state.race + 1} without waiting`}</button>}
       </div>
     );
   } else {
@@ -125,7 +126,7 @@ export const DerbyTv: React.FC<DerbyTvProps> = ({
       <div className="fd-tvpad">
         <ChampionBoard state={state} crowning={crowning} drums={drums} show>
           <div className="fd-again">
-            <button type="button" className="fd-btn is-go" onClick={onRematch}>Play again</button>
+            {onRematch && <button type="button" className="fd-btn is-go" onClick={onRematch}>Play again</button>}
             {onReopen && <button type="button" className="fd-btn" onClick={onReopen}>Change who plays</button>}
           </div>
         </ChampionBoard>

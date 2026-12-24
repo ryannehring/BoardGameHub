@@ -6,6 +6,7 @@ import { byId, evalStatement, impairment, teamOf, works } from './scriptCore';
 import { travellersFor, TRAVELLER_LIST } from './scriptData';
 import {
   advance,
+  answerEarly,
   answerPrompt,
   callExile,
   countVotes,
@@ -127,6 +128,11 @@ const B = 'bad-moon-rising' as const;
 const T = 'trouble-brewing' as const;
 
 describe('script setup', () => {
+  it('tells two players with the same name apart', () => {
+    const seats = ['Anna', 'Ben', 'Cy', 'Anna', 'Dee'].map((name) => ({ name, isAI: false }));
+    expect(createBotcGame({ seed: 1, seats, storytellerMode: 'auto' }).players.map((p) => p.name)).toEqual(['Anna', 'Ben', 'Cy', 'Anna 2', 'Dee']);
+  });
+
   it('has 25 characters per edition and 15 Travellers, and runs every new game, plain Trouble Brewing too', () => {
     expect(SCRIPTS[S].characters).toHaveLength(25);
     expect(SCRIPTS[B].characters).toHaveLength(25);
@@ -240,6 +246,18 @@ describe('Bad Moon Rising', () => {
     expect(s.winner).toBe('good');
   });
 
+  it('tells a Zombuul that fell, in secret, that it lives on, and a ghost that it does not', () => {
+    const s = setup(B, ['zombuul', 'minstrel', 'fool', 'gossip', 'goon', 'sailor'], { phase: 'day_discussion' });
+    s.together = true;
+    for (const p of s.players) p.isAI = false;
+    P(s, 3).alive = false;
+    const night = scriptEndDay(block(s, 0));
+    const asked = (i: number) => night.v2!.early![`p${i}`].prompt;
+    expect(asked(0)).toMatchObject({ key: 'guess', title: 'You only look dead' });
+    expect(asked(3)).toMatchObject({ key: 'guess', title: 'You are a ghost' });
+    expect(asked(1)).toMatchObject({ key: 'guess', title: 'You sleep tonight' });
+  });
+
   it('Professor, Gossip, Gambler, Godfather and Moonchild', () => {
     let s = setup(B, ['po', 'professor', 'gossip', 'godfather', 'moonchild', 'gambler', 'minstrel'], { phase: 'day_discussion' });
     s = run(scriptGossip(s, 'p2', { t: 'team', a: 'p0', team: 'demon' }));
@@ -295,6 +313,22 @@ describe('Bad Moon Rising', () => {
     const s = run(s0, { shabaloth: at(2, 5), po: { pass: true } });
     expect(alive(s)).toBe('1111111');
     expect(told(s, 0, 'The Lunatic chose')[0]).toContain('Cy and Fay');
+  });
+
+  it('asks a Lunatic in the first night together with everybody else, like the real Demon', () => {
+    const s0 = setup(B, ['po', 'lunatic', 'minstrel', 'mastermind', 'fool', 'pacifist', 'gossip'], { day: 1 });
+    P(s0, 1).perceivedRoleId = 'pukka';
+    s0.together = true;
+    for (const p of s0.players) p.isAI = false;
+    let s = advance(s0);
+    expect(s.v2!.prompt).toBeNull();
+    expect(s.v2!.early!.p1.prompt).toMatchObject({ char: 'pukka' });
+    for (const p of s0.players) s = answerEarly(s, p.id, p.id === 'p1' ? at(4) : at(p.id === 'p0' ? 1 : 0));
+    expect(s.v2!.prompt?.to).not.toBe('p1');
+    s = run(s);
+    expect(told(s, 0, 'Lunatic')[0]).toBe('Ben is the Lunatic and thinks they are the Demon.');
+    expect(told(s, 0, 'The Lunatic chose')).toEqual(['The Lunatic (Ben) chose Eve.']);
+    expect(told(s, 1, 'The Lunatic chose')).toEqual([]);
   });
 
   it('Chambermaid counts who woke', () => {
@@ -544,6 +578,21 @@ describe('Travellers', () => {
     s = vote(callExile(s, 'p1', 'deviant'), ['p0', 'p1', 'p2', 'p3']);
     expect(s.v2!.prompt!.key).toBe('funny');
     expect(run(s, { funny: { option: 'yes' } }).players[7].alive).toBe(true);
+  });
+});
+
+describe('a Deviant without a Storyteller', () => {
+  it.each([true, false])('survives the exile about every other time (computer: %s)', (isAI) => {
+    let lived = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      let s = setup(T, ['imp', 'baron', 'chef', 'empath', 'soldier', 'saint', 'monk'], { phase: 'day_discussion', seed });
+      s.players.push({ ...structuredClone(s.players[2]), id: 'guest', name: 'Guest', seatIndex: 7, roleId: 'deviant', perceivedRoleId: 'deviant', isAI });
+      s = scriptSpeech(callExile(s, 'p1', 'guest'), 'guest', 'Look at my hat!');
+      s = run(scriptTally(s.players.reduce((x, p) => scriptVote(x, p.id, 'yes'), s)));
+      lived += Number(byId(s, 'guest')!.alive);
+    }
+    expect(lived).toBeGreaterThan(8);
+    expect(lived).toBeLessThan(32);
   });
 });
 

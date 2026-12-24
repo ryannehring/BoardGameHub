@@ -218,6 +218,9 @@ export function livingNeighbours(s: BotcGameState, p: PlayerState): PlayerState[
   return out;
 }
 
+/** The town takes this player for a ghost, but a Zombuul that fell once lives on. Only they may know. */
+export const looksDead = (s: BotcGameState, p: PlayerState): boolean => !displayAlive(s, p) && Boolean(p.v?.secretAlive);
+
 /** What the town believes: deaths in the night stay hidden until dawn. */
 export function displayAlive(s: BotcGameState, p: PlayerState): boolean {
   if (s.phase === 'game_over') return p.alive;

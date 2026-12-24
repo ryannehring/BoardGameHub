@@ -207,6 +207,8 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         hostClientId: lan.lobby?.hostClientId ?? '',
         hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay),
         seatOwners: lan.seatOwners,
+        hostGone: lan.hostGone,
+        here: lan.here,
       })
     : 0;
 

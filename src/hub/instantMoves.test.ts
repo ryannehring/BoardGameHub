@@ -59,6 +59,18 @@ describe('instant moves', () => {
     expect(t.shown).toEqual([5, 6, 40]);
   });
 
+  it('says nothing about a computer player’s move that somebody else was quicker with', async () => {
+    const t = table();
+    t.moves.move(add(5), undefined, true);
+    await t.reply({ snapshot: board(2, 40), error: 'changed' });
+    expect(t.errors).toEqual([]);
+    expect(t.shown).toEqual([5, 40]);
+    // The player's own tap on top of it is another matter.
+    t.moves.move(add(1));
+    await t.reply({ snapshot: board(3, 50), error: 'changed' });
+    expect(t.errors).toEqual(['changed']);
+  });
+
   it('does not save a queued move onto a board someone else has changed', async () => {
     const t = table();
     t.moves.move(add(5));

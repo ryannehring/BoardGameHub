@@ -67,7 +67,7 @@ const BackToGame: React.FC<{ room: ActiveRoomSummary; as: 'tv' | 'player'; onBac
       {game?.coverImage && <img src={game.coverImage} alt="" />}
       <p>
         <strong>
-          {as === 'tv' ? 'This was the big screen' : room.phase === 'lobby' ? `${hi} Your game is about to start` : `${hi} Your game is still going on`}
+          {as === 'tv' ? 'This was the big screen' : room.phase === 'lobby' ? `${hi} Your game is about to start` : room.over ? `${hi} The others are still at the table` : `${hi} Your game is still going on`}
         </strong>
         <span>
           {game?.name ?? 'Your game'}, room&nbsp;{room.roomId}
@@ -200,7 +200,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
   const mine = rooms
     .flatMap((room) => {
       const as = placeHere(room.instanceId);
-      return as && (room.connectedClients > 0 || Date.now() - room.updatedAt < HALF_A_DAY) ? [{ room, as }] : [];
+      // Nobody needs the way back to a match that has ended, unless the others are about to start another one.
+      return as && (room.connectedClients > 0 || (!room.over && Date.now() - room.updatedAt < HALF_A_DAY)) ? [{ room, as }] : [];
     })
     .slice(0, 2);
 
@@ -362,7 +363,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onSelectGame }) => {
                   <div className="hub-room-text">
                     <strong>{mod?.name ?? r.gameType}</strong>
                     <span>
-                      Room <b>{r.roomId}</b> · {r.phase === 'lobby' ? 'not started yet' : `${mod?.turnLabel ?? 'Turn'} ${r.turn}`} ·{' '}
+                      Room <b>{r.roomId}</b> · {r.phase === 'lobby' ? 'not started yet' : r.over ? 'finished' : `${mod?.turnLabel ?? 'Turn'} ${r.turn}`} ·{' '}
                       <b className={r.connectedClients ? 'is-on' : undefined}>
                         {r.connectedClients
                           ? `${r.connectedClients} ${r.connectedClients === 1 ? 'device' : 'devices'} connected`

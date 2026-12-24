@@ -21,10 +21,18 @@ import {
   setUrlParams,
   startLanLobbyGame,
   subscribeToRoom,
+  takeOverScreen,
   updateLobbyMember,
   updateLobbySettings,
 } from './lanSync';
+import { getViewModeFromUrl } from './lanNetwork';
 import { useRoomMoves, type GameStateSetter } from './useRoomMoves';
+import { isSamePerson } from './words';
+
+/** Longer than a TV needs to load the page again. */
+const HOST_GONE_MS = 8000;
+/** To send the link to a friend takes a while, too. */
+const HOST_BUSY_MS = 20_000;
 
 export interface UseLanRoomOptions<TState> {
   gameType: GameType;
@@ -38,6 +46,8 @@ export interface UseLanRoomOptions<TState> {
   onSignal?: (signal: RoomSignal) => void;
   /** On when there is an `onSignal`. Screens that show no signals can switch it off, so the server does not send them any. */
   hearSignals?: boolean;
+  /** In a waiting room without a big screen, somebody else may start the game while the host is away. Everything the host has set must be in the room. */
+  coverForHost?: boolean;
 }
 
 /** A right code, but for another game: go where it belongs. */
@@ -62,6 +72,7 @@ export function useLanRoom<TState>({
   onStateSync,
   onSignal,
   hearSignals = Boolean(onSignal),
+  coverForHost = false,
 }: UseLanRoomOptions<TState>) {
   const clientIdRef = useRef<string>(getClientId());
   const onStateSyncRef = useRef(onStateSync);
@@ -111,6 +122,8 @@ export function useLanRoom<TState>({
       setClientsCount(payload.connectedClients || 1);
       setPhase(payload.phase);
       serverLobbyRef.current = payload.lobby;
+      // Whoever was still typing when the match began finds the name in the next waiting room the way the others see it.
+      if (payload.phase === 'playing') typedNameRef.current = null;
       const typed = typedNameRef.current;
       setLobby(typed === null ? payload.lobby : patchMe(payload.lobby, { name: typed }));
       setSeatOwners(payload.seatOwners || {});
@@ -148,7 +161,7 @@ export function useLanRoom<TState>({
         return null;
       }
       if (payload.phase === 'lobby' && !spectatorAutoJoin) {
-        const res = await joinLanLobby<TState>(initialRoomCode, clientId, undefined, placesIn(payload.instanceId, clientId)[0]);
+        const res = await joinLanLobby<TState>(initialRoomCode, clientId, undefined, placesIn(payload.instanceId, clientId, getViewModeFromUrl())[0]);
         if (!res.data) return res.error ?? 'Could not join the room.';
         payload = res.data;
       } else if (payload.phase === 'playing' && !payload.state) return null;
@@ -190,6 +203,7 @@ export function useLanRoom<TState>({
         setAsleep(sleeping.join());
       },
       onStatusChange: (isConn) => setConnected(isConn),
+      onClosed: () => setError('This room has been closed.'),
       ...(hearSignals && {
         onSignal: (signal: RoomSignal) => {
           if (signal.from !== clientId) onSignalRef.current?.(signal);
@@ -210,15 +224,55 @@ export function useLanRoom<TState>({
   }, [roomInstanceId, isIn, isTv, clientId]);
   const [wasIn, setWasIn] = useState<string | null>(null);
   if (isIn && roomInstanceId && wasIn !== roomInstanceId) setWasIn(roomInstanceId);
-  const old = useMemo(
+  const old = useMemo(() => {
+    if (!roomInstanceId || !here) return undefined;
+    const left = (id: string) => (holds(id) || lobby?.standsInFor === id) && !here.includes(id);
+    if (isIn) {
+      // Opened again so fast that the old tab still counted as connected: this device is in the waiting room twice.
+      const me = phase === 'lobby' ? lobby?.members.find((m) => m.clientId === clientId) : undefined;
+      const before = me && lobby?.members.find((m) => m.clientId === me.meta?.was);
+      return before && isSamePerson(me.name, before.name) && left(before.clientId) ? before.clientId : undefined;
+    }
     // Whoever has given up a seat since this page was opened does not want it back.
-    () => (roomInstanceId && here && !isIn && wasIn !== roomInstanceId ? placesIn(roomInstanceId, clientId).find((id) => holds(id) && !here.includes(id)) : undefined),
-    [roomInstanceId, here, isIn, wasIn, clientId, holds]
-  );
+    return wasIn === roomInstanceId ? undefined : placesIn(roomInstanceId, clientId, getViewModeFromUrl()).find(left);
+  }, [roomInstanceId, here, isIn, wasIn, clientId, holds, lobby, phase]);
   useEffect(() => {
     if (!roomId || !old) return;
     void comeBackToRoom<TState>(roomId, clientId, old).then((res) => { if (res.data) applySnapshot(res.data, true); });
   }, [roomId, old, clientId, applySnapshot]);
+
+  const awake = useMemo(() => {
+    const out = asleep.split(',');
+    return here && here.filter((id) => !out.includes(id));
+  }, [here, asleep]);
+
+  // The host has gone for longer than a reload takes: switched off, or everybody has a new link.
+  const hostMissing = Boolean(roomId && lobby && awake && !awake.includes(lobby.hostClientId));
+  const [hostGone, setHostGone] = useState(false);
+  useEffect(() => {
+    if (!hostMissing) return;
+    const timer = window.setTimeout(() => setHostGone(true), HOST_GONE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setHostGone(false);
+    };
+  }, [hostMissing]);
+  // A big screen that was opened in its place takes over: it plays for the computer players and starts the next match.
+  // The one that opened the room gets the table back as soon as it is there again.
+  // Without a big screen, one of the people who are waiting does it, so that the match can begin.
+  const plays = phase === 'playing' ? controlledPlayerId !== null : Boolean(lobby?.members.some((m) => m.clientId === clientId));
+  const isBack = lobby?.standsInFor === clientId;
+  const covers = coverForHost && phase === 'lobby' && !lobby?.hostAsDisplay;
+  const wantsTable = Boolean(lobby) && lobby?.hostClientId !== clientId && (lobby?.hostAsDisplay ? !plays : covers && plays) && (hostGone || isBack);
+  useEffect(() => {
+    if (!roomId || !wantsTable) return;
+    let timer = window.setTimeout(function ask() {
+      timer = window.setTimeout(ask, HOST_GONE_MS);
+      if (covers ? document.hidden : getViewModeFromUrl() !== 'screen') return;
+      void takeOverScreen<TState>(roomId, clientId).then((res) => { if (res.data) applySnapshot(res.data); });
+    }, covers && !isBack ? HOST_BUSY_MS : 0);
+    return () => window.clearTimeout(timer);
+  }, [roomId, wantsTable, covers, isBack, clientId, applySnapshot]);
 
   useEffect(() => {
     const off = () => setUnplugged(true);
@@ -230,11 +284,6 @@ export function useLanRoom<TState>({
       window.removeEventListener('online', on);
     };
   }, []);
-
-  const awake = useMemo(() => {
-    const out = asleep.split(',');
-    return here && here.filter((id) => !out.includes(id));
-  }, [here, asleep]);
 
   /** Sends a passing gesture to the other screens. It never touches the game. */
   const sendSignal = useCallback((kind: string, what?: string, count?: number) => {
@@ -287,7 +336,7 @@ export function useLanRoom<TState>({
         return false;
       }
       if (existing.phase === 'lobby') {
-        const res = await joinLanLobby<TState>(code, clientId, playerName, placesIn(existing.instanceId, clientId)[0]);
+        const res = await joinLanLobby<TState>(code, clientId, playerName, placesIn(existing.instanceId, clientId, getViewModeFromUrl())[0]);
         if (res.error || !res.data) {
           setError(res.error || 'Could not join lobby');
           return false;
@@ -476,6 +525,8 @@ export function useLanRoom<TState>({
     clientsCount,
     /** The devices that are connected and that somebody can see, or null until the server has said so. */
     here: awake,
+    /** The device that plays for the computer players has been gone for a while. */
+    hostGone,
     /** A link to a room was opened, and this device is not in that room yet. */
     looking,
     error,

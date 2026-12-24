@@ -9,12 +9,13 @@ export const AWAY_NOW = { mine: true, title: 'The computer plays for you', text:
 export const BackAgain: React.FC<{
   /** What it has done in the meantime. */
   children: React.ReactNode;
+  label?: string;
   onBack: () => void;
-}> = ({ children, onBack }) => (
+}> = ({ children, label = 'I’m back! I play for myself', onBack }) => (
   <section className="pl-back">
     <span aria-hidden="true">🤖</span>
     <p>{children}</p>
-    <button type="button" className="pl-btn is-go" onClick={onBack}>I’m back! I play for myself</button>
+    <button type="button" className="pl-btn is-go" onClick={onBack}>{label}</button>
   </section>
 );
 

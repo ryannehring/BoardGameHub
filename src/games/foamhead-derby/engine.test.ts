@@ -180,6 +180,10 @@ describe('Foamhead Derby: how cards move mascots', () => {
 });
 
 describe('Foamhead Derby: betting, sneaking and payouts', () => {
+  it('tells two players with the same name apart', () => {
+    expect(createDerby(['Anna', 'Ben', 'Anna'].map((name) => ({ name, isAi: false })), 1).players.map((p) => p.name)).toEqual(['Anna', 'Ben', 'Anna 2']);
+  });
+
   it.each([2, 3, 4, 5, 6, 7, 8])('drafts there and back again with %i players', (n) => {
     const state = createDerby(seats(n), 40 + n);
     const rounds = slipsPerPlayer(n);

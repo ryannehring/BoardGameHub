@@ -127,31 +127,37 @@ export const CrewTable: React.FC<CrewTableProps> = ({
   const shown = busy && elsewhere ? story.before : story.shown;
   const over = state.phase === 'game_over' && (!busy || event?.kind === 'victory');
   const mine = !busy && !me.sub && getActiveActors(state).includes(me.id);
+  /** Said out loud. In a ritual it would point out the cult leader. */
+  const myTurn = mine && !state.phase.startsWith('ritual_');
+  // A leader has chosen in secret, and nothing on any phone may move at that moment.
+  const quiet = isHush(story, phones);
+  const at = quiet ? story.shown : state;
+  const ritual = at.phase.startsWith('ritual_');
+  // The newest state already knows who has just joined the cult. The secrets wait until this screen has told it.
+  const told = busy ? { ...story.before, guesses: state.guesses } : state;
   // A letter stays under the finger that holds it, whatever else begins. Once read, it makes room for the next event.
   const [gripped, setGripped] = useState(false);
   const first = letters.waiting[0];
   const wasRead = Boolean(first && letters.isRead(first.id));
-  const letter = gripped || (!busy && !over) ? first : undefined;
+  const letter = gripped || ((!busy || quiet) && !over) ? first : undefined;
   const { putAway } = letters;
-  const done = first && wasRead && busy && !gripped ? first.id : null;
+  const done = first && wasRead && busy && !quiet && !gripped ? first.id : null;
   useEffect(() => { if (done) putAway(done); }, [done, putAway]);
   useBackToTurn(() => setTab('play'));
-  const ritual = state.phase.startsWith('ritual_') || isHush(story, phones);
   /** Nothing but the secret role: the other screens can wait. */
   const briefing = state.phase === 'role_briefing' && !me.briefingConfirmed;
 
   let now: Now = nowFor(state, story, me.id, phones);
   const look = busy && elsewhere && Boolean(event) && !event!.kind.startsWith('ritual_') && !me.sub && connected;
   if (look) now = { mine: false, title: 'Look at the TV!', text: lookUpText(story) };
-  if (letter) now = { mine: true, title: 'A secret letter for you', text: mine ? 'Read it first. Then it is your turn.' : phones ? 'Read it when nobody is looking.' : undefined };
+  if (letter) now = { mine: true, title: 'A secret letter for you', text: myTurn ? 'Read it first. Then it is your turn.' : phones ? 'Read it when nobody is looking.' : undefined };
   if (me.sub && !over) now = AWAY_NOW;
   if (!connected) now = { mine: false, ...offlineNow(unsent) };
 
   // Every new step starts at the top, whatever was scrolled down before it.
-  const beat = `${state.phase}-${state.round}-${letter?.id ?? ''}-${mine}`;
+  const beat = `${at.phase}-${at.round}-${letter?.id ?? ''}-${myTurn}`;
   useEffect(() => { if (isPhone) window.scrollTo({ top: 0 }); }, [beat, tab, isPhone]);
-  // A leader has chosen in secret: every phone goes on showing the same buttons, so nothing is new.
-  const fresh = useFreshScreen(`${beat}-${busy && !isHush(story, phones)}`);
+  const fresh = useFreshScreen(`${beat}-${busy && !quiet}`);
 
   const actions = (s: FeedTheKrakenState, ended = false) => (
     <CrewActions state={s} me={getPlayer(s, me.id) ?? me} phones={phones} tv={beside} ended={ended} taps={taps} tips={tips} onMove={onMove} onConsider={onConsider} onWheel={onWheel} />
@@ -180,15 +186,14 @@ export const CrewTable: React.FC<CrewTableProps> = ({
   } else if (letter) {
     body = (
       <SealedLetter
-        key={letter.id} letter={letter} open={!phones} read={wasRead} next={mine ? 'Put it away. It’s your turn' : undefined}
+        key={letter.id} letter={letter} open={!phones} read={wasRead} next={myTurn ? 'Put it away. It’s your turn' : undefined}
         onRead={() => letters.markRead(letter.id)} onHold={setGripped} onPutAway={() => putAway(letter.id)}
       />
     );
-  } else if (story.held) body = <TapSaved />;
+  } else if (quiet) body = actions({ ...at, guesses: state.guesses }, true); // Everyone keeps looking down until the TV says so.
+  else if (story.held) body = <TapSaved />;
   else if (busy && event) {
-    // The leader has just acted. Everyone keeps looking down until the TV says so.
-    if (isHush(story, phones)) body = actions({ ...story.shown, guesses: state.guesses }, true);
-    else if (elsewhere && event.kind !== 'ritual_begins') {
+    if (elsewhere && event.kind !== 'ritual_begins') {
       body = (
         <>
           <p className="ftk-fine">Your phone wakes up when it is your turn.</p>
@@ -224,8 +229,8 @@ export const CrewTable: React.FC<CrewTableProps> = ({
       {menu}
     </header>
   );
-  const nowBar = <NowBar mine={now.mine} look={look} title={now.title} text={now.text} beat={beat} silent={state.phase.startsWith('ritual_')} />;
-  const shelf = <SecretShelf state={state} me={me} letters={letters.all} covered={phones && !over} oneByOne={isPhone} />;
+  const nowBar = <NowBar mine={now.mine} look={look} title={now.title} text={now.text} beat={beat} silent={ritual} />;
+  const shelf = <SecretShelf state={told} me={getPlayer(told, me.id) ?? me} letters={letters.all} covered={phones && !over} oneByOne={isPhone} />;
 
   if (!isPhone) {
     return (
@@ -254,33 +259,33 @@ export const CrewTable: React.FC<CrewTableProps> = ({
   // Without a TV the chart shares this small screen: on top while the ship sails or while you wait, under the
   // buttons on your turn, and away during a scene about people.
   const chartFits = !elsewhere && !over && !letter && !ritual && state.phase !== 'role_briefing' && (!event || event.kind === 'course' || !isScene(event.kind));
-  const at = briefing ? 'play' : tab;
+  const open = briefing ? 'play' : tab;
   return (
-    <div className="ftk-root ftk-phone" data-tab={at} data-bare={briefing || undefined}>
+    <div className="ftk-root ftk-phone" data-tab={open} data-bare={briefing || undefined}>
       {bar}
       <div className="ftk-nowwrap">
         {nowBar}
-        {now.mine && at !== 'play' && <button type="button" className="ftk-go" onClick={() => setTab('play')}>Go to your turn <ArrowRight size={20} aria-hidden="true" /></button>}
+        {now.mine && open !== 'play' && <button type="button" className="ftk-go" onClick={() => setTab('play')}>Go to your turn <ArrowRight size={20} aria-hidden="true" /></button>}
       </div>
       {error}
       {/* It stays there while another tab is open, or the card somebody has just picked would be forgotten. */}
-      <main hidden={at !== 'play'} {...fresh}>
+      <main hidden={open !== 'play'} {...fresh}>
         {chartFits && !now.mine && chart}
         <div className="ftk-do">{body}</div>
         {chartFits && now.mine && chart}
         {beside && showHere && <button type="button" className="ftk-soft" onClick={() => setShowHere(false)}><Tv size={18} aria-hidden="true" /> I can see the TV now</button>}
       </main>
-      {at !== 'play' && (
+      {open !== 'play' && (
         <main>
-          {at === 'secrets' && shelf}
-          {at === 'chart' && <>{chart}<NextStop state={shown} /></>}
-          {at === 'crew' && <>{list}<h3>Round by round</h3><Rounds state={shown} meId={me.id} /></>}
+          {open === 'secrets' && shelf}
+          {open === 'chart' && <>{chart}<NextStop state={shown} /></>}
+          {open === 'crew' && <>{list}<h3>Round by round</h3><Rounds state={shown} meId={me.id} /></>}
         </main>
       )}
       {!briefing && (
         <nav className="ftk-tabs" aria-label="Screens">
           {TABS.map((t) => (
-            <button key={t.id} type="button" aria-current={at === t.id ? 'page' : undefined} data-call={(t.id === 'play' && now.mine && at !== 'play') || undefined} onClick={() => setTab(t.id)}>
+            <button key={t.id} type="button" aria-current={open === t.id ? 'page' : undefined} data-call={(t.id === 'play' && now.mine && open !== 'play') || undefined} onClick={() => setTab(t.id)}>
               {t.icon}{t.label}
             </button>
           ))}

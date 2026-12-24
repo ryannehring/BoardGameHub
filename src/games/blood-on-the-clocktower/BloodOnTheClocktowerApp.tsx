@@ -4,13 +4,14 @@ import { HotkeysGuideModal, type HotkeySpec } from '../../hub/CombatCutsceneShel
 import { GameMenu, type GameMenuAction } from '../../hub/GameMenu';
 import { JackboxJoinCard } from '../../hub/JackboxJoinCard';
 import { aiRunnerDelay } from '../../hub/aiRunnerDelay';
+import { BackAgain } from '../../hub/BackAgain';
 import { generateShortRoomCode } from '../../hub/lanNetwork';
 import type { LobbyMember } from '../../hub/lanSync';
 import { buzz, HelpButton, savedPlayerName, TurnCall, TurnContext, useBackToTurn, useFirstTimeTips, useScreenAwake } from '../../hub/partyCoach';
 import { LeaveDialog, MissingDialog, PartyDialog } from '../../hub/PartyDialog';
 import { AnimalPicker, animalsOf, PartyLobby, PartySetup, SeatClaim, statusOf, useOwnAnimal, withoutGhosts } from '../../hub/partyLobby';
 import { usePartySound } from '../../hub/partySound';
-import { PlayAgain, useRematchVote } from '../../hub/PlayAgain';
+import { hasNewcomer, PlayAgain, useRematchVote } from '../../hub/PlayAgain';
 import { resolveGameSeed } from '../../hub/random';
 import { TvLobby, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import type { GameAppProps } from '../../hub/types';
@@ -29,7 +30,7 @@ import { HOW_TO_PLAY } from './howto';
 import { dayName, holdingUp, nowFor } from './now';
 import { PersonDetail } from './People';
 import { ANIMALS, animalOf } from './pieces';
-import { chooseFor, needsTeller, nextStep, standIn, takeBack, tellByItself } from './run';
+import { chooseFor, needsTeller, nextStep, standIn, takeBack, tellAgain, tellByItself } from './run';
 import { byId, isTraveller } from './scriptCore';
 import { setBrisk, wantAgain } from './scriptEngine';
 import { isLast, isScene, planScene, useStory } from './story';
@@ -114,6 +115,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
     },
     onSignal: ({ from, kind }) => signalRef.current(from, kind),
     hearSignals: hears,
+    coverForHost: true,
   });
   const inRoom = Boolean(lan.roomId);
   const role = tvView.roleIn(lan);
@@ -122,7 +124,9 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
   const beside = inRoom && role.sharedBoard && !role.isTv;
   useScreenAwake(inRoom || Boolean(state));
 
-  const isTeller = Boolean(state) && !role.isTv && state!.storytellerMode === 'human' && (!inRoom || lan.seatOwners[TELLER] === lan.clientId);
+  const hasBook = Boolean(state) && !role.isTv && (inRoom ? lan.seatOwners[TELLER] === lan.clientId : state!.storytellerMode === 'human');
+  /** False while the app tells the story, because the Storyteller’s phone was asleep. */
+  const isTeller = hasBook && (state!.storytellerMode === 'human' || state!.phase === 'game_over');
   const meId = role.isTv || !state || isTeller ? null : inRoom ? lan.controlledPlayerId : state.players.find((p) => !p.isAI)?.id ?? null;
   const me = state ? byId(state, meId) ?? null : null;
   const lobby = lan.lobby && withoutGhosts(lan.lobby, lan.here, lan.clientId);
@@ -201,8 +205,8 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
 
   // ---- Moves ----
   const mutate = lan.mutateShared;
-  const move = useCallback<Move>((update, still = (before, now) => before.phase === now.phase && before.day === now.day) => {
-    if (inRoom) mutate(update, still);
+  const move = useCallback<Move>((update, still = (before, now) => before.phase === now.phase && before.day === now.day, quiet = false) => {
+    if (inRoom) mutate(update, still, quiet);
     else setState((prev) => (prev ? update(prev) : prev));
   }, [inRoom, mutate]);
 
@@ -219,7 +223,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
   const botDelay = inRoom
     ? aiRunnerDelay({
         clientId: lan.clientId, hostClientId: lan.lobby?.hostClientId ?? '',
-        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners,
+        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners, hostGone: lan.hostGone, here: lan.here,
       })
     : 0;
   const step = useMemo(() => (state && !busy ? nextStep(state, away) : null), [state, busy, away]);
@@ -235,7 +239,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
     let timer = window.setTimeout(function go() {
       // Everybody has voted, but the words of whoever was accused are still up there.
       if (stepKey.startsWith('count-') && talking.current) { timer = window.setTimeout(go, LISTEN_MS); return; }
-      move((s) => { const now = nextStep(s, awayRef.current); return now?.key === stepKey ? now.run(s) : s; }, () => true);
+      move((s) => { const now = nextStep(s, awayRef.current); return now?.key === stepKey ? now.run(s) : s; }, () => true, true);
       timer = window.setTimeout(go, TRY_AGAIN_MS);
     }, stepSince + stepWait + botDelay - Date.now());
     return () => window.clearTimeout(timer);
@@ -262,9 +266,10 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
   const absent = inRoom && state?.phase === 'game_over' ? state.players.filter((p) => p.sub || (!p.isAI && away.has(p.id))) : [];
   function rematch() {
     if (!state) return;
+    const teller = !inRoom ? (state.storytellerMode === 'human' ? 'me' : null) : away.has(TELLER) ? null : lan.seatOwners[TELLER] ?? null;
     const next = absent.reduce((s, p) => standIn(s, p.id), newGame(
       state.players.map((p) => ({ id: p.id, name: p.name, isAI: p.isAI && !p.sub, look: p.look, travellerId: isTraveller(p) ? p.roleId : undefined })),
-      state.scriptId, state.storytellerMode === 'human' ? state.storytellerClientId ?? 'me' : null
+      state.scriptId, teller
     ));
     // Two devices may press at the same time. The first one counts.
     if (inRoom) mutate((s) => (s.phase === 'game_over' ? next : s));
@@ -387,7 +392,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
   // ---- One more? ----
   const ended = state?.phase === 'game_over' && !busy;
   const vote = useRematchVote({
-    open: ended && inRoom, people: state?.players.filter((p) => !p.isAI && !away.has(p.id)) ?? [], votes: state?.again ?? [], delay: botDelay, start: rematch,
+    open: ended && inRoom, people: state?.players.filter((p) => !p.isAI && !away.has(p.id)) ?? [], votes: state?.again ?? [], newcomer: hasNewcomer(lan), delay: botDelay, start: rematch,
   });
   useEffect(() => { setEndPage(null); }, [state?.seed]);
   useEffect(() => {
@@ -467,7 +472,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
       <div className="ct-root">
         <PartyLobby
           gameType={GAME_ID} gameName={NAME} roomId={lan.roomId!} lobby={lobby} clientId={lan.clientId} error={lan.error}
-          minPlayers={town.needed + settings.guests} bots={settings.bots + settings.guests} nameLength={12} howTo={HOW_TO_PLAY} options={options}
+          minPlayers={town.needed + settings.guests} blockedBy={town.blockedBy} hostGone={lan.hostGone} bots={settings.bots + settings.guests} nameLength={12} howTo={HOW_TO_PLAY} options={options}
           lookOf={(_, i) => ({ emoji: animals[i].emoji })}
           pick={(
             <>
@@ -544,7 +549,7 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
         <TownTv
           state={state} story={story} roomId={lan.roomId!} connected={lan.connected} menu={menu} away={away} speech={speech} whisper={whisper} lastCall={lastCall} hurry={hurry} sunrise={sunrise} nudge={goneText(gone) ?? nudge}
           page={endPage ?? 'winners'} onPage={setEndPage} vote={vote} absent={absent.map((p) => p.name)} showJoin={overlay === 'join'} onShowJoin={(open) => setOverlay(open ? 'join' : null)}
-          onInspect={setInspected} onRematch={rematch} onReopen={reopen}
+          onInspect={setInspected} onRematch={isHost ? rematch : undefined} onReopen={reopen}
         />
         {overlays}
       </div>
@@ -564,6 +569,22 @@ export const BloodOnTheClocktowerApp: React.FC<GameAppProps> = ({ initialRoomCod
         />
         {overlays}
       </>
+    );
+  }
+
+  // ---- A Storyteller who was away ----
+  if (hasBook) {
+    return (
+      <div className="ct-root">
+        <header className="ct-bar"><b className="ct-logo">📖 Storyteller</b>{tools}</header>
+        {problem}
+        <div className="ct-away">
+          <BackAgain label="I’m back! I tell the story" onBack={() => move((s) => tellAgain(s, lan.clientId), () => true)}>
+            You were away for a while, so the app tells the story, and the others could go on.
+          </BackAgain>
+        </div>
+        {overlays}
+      </div>
     );
   }
 

@@ -17,6 +17,7 @@ import {
   isTraveller,
   keepsAbility,
   living,
+  looksDead,
   livingNeighbours,
   nearestTownsfolk,
   NeedInput,
@@ -45,9 +46,9 @@ type Step = { order: number; c: string };
 /** Things that happen at a fixed point of the night but are not one character waking up. */
 const SPECIAL_FIRST: Step[] = [
   { order: 5, c: '@minions' },
-  { order: 8, c: '@lunatic' },
   { order: 8.5, c: '@demon' },
   { order: 9, c: '@early' },
+  { order: 9.5, c: '@lunatic' },
   { order: 90, c: '@end' },
 ];
 const SPECIAL_OTHER: Step[] = [
@@ -120,12 +121,15 @@ function sleeperQuestion(s: BotcGameState, p: PlayerState): Omit<ScriptPrompt, '
   // Some Travellers choose before everybody else.
   const chose = (s.day === 1 ? FIRST : OTHER).slice(0, s.v2!.step).some(({ c }) => c === acting(p) && actors(s, c as CharacterId).some((q) => q.id === p.id));
   const evil = shownAlignment(p) === 'evil';
-  const dead = !displayAlive(s, p);
+  const [title, why] = chose ? ['You are done', 'You have chosen already.']
+    : looksDead(s, p) ? ['You only look dead', 'Everybody thinks you are a ghost, but you live on. After a day on which nobody dies, you kill again.']
+    : !displayAlive(s, p) ? ['You are a ghost', 'Nothing happens to you at night any more.']
+    : ['You sleep tonight', 'You have nothing to decide.'];
   return {
     key: GUESS,
     to: p.id,
-    title: chose ? 'You are done' : dead ? 'You are a ghost' : 'You sleep tonight',
-    text: `${chose ? 'You have chosen already.' : dead ? 'Nothing happens to you at night any more.' : 'You have nothing to decide.'} Tap ${evil ? 'any player' : 'the player you suspect most'}, so that nobody can tell.${evil ? '' : ' You find it again under “Secrets”.'}`,
+    title,
+    text: `${why} Tap ${evil ? 'any player' : 'the player you suspect most'}, so that nobody can tell.${evil ? '' : ' You find it again under “Secrets”.'}`,
     players: {
       min: 1,
       max: 1,
@@ -445,7 +449,7 @@ function lunaticAct(r: Run, p: PlayerState, first: boolean): void {
   v.lunaticNote = `The Lunatic (${p.name}) chose ${
     targets.length ? listNames(targets.map((t) => t.name)) : 'nobody'
   }.`;
-  for (const d of first ? [] : s.players) {
+  for (const d of s.players) {
     if (living(d) && teamOf(d.roleId) === 'demon') {
       r.inform(d, 'The Lunatic chose', v.lunaticNote, { isEvilTeamInfo: true });
     }
@@ -1405,7 +1409,7 @@ export function minionInfo(r: Run): void {
 }
 
 export function demonInfo(r: Run): void {
-  const { s, v } = r;
+  const { s } = r;
   const village = s.players.filter((p) => !isTraveller(p));
   const full = village.length >= 7;
   const demon = s.players.find((p) => teamOf(p.roleId) === 'demon');
@@ -1422,7 +1426,7 @@ export function demonInfo(r: Run): void {
     });
   }
   if (loon && demon) {
-    r.inform(demon, 'Lunatic', `${loon.name} is the Lunatic and thinks they are the Demon.${v.lunaticNote ? ` ${v.lunaticNote}` : ''}`, {
+    r.inform(demon, 'Lunatic', `${loon.name} is the Lunatic and thinks they are the Demon.`, {
       highlightPlayerIds: [loon.id],
       revealCharacterIds: ['lunatic'],
       isEvilTeamInfo: true,

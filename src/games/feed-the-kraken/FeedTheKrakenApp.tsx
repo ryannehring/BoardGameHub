@@ -10,7 +10,7 @@ import { buzz, HelpButton, savedPlayerName, TurnCall, TurnContext, useBackToTurn
 import { LeaveDialog, MissingDialog, PartyDialog } from '../../hub/PartyDialog';
 import { AnimalPicker, animalsOf, PartyLobby, PartySetup, SeatClaim, statusOf, useOwnAnimal, withoutGhosts } from '../../hub/partyLobby';
 import { usePartySound } from '../../hub/partySound';
-import { PlayAgain, useRematchVote } from '../../hub/PlayAgain';
+import { hasNewcomer, PlayAgain, useRematchVote } from '../../hub/PlayAgain';
 import { resolveGameSeed } from '../../hub/random';
 import { TvLobby, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import type { GameAppProps } from '../../hub/types';
@@ -19,7 +19,7 @@ import { useLanRoom } from '../../hub/useLanRoom';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useIsPhone } from '../../hub/useViewport';
 import { asleepText, goneText } from '../../hub/words';
-import { runSingleAiStep, standIn, takeBack } from './ai';
+import { hurryRitual, runSingleAiStep, standIn, takeBack } from './ai';
 import { FTK_ASSETS } from './assets';
 import { GESTURES, type Considered, type Said } from './CrewBoard';
 import { CrewTable } from './CrewTable';
@@ -71,6 +71,9 @@ const FACE_MS = 3200;
 
 const NOBODY: readonly LobbyMember[] = [];
 
+/** A choice still counts if somebody else's bet or guess has come in first. */
+const sameStep = (before: FeedTheKrakenState, now: FeedTheKrakenState) => now.phase === before.phase && now.round === before.round;
+
 type Overlay = 'help' | 'keys' | 'log' | 'join' | 'leave' | 'missing';
 
 export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }) => {
@@ -103,6 +106,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     },
     onSignal: ({ from, kind, what }) => signalRef.current(from, kind, what),
     hearSignals: hears,
+    coverForHost: true,
   });
   const inRoom = Boolean(lan.roomId);
   const role = tvView.roleIn(lan);
@@ -160,15 +164,17 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     else if ('toId' in e && e.toId === meId && step === 'pass') buzz([60, 40, 160]);
     else if ('playerId' in e && e.playerId === meId && ['knock', 'oath', 'grab', 'plank'].includes(step)) buzz([90, 60, 90]);
   };
-  const story = useStory(state, { brisk: Boolean(state?.brisk), phones: inRoom, away, hold: inRoom && lan.unsent }, onStep);
+  const story = useStory(state, { brisk: Boolean(state?.brisk), phones: inRoom, hold: inRoom && lan.unsent }, onStep);
   const busy = Boolean(story?.busy);
-  const taps = useMemo(() => (state ? tapsOf(state, away) : { done: 0, of: 0 }), [state, away]);
-  const letters = useLetters(state, me);
+  const taps = useMemo(() => (state ? tapsOf(state) : { done: 0, of: 0 }), [state]);
+  // Letters come when the scene has been told: one that is there too early would say that the leader has just chosen.
+  const told = story?.busy ? story.before : state;
+  const letters = useLetters(told, (told && getPlayer(told, meId)) ?? null);
 
   // ---- Moves ----
   const mutate = lan.mutateShared;
-  const move = useCallback<Move>((update, together) => {
-    if (inRoom) mutate(update, together);
+  const move = useCallback<Move>((update, together = sameStep, quiet = false) => {
+    if (inRoom) mutate(update, together, quiet);
     else setState((prev) => (prev ? update(prev) : prev));
   }, [inRoom, mutate]);
 
@@ -220,17 +226,19 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   const botDelay = inRoom
     ? aiRunnerDelay({
         clientId: lan.clientId, hostClientId: lan.lobby?.hostClientId ?? '',
-        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners,
+        hostAsDisplay: Boolean(lan.lobby?.hostAsDisplay), seatOwners: lan.seatOwners, hostGone: lan.hostGone, here: lan.here,
       })
     : 0;
+  const stepSince = useRef({ step: '', at: 0 });
+  if (stepSince.current.step !== `${beat}-${busy}`) stepSince.current = { step: `${beat}-${busy}`, at: Date.now() };
   useEffect(() => {
     if (!state || busy || botDelay === null || state.phase === 'game_over') return;
     const plan = runSingleAiStep(state);
     if (!plan) return;
-    const wait = botWait(state.phase, inRoom, state.round);
-    const timers = [window.setTimeout(() => {
-      move((cur) => runSingleAiStep(cur)?.nextState ?? cur, (before, cur) => cur.phase === before.phase && cur.round === before.round);
-    }, wait + botDelay)];
+    const full = botWait(state.phase, inRoom, state.round);
+    // In a ritual the others' guesses must not start the wait anew: it would drag on, and tell that the computer leads the cult.
+    const wait = state.phase.startsWith('ritual_') ? Math.max(0, stepSince.current.at + full - Date.now()) : full;
+    const timers = [window.setTimeout(() => move((cur) => runSingleAiStep(cur)?.nextState ?? cur, sameStep, true), wait + botDelay)];
     // It thinks out loud, like everybody else.
     if (state.phase === 'appoint_team') {
       const { lieutenantId, navigatorId } = plan.nextState;
@@ -361,11 +369,15 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
 
   // ---- Whom is everyone waiting for? ----
   const waitingFor = state && !busy ? getActiveActors(state).map((id) => getPlayer(state, id)!).filter((p) => !p.isAi && p.id !== meId) : [];
-  const waitsOn = state && !busy && state.phase !== 'game_over' ? `${beat}-${getActiveActors(state).length}` : null;
+  // Nothing about a ritual may tell whether its leader has already chosen, or is a computer.
+  const hush = isHush(story, inRoom);
+  const secretly = hush || Boolean(state?.phase.startsWith('ritual_'));
+  const waitsOn = !state || state.phase === 'game_over' ? null
+    : secretly && (hush || !busy) ? `${state.seed}-ritual-${story!.shown.round}`
+    : busy ? null : `${beat}-${getActiveActors(state).length}`;
   const waited = useSlowStep(waitsOn, 60_000);
   // Talking about the crew and the vote is half the fun, so nobody is hurried there.
   const slow = useSlowStep(waitsOn, state && ['appoint_team', 'mutiny', 'role_briefing'].includes(state.phase) ? 90_000 : 45_000);
-  const secretly = Boolean(state?.phase.startsWith('ritual_'));
   const mine = Boolean(state && meId) && !busy && !me?.sub && getActiveActors(state!).includes(meId!);
   useEffect(() => { if (slow && mine && !secretly) buzz([40, 80, 40]); }, [slow, mine, secretly]);
   const nudge = slow && !secretly && waitingFor.length > 0 && waitingFor.length < 3 ? `${listNames(waitingFor.map((p) => p.name))}, the whole ship is waiting for you!` : null;
@@ -381,7 +393,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   // ---- Another voyage? ----
   const ended = state?.phase === 'game_over' && !busy;
   const vote = useRematchVote({
-    open: ended && inRoom, people: state?.players.filter((p) => !p.isAi && !away.has(p.id)) ?? [], votes: state?.again ?? [], delay: botDelay, start: rematch,
+    open: ended && inRoom, people: state?.players.filter((p) => !p.isAi && !away.has(p.id)) ?? [], votes: state?.again ?? [], newcomer: hasNewcomer(lan), delay: botDelay, start: rematch,
   });
   useEffect(() => {
     if (!ended || !role.isTv || endPage) return;
@@ -390,7 +402,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
   }, [ended, role.isTv, endPage]);
 
   const scene = state && story?.busy && story.event && isScene(story.event.kind) && !state.brisk && !beside
-    && !(isPhone && !role.isTv) && !isHush(story, inRoom) && overlay !== 'join';
+    && !(isPhone && !role.isTv) && !hush && overlay !== 'join';
   const overlays = (
     <TurnContext.Provider value={turn}>
       {scene && (
@@ -427,7 +439,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
           mine={mine && !secretly}
           secret={secretly}
           waited={waited}
-          onStandIn={(ids) => move((s) => ids.reduce((at, id) => (secretly ? runSingleAiStep(at, id)?.nextState ?? at : standIn(at, id)), s), (before, now) => before.phase === now.phase && before.round === now.round)}
+          onStandIn={(ids) => (secretly ? move(hurryRitual, () => true) : move((s) => ids.reduce(standIn, s)))}
           onClose={() => setOverlay(null)}
         />
       )}
@@ -439,15 +451,15 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
     const { members } = lobby;
     const animals = animalsOf(members, CREW_AVATARS, 'avatarId');
     const options = <KrakenOptions settings={settings} people={members.length} readOnly={!isHost} onChange={setSettings} />;
+    const blockedBy = members.length + settings.bots > MAX_PLAYERS ? 'Too many players. Take out a computer player' : null;
     if (role.isTv) {
-      const crew = members.length + settings.bots;
       return (
         <div className="ftk-root">
           <TvLobby
             gameType={GAME_ID} roomId={lan.roomId!} lobby={lobby} isHost={isHost} seats={MAX_PLAYERS}
             minPlayers={Math.max(1, MIN_PLAYERS - settings.bots)} error={lan.error} background={FTK_ASSETS.playmat} accent="#f4d38c"
             describe={(m, i) => ({ emoji: animals[i].emoji, detail: statusOf(m, lan.here) })}
-            blockedBy={crew > MAX_PLAYERS ? 'Too many players. Take out a computer player' : null}
+            blockedBy={blockedBy}
             options={options} howTo={HOW_TO_PLAY} bots={settings.bots}
             onKick={(id) => void lan.kickMember(id)} onStart={startRoom} onLeave={() => void leave()}
           />
@@ -458,7 +470,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
       <div className="ftk-root">
         <PartyLobby
           gameType={GAME_ID} gameName={NAME} roomId={lan.roomId!} lobby={lobby} clientId={lan.clientId} error={lan.error}
-          minPlayers={MIN_PLAYERS} bots={settings.bots} nameLength={12} howTo={HOW_TO_PLAY} options={options}
+          minPlayers={MIN_PLAYERS} blockedBy={blockedBy} hostGone={lan.hostGone} bots={settings.bots} nameLength={12} howTo={HOW_TO_PLAY} options={options}
           lookOf={(_, i) => ({ emoji: animals[i].emoji })}
           pick={<AnimalPicker animals={CREW_AVATARS} members={lan.lobby.members} clientId={lan.clientId} metaKey="avatarId" onPick={(avatarId) => void lan.updateMember({ meta: { avatarId }, uniqueMetaKey: 'avatarId' })} />}
           onName={(name) => void lan.updateMember({ name })} onReady={(ready) => void lan.updateMember({ ready })}
@@ -509,7 +521,7 @@ export const FeedTheKrakenApp: React.FC<GameAppProps> = ({ initialRoomCode, onBa
         <KrakenTv
           state={state} story={story} roomId={lan.roomId!} connected={lan.connected} menu={menu} considered={considered} turning={turning} said={said} away={away} taps={taps}
           captions={!scene} nudge={goneText(gone) ?? nudge} page={endPage ?? 'winners'} onPage={setEndPage} vote={vote} absent={absent.map((p) => p.name)} showJoin={overlay === 'join'} onShowJoin={(open) => setOverlay(open ? 'join' : null)}
-          onInspect={setInspected} onRematch={rematch} onReopen={reopen}
+          onInspect={setInspected} onRematch={isHost ? rematch : undefined} onReopen={reopen}
         />
         {overlays}
       </div>

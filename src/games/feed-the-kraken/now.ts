@@ -16,8 +16,9 @@ export const PHASE_NAME: Record<GamePhase, string> = {
   ritual_conversion: 'Cult ritual', ritual_guns_stash: 'Cult ritual', ritual_cult_search: 'Cult ritual', game_over: 'The end',
 };
 
-/** The leader has already chosen, but every screen keeps still so that nobody can tell when. */
-export const isHush = (story: Story | null, phones: boolean) => phones && story?.event?.kind === 'ritual_done' && story.step === 'hush';
+/** The leader has already chosen, but every screen keeps still so that nobody can tell when. That goes for a tap that is still on its way, too. */
+export const isHush = (story: Story | null, phones: boolean) => phones && story !== null
+  && (story.held ? story.before.phase.startsWith('ritual_') : story.event?.kind === 'ritual_done' && story.step === 'hush');
 
 const ritualNow = (meId: string | null): Now => ({
   mine: false, title: 'The cult performs a ritual',

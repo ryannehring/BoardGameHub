@@ -1,11 +1,13 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { runSingleAiStep } from './ai';
+import { hurryRitual, runSingleAiStep } from './ai';
 import { chartTour } from './ChartTour';
 import { CREW_AVATARS, getMapNodes } from './data';
-import { createFeedTheKrakenGame } from './engine';
+import { createFeedTheKrakenGame, getActiveActors, getPlayer } from './engine';
 import { nowFor } from './now';
 import { applyEvent, bagOrder, captionOf, planScene, recapOf, tapsOf, type Story } from './story';
-import { lettersFor } from './Secrets';
+import { lettersFor, RoleCard } from './Secrets';
 import type { FeedTheKrakenState, StoryEvent } from './types';
 
 /** Plays whole matches between computer players and hands over every table on the way. */
@@ -109,7 +111,6 @@ describe('the story every screen tells', () => {
     voyages([4], (s) => { if (s.phase.startsWith('ritual_')) table ??= s; });
     const base = table! as FeedTheKrakenState;
     const people = ['p_1', 'p_2', 'p_3'];
-    const nobody = new Set<string>();
     const guessed = (ids: string[]) => ids.map((by) => ({ round: base.round, by, who: 'p_4' }));
     for (const leader of ['p_1', 'p_2', 'p_3', 'p_5']) {
       const at = (phase: FeedTheKrakenState['phase'], tapped: string[]): FeedTheKrakenState => ({
@@ -120,13 +121,61 @@ describe('the story every screen tells', () => {
         round: phase === base.phase ? base.round : base.round + 1,
         story: phase === base.phase ? base.story : [...(base.story ?? []), { id: 999, round: base.round, kind: 'ritual_done', ritual: 'conversion' } as StoryEvent],
       });
-      expect(tapsOf(at(base.phase, []), nobody)).toEqual({ done: 0, of: 3 });
+      expect(tapsOf(at(base.phase, []))).toEqual({ done: 0, of: 3 });
       // Two have tapped. Which of the three is still missing could be anybody.
-      expect(tapsOf(at(base.phase, people.filter((id) => id !== (leader === 'p_5' ? 'p_3' : leader))), nobody)).toEqual({ done: 2, of: 3 });
-      expect(tapsOf(at('appoint_team', people), nobody)).toEqual({ done: 3, of: 3 });
-      // Nobody waits for a phone that is asleep.
-      expect(tapsOf(at(base.phase, []), new Set(['p_2'])).of).toBe(2);
+      expect(tapsOf(at(base.phase, people.filter((id) => id !== (leader === 'p_5' ? 'p_3' : leader))))).toEqual({ done: 2, of: 3 });
+      expect(tapsOf(at('appoint_team', people))).toEqual({ done: 3, of: 3 });
     }
+  });
+
+  it('goes on with a ritual when somebody has left, whoever that was', () => {
+    let rituals = 0;
+    voyages(seeds.slice(0, 14), (s, before) => {
+      if (!s.phase.startsWith('ritual_') || before?.phase === s.phase) return;
+      rituals++;
+      const leader = getActiveActors(s)[0];
+      for (const isPerson of [() => true, (id: string) => id !== leader]) {
+        const table = { ...s, players: s.players.map((p) => ({ ...p, isAi: !isPerson(p.id) })) };
+        const { of } = tapsOf(table);
+        expect(tapsOf(table)).toEqual({ done: 0, of });
+        const next = hurryRitual(table);
+        expect(next.phase.startsWith('ritual_')).toBe(false);
+        expect(tapsOf(next)).toEqual({ done: of, of });
+        // The leader has chosen already, and only guesses are missing: then the choice stands.
+        const chosen = runSingleAiStep(table, leader)!.nextState;
+        expect(hurryRitual(chosen)).toEqual({ ...chosen, hurried: s.round });
+      }
+    });
+    expect(rituals).toBeGreaterThan(5);
+  });
+
+  it('never tells a pirate that the cult has recruited the other one', () => {
+    let recruited = 0;
+    const cards = new Map<string, string>();
+    voyages(seeds, (s, before) => {
+      if (!before) cards.clear();
+      if (s.phase === 'role_briefing') return;
+      if (s.players.some((p) => p.initialRole === 'pirate' && p.role !== 'pirate')) recruited++;
+      for (const p of s.players.filter((x) => x.role === 'pirate')) {
+        const card = renderToStaticMarkup(createElement(RoleCard, { state: s, me: p }));
+        expect(card).toBe(cards.get(p.id) ?? card);
+        cards.set(p.id, card);
+      }
+    });
+    expect(recruited).toBeGreaterThan(10);
+  });
+
+  it('only tells of guns that somebody on board has', () => {
+    let changes = 0;
+    voyages(seeds, (s, before) => {
+      const from = before?.story?.at(-1)?.id ?? 0;
+      for (const e of s.story ?? []) {
+        if (e.id <= from || e.kind !== 'gun_change') continue;
+        changes++;
+        expect(getPlayer(before!, e.playerId)!.overboard).toBe(false);
+      }
+    });
+    expect(changes).toBeGreaterThan(20);
   });
 
   it('sends everybody a letter after a ritual, so that a letter means nothing', () => {

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { act, chooseFor, HURRY_MS, LAST_CALL_MS, needsTeller, nextStep, seatMs, SECOND_CALL_MS, standIn, SUNRISE_MS, takeBack, tellByItself, tired, wantsToAct } from './run';
-import { byId } from './scriptCore';
-import { hurryVote, scriptNominate, scriptReady, scriptVote, stillChoosing, wantNight } from './scriptEngine';
+import { act, chooseFor, HURRY_MS, LAST_CALL_MS, needsTeller, nextStep, seatMs, SECOND_CALL_MS, standIn, SUNRISE_MS, takeBack, tellAgain, tellByItself, tired, wantsToAct } from './run';
+import { SCRIPTS } from './data';
+import { createBotcGame } from './engine';
+import { nowFor } from './now';
+import { byId, teamOf } from './scriptCore';
+import { hurryVote, scriptNominate, scriptReady, scriptVote, stillAwake, stillChoosing, wantNight } from './scriptEngine';
 import { evening, NOBODY, people, town } from './testTown';
 import type { BotcGameState } from './types';
 
@@ -90,6 +93,33 @@ describe('the town runs by itself', () => {
     expect(s.story?.at(-1)).toMatchObject({ kind: 'counted', voters: ['p6'] });
   });
 
+  it('gives a person who is the Butcher the time to nominate once more after the execution', () => {
+    const seats = ['Rose', 'Max', 'Priya', 'Sam', 'Clara', 'Marcus', 'Evelyn'].map((name) => ({ name, isAI: false }));
+    let s = createBotcGame({ seed: 5, scriptId: 'sects-and-violets', storytellerMode: 'auto', together: true, seats: [...seats, { name: 'Bea', isAI: false, travellerId: 'butcher' }] });
+    const bea = s.players.find((p) => p.roleId === 'butcher')!.id;
+    const all = s.players.map((p) => p.id);
+    const others = s.players.filter((p) => p.id !== bea && teamOf(p.roleId) === 'townsfolk').map((p) => p.id);
+    while (s.phase !== 'day_discussion') s = nextStep(s, NOBODY)?.run(s) ?? people(s)!;
+    s = scriptNominate(s, others[0], others[1]);
+    for (const id of all) s = scriptVote(s, id, 'yes');
+    while (s.nomination) s = nextStep(s, NOBODY)!.run(s);
+    const night = (at: BotcGameState) => { const next = all.reduce((x, id) => wantNight(x, id), at); expect(nextStep(next, NOBODY)?.what).toBe('dusk'); return nextStep(next, NOBODY)!.run(next); };
+    s = night(s);
+    expect([s.phase, s.executionOccurredToday, s.sleepy]).toEqual(['day_discussion', true, []]);
+    expect(s.story?.at(-1)).toMatchObject({ kind: 'news', whoId: bea });
+    // Nothing goes on by itself, and everybody can read why.
+    expect(nextStep(s, NOBODY)).toBeNull();
+    expect(nowFor(s, null, bea, true)).toMatchObject({ mine: true, title: 'You may nominate once more' });
+    expect(nowFor(s, null, others[0], true)).toMatchObject({ mine: false, title: 'Bea may nominate once more' });
+    expect(nowFor(s, null, null, true).title).toBe('Bea may nominate once more');
+    expect(scriptNominate(s, others[2], others[3])).toBe(s);
+    expect(scriptNominate(s, bea, others[2]).phase).toBe('day_voting');
+    // Whoever does not want to says good night like the others.
+    expect(nowFor(wantNight(s, bea), null, bea, true).title).toBe('The day is over');
+    s = night(s);
+    expect([s.phase, s.day]).toEqual(['night_actions', 2]);
+  });
+
   it('hears a computer player who is accused before it counts', () => {
     let s = morning(6, 3, 4);
     const said = s.speeches.length;
@@ -159,6 +189,26 @@ describe('the town runs by itself', () => {
     }
   });
 
+  it('gets through the night without a guest who has gone home, although some guests choose before everybody else', () => {
+    const asked = new Set<string>();
+    for (const script of ['trouble-brewing', 'bad-moon-rising', 'sects-and-violets'] as const) {
+      for (const travellerId of SCRIPTS[script].travellers) {
+        const seats = ['Anna', 'Ben', 'Cleo', 'Dan', 'Eva', 'Hana'].map((name, i) => ({ id: `p${i + 1}`, name, isAI: false, ...(i === 5 && { travellerId }) }));
+        const start = town(3, 0, 0, script, { together: true, seats });
+        if (start.v2!.prompt?.to === 'p6') asked.add(travellerId);
+        // "Play again" after they have left, and the moment they are asked something on a later night.
+        const tables = [start];
+        evening(start, { onTable: (s) => { if (s.v2!.prompt?.to === 'p6') tables.push(s); } });
+        for (const s of tables.slice(0, 4)) {
+          const on = standIn(s, 'p6');
+          expect(stillAwake(on).map((p) => p.id)).not.toContain('p6');
+          expect(evening(on, { gone: new Set(['p6']) }).end.phase).toBe('game_over');
+        }
+      }
+    }
+    expect(asked.size).toBeGreaterThan(1);
+  });
+
   it('plays for somebody who left until they are back, and starts nothing in their name', () => {
     let s = scriptNominate(morning(9, 6, 0), 'p1', 'p2');
     // Just this once.
@@ -199,7 +249,14 @@ describe('the town runs by itself', () => {
         const on = tellByItself(s);
         expect(on.storytellerMode).toBe('auto');
         expect(on.v2!.prompt?.to).not.toBe('st');
-        evening(on);
+        const { end } = evening(on);
+        // And back, a little later.
+        const later = [on];
+        evening(on, { onTable: (x) => { later.push(x); } });
+        const back = tellAgain(later[Math.min(later.length - 2, 6)], 'new phone');
+        expect(back).toMatchObject({ storytellerMode: 'human', storytellerClientId: 'new phone' });
+        expect(evening(back).end.phase).toBe('game_over');
+        expect(tellAgain(end, 'st')).toBe(end);
       }
     }
     expect(waited).toContain('setup');

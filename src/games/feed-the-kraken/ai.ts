@@ -25,6 +25,7 @@ import {
   resolveRitualConversion,
   resolveRitualCultSearch,
   resolveRitualGunsStash,
+  ritualRound,
   selectFloggingTarget,
   selectTelescopeTarget,
   submitMutinyBid,
@@ -191,6 +192,14 @@ function gunsAgainst(state: FeedTheKrakenState, me: PlayerState, luck: number, t
   // Some go all in, others only join. If everybody did the same, half the crew would tie for captain.
   const bold = temper + (danger > calm + 0.14 ? 0.5 : 0) + (lastCall ? 0.5 : 0);
   return Math.min(me.guns, bold > 1.2 ? 3 : bold > 0.55 ? 2 : 1);
+}
+
+/** Somebody has left in the middle of a ritual. The computer chooses if that was the leader, and nobody can tell: it goes on either way. */
+export function hurryRitual(state: FeedTheKrakenState): FeedTheKrakenState {
+  const round = ritualRound(state);
+  if (round === null) return state;
+  const leader = state.phase.startsWith('ritual_') ? getActiveActors(state)[0] : undefined;
+  return { ...((leader && runSingleAiStep(state, leader)?.nextState) || state), hurried: round };
 }
 
 /**

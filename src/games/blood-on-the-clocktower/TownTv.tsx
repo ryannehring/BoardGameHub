@@ -44,7 +44,8 @@ export interface TownTvProps {
   showJoin: boolean;
   onShowJoin: (open: boolean) => void;
   onInspect: (id: string) => void;
-  onRematch: () => void;
+  /** Only on the screen that holds the table. Another one just watches. */
+  onRematch?: () => void;
   onReopen?: () => void;
 }
 
@@ -73,7 +74,7 @@ export const TownTv: React.FC<TownTvProps> = ({
     : <><VotesToday state={shown} meId={null} /><WhispersToday state={shown} meId={null} />{known ? <TownClues state={shown} /> : <DayGuide />}</>;
   const footer = over ? (
     <div className="ct-endbar" data-soon={busy || undefined}>
-      <button type="button" className="ct-go" onClick={onRematch}>Play again with the same people</button>
+      {onRematch && <button type="button" className="ct-go" onClick={onRematch}>Play again with the same people</button>}
       {onReopen && <button type="button" className="ct-soft" onClick={onReopen}>Change who plays</button>}
       {page === 'truth' ? <button type="button" className="ct-soft" onClick={() => onPage('town')}>The town</button> : <button type="button" className="ct-soft" onClick={() => onPage('truth')}>What really happened</button>}
     </div>

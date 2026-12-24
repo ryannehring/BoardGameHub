@@ -8,7 +8,7 @@ import { FACTION_META, ROLE_META } from './data';
 import {
   appointEmergencyNavigator, appointNavigationTeam, captainPickNavCard, confirmRoleBriefing, decideTelescopeCard,
   betOf, betOnCourse, eliminateMutinyTieContender, getActiveActors, getAlivePlayers, getEligibleConversionTargets, getEligibleOfficers,
-  getPlayer, getSearchedCrew, guessLeader, lieutenantPickNavCard, mayBet, navigatorJumpOverboard, navigatorPlayNavCard, resolveCabinSearch, resolveFeedTheKraken,
+  getPlayer, getSearchedCrew, guessLeader, lieutenantPickNavCard, mayBet, mayJump, navigatorJumpOverboard, navigatorPlayNavCard, resolveCabinSearch, resolveFeedTheKraken,
   putTeamCardAway, resolveMermaidTarget, resolveOffWithTongue, resolveRitualConversion, resolveRitualCultSearch,
   resolveRitualGunsStash, selectFloggingTarget, selectTelescopeTarget, submitMutinyBid, turnFloggingCard,
 } from './engine';
@@ -26,7 +26,9 @@ import type { Faction, FeedTheKrakenState, NavigationCard, PlayerState } from '.
 /** `together`: others may have moved in the meantime, and this move still stands. */
 export type Move = (
   update: (s: FeedTheKrakenState) => FeedTheKrakenState,
-  together?: (before: FeedTheKrakenState, now: FeedTheKrakenState) => boolean
+  together?: (before: FeedTheKrakenState, now: FeedTheKrakenState) => boolean,
+  /** Nobody has tapped it. */
+  quiet?: boolean
 ) => void;
 
 interface CrewActionsProps {
@@ -410,7 +412,9 @@ export const CrewActions: React.FC<CrewActionsProps> = ({ state, me, phones, tv,
       return (
         <>
           <PickCard key={`nav-${state.round}`} state={state} me={me} phones={phones} cards={state.pendingNav?.navigatorOptions ?? []} confirm={(c) => `Steer ${COURSE[c.color].way}`} onPick={(id) => onMove((s) => navigatorPlayNavCard(s, id))} onWheel={onWheel ?? (() => {})} />
-          <JumpOverboard onJump={() => onMove((s) => navigatorJumpOverboard(s))} />
+          {mayJump(state)
+            ? <JumpOverboard onJump={() => onMove((s) => navigatorJumpOverboard(s))} />
+            : <button type="button" className="ftk-soft is-jump" disabled><LifeBuoy size={18} /> You are the last one on board, so you can’t jump</button>}
           {tip('wheel', 'Now it counts', 'Everybody will see the card you play. You may say what the other one was, or lie.')}
         </>
       );

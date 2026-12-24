@@ -1,10 +1,13 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { chooseDerbyAction } from './ai';
-import { MASCOT_IDS } from './data';
+import { MASCOTS, MASCOT_IDS } from './data';
 import { applyDerby, createDerby, waitingFor, winnings } from './engine';
 import { crowningPlan, finalistsOf, planPayout } from './payout';
-import { BRISK_PACE, SHOW_PACE, planFlip } from './playback';
-import type { DerbyState, FlipRecord } from './types';
+import { BRISK_PACE, SHOW_PACE, planFlip, quietBoard, usedCards, type Board, type RaceView } from './playback';
+import { RaceStage } from './RaceStage';
+import type { Beat, DerbyState, FlipRecord } from './types';
 
 const payouts: DerbyState[] = [];
 
@@ -44,6 +47,51 @@ describe('Foamhead Derby: what every screen shows', () => {
       expect(steps.slice(0, act).map((s) => s.stage)).toEqual(['rise', 'hold', 'turn', 'read']);
       for (const step of steps.slice(0, act)) expect(step.runners).toEqual(flip.before);
     }
+  });
+
+  it('does not give a flip away on a page that is reloaded in the middle of it', () => {
+    let before = createDerby(Array.from({ length: 4 }, (_, i) => ({ name: `P${i}`, isAi: true })), 26);
+    let checked = 0;
+    while (before.phase !== 'game_over') {
+      const [playerId] = waitingFor(before);
+      const state = applyDerby(before, playerId ? chooseDerbyAction(before, playerId)! : { type: 'NEXT_RACE' });
+      if (state.flipSeq > before.flipSeq) {
+        checked++;
+        const flip = state.recent.at(-1)!;
+        const old = quietBoard(before, null, null, null);
+        // For a moment the page takes the board as it is. Then it knows that this flip has not been shown yet.
+        const spoiler = quietBoard(state, null, null, null);
+        expect(quietBoard(state, flip, spoiler, old)).toBe(old);
+        expect(quietBoard(state, flip, old, null)).toBe(old);
+        // Nothing was saved, or only something from another race.
+        for (const saved of [null, { ...old, race: 'another', used: [], flips: 99 } as Board]) {
+          expect(quietBoard(state, flip, spoiler, saved)).toMatchObject({ runners: flip.before, used: old.used, flips: old.flips });
+        }
+        const showing = (stage: RaceView['stage']): RaceView => ({ runners: flip.before, flip, stage, step: null, busy: true, seenSeq: flip.seq - 1 });
+        expect(usedCards(showing('hold'), old)).toEqual(before.flipped);
+        expect(usedCards(showing('read'), old)).toEqual([...before.flipped, flip.card]);
+      }
+      before = state;
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+
+  it('celebrates first and second place only, because the third one over the line pays nobody', () => {
+    const state = createDerby([{ name: 'Ann', isAi: false }, { name: 'Bot', isAi: true }], 1);
+    const id = MASCOT_IDS[0];
+    const board = (place: number) => {
+      const beat = { kind: 'finish', who: [id], after: { [id]: { ...state.runners[id], place } } } as unknown as Beat;
+      const flip = { ...flips[0], beats: [beat] };
+      const step = { stage: 'act' as const, ms: 1, runners: state.runners, beat, hop: 0 };
+      return renderToStaticMarkup(createElement(RaceStage, {
+        state, view: { runners: state.runners, flip, stage: 'act', step, busy: true, seenSeq: 0 }, size: 'tv', holder: null, cheers: [], cheered: {},
+        mine: new Set([id]), meId: null, onInspect: () => {},
+      } as unknown as React.ComponentProps<typeof RaceStage>));
+    };
+    expect(board(1)).toContain(`<strong>${MASCOTS[id].name} wins!</strong><span>`);
+    expect(board(2)).toContain(`<strong>${MASCOTS[id].name} takes second!</strong><span>`);
+    expect(board(3)).not.toContain('fd-banner');
+    expect(board(3)).toContain(`${MASCOTS[id].name} takes third!`);
   });
 
   it('gives every move enough time to follow, at either pace', () => {

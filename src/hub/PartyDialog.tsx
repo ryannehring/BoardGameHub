@@ -41,7 +41,7 @@ export const MissingDialog: React.FC<{
   seats: readonly MissingSeat[];
   /** It is this player's own turn. */
   mine?: boolean;
-  /** The names would give something away: only offer to move on. */
+  /** Even whether anybody is still choosing would give something away. So it always says the same, and only offers to move on. */
   secret?: boolean;
   /** The game has waited for a good while. Before that, only a phone that is gone can be stood in for. */
   waited: boolean;
@@ -59,14 +59,14 @@ export const MissingDialog: React.FC<{
   };
   return (
     <PartyDialog title="Is somebody missing?" onClose={onClose}>
-      {seats.length === 0 ? <p>{mine ? 'No. It is your turn, and the others are waiting for you.' : 'The game isn’t waiting for anybody right now.'}</p> : secret && !waited ? (
-        <p>Somebody is still choosing. Give them a little more time.</p>
+      {secret && !waited ? (
+        <p>This is a secret moment, so nobody can see who is still choosing. Give them a little more time.</p>
       ) : secret ? (
         <>
           <p>If somebody has left the game, the computer can choose for them this time. Nobody finds out who it was.</p>
           <button type="button" className="pl-btn" onClick={() => choose(seats.slice(0, 1))}>Let the computer choose</button>
         </>
-      ) : blocked ? <p>{blocked}</p> : (
+      ) : seats.length === 0 ? <p>{mine ? 'No. It is your turn, and the others are waiting for you.' : 'The game isn’t waiting for anybody right now.'}</p> : blocked ? <p>{blocked}</p> : (
         <>
           <p>{players.length === 0 ? 'If they have gone home, the game can carry on without them.' : `The game is waiting for ${players.length === 1 ? 'one player' : `${players.length} players`}. If somebody has left, the computer can play for them until they are back.`}</p>
           <ul className="pl-missing">

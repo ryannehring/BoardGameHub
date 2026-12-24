@@ -77,7 +77,9 @@ export const RaceStage: React.FC<RaceStageProps> = ({ state, view, size, lineup 
   const last = lifted ? null : flip?.card ?? state.recent[state.recent.length - 1]?.card ?? null;
   const left = state.deck.length;
   const beat = step?.beat;
-  const place = beat?.kind === 'finish' ? beat.after[beat.who[0]]!.place! : 0;
+  // Three can cross the line on the same card. Only the first two pay, and only they get a banner.
+  const finish = beat?.kind === 'finish' ? beat.after[beat.who[0]]!.place! : 0;
+  const place = finish <= 2 ? finish : 0;
 
   const dot = <PlayerDot player={by} />;
   let board: React.ReactNode;

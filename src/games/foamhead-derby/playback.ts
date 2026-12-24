@@ -3,7 +3,7 @@ import { catchUp, goesOn, keep, kept, stepOn, useLeaving, type Place } from '../
 import { useSteps } from '../../hub/useSteps';
 import { FINISH, MASCOT_IDS, slipsPerPlayer } from './data';
 import { isRacing } from './race';
-import type { Beat, DerbyState, FlipRecord, MascotId, RaceFacts, Runners } from './types';
+import type { Beat, DerbyState, FlipRecord, MascotId, RaceCard, RaceFacts, Runners } from './types';
 
 /*
  * The engine settles a flip at once. Every screen then plays it back at the same pace, so nobody
@@ -208,13 +208,38 @@ export function useRacePlayback(
 }
 
 /** The race as this screen last left it, between two flips. The state knows how a flip ends before it has played. */
-export interface Board { runners: Runners; facts: RaceFacts; flips: number }
+export interface Board {
+  race: string;
+  /** The newest flip it includes. */
+  seq: number;
+  runners: Runners;
+  facts: RaceFacts;
+  flips: number;
+  /** Cards that have come up. */
+  used: readonly RaceCard[];
+}
 
-export function useQuietBoard(state: DerbyState | null, busy: boolean): Board | null {
+/** `flip`: the one that is playing. `last`: what this screen has shown. `saved`: the same from before a reload. */
+export function quietBoard(state: DerbyState, flip: FlipRecord | null, last: Board | null, saved: Board | null): Board {
+  const race = `${state.seed}-${state.race}`;
+  const now: Board = { race, seq: state.flipSeq, runners: state.runners, facts: state.facts, flips: state.flipsThisRace, used: state.flipped };
+  if (!flip) return now;
+  return [last, saved].find((b) => b?.race === race && b.seq < flip.seq)
+    ?? { ...now, seq: flip.seq - 1, runners: flip.before, flips: now.flips - 1, used: now.used.filter((c) => c.id !== flip.card.id) };
+}
+
+const BOARD = 'bgh.derby.board';
+export function useQuietBoard(state: DerbyState | null, view: RaceView | null): Board | null {
   const last = useRef<Board | null>(null);
-  if (state && (!busy || !last.current)) last.current = { runners: state.runners, facts: state.facts, flips: state.flipsThisRace };
+  const [before] = useState(() => kept<Board>(BOARD));
+  useLeaving(() => keep(BOARD, last.current));
+  if (state) last.current = quietBoard(state, view?.busy ? view.flip : null, last.current, before);
   return state ? last.current : null;
 }
+
+/** Cards that have come up, as far as this screen has shown them: up to the last quiet moment, plus the card on show. */
+export const usedCards = (view: RaceView | null, board: Board | null): readonly RaceCard[] =>
+  !view || !board ? [] : view.busy && view.flip && !isFaceDown(view) ? [...board.used, view.flip.card] : board.used;
 
 /** Before the first bet: what is at stake, who is running, and what the papers say. */
 export type OpeningBeat = 'final' | 'mascots' | 'news';

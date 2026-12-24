@@ -44,6 +44,12 @@ it('remembers who this device was in a room, newest first', () => {
   expect(placesIn('room-a', 'now')).toEqual(['second', 'first']);
   expect(placesIn('room-a', 'second')).toEqual(['first']);
   expect(placesIn('room-c', 'now')).toEqual([]);
+  // A laptop that has once joined as a player may still become the big screen, and only wants that place back.
+  rememberPlace('room-d', 'as-player');
+  rememberPlace('room-d', 'as-tv', true);
+  expect(placesIn('room-d', 'now')).toEqual(['as-tv', 'as-player']);
+  expect(placesIn('room-d', 'now', 'screen')).toEqual(['as-tv']);
+  expect(placesIn('room-d', 'now', 'phone')).toEqual(['as-player']);
   // The start page offers the way back, as whatever this device was last.
   expect(placeHere('room-a')).toBe('player');
   rememberPlace('room-a', 'board', true);
@@ -66,6 +72,20 @@ it('keeps LAN subscriptions on the existing event stream', () => {
   expect(stream.close).toHaveBeenCalledOnce();
 });
 
+it('tells a room that was closed from a connection that dropped', () => {
+  vi.mocked(getPublicUrl).mockReturnValue(null);
+  const stream = { addEventListener: vi.fn(), close: vi.fn(), readyState: 0, onerror: () => {} };
+  vi.stubGlobal('EventSource', Object.assign(vi.fn(() => stream), { CLOSED: 2 }));
+  const onClosed = vi.fn();
+  const stop = subscribeToRoom('test', { ...callbacks(), onClosed }, 'table');
+  stream.onerror();
+  expect(onClosed).not.toHaveBeenCalled();
+  stream.readyState = 2;
+  stream.onerror();
+  expect(onClosed).toHaveBeenCalledOnce();
+  stop();
+});
+
 it('polls public rooms by revision, reports presence without reapplying the board, and stops on room replacement', async () => {
   const board = { instanceId: 'table', version: 7, connectedClients: 1 };
   const fetcher = vi.fn()
@@ -74,9 +94,10 @@ it('polls public rooms by revision, reports presence without reapplying the boar
     .mockResolvedValueOnce(Response.json({ ...board, version: 8, connectedClients: 2 }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetcher);
-  const handlers = callbacks();
+  const handlers = { ...callbacks(), onClosed: vi.fn() };
   const stop = subscribeToRoom('test', handlers, board.instanceId);
   await vi.advanceTimersByTimeAsync(20);
+  expect(handlers.onClosed).not.toHaveBeenCalled();
   expect(handlers.onSync).toHaveBeenCalledExactlyOnceWith(board);
   expect(handlers.onPresence).toHaveBeenCalledWith(2);
   const [first, second] = fetcher.mock.calls.map(([url]) => new URL(url, 'https://example.trycloudflare.com'));
@@ -89,6 +110,7 @@ it('polls public rooms by revision, reports presence without reapplying the boar
   await vi.advanceTimersByTimeAsync(10000);
   expect(handlers.onSync).toHaveBeenLastCalledWith(expect.objectContaining({ version: 8 }));
   expect(handlers.onStatusChange).toHaveBeenLastCalledWith(false);
+  expect(handlers.onClosed).toHaveBeenCalledOnce();
   expect(fetcher).toHaveBeenCalledTimes(4);
   stop();
 });

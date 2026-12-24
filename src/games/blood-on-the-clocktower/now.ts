@@ -2,7 +2,7 @@ import { listNames, youFirst } from '../../hub/words';
 import { tired } from './run';
 import { nextSpeaker } from './scriptAi';
 import { byId, displayAlive, isNightPhase } from './scriptCore';
-import { dayOpen, handPassed, scriptCanVote, stillAwake, stillChoosing, voteWeight } from './scriptEngine';
+import { butcherToGo, dayOpen, handPassed, scriptCanVote, stillAwake, stillChoosing, voteWeight } from './scriptEngine';
 import { atStake, captionOf, count, itTakes, lastDeed, person, votes, whyOver, winTitle, type Caption, type Story } from './story';
 import type { BotcGameState, PlayerState, StoryKind } from './types';
 
@@ -139,7 +139,17 @@ export function nowFor(s: BotcGameState, story: Story | null, meId: string | nul
   // Alone with computer players, the day waits for this player as soon as the others have said what they had to say.
   const alone = Boolean(me) && !phones;
   const mine = alone && !nextSpeaker(s);
-  if (s.executionOccurredToday) return say(mine, 'The day is over', alone ? 'Tap “End the day” when you are ready.' : 'Tap “Ready for the night” when you have talked enough.');
+  if (s.executionOccurredToday) {
+    const end = alone ? '“End the day”' : '“Ready for the night”';
+    const butcher = butcherToGo(s);
+    // Until they are ready for the night themselves
+    if (butcher && !s.sleepy?.includes(butcher.id)) {
+      return butcher.id === meId
+        ? say(true, 'You may nominate once more', `That is what the Butcher can do. If you don’t want to, tap ${end}.`)
+        : say(false, `${butcher.name} may nominate once more`, `They are the Butcher. Tap ${end} when you have talked enough.`);
+    }
+    return say(mine, 'The day is over', `Tap ${end} when you ${alone ? 'are ready' : 'have talked enough'}.`);
+  }
   if (me && !displayAlive(s, me)) return say(mine, alone ? 'You are dead, but not out of the game' : 'You are dead, but keep talking!', danger ?? stake?.text ?? 'You can still help your team, and you have one last vote.');
   if (stake && !block) return say(mine, stake.title, stake.text);
   if (alone && !block) return say(mine, 'Who is the Demon?', mine ? 'Nominate somebody, or end the day.' : 'Listen to what the others say. Somebody is lying.');

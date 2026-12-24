@@ -82,6 +82,8 @@ export function useStory<S extends Told<E>, E extends { id: number }>(
     if (place && !before) setPlace(null);
     if (playing) setPlaying(null);
   }
+  // The match was stopped in the middle of a scene.
+  if (!state && playing) setPlaying(null);
 
   const unseen = useMemo(() => (fresh ? [] : (state?.story ?? []).filter((e) => e.id > seen.id)), [fresh, state, seen.id]);
   const next = unseen.length > MOST_AT_ONCE ? unseen[unseen.length - 1] : unseen[0] ?? null;

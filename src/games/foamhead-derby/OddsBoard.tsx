@@ -1,28 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { mascotArt } from './assets';
 import { MASCOTS, MASCOT_IDS } from './data';
 import { ODDS_PARTS, countOdds, oddsPart, type LiveOdds, type RaceEnd } from './odds';
-import { isFaceDown, type RaceView } from './playback';
+import type { RaceView } from './playback';
 import { ORDINALS, rankOf, statusOf } from './RaceTrack';
 import { FormChips } from './SlipStand';
 import type { DerbyState, RaceCard } from './types';
-
-/**
- * Cards that have come up, as far as this screen has shown them. While a flip plays, the state
- * already knows how it ends, so this stays with the last quiet moment plus the card on show.
- */
-export function useUsedCards(state: DerbyState | null, view: RaceView | null): readonly RaceCard[] {
-  const key = state ? `${state.seed}-${state.race}` : '';
-  const quiet = useRef<{ key: string; used: readonly RaceCard[] }>({ key: '', used: [] });
-  if (!state || !view) return [];
-  if (!view.busy || !view.flip) {
-    quiet.current = { key, used: state.flipped };
-    return state.flipped;
-  }
-  const { card } = view.flip;
-  const before = quiet.current.key === key ? quiet.current.used : state.flipped.filter((c) => c.id !== card.id);
-  return isFaceDown(view) ? before : [...before, card];
-}
 
 /** The chances on the board, worked out in small slices while nothing moves, so no animation waits for them. */
 function useLiveOdds(state: DerbyState, idle: boolean): LiveOdds | null {

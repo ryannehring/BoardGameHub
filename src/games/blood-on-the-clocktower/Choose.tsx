@@ -14,7 +14,7 @@ import type { BotcGameState, CharacterId, CharacterTeam, PlayerState, PromptAnsw
  * Changes the game. `still` says whether the move still makes sense when others moved in the meantime. Without
  * it, it does, as long as the day and the phase are the same.
  */
-export type Move = (update: (s: BotcGameState) => BotcGameState, still?: (before: BotcGameState, now: BotcGameState) => boolean) => void;
+export type Move = (update: (s: BotcGameState) => BotcGameState, still?: (before: BotcGameState, now: BotcGameState) => boolean, quiet?: boolean) => void;
 
 /** Something to fill in, in place of the list of things to do. */
 export const Sheet: React.FC<{ title: string; text?: React.ReactNode; onBack: () => void; children: React.ReactNode }> = ({ title, text, onBack, children }) => (

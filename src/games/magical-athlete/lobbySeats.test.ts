@@ -50,4 +50,17 @@ describe('aiRunnerDelay', () => {
     expect(aiRunnerDelay({ clientId: 'tv', ...opts })).toBe(0);
     expect(aiRunnerDelay({ clientId: 'bea', ...opts })).toBeNull();
   });
+
+  it('lets the first player who is there go on as soon as the shared board has gone', () => {
+    const opts = { hostClientId: 'tv', hostAsDisplay: true, seatOwners, hostGone: true, here: ['bea', 'cy', 'laptop'] };
+    expect(aiRunnerDelay({ clientId: 'bea', ...opts })).toBe(0);
+    expect(aiRunnerDelay({ clientId: 'cy', ...opts })).toBeGreaterThan(0);
+    // Whoever only watches may not save moves.
+    expect(aiRunnerDelay({ clientId: 'laptop', ...opts })).toBeNull();
+    // Two phones never do it at the same moment, also if one of them is asleep.
+    expect(aiRunnerDelay({ clientId: 'bea', ...opts, here: ['cy'] })).toBeGreaterThan(aiRunnerDelay({ clientId: 'cy', ...opts, here: ['cy'] })!);
+    // No board either: the host's phone is off, and nobody waits seven seconds for each computer player.
+    expect(aiRunnerDelay({ clientId: 'bea', ...opts, hostAsDisplay: false, hostClientId: 'host' })).toBe(0);
+    expect(aiRunnerDelay({ clientId: 'cy', ...opts, hostAsDisplay: false, hostClientId: 'host', here: ['cy'] })).toBe(0);
+  });
 });

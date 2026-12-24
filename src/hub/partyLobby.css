@@ -32,6 +32,7 @@
 
 .pl-again { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; }
 .pl-again > .is-go, .pl-again > p { flex: 1 1 100%; max-width: 460px; min-height: 58px; font-size: 1.14em; }
+.pl-again > small { flex: 1 1 100%; font-size: 15px; font-weight: 700; text-align: center; }
 .pl-again > p { display: flex; align-items: center; justify-content: center; gap: .5em; margin: 0; padding: 6px 14px; border-radius: 14px; border: 2px solid #8ce6ae; background: #1d4a35; color: #fff; font-weight: 800; line-height: 1.25; }
 .pl-root .pl-error { padding: 10px 14px; border-radius: 12px; background: #7f1d1d; border: 1px solid #fca5a5; font-weight: 700; }
 

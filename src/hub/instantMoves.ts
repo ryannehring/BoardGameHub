@@ -25,6 +25,8 @@ export function createInstantMoves<T>({ latest, commit, accept, show, setError }
     to: T;
     update: (state: T) => T;
     canReplay?: CanReplayMove<T>;
+    /** Nobody has tapped this, so nobody hears that it did not work. */
+    quiet: boolean;
   }
   let shown: RoomSyncPayload<T> | null = null;
   let waiting: Move[] = [];
@@ -50,7 +52,7 @@ export function createInstantMoves<T>({ latest, commit, accept, show, setError }
         savedVersion = result.snapshot.version;
       }
       if (result.error) {
-        setError(result.error);
+        if (!move.quiet) setError(result.error);
         waiting = [];
       }
     }
@@ -63,7 +65,7 @@ export function createInstantMoves<T>({ latest, commit, accept, show, setError }
 
   return {
     pending: () => shown !== null,
-    move(update: (state: T) => T, canReplay?: CanReplayMove<T>) {
+    move(update: (state: T) => T, canReplay?: CanReplayMove<T>, quiet = false) {
       const from = shown ?? latest();
       if (!from || from.phase !== 'playing' || from.state === null) return;
       let next: T;
@@ -76,7 +78,7 @@ export function createInstantMoves<T>({ latest, commit, accept, show, setError }
       }
       if (next === from.state) return;
       const idle = shown === null;
-      waiting.push({ from: from.state, to: next, update, canReplay });
+      waiting.push({ from: from.state, to: next, update, canReplay, quiet });
       shown = { ...from, state: next };
       show(shown);
       if (idle) void save();

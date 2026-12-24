@@ -136,6 +136,10 @@ export function tellByItself(s: BotcGameState): BotcGameState {
   return at.phase === 'night_info' && at.players.every((p) => p.isAI || p.nightReady) ? scriptDawn(at) : at;
 }
 
+/** The Storyteller is back, and goes on from where the app is now. */
+export const tellAgain = (s: BotcGameState, clientId: string): BotcGameState =>
+  s.v2 && s.storytellerMode === 'auto' && s.phase !== 'game_over' ? { ...s, storytellerMode: 'human', storytellerClientId: clientId } : s;
+
 /** What the others are waiting for right now, done by the computer, and only this once. */
 export function chooseFor(s: BotcGameState, id: string): BotcGameState {
   const p = byId(s, id);
@@ -151,7 +155,9 @@ const change = (s: BotcGameState, id: string, patch: Partial<PlayerState>): Botc
 /** Somebody has left, and the others wait for them. The computer plays for them until they are back. */
 export function standIn(s: BotcGameState, id: string): BotcGameState {
   const p = byId(s, id);
-  return p && s.v2 && !p.isAI && s.phase !== 'game_over' ? change(chooseFor(s, id), id, { isAI: true, sub: true, subSince: s.nextId }) : s;
+  if (!p || !s.v2 || p.isAI || s.phase === 'game_over') return s;
+  // Some guests choose before the others. Then they are asked once more, together with everybody.
+  return skipEarly(change(chooseFor(s, id), id, { isAI: true, sub: true, subSince: s.nextId }), id);
 }
 
 /** They are back, and play for themselves again. */

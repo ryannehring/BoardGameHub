@@ -14,7 +14,7 @@ import { dayEnds, lookUpText, nightEnds, nowFor, whileAway, type Now } from './n
 import { PersonDetail, TownList, TownTalk, useNotes, VotesToday } from './People';
 import { animalOf, CharacterList, Soul } from './pieces';
 import { byDay, claimedBy, COVER, Letter, RoleCard, SecretShelf, TeamCounts, tonight } from './Secrets';
-import { byId, displayAlive, isNightPhase, isTraveller } from './scriptCore';
+import { byId, displayAlive, isNightPhase, isTraveller, shownAlignment } from './scriptCore';
 import { HURRY_MS, takeBack } from './run';
 import { answerEarly, answerPrompt, dayOpen, hurryVote, listeners, nominationBlock, nomineeBlock, scriptNominate, scriptReady, stillChoosing, whisperBlock } from './scriptEngine';
 import { isOpening, isScene, recapOf, type Story } from './story';
@@ -142,6 +142,10 @@ const TABS: readonly { id: Tab; label: string; icon: React.ReactNode }[] = [
   { id: 'characters', label: 'Characters', icon: <VenetianMask size={21} aria-hidden="true" /> },
 ];
 
+/** What the list of the town may show. While the end is being told, that is the game before it, on every screen. */
+export const whatTownKnows = (story: Pick<Story, 'busy' | 'event' | 'before'>, shown: BotcGameState): BotcGameState =>
+  story.busy && story.event?.kind === 'victory' ? story.before : shown;
+
 /** `night` is the last one whose message was put away. */
 const FRESH_MIND = { seen: false, done: false, night: 0, read: [] as readonly string[] };
 
@@ -155,7 +159,7 @@ export const TownTable: React.FC<TownTableProps> = ({
   const [mind, setMind] = useMatchMemory('bgh.clocktower.mind', `${state.seed}-${me.id}`, FRESH_MIND);
   const [open, setOpen] = useState<string | null>(null);
   const [whisperTo, setWhisperTo] = useState<{ id: string } | null>(null);
-  const [notes, writeNote] = useNotes(state.seed);
+  const [notes, writeNote] = useNotes(`${state.seed}-${me.id}`);
   /** Somebody else was faster: the vote that is going on is not the one this player wanted. */
   const [beaten, setBeaten] = useState<string | null>(null);
   useBackToTurn(() => { setTab('play'); setOpen(null); });
@@ -163,6 +167,8 @@ export const TownTable: React.FC<TownTableProps> = ({
   const elsewhere = beside && !showHere;
   // While the TV is still telling it, this screen gives nothing away.
   const shown = busy && elsewhere ? story.before : story.shown;
+  /** The same for the list of the town: the end turns the cards over one by one, the Demon last. */
+  const known = whatTownKnows(story, shown);
   const over = state.phase === 'game_over' && (!busy || event?.kind === 'victory');
   const night = isNightPhase(state);
   const secret = phones;
@@ -244,7 +250,7 @@ export const TownTable: React.FC<TownTableProps> = ({
         {seen ? <button type="button" className="ct-go" onClick={() => setMind({ ...mind, seen: true, done: true })}>I know who I am</button> : !tips.isNew('card') && <p className="ct-next">Hold the button to turn your card over.</p>}
         {secret
           ? <CoachTip tips={tips} id="card" title="Your secret card">It shows as long as your finger stays on the button. You find it again later under “Secrets”.</CoachTip>
-          : <CoachTip tips={tips} id="goal" title="What it is all about">One of you is the Demon. By night it kills, by day everybody talks and votes on whom to execute. {me.alignment === 'evil' ? 'You are evil: nobody may find out, and you win when only two are left alive.' : 'You are good: find the Demon before it is too late.'}</CoachTip>}
+          : <CoachTip tips={tips} id="goal" title="What it is all about">One of you is the Demon. By night it kills, by day everybody talks and votes on whom to execute. {shownAlignment(me) === 'evil' ? 'You are evil: nobody may find out, and you win when only two are left alive.' : 'You are good: find the Demon before it is too late.'}</CoachTip>}
       </>
     );
   } else if (night) {
@@ -305,7 +311,7 @@ export const TownTable: React.FC<TownTableProps> = ({
   );
   if (asleep && night && !busy && !now.mine) body = <>{body}<button type="button" className="ct-soft" onClick={onMissing}><Moon size={18} aria-hidden="true" /> {asleep}</button></>;
 
-  const list = <TownList state={shown} meId={me.id} away={away} notes={notes} onOpen={setOpen} />;
+  const list = <TownList state={known} meId={me.id} away={away} notes={notes} onOpen={setOpen} />;
   const characters = <CharacterList scriptId={state.scriptId} guests={state.players.filter(isTraveller).map((p) => p.roleId)} said={(c) => claimedBy(shown, c, me.id)} />;
   const shelf = <SecretShelf state={state} me={me} covered={secret && !over} oneByOne={isPhone} />;
   const alive = displayAlive(shown, byId(shown, me.id) ?? me);
@@ -317,10 +323,10 @@ export const TownTable: React.FC<TownTableProps> = ({
     </header>
   );
   const nowBar = <NowBar mine={now.mine} look={look} title={now.title} text={now.text} beat={beat} silent={night} />;
-  const opened = byId(shown, open);
+  const opened = byId(known, open);
   const detail = opened && (
     <PartyDialog title={opened.id === me.id ? 'You' : `${animalOf(opened)} ${opened.name}`} onClose={() => setOpen(null)} className="ct-pop">
-      <PersonDetail state={shown} player={opened} meId={me.id} note={notes[opened.id]} onNote={(patch) => writeNote(opened.id, patch)}>
+      <PersonDetail state={known} player={opened} meId={me.id} note={notes[opened.id]} onNote={(patch) => writeNote(opened.id, patch)}>
         {!busy && dayOpen(state) && opened.id !== me.id && me.alive && !isTraveller(opened) && (
           <Deed
             icon="👉" label={`Nominate ${opened.name}`} note="Then everybody votes" off={nominationBlock(state, me) ?? nomineeBlock(state, opened)}
@@ -378,7 +384,7 @@ export const TownTable: React.FC<TownTableProps> = ({
       {at !== 'play' && (
         <main>
           {at === 'secrets' && (dealing ? <p>The characters are being dealt out.</p> : shelf)}
-          {at === 'town' && <>{over ? <TownList state={state} meId={me.id} away={away} notes={notes} onOpen={setOpen} /> : list}<VotesToday state={shown} meId={me.id} /><WhispersToday state={shown} meId={me.id} />{shown.speeches.length > 0 && <TownTalk state={shown} meId={me.id} most={20} />}</>}
+          {at === 'town' && <>{list}<VotesToday state={shown} meId={me.id} /><WhispersToday state={shown} meId={me.id} />{shown.speeches.length > 0 && <TownTalk state={shown} meId={me.id} most={20} />}</>}
           {at === 'characters' && <><TeamCounts state={state} usual />{characters}</>}
         </main>
       )}

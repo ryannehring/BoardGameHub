@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Mail } from 'lucide-react';
+import { useMatchMemory } from '../../hub/partyCoach';
 import { HoldToSee } from '../../hub/partyHold';
 import { FTK_ASSETS } from './assets';
 import { ROLE_META, teamCounts } from './data';
@@ -24,8 +25,11 @@ export const TEAM_ART: Record<Faction, string> = { sailor: ROLE_ART.sailor, pira
 function friendsOf(state: FeedTheKrakenState, me: PlayerState): string | null {
   const names = (list: PlayerState[]) => listNames(list.map((p) => p.name));
   if (me.role === 'pirate') {
-    const mates = state.players.filter((p) => p.role === 'pirate' && p.id !== me.id);
-    return mates.length ? `The other ${mates.length > 1 ? 'pirates are' : 'pirate is'} ${names(mates)}.` : 'You are the only pirate this time.';
+    // As it was at the start: a name that is missing later would tell the pirates whom the cult has recruited.
+    const mates = state.players.filter((p) => p.initialRole === 'pirate' && p.id !== me.id);
+    if (!mates.length) return 'You are the only pirate this time.';
+    const many = mates.length > 1;
+    return state.phase === 'role_briefing' ? `The other ${many ? 'pirates are' : 'pirate is'} ${names(mates)}.` : `At the start, the other ${many ? 'pirates were' : 'pirate was'} ${names(mates)}.`;
   }
   if (me.role === 'cult_leader') {
     const followers = state.players.filter((p) => p.faction === 'cult' && p.id !== me.id);
@@ -97,22 +101,29 @@ export const LetterText: React.FC<{ letter: Letter }> = ({ letter }) => (
   </div>
 );
 
-/** Letters this device has not opened yet, oldest first. A page that was reloaded starts with none. */
+/**
+ * Letters this device has not put away yet, oldest first. It remembers them, because phones reload their pages at any
+ * time. A device that joins a running match starts with the latest ones.
+ */
 export function useLetters(state: FeedTheKrakenState | null, me: PlayerState | null) {
   const all = useMemo(() => (state && me ? lettersFor(state, me) : []), [state, me]);
-  const [put, setPut] = useState<{ seed: number; ids: string[] } | null>(null);
-  const current = put && put.seed === state?.seed ? put : null;
-  useEffect(() => {
-    if (state && me && !current) setPut({ seed: state.seed, ids: all.map((l) => l.id) });
-  }, [state, me, current, all]);
-  const waiting = current ? all.filter((l) => !current.ids.includes(l.id)).reverse() : [];
+  const [saved, save] = useMatchMemory<string[] | null>('bgh.feed-the-kraken.letters', state && me ? `${state.seed}-${me.id}` : '', null);
+  const put = saved ?? all.filter((l) => l.round < state!.round - 1).map((l) => l.id);
+  const latest = useRef({ put, save });
+  latest.current = { put, save };
+  const isNew = Boolean(state && me && !saved);
+  useEffect(() => { if (isNew) latest.current.save(latest.current.put); }, [isNew]);
+  const waiting = all.filter((l) => !put.includes(l.id)).reverse();
+  const putAway = useCallback((id: string) => {
+    if (!latest.current.put.includes(id)) latest.current.save([...latest.current.put, id]);
+  }, []);
   // Nobody has to read the same letter twice, even if something else came up in between.
   const [read, setRead] = useState<readonly string[]>([]);
   return {
     all, waiting,
     isRead: (id: string) => read.includes(id),
     markRead: (id: string) => setRead((r) => (r.includes(id) ? r : [...r, id])),
-    putAway: (id: string) => setPut((p) => (p && !p.ids.includes(id) ? { ...p, ids: [...p.ids, id] } : p)),
+    putAway,
   };
 }
 

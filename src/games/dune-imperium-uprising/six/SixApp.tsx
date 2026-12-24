@@ -7,6 +7,7 @@ import { resolveGameSeed } from '../../../hub/random';
 import { useCutscenesPreference } from '../../../hub/useTabletopPreferences';
 import { useIsTouch } from '../../../hub/useViewport';
 import { useLanRoom } from '../../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../../hub/useSeedForOneGame';
 import { DIU_ASSETS } from '../assets';
 import { SEAT_COLORS, leaderImg } from './assets';
 import { chooseAction } from './ai';
@@ -57,6 +58,7 @@ export const SixApp: React.FC<{ initialRoomCode: string | null; onBackHome: () =
       else if (synced?.mode === 'six') setS(synced);
     },
   });
+  useSeedForOneGame(s, lan.roomId, setSeed);
   const online = Boolean(lan.roomId);
   const host = !online || lan.lobby?.hostClientId === lan.clientId;
 

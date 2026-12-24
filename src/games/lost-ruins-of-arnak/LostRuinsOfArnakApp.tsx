@@ -40,6 +40,7 @@ import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPr
 import { resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { TvLobby, TvStartButton, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import {
@@ -341,6 +342,7 @@ export const LostRuinsOfArnakApp: React.FC<GameAppProps> = ({
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const { sharedBoard, isTv, isHandheld, inviteUrl } = tv.roleIn(lan);
 

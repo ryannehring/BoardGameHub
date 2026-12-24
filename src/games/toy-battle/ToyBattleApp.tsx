@@ -50,6 +50,7 @@ import {
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -238,6 +239,7 @@ export const ToyBattleApp: React.FC<ToyBattleAppProps> = ({
   const [p1Name, setP1Name] = useState('Blue Squad');
   const [p2Name, setP2Name] = useState('Red Squad');
   const [seedInput, setSeedInput] = useState('');
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
 
   // Gameplay UI state
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);

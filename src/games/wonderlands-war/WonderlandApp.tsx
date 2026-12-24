@@ -35,6 +35,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -184,6 +185,7 @@ export const WonderlandApp: React.FC<{
     setLocalState: setGame,
     onStateSync: handleLanSync,
   });
+  useSeedForOneGame(game, lan.roomId, setSeedInput);
 
   const isLan = Boolean(lan.roomId);
   const myLanSeat = useMemo<number | null>(() => {

@@ -41,6 +41,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { GameAppProps } from '../../hub/types';
 import { useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -243,6 +244,7 @@ export const CastlesOfBurgundyApp: React.FC<GameAppProps> = ({
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const { isTv, isHandheld, inviteUrl } = tv.roleIn(lan);
   const tvPlaying = isTv && lan.phase === 'playing' && Boolean(gameState);

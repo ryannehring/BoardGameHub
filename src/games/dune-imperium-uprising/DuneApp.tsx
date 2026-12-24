@@ -37,6 +37,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import type { GameAppProps } from '../../hub/types';
 import { chooseAiAction } from './ai';
@@ -175,6 +176,7 @@ export const DuneApp: React.FC<
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const isLanActive = Boolean(lan.roomId);
   const isLanHost = !isLanActive || lan.lobby?.hostClientId === lan.clientId;

@@ -47,6 +47,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
@@ -219,6 +220,7 @@ export const DrillersApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const isLan = Boolean(lan.roomId);
 

@@ -34,6 +34,7 @@ import { formatSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import type { PanZoomHandle } from '../../hub/PanZoomStage';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import type { GameAppProps } from '../../hub/types';
@@ -145,6 +146,7 @@ export const HansaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       if (synced) setState(synced);
     },
   });
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
 
   const isLan = Boolean(lan.roomId);
   const isLanHost = !isLan || lan.lobby?.hostClientId === lan.clientId;

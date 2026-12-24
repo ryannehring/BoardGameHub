@@ -32,6 +32,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { CardHandFan } from '../../hub/CardHandFan';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -309,6 +310,7 @@ export const HothApp: React.FC<HothAppProps> = ({ initialRoomCode, onBackHome })
     return null;
   }, [fullRollAnimKey, rollStage, activeDieIdx, evaluatedDice]);
   const [seedInput, setSeedInput] = useState('');
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
 
   useEffect(() => {
     if (

@@ -21,6 +21,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -176,6 +177,7 @@ export const OldKingsCrownApp: React.FC<GameAppProps> = ({
       if (synced) setGameState(synced);
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const dispatchAction = useCallback(
     (action: OkcAction) => {

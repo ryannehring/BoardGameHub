@@ -46,6 +46,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { resolveGameSeed } from '../../hub/random';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -178,6 +179,7 @@ export const PuertoRicoApp: React.FC<GameAppProps> = ({
   const [roomCodeInput, setRoomCodeInput] = useState(initialRoomCode || 'SANJUAN');
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
   const [seedInput, setSeedInput] = useState<string>('');
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
 
   // Live UI view state
   const [viewedPlayerIdx, setViewedPlayerIdx] = useState<number>(0);

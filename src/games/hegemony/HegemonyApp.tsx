@@ -53,6 +53,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
@@ -205,6 +206,7 @@ export const HegemonyApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
       if (nextState) setGameState(nextState);
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   useEffect(() => {
     if (gameState || lan.phase === 'lobby') return;

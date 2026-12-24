@@ -31,6 +31,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -161,6 +162,7 @@ export const PatchworkApp: React.FC<GameAppProps> = ({
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const isLanHost =
     !lan.roomId || lan.lobby?.hostClientId === lan.clientId;

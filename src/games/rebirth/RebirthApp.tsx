@@ -26,6 +26,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { TvLobby, TvStartButton, useTvHotkeys, useTvView } from '../../hub/tvRoom';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
@@ -280,6 +281,7 @@ export const RebirthApp: React.FC<{
     setLocalState: setGame,
     onStateSync: onLanSync,
   });
+  useSeedForOneGame(game, lan.roomId, setSeedInput);
 
   const isLan = Boolean(lan.roomId);
   const role = tv.roleIn(lan);

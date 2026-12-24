@@ -39,6 +39,7 @@ import {
   sanitizeRoomCode,
 } from '../../hub/lanSync';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { CardHandFan } from '../../hub/CardHandFan';
 import {
   HotkeysGuideModal,
@@ -155,6 +156,7 @@ export const TagTeamApp: React.FC<TagTeamAppProps> = ({
   const [p2Team, setP2Team] = useState<[FighterId, FighterId]>(OFFICIAL_FIRST_P2);
   const [draftingSide, setDraftingSide] = useState<0 | 1>(0);
   const [seedInput, setSeedInput] = useState('');
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
   // Opt-in: Tag Team: Arthur's Legacy expansion (6 extra Fighters).
   const [alEnabled, setAlEnabled] = useState(false);
 

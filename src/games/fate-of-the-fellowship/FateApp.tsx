@@ -38,6 +38,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import type { PanZoomHandle, PanZoomRect } from '../../hub/PanZoomStage';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useIsPhone, useIsPhoneLandscape, useIsTouch } from '../../hub/useViewport';
 import { chooseAiAction } from './ai';
@@ -157,6 +158,7 @@ export const FateApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome })
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedText);
 
   const isLanActive = Boolean(lan.roomId);
   const isLanHost = !isLanActive || !lan.lobby || lan.lobby.hostClientId === lan.clientId;

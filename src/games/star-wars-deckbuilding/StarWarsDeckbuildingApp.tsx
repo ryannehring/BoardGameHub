@@ -32,6 +32,7 @@ import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { TableDialog } from '../../hub/TableDialog';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -255,6 +256,7 @@ export const StarWarsDeckbuildingApp: React.FC<GameAppProps> = ({
       }
     },
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
 
   const isLan = Boolean(lan.roomId);
 

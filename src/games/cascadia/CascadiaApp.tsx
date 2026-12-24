@@ -18,6 +18,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { SetupStageToast, useSetupChoreography } from '../../hub/useSetupChoreography';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useIsPhone } from '../../hub/useViewport';
@@ -94,6 +95,7 @@ export const CascadiaApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHom
     setLocalState: setGameState,
     onStateSync: (synced) => setGameState(synced),
   });
+  useSeedForOneGame(gameState, lan.roomId, setSeedInput);
   const state = gameState;
   const isLan = Boolean(lan.roomId);
   const isHost = !isLan || lan.lobby?.hostClientId === lan.clientId;

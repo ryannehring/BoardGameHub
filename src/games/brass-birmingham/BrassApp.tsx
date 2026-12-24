@@ -31,6 +31,7 @@ import { GameMenu } from '../../hub/GameMenu';
 import type { PanZoomHandle, PanZoomRect } from '../../hub/PanZoomStage';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { isTypingInInput, useCutscenesPreference } from '../../hub/useTabletopPreferences';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import type { GameAppProps } from '../../hub/types';
@@ -183,6 +184,7 @@ export const BrassApp: React.FC<GameAppProps> = ({ initialRoomCode, onBackHome }
       if (synced) setState(synced);
     },
   });
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
 
   const isLanActive = Boolean(lan.roomId);
   const isLanHost = !isLanActive || lan.lobby?.hostClientId === lan.clientId;

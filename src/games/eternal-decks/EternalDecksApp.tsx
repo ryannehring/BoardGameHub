@@ -45,6 +45,7 @@ import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import {
   SetupStageToast,
@@ -203,6 +204,7 @@ export function EternalDecksApp({ initialRoomCode, onBackHome }: GameAppProps) {
       if (nextState) setGame(nextState);
     },
   });
+  useSeedForOneGame(game, lan.roomId, setSeedInput);
 
   useEffect(() => {
     return () => {

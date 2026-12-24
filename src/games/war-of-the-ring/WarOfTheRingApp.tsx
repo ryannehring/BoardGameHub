@@ -32,6 +32,7 @@ import { TableDialog } from '../../hub/TableDialog';
 import { generateCryptoSeed, resolveGameSeed } from '../../hub/random';
 import type { GameAppProps } from '../../hub/types';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -318,6 +319,7 @@ export const WarOfTheRingApp: React.FC<GameAppProps> = ({
       }
     },
   });
+  useSeedForOneGame(state, lan.roomId, setSeedInput);
 
   const isLan = Boolean(lan.roomId);
 

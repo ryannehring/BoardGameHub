@@ -31,6 +31,7 @@ import { SeedInputRow } from '../../hub/SeedControls';
 import { resolveGameSeed } from '../../hub/random';
 import { useIsPhone, useIsTouch } from '../../hub/useViewport';
 import { useLanRoom } from '../../hub/useLanRoom';
+import { useSeedForOneGame } from '../../hub/useSeedForOneGame';
 import {
   SetupStageToast,
   useSetupChoreography,
@@ -204,6 +205,7 @@ export function PaxPamirApp({ initialRoomCode, onBackHome }: GameAppProps) {
     setLocalState: setGame,
     onStateSync: handleStateSync,
   });
+  useSeedForOneGame(game, lan.roomId, setSeedInput);
 
   useEffect(() => {
     alive.current = true;

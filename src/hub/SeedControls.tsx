@@ -63,9 +63,11 @@ export const SeedBadge: React.FC<{
 export const SeedInputRow: React.FC<{
   value: string;
   onChange: (next: string) => void;
+  /** Picks the number for Roll Seed. Any random one by default. */
+  roll?: () => number;
   lightTheme?: boolean;
   style?: React.CSSProperties;
-}> = ({ value, onChange, lightTheme = false, style }) => {
+}> = ({ value, onChange, roll = generateCryptoSeed, lightTheme = false, style }) => {
   const inputId = useId();
   const fg = lightTheme ? '#3b2614' : 'var(--text-primary, #eef4fa)';
   const sub = lightTheme ? '#6b4a2b' : 'var(--text-secondary, #a8bdd4)';
@@ -119,7 +121,7 @@ export const SeedInputRow: React.FC<{
         <button
           type="button"
           className="hub-seed-btn"
-          onClick={() => onChange(String(generateCryptoSeed()))}
+          onClick={() => onChange(String(roll()))}
           title="Roll a random cryptographic seed now"
           style={{
             display: 'inline-flex',

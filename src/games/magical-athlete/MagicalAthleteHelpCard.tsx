@@ -286,6 +286,9 @@ export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
                 <h3 style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '4px 0 8px', color: '#fde047' }}>
                   <Sparkles size={15} /> All 13 Twist Cards (Twisty Twirl gate 13 → 14)
                 </h3>
+                <p style={{ fontSize: 12.5, margin: '0 0 8px' }}>
+                  Every game shuffles this deck again, and the cards from your latest games stay out of the first draws.
+                </p>
                 <div className="ma-almanac-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
                   {TWIST_CARDS.map((tw) => (
                     <div key={tw.id} className="ma-almanac-card">

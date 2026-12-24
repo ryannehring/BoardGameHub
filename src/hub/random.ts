@@ -32,7 +32,8 @@ export function resolveGameSeed(input?: string | number | null): number {
     const cleaned = trimmed.startsWith('#') ? trimmed.slice(1).trim() : trimmed;
     if (/^\d+$/.test(cleaned)) {
       const parsed = Number(cleaned);
-      if (Number.isFinite(parsed)) return (parsed >>> 0) || 1;
+      // Longer numbers lose their last digits, and from 27 digits on they were all seed 1. They count as text.
+      if (Number.isSafeInteger(parsed)) return (parsed >>> 0) || 1;
     }
     if (/^[0-9a-fA-F]{6,8}$/.test(cleaned)) {
       const hex = parseInt(cleaned, 16);

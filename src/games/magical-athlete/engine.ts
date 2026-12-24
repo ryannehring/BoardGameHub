@@ -3671,6 +3671,11 @@ function reduceAction(
       }
       s.raceNumber += 1;
       s.trackId = s.trackSchedule[s.raceNumber - 1] ?? 'mild_mile';
+      // The Twist card and what it did to the track were for the last race only.
+      s.activeTwists = [];
+      s.raceDirection = 1;
+      s.weremouthSpace = null;
+      s.pinataSpaces = [];
       s.phase = 'race_select';
       for (const p of s.players) {
         p.selectedRacerIds = [];

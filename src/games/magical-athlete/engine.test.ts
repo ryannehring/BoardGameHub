@@ -21,7 +21,7 @@ import {
   moveRacer,
   warpRacer,
 } from './engine';
-import type { ActiveRacer, MagicalAthleteState, PendingPrompt, RacerId, TwistId } from './types';
+import type { ActiveRacer, EditionMode, MagicalAthleteState, PendingPrompt, RacerId, TwistId } from './types';
 
 function makeRacer(
   overrides: Partial<ActiveRacer> & { instanceId: string; racerId: RacerId; ownerId: string }
@@ -179,6 +179,37 @@ describe('Magical Athlete Catalog Integrity', () => {
     expect(SILVER_TROPHY_VALUES).toEqual([1, 2, 2, 3]);
     expect(TWIST_CARDS).toHaveLength(13);
     expect(new Set(TWIST_CARDS.map((t) => t.id)).size).toBe(13);
+  });
+});
+
+describe('Twist deck', () => {
+  const cards = TWIST_CARDS.map((t) => t.id);
+  const deckFor = (seed: number | string, edition: EditionMode = 'combined') =>
+    createMagicalAthleteGame({
+      players: ['A', 'B', 'C'].map((name, i) => ({ id: `p_${i + 1}`, name, isAi: false })),
+      edition,
+      seed,
+    }).twistDeck;
+
+  it.each(['combined', 'second_wind'] as const)('is a full deck in an order of its own for every seed (%s)', (edition) => {
+    const decks = [1, 42, 904673026, 'friday night'].map((seed) => {
+      const deck = deckFor(seed, edition);
+      expect([...deck].sort()).toEqual([...cards].sort());
+      expect(deck).not.toEqual(cards);
+      expect(deckFor(seed, edition)).toEqual(deck);
+      return deck.join();
+    });
+    expect(new Set(decks).size).toBe(decks.length);
+  });
+
+  it('puts every card on top about equally often', () => {
+    const tops = Object.fromEntries(cards.map((id) => [id, 0])) as Record<TwistId, number>;
+    for (let seed = 1; seed <= 2600; seed += 1) tops[deckFor(seed)[0]] += 1;
+    // 200 times each on average.
+    for (const id of cards) {
+      expect(tops[id], id).toBeGreaterThan(150);
+      expect(tops[id], id).toBeLessThan(250);
+    }
   });
 });
 
@@ -584,6 +615,19 @@ describe('Twist cards', () => {
       const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 5)], 'curse_wands');
       move(s, 'a', 2);
       expect(scenes(s)).toEqual(['twist']);
+    });
+  });
+
+  it('leave the table with the race they were drawn in', () => {
+    const s = twistRace([plain('a', 'p_1', 13), plain('b', 'p_2', 5)], 'mirror_world');
+    move(s, 'a', 2);
+    s.weremouthSpace = 4;
+    s.pinataSpaces = [20];
+    s.phase = 'race_summary';
+    expect(s).toMatchObject({ activeTwists: ['mirror_world'], raceDirection: -1 });
+    // Everyone is picking for the next race now.
+    expect(applyAction(s, { type: 'START_NEXT_RACE' })).toMatchObject({
+      phase: 'race_select', raceNumber: 2, activeTwists: [], raceDirection: 1, weremouthSpace: null, pinataSpaces: [], twistDeck: [],
     });
   });
 

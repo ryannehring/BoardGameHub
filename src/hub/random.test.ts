@@ -42,6 +42,12 @@ describe('Hub cryptographic seed & deterministic PRNG across all 10 games', () =
     expect(formatSeed(123456789)).toBe('123456789');
   });
 
+  it('gives long typed numbers seeds of their own', () => {
+    const typed = ['1'.repeat(27), '9'.repeat(30), '7'.repeat(300), '12345678901234567890', '12345678901234567891'];
+    expect(new Set(typed.map(resolveGameSeed)).size).toBe(typed.length);
+    expect(resolveGameSeed('9007199254740991')).toBe(4294967295);
+  });
+
   it('produces identical sequences from createSeededRng, nextStateRandom, and stepMulberry32', () => {
     const seeded = createSeededRng(987654321);
     const holder = { seed: 987654321, rng: 987654321 };

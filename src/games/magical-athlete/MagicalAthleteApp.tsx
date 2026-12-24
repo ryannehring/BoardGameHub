@@ -25,6 +25,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { CUTSCENE_AUTO_CLOSE_MS, useCutsceneAutoClose } from '../../hub/autoCloseCutscenes';
 import {
   HotkeysGuideModal,
   type HotkeySpec,
@@ -37,7 +38,6 @@ import {
   getViewModeFromUrl,
   setViewModeParam,
 } from '../../hub/lanNetwork';
-import { resolveGameSeed } from '../../hub/random';
 import { SeedInputRow } from '../../hub/SeedControls';
 import { SetupStageToast, useSetupChoreography, type SetupWave } from '../../hub/useSetupChoreography';
 import type { GameAppProps } from '../../hub/types';
@@ -81,6 +81,7 @@ import { RaceCutscene } from './RaceCutscene';
 import { RollSpotlight, useRollSpeed, useRollSpotlight } from './RollSpotlight';
 import { SeatClaimPanel } from './SeatClaimPanel';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
+import { drawnTwists, learnTwistsFromRooms, rememberTwists, rollFreshSeed } from './twistMemory';
 import type {
   ActiveRacer,
   EditionMode,
@@ -114,6 +115,17 @@ const MA_SETUP_WAVES: readonly SetupWave[] = [
   { id: 'go', label: 'On Your Marks — RACE!', delayMs: 740 },
 ];
 
+const CLOSED_SCENE_KEY = 'bgh.magical-athlete.closedScene';
+
+/** The newest pop-up this tab is done with. Phones reload their pages often, so it outlives a reload. */
+function readClosedScene(): { game: string; id: number } | null {
+  try {
+    return JSON.parse(window.sessionStorage.getItem(CLOSED_SCENE_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
 /** Phones get the controller layout; anything wider gets the whole table. */
 const isPhoneWidth = () => typeof window !== 'undefined' && window.innerWidth <= 768;
 
@@ -125,6 +137,9 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     if (initialRoomCode && isPhoneWidth()) return 'phone';
     return 'tabletop';
   });
+  // Stays as it was when the page opened. Following the view, a reloaded TV that hosted the next game
+  // was put back into the old one.
+  const [openedAsScreen] = useState(viewMode === 'screen');
 
   const [localState, setLocalState] = useState<MagicalAthleteState | null>(null);
   const [soloPlayerCount, setSoloPlayerCount] = useState<number>(4);
@@ -144,7 +159,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
 
   // Overlays & UI preferences
   const { cutscenesEnabled, toggleCutscenes, setCutscenesEnabled } = useCutscenesPreference('magical-athlete');
-  const [closedScene, setClosedScene] = useState<{ seed: number; id: number } | null>(null);
+  const [closedScene, setClosedScene] = useState(readClosedScene);
   const [peekBoard, setPeekBoard] = useState<boolean>(false);
   const [showHelp, setShowHelp] = useState<boolean>(false);
   const [inspectedRacerId, setInspectedRacerId] = useState<RacerId | null>(null);
@@ -167,7 +182,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     gameType: 'magical-athlete',
     initialRoomCode,
     maxPlayers: MAX_PLAYERS,
-    spectatorAutoJoin: viewMode === 'screen',
+    spectatorAutoJoin: openedAsScreen,
     setLocalState,
     onStateSync: (syncedState, payload, isInitial) => {
       if (syncedState) {
@@ -215,15 +230,15 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const rollSpot = useRollSpotlight(state, rollFx, rollTiming, phoneCam !== null);
   // The die is landing, pausing on its result, or racers are still hopping: nothing moves on yet.
   const settling = rollSpot.holding || hops.busy;
-  // The log names the roll and the move, so new entries wait until both have been seen. The short
-  // delay lets a fresh roll switch `settling` on first.
-  const fullLog = state?.log;
-  const [seenLog, setSeenLog] = useState(fullLog);
+  // The newest state that this device has played out. The log names the roll and the move, so new
+  // entries wait until both have been seen. The short delay lets a fresh roll switch `settling` on first.
+  const [seenState, setSeenState] = useState(state);
   useEffect(() => {
     if (settling) return;
-    const timer = window.setTimeout(() => setSeenLog(fullLog), 60);
+    const timer = window.setTimeout(() => setSeenState(state), 60);
     return () => window.clearTimeout(timer);
-  }, [fullLog, settling]);
+  }, [state, settling]);
+  const seenLog = seenState?.log;
   const spotSize = isPhone ? 'phone' : viewMode === 'screen' ? 'tv' : 'desk';
   const boardScrollRef = useRef<HTMLDivElement>(null);
 
@@ -246,6 +261,26 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     };
   }, []);
 
+  // The same seed can be played again in another room.
+  const gameKey = state ? `${lan.roomId ?? ''}:${state.seed}` : '';
+
+  // A seed is for one game: left in the box, it would deal every later game the same cards.
+  useEffect(() => {
+    if (gameKey) setSeedInput('');
+  }, [gameKey]);
+
+  // The next games started here pass over the Twist cards that this one has drawn.
+  const twistsLeft = state?.twistDeck.length;
+  useEffect(() => {
+    if (state) rememberTwists(drawnTwists(state.twistDeck));
+  }, [gameKey, twistsLeft]);
+
+  // And over those from the latest rooms. They are read whenever this device may start a game.
+  const mayStart = lan.phase ? lan.phase === 'lobby' && lan.lobby?.hostClientId === lan.clientId : !lan.looking;
+  useEffect(() => {
+    if (mayStart) void learnTwistsFromRooms();
+  }, [lan.phase, mayStart]);
+
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onFs);
@@ -262,30 +297,60 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
 
   // Pop-ups wait in line: a Twist card and what it did come from the same move. A device that opens
   // the game midway starts from the latest one.
-  const firstSceneRef = useRef<{ seed: number; id: number } | null>(null);
-  if (state && firstSceneRef.current?.seed !== state.seed) {
-    firstSceneRef.current = { seed: state.seed, id: state.lastCutscene?.id ?? 0 };
+  const firstSceneRef = useRef<{ game: string; id: number } | null>(null);
+  if (state && firstSceneRef.current?.game !== gameKey) {
+    firstSceneRef.current = { game: gameKey, id: state.lastCutscene?.id ?? 0 };
   }
   const activeCutscene = useMemo(() => {
     if (!state?.lastCutscene || showQrModal || settling) return null;
     // With a shared board the pop-ups play there.
     if (viewMode === 'phone' && !boardless) return null;
-    const seen = closedScene?.seed === state.seed ? closedScene.id : (firstSceneRef.current?.id ?? 0) - 1;
+    const opened = (firstSceneRef.current?.id ?? 0) - 1;
+    const seen = closedScene?.game === gameKey ? Math.max(closedScene.id, opened) : opened;
     const waiting = (state.recentCutscenes ?? [state.lastCutscene]).filter(
       (c) => c.id > seen && (cutscenesEnabled || c.kind === 'victory')
     );
     // Duels and podiums that something newer has overtaken are old news.
     return waiting.find((c, i) => i === waiting.length - 1 || !['duel', 'podium'].includes(c.kind)) ?? null;
-  }, [state, viewMode, boardless, showQrModal, settling, closedScene, cutscenesEnabled]);
+  }, [state, gameKey, viewMode, boardless, showQrModal, settling, closedScene, cutscenesEnabled]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(CLOSED_SCENE_KEY, JSON.stringify(closedScene));
+    } catch {
+      // Without storage a reload shows the latest pop-up once more.
+    }
+  }, [closedScene]);
+
+  /** This device is done with the pop-ups up to this one. */
+  const closeScenes = (id: number) => {
+    setClosedScene((last) => (last?.game === gameKey && last.id >= id ? last : { game: gameKey, id }));
+    setPeekBoard(false);
+  };
+
+  /** What this device left out so far (the shared board played it) is not made up for later. */
+  const skipScenes = () => closeScenes(seenState?.lastCutscene?.id ?? 0);
+
+  // The next roll pushes an open pop-up aside, and phones do not wait for the shared board to close it.
+  // It comes back until it was up for two seconds in all: one Twist card used to open after every roll.
+  const shownRef = useRef({ scene: '', ms: 0 });
+  const autoCloseRef = useRef(true);
+  autoCloseRef.current = useCutsceneAutoClose();
+  const sceneKey = activeCutscene ? `${gameKey}:${activeCutscene.id}` : '';
+  useEffect(() => {
+    if (!activeCutscene) return;
+    const openedAt = performance.now();
+    return () => {
+      const before = shownRef.current.scene === sceneKey ? shownRef.current.ms : 0;
+      const ms = before + performance.now() - openedAt;
+      shownRef.current = { scene: sceneKey, ms };
+      if (ms >= CUTSCENE_AUTO_CLOSE_MS && autoCloseRef.current) closeScenes(activeCutscene.id);
+    };
+  }, [sceneKey]);
 
   const resetScenes = () => {
     firstSceneRef.current = null;
     setClosedScene(null);
-  };
-
-  const closeCutscene = () => {
-    if (state && activeCutscene) setClosedScene({ seed: state.seed, id: activeCutscene.id });
-    setPeekBoard(false);
   };
 
   const cutscene = state && activeCutscene && (
@@ -295,7 +360,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       peekBoard={peekBoard}
       onTogglePeek={() => setPeekBoard((v) => !v)}
       onDisableCutscenes={() => setCutscenesEnabled(false)}
-      onClose={closeCutscene}
+      onClose={() => closeScenes(activeCutscene.id)}
     />
   );
 
@@ -543,7 +608,6 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   };
 
   const handleStartSolo = () => {
-    const seed = resolveGameSeed(seedInput);
     const human = {
       id: 'p_1',
       name: soloName.trim() || 'You',
@@ -560,7 +624,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     const fresh = createMagicalAthleteGame({
       players: ordered,
       edition: soloEdition,
-      seed,
+      seed: seedInput.trim() || rollFreshSeed(),
     });
     setViewMode('tabletop');
     setViewModeParam(null);
@@ -583,7 +647,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     const initial = createMagicalAthleteGame({
       players: seats.map(({ id, name, isAi, colorId }) => ({ id, name, isAi, colorId })),
       edition,
-      seed: resolveGameSeed(seedInput),
+      seed: seedInput.trim() || rollFreshSeed(),
     });
     resetScenes();
     await lan.startGame(initial, seatOwners);
@@ -594,7 +658,8 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     setLocalState(null);
     setViewMode('tabletop');
     setViewModeParam(null);
-    resetScenes();
+    // Pop-ups closed here stay closed for anyone who comes straight back to the same room.
+    firstSceneRef.current = null;
     setPeekBoard(false);
     setShowQrModal(false);
     setShowChronicle(false);
@@ -1071,7 +1136,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                   </button>
                 </div>
 
-                <SeedInputRow value={seedInput} onChange={setSeedInput} />
+                <SeedInputRow value={seedInput} onChange={setSeedInput} roll={rollFreshSeed} />
               </div>
 
               <button
@@ -1151,6 +1216,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           seatOwners={lan.seatOwners}
           onClaimSeat={(pid, force) => lan.claimSeat(pid, force)}
           onSwitchToScreen={() => {
+            if (!boardless) skipScenes();
             // Without a shared board the full table still plays your seat; `screen` only watches.
             setViewMode(boardless ? 'tabletop' : 'screen');
             // The address still says phone, so a reload brings your cards back.
@@ -1298,7 +1364,10 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 label: `Cutscenes: ${cutscenesEnabled ? 'ON' : 'OFF'}`,
                 icon: <Film size={14} />,
                 keepOpen: true,
-                onClick: toggleCutscenes,
+                onClick: () => {
+                  if (!cutscenesEnabled) skipScenes();
+                  toggleCutscenes();
+                },
               },
               {
                 id: 'roll-fx',

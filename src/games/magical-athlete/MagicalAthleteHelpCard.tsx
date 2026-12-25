@@ -13,23 +13,24 @@ import {
 import type { ActiveRacer, RacerId, TrackSpace } from './types';
 
 interface MagicalAthleteHelpCardProps {
-  inspectedRacerId?: RacerId | null;
+  /** Cards of the tapped racer, its current power first. */
+  inspectedRacerIds?: RacerId[];
   inspectedSpace?: { space: TrackSpace; racers: ActiveRacer[]; trackId: keyof typeof TRACKS } | null;
   onClose: () => void;
 }
 
 export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
-  inspectedRacerId,
+  inspectedRacerIds = [],
   inspectedSpace,
   onClose,
 }) => {
   const [tab, setTab] = useState<'rules' | 'racers' | 'tracks'>(
-    inspectedRacerId ? 'racers' : inspectedSpace ? 'tracks' : 'rules'
+    inspectedRacerIds.length > 0 ? 'racers' : inspectedSpace ? 'tracks' : 'rules'
   );
   const [search, setSearch] = useState('');
   const [edFilter, setEdFilter] = useState<'all' | 'original' | 'second_wind'>('all');
 
-  const inspectedDef = inspectedRacerId ? getRacerDef(inspectedRacerId) : null;
+  const inspectedDefs = inspectedRacerIds.map(getRacerDef);
 
   const filteredRacers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -65,8 +66,9 @@ export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
         </div>
 
         {/* Focused Racer Inspector Banner with Official Full Card Scan */}
-        {inspectedDef && (
+        {inspectedDefs.map((inspectedDef) => (
           <div
+            key={inspectedDef.id}
             className="ma-inspector-banner"
             style={{
               borderColor: inspectedDef.primaryColor,
@@ -101,7 +103,7 @@ export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
               </p>
             </div>
           </div>
-        )}
+        ))}
 
         {/* Focused Space Inspector Banner */}
         {inspectedSpace && (

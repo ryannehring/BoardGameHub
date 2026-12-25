@@ -594,6 +594,18 @@
   pointer-events: none;
 }
 
+.ma-power-badge {
+  position: absolute;
+  left: -10px;
+  top: -8px;
+  padding: 1px;
+  border: 2px solid #facc15;
+  border-radius: 50%;
+  background: #0f172a;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .ma-trip-tag,
 .ma-place-tag {
   position: absolute;

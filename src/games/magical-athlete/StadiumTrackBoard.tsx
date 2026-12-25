@@ -14,7 +14,7 @@ import {
   getTrackDef,
   getTwistDef,
 } from './data';
-import { countHogs, getPlayer, getRacerDisplayName } from './engine';
+import { countHogs, getBorrowedPower, getPlayer, getRacerDisplayName } from './engine';
 import { RacerArt } from './RacerArt';
 import { hopTravelMs, type HopFrame } from './racerHops';
 import { useRollSpeed } from './RollSpotlight';
@@ -306,6 +306,7 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                   const isActive = r.instanceId === activeRacerId && state.phase === 'racing';
                   const hasHog = countHogs(state, r) > 0;
                   const def = getRacerDef(r.racerId);
+                  const borrowed = getBorrowedPower(state, r);
                   const spread = compact ? 16 : spIndex === 0 ? 28 : 20;
                   const ox = (idx - (list.length - 1) / 2) * spread;
                   const oy = list.length > 3 && spIndex !== 0 ? (idx % 2 === 0 ? -12 : 8) : -4;
@@ -327,6 +328,8 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                         ['--owner-color' as string]: owner?.color ?? def.primaryColor,
                       }}
                       title={`${getRacerDisplayName(state, r)} (${owner?.name ?? ''})${
+                        borrowed ? ` — has ${getRacerDef(borrowed).name}'s power` : ''
+                      }${
                         r.tripped ? ' — TRIPPED!' : ''
                       }${hasHog ? ' — Riding Hog (+2)' : ''}`}
                       aria-label={`Inspect ${getRacerDisplayName(state, r)}`}
@@ -336,6 +339,7 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
                       }}
                     >
                       <RacerArt racerId={r.racerId} isWeremouth={r.isWeremouth} size={standeePx} />
+                      <BorrowedPowerBadge state={state} racer={r} compact={compact} />
                       <span className="ma-standee-base" style={{ background: owner?.color ?? def.primaryColor }} />
                       {hasHog && (
                         <img
@@ -366,6 +370,21 @@ export const StadiumTrackBoard: React.FC<StadiumTrackBoardProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+/** Small round picture of the racer whose power this one has right now (Egg, Copy Cat, Mush...). */
+const BorrowedPowerBadge: React.FC<{ state: MagicalAthleteState; racer: ActiveRacer; compact: boolean }> = ({
+  state,
+  racer,
+  compact,
+}) => {
+  const borrowed = getBorrowedPower(state, racer);
+  if (!borrowed) return null;
+  return (
+    <span className="ma-power-badge">
+      <RacerArt racerId={borrowed} size={compact ? 15 : 22} />
+    </span>
   );
 };
 
@@ -402,6 +421,7 @@ const Hopper: React.FC<{ state: MagicalAthleteState; racer: ActiveRacer; hops: H
           <div className={riding ? 'ma-tube-spin' : undefined} style={{ animationDuration: `${hops.tubeMs}ms` }}>
             <RacerArt racerId={racer.racerId} isWeremouth={racer.isWeremouth} size={compact ? 32 : 50} />
           </div>
+          <BorrowedPowerBadge state={state} racer={racer} compact={compact} />
           <span className="ma-standee-base" style={{ background: color }} />
         </div>
       </div>

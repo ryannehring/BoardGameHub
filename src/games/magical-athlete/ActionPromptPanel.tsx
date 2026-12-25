@@ -4,7 +4,9 @@ import { getGoldTokenAsset, getSilverTokenAsset } from './assets';
 import { getRacerDef, plural } from './data';
 import {
   getPlayer,
+  getBorrowedPower,
   getRacer,
+  getRacerCards,
   getRacerDisplayName,
   getRequiredSelectCount,
 } from './engine';
@@ -466,7 +468,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
                   onClick={() => onAction({ type: 'RACER_ORDER_PICK', playerId: pid, racerInstanceId: id })}
                 >
                   <strong>{getRacerDisplayName(state, r)}</strong>
-                  <span>{getRacerDef(r.racerId).shortText}</span>
+                  <span>{getRacerDef(getRacerCards(state, r)[0]).shortText}</span>
                 </button>
               ) : null;
             })}
@@ -478,6 +480,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
     case 'pre_roll': {
       const r = getRacer(state, top.racerInstanceId);
       const rName = r ? getRacerDisplayName(state, r) : 'Your Racer';
+      const borrowed = r ? getBorrowedPower(state, r) : null;
       return (
         <div className="ma-panel ma-action-panel">
           <div className="ma-action-head">
@@ -494,6 +497,11 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
                   ? `Space ${r.space} — Use a power or roll!`
                   : 'Roll your main move!'}
               </h3>
+              {borrowed && (
+                <div style={{ fontSize: 12.5, color: '#fde047', marginTop: 2 }}>
+                  Has {getRacerDef(borrowed).name}&apos;s power: {getRacerDef(borrowed).shortText}
+                </div>
+              )}
             </div>
             {!top.rollBlocked && <button
               type="button"
@@ -729,7 +737,7 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
               {options.map((tid) => {
                 const tr = getRacer(state, tid);
                 if (!tr) return null;
-                const def = getRacerDef(tr.racerId);
+                const def = getRacerDef(getRacerCards(state, tr)[0]);
                 return (
                   <button
                     key={tid}
@@ -789,21 +797,22 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
 
     case 'swap_meet_pick': {
       const offered = getRacerDef(top.offeredRacerId);
+      const mine = getRacer(state, top.racerInstanceId);
       return (
         <div className="ma-panel ma-action-panel">
           <span className="ma-pill is-gold">TWIST: SWAP MEET!</span>
           <h3 style={{ margin: '4px 0 8px' }}>
-            Swap your racer into <strong>{offered.name}</strong> ({offered.powerName})?
+            Swap {mine ? getRacerDisplayName(state, mine) : 'your racer'} for <strong>{offered.name}</strong> ({offered.powerName})?
           </h3>
           <div style={{ maxWidth: 220, marginBottom: 10 }}>
             <RacerCard racerId={top.offeredRacerId} compact onInspect={onInspectRacer} />
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="ma-btn is-gold" onClick={() => onAction({ type: 'SWAP_MEET_DECIDE', playerId: pid, accept: true })}>
-              Swap Into {offered.name}!
+              Swap for {offered.name}!
             </button>
             <button type="button" className="ma-btn" onClick={() => onAction({ type: 'SWAP_MEET_DECIDE', playerId: pid, accept: false })}>
-              Keep Current Racer
+              Keep {mine ? getRacerDisplayName(state, mine) : 'Current Racer'}
             </button>
           </div>
         </div>

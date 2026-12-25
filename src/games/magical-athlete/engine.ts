@@ -180,7 +180,7 @@ function copyCatLeaders(s: MagicalAthleteState, copyCat: ActiveRacer): ActiveRac
 
 /**
  * Computes active effective powers for a racer, respecting:
- * - replacement powers (Egg, Twin, Understudy, Swap Meet)
+ * - replacement powers (Egg, Twin, Understudy)
  * - additive powers (Mush, Doppelgängster)
  * - Copy Cat dynamic copying of the lead racer
  * - ⟨NULL⟩ suppression of all racers strictly ahead of ⟨NULL⟩
@@ -227,6 +227,26 @@ export function getEffectivePowers(
   }
 
   return powers;
+}
+
+/**
+ * The cards a racer is racing with right now, its newest power first. Egg, Twin, Understudy, Mush,
+ * Doppelgängster and Copy Cat keep their own token (rulebook: "You should still use my racer
+ * token!"), so the screens use this to show whose power they have.
+ */
+export function getRacerCards(s: MagicalAthleteState, racer: ActiveRacer): RacerId[] {
+  const own = [...racer.copiedPowerIds].reverse();
+  if (!racer.replacedOwnPower || own.length === 0) own.push(racer.racerId);
+  const fromLeader = own.includes('copy_cat')
+    ? [...getEffectivePowers(s, racer)].filter((id) => !own.includes(id))
+    : [];
+  return Array.from(new Set([...fromLeader, ...own]));
+}
+
+/** The racer whose power this one has borrowed, or null when it races with its own card. */
+export function getBorrowedPower(s: MagicalAthleteState, racer: ActiveRacer): RacerId | null {
+  const [current] = getRacerCards(s, racer);
+  return current === racer.racerId ? null : current;
 }
 
 export function hasPower(s: MagicalAthleteState, racer: ActiveRacer, powerId: RacerId): boolean {
@@ -3638,9 +3658,18 @@ function reduceAction(
       const r = getRacer(s, top.racerInstanceId);
       s.promptQueue.shift();
       if (r && action.accept) {
-        r.replacedOwnPower = true;
-        r.copiedPowerIds = [top.offeredRacerId];
-        addLog(s, 'twist', `Swap Meet! ${getRacerDisplayName(s, r)} swapped powers to ${getRacerDef(top.offeredRacerId).name}!`);
+        // Card: "draw a new racer and can swap it with their current one". The racer itself changes
+        // (token, card and name); its space, trip, Hog and place in turn order stay.
+        const before = getRacerDisplayName(s, r);
+        r.racerId = top.offeredRacerId;
+        r.replacedOwnPower = false;
+        r.copiedPowerIds = [];
+        r.copyCatTargetId = null;
+        r.mastermindPickId = null;
+        r.soulmateTargetId = null;
+        r.isWeremouth = false;
+        r.krakenUsed = false;
+        addLog(s, 'twist', `Swap Meet! ${before} was swapped for ${getRacerDisplayName(s, r)}!`);
       }
       resumeAfterPrompt(s);
       return s;

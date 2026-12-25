@@ -3,7 +3,7 @@ import { BookOpen, Gamepad2, Map as MapIcon, ScrollText, Smartphone, Trophy, Wif
 import { ActionPromptPanel } from './ActionPromptPanel';
 import { getGoldTokenAsset, getSilverTokenAsset, getTwistCardUrl } from './assets';
 import { getRacerDef, getTrackDef, getTwistDef } from './data';
-import { getPlayer, getStandings, isSittingOutFinale } from './engine';
+import { getPlayer, getRacerCards, getStandings, isSittingOutFinale } from './engine';
 import type { HopFrame } from './racerHops';
 import { SeatClaimPanel } from './SeatClaimPanel';
 import { StadiumTrackBoard } from './StadiumTrackBoard';
@@ -25,7 +25,7 @@ interface PhoneControllerViewProps {
   onSwitchToScreen: () => void;
   onLeave: () => void;
   onAction: (action: MagicalAthleteAction) => void;
-  onInspectRacer: (racerId: RacerId) => void;
+  onInspectRacer: (...racerIds: RacerId[]) => void;
   onInspectSpace: (space: TrackSpace, racers: ActiveRacer[]) => void;
   onOpenRules: () => void;
   /** Racers mid-move, for the hop animation on the Track tab. */
@@ -154,7 +154,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
               hops={hops}
               compact
               onInspectSpace={onInspectSpace}
-              onInspectRacer={(r) => onInspectRacer(r.racerId)}
+              onInspectRacer={(r) => onInspectRacer(...getRacerCards(state, r))}
             />
           )}
 
@@ -204,7 +204,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
                 hops={hops}
                 compact
                 onInspectSpace={onInspectSpace}
-                onInspectRacer={(r) => onInspectRacer(r.racerId)}
+                onInspectRacer={(r) => onInspectRacer(...getRacerCards(state, r))}
               />
               <div className="ma-panel" style={{ fontSize: 12, color: '#cbd5e1', padding: '8px 10px' }}>
                 Tap any space or standee on the track to inspect its rule!
@@ -241,15 +241,17 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
                   <strong style={{ color: '#fde047', fontSize: 13 }}>Racers on Track</strong>
                   {state.activeRacers.map((r) => {
                     const def = getRacerDef(r.racerId);
+                    const cards = getRacerCards(state, r);
+                    const power = getRacerDef(cards[0]);
                     return (
                       <button
                         key={r.instanceId}
                         type="button"
                         className="ma-phone-racer-row"
-                        onClick={() => onInspectRacer(r.racerId)}
+                        onClick={() => onInspectRacer(...cards)}
                       >
                         <div>
-                          <strong>{def.name}</strong>{' '}
+                          <strong>{def.name}{power !== def && ` with ${power.name}'s power`}</strong>{' '}
                           <span style={{ color: '#94a3b8', fontSize: 11 }}>
                             ({getPlayer(state, r.ownerId)?.name}) • Sp {r.space}
                             {r.eliminated
@@ -260,7 +262,7 @@ export const PhoneControllerView: React.FC<PhoneControllerViewProps> = ({
                               ? ' • TRIP'
                               : ''}
                           </span>
-                          <div style={{ fontSize: 11, color: '#cbd5e1' }}>{def.shortText}</div>
+                          <div style={{ fontSize: 11, color: '#cbd5e1' }}>{power.shortText}</div>
                         </div>
                       </button>
                     );

@@ -209,7 +209,7 @@ export interface ActiveRacer {
   tripped: boolean;
   eliminated: boolean;
   finishedPlace: 1 | 2 | null;
-  /** Extra copied/gained powers (Egg, Twin, Understudy, Mush, Doppelgängster, Swap Meet) */
+  /** Extra copied/gained powers (Egg, Twin, Understudy, Mush, Doppelgängster) */
   copiedPowerIds: RacerId[];
   /** Copy Cat's currently selected tied leader racerId (cleared when lead changes) */
   copyCatTargetId: string | null;
@@ -223,7 +223,7 @@ export interface ActiveRacer {
   krakenUsed: boolean;
   /** Mr. Dice Guy / Twist #9 fixed main-move roll */
   fixedDieRoll: number | null;
-  /** True when Egg/Twin/Understudy/Swap Meet replaced base identity visuals/powers */
+  /** True when Egg/Twin/Understudy replaced the racer's own power (its token stays) */
   replacedOwnPower: boolean;
   /** Space where racer started the current turn (for Heckler) */
   turnStartSpace: number;

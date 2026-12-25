@@ -7,6 +7,7 @@ import {
   getLastRacers,
   getPlayer,
   getRacer,
+  getRacerCards,
   getRequiredSelectCount,
   getTrackProgress,
   hasPower,
@@ -319,7 +320,7 @@ export function chooseAiAction(
 
     case 'swap_meet_pick': {
       const r = getRacer(state, top.racerInstanceId);
-      const curDef = r ? getRacerDef(r.racerId) : null;
+      const curDef = r ? getRacerDef(getRacerCards(state, r)[0]) : null;
       const offDef = getRacerDef(top.offeredRacerId);
       const accept = Boolean(!curDef || offDef.speedRating > curDef.speedRating + 1);
       return { type: 'SWAP_MEET_DECIDE', playerId: pid, accept };

@@ -66,7 +66,10 @@ import {
   applyAction,
   createMagicalAthleteGame,
   getActiveActors,
+  getBorrowedPower,
   getPlayer,
+  getRacerCards,
+  getRacerDisplayName,
   getStandings,
   isSittingOutFinale,
 } from './engine';
@@ -162,7 +165,8 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const [closedScene, setClosedScene] = useState(readClosedScene);
   const [peekBoard, setPeekBoard] = useState<boolean>(false);
   const [showHelp, setShowHelp] = useState<boolean>(false);
-  const [inspectedRacerId, setInspectedRacerId] = useState<RacerId | null>(null);
+  /** The cards to show for the tapped racer: several when it has borrowed a power. */
+  const [inspectedRacerIds, setInspectedRacerIds] = useState<RacerId[]>([]);
   const [inspectedSpace, setInspectedSpace] = useState<{
     space: TrackSpace;
     racers: ActiveRacer[];
@@ -483,7 +487,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         } else if (showHelp) {
           e.preventDefault();
           setShowHelp(false);
-          setInspectedRacerId(null);
+          setInspectedRacerIds([]);
           setInspectedSpace(null);
         } else if (showQrModal) {
           e.preventDefault();
@@ -667,15 +671,15 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
     setShowChronicle(false);
   };
 
-  const inspectRacer = (rid: RacerId) => {
+  const inspectRacer = (...rids: RacerId[]) => {
     setInspectedSpace(null);
-    setInspectedRacerId(rid);
+    setInspectedRacerIds(rids);
     setShowHelp(true);
   };
 
   const inspectSpace = (space: TrackSpace, racers: ActiveRacer[]) => {
     if (!state) return;
-    setInspectedRacerId(null);
+    setInspectedRacerIds([]);
     setInspectedSpace({ space, racers, trackId: state.trackId });
     setShowHelp(true);
   };
@@ -1155,11 +1159,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
 
         {showHelp && (
           <MagicalAthleteHelpCard
-            inspectedRacerId={inspectedRacerId}
+            inspectedRacerIds={inspectedRacerIds}
             inspectedSpace={inspectedSpace}
             onClose={() => {
               setShowHelp(false);
-              setInspectedRacerId(null);
+              setInspectedRacerIds([]);
               setInspectedSpace(null);
             }}
           />
@@ -1253,11 +1257,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         )}
         {showHelp && (
           <MagicalAthleteHelpCard
-            inspectedRacerId={inspectedRacerId}
+            inspectedRacerIds={inspectedRacerIds}
             inspectedSpace={inspectedSpace}
             onClose={() => {
               setShowHelp(false);
-              setInspectedRacerId(null);
+              setInspectedRacerIds([]);
               setInspectedSpace(null);
             }}
           />
@@ -1439,7 +1443,12 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                 )}
                 {state.phase === 'racing' && myActive.length > 0 && (
                   <span className="ma-score-racers">
-                    {myActive.map((r) => getRacerDef(r.racerId).name).join(', ')}
+                    {myActive
+                      .map((r) => {
+                        const borrowed = getBorrowedPower(state, r);
+                        return `${getRacerDef(r.racerId).name}${borrowed ? ` (${getRacerDef(borrowed).name})` : ''}`;
+                      })
+                      .join(', ')}
                   </span>
                 )}
               </div>
@@ -1454,7 +1463,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
               state={state}
               hops={hops.frame}
               onInspectSpace={inspectSpace}
-              onInspectRacer={(r) => inspectRacer(r.racerId)}
+              onInspectRacer={(r) => inspectRacer(...getRacerCards(state, r))}
             />
           </div>
         </div>
@@ -1553,16 +1562,18 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                         : r.tripped
                         ? `SP ${r.space} • TRIP`
                         : `SP ${r.space}`;
+                      const cards = getRacerCards(state, r);
+                      const borrowed = cards[0] !== r.racerId;
                       return (
                         <RacerCard
                           key={`screen-active-${r.instanceId}`}
-                          racerId={r.racerId}
+                          racerId={cards[0]}
                           compact
                           selected={r.instanceId === state.turn?.activeRacerId}
                           disabled={r.eliminated}
                           isWeremouth={r.isWeremouth}
-                          badge={`${getPlayer(state, r.ownerId)?.name ?? ''} • ${statusText}`}
-                          onInspect={inspectRacer}
+                          badge={`${getPlayer(state, r.ownerId)?.name ?? ''}${borrowed ? ` • ${getRacerDisplayName(state, r)}` : ''} • ${statusText}`}
+                          onInspect={() => inspectRacer(...cards)}
                         />
                       );
                     })}
@@ -1658,11 +1669,11 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       {/* Rules & 72-Racer Almanac */}
       {showHelp && (
         <MagicalAthleteHelpCard
-          inspectedRacerId={inspectedRacerId}
+          inspectedRacerIds={inspectedRacerIds}
           inspectedSpace={inspectedSpace}
           onClose={() => {
             setShowHelp(false);
-            setInspectedRacerId(null);
+            setInspectedRacerIds([]);
             setInspectedSpace(null);
           }}
         />

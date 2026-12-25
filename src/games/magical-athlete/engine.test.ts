@@ -10,6 +10,9 @@ import {
   TWIST_CARDS,
 } from './data';
 import {
+  hasPower,
+  getRacerCards,
+  getBorrowedPower,
   applyAction,
   createMagicalAthleteGame,
   getEffectivePowers,
@@ -1374,5 +1377,50 @@ describe('Racer powers', () => {
       const s = roll(race(racer('a', 'magical_athlete', 'p_1', 3), plain('b', 'p_2', 9)), 2);
       expect([at(s, 'a'), at(s, 'b')]).toEqual([3, 9]);
     });
+  });
+});
+
+describe('A racer shows the power it has', () => {
+  it('Swap Meet changes the racer itself and keeps its place on the track', () => {
+    let s = makeRacingSandbox([
+      plain('a', 'p_1', 4),
+      racer('b', 'mush', 'p_2', 9, { copiedPowerIds: ['hopfrog'], tripped: true, krakenUsed: true }),
+    ]);
+    const order = [...s.turnOrderIds];
+    s.promptQueue = [
+      { kind: 'swap_meet_pick', actorPlayerId: 'p_2', racerInstanceId: 'b', offeredRacerId: 'banana' },
+    ];
+    s = applyAction(s, { type: 'SWAP_MEET_DECIDE', playerId: 'p_2', accept: true });
+    const b = getRacer(s, 'b')!;
+    expect([b.racerId, b.space, b.tripped, b.krakenUsed]).toEqual(['banana', 9, true, false]);
+    expect(getRacerCards(s, b)).toEqual(['banana']);
+    expect(hasPower(s, b, 'mush')).toBe(false);
+    expect(hasPower(s, b, 'hopfrog')).toBe(false);
+    expect(s.turnOrderIds).toEqual(order);
+  });
+
+  it('keeps the racer when the swap is turned down', () => {
+    let s = makeRacingSandbox([racer('a', 'mush', 'p_1', 9), plain('b', 'p_2', 4)]);
+    s.promptQueue = [
+      { kind: 'swap_meet_pick', actorPlayerId: 'p_1', racerInstanceId: 'a', offeredRacerId: 'banana' },
+    ];
+    s = applyAction(s, { type: 'SWAP_MEET_DECIDE', playerId: 'p_1', accept: false });
+    expect(getRacer(s, 'a')!.racerId).toBe('mush');
+  });
+
+  it('puts the borrowed card first for Egg, Mush and Copy Cat, which keep their own token', () => {
+    const s = makeRacingSandbox([
+      racer('egg', 'egg', 'p_1', 3, { replacedOwnPower: true, copiedPowerIds: ['banana'] }),
+      racer('mush', 'mush', 'p_2', 4, { copiedPowerIds: ['hopfrog'] }),
+      racer('cat', 'copy_cat', 'p_3', 5),
+      racer('lead', 'romantic', 'p_4', 8),
+    ]);
+    const cards = (id: string) => getRacerCards(s, getRacer(s, id)!);
+    expect(cards('egg')).toEqual(['banana']);
+    expect(cards('mush')).toEqual(['hopfrog', 'mush']);
+    expect(cards('cat')).toEqual(['romantic', 'copy_cat']);
+    expect(getBorrowedPower(s, getRacer(s, 'lead')!)).toBeNull();
+    getRacer(s, 'cat')!.space = 12; // alone in the lead: nobody to copy
+    expect(cards('cat')).toEqual(['copy_cat']);
   });
 });

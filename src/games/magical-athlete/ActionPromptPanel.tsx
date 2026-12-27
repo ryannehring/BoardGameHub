@@ -64,6 +64,27 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
           )}
         </div>
 
+        <div className="ma-draft-order-strip" aria-label={`Wave ${state.draftWave} draft order`}>
+          <span className="ma-draft-order-label">Order:</span>
+          {state.draftOrder.map((pid, idx) => {
+            const p = getPlayer(state, pid);
+            if (!p) return null;
+            const done = idx < state.draftCursor;
+            const current = idx === state.draftCursor;
+            return (
+              <span
+                key={`do-${idx}-${pid}`}
+                className={`ma-draft-slot${current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
+                style={{ borderColor: current ? '#fde047' : p.color }}
+                aria-current={current ? 'step' : undefined}
+              >
+                <span className="ma-draft-slot-num">{done ? '✓' : idx + 1}</span>
+                {p.emblem} {p.name}
+              </span>
+            );
+          })}
+        </div>
+
         <div className={`ma-card-grid${compact ? ' is-compact' : ''}`}>
           {state.draftPool.map((rid, idx) => (
             <RacerCard

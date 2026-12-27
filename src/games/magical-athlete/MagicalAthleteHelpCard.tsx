@@ -178,8 +178,9 @@ export const MagicalAthleteHelpCard: React.FC<MagicalAthleteHelpCardProps> = ({
               <div className="ma-rule-box">
                 <h3>1. Snake Draft</h3>
                 <p>
-                  Players draft <strong>4 racers</strong> across two snake-draft waves (in <strong>2-player mode</strong>,
-                  each player drafts <strong>8 racers</strong> and runs <strong>2 racers per race!</strong>).
+                  Draft order is randomized at the start of each match. Players draft <strong>4 racers</strong> across
+                  two snake-draft waves, with Wave 2 starting on the next player clockwise (in <strong>2-player mode</strong>,
+                  Wave 2 reverses order so each player drafts <strong>8 racers</strong> and runs <strong>2 racers per race!</strong>).
                 </p>
               </div>
               <div className="ma-rule-box">

@@ -148,7 +148,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
   const [soloPlayerCount, setSoloPlayerCount] = useState<number>(4);
   const [soloEdition, setSoloEdition] = useState<EditionMode>('combined');
   const [soloName, setSoloName] = useState<string>('You');
-  const [humanFirst, setHumanFirst] = useState<boolean>(true);
+  const [soloOrder, setSoloOrder] = useState<'random' | 'human' | 'ai'>('random');
   const [seedInput, setSeedInput] = useState<string>('');
 
   // Phone join inputs
@@ -626,11 +626,12 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       isAi: true,
       colorId: PLAYER_COLORS[(i + 1) % PLAYER_COLORS.length].id,
     }));
-    const ordered = humanFirst ? [human, ...aiList] : [...aiList, human];
+    const ordered = soloOrder === 'ai' ? [...aiList, human] : [human, ...aiList];
     const fresh = createMagicalAthleteGame({
       players: ordered,
       edition: soloEdition,
       seed: seedInput.trim() || rollFreshSeed(),
+      preserveOrder: soloOrder !== 'random',
     });
     setViewMode('tabletop');
     setViewModeParam(null);
@@ -867,6 +868,10 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                       <span style={{ fontSize: 11, color: '#94a3b8' }}>AI Bot</span>
                     </div>
                   ))}
+                </div>
+
+                <div style={{ fontSize: 12, color: '#94a3b8' }}>
+                  Draft order is randomized when the tournament starts.
                 </div>
 
                 <button
@@ -1135,10 +1140,13 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
                   <button
                     type="button"
                     className="ma-btn is-sm"
-                    onClick={() => setHumanFirst((v) => !v)}
-                    title="Swap draft starting order"
+                    onClick={() =>
+                      setSoloOrder((m) => (m === 'random' ? 'human' : m === 'human' ? 'ai' : 'random'))
+                    }
+                    title="Cycle draft starting order: Random, You 1st, or AI 1st"
                   >
-                    <ArrowLeftRight size={13} /> {humanFirst ? 'You 1st' : 'AI 1st'}
+                    <ArrowLeftRight size={13} />{' '}
+                    {soloOrder === 'random' ? 'Random' : soloOrder === 'human' ? 'You 1st' : 'AI 1st'}
                   </button>
                 </div>
 
@@ -1495,6 +1503,26 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
 
               {!handTucked && state.phase === 'draft' && state.draftPool.length > 0 && (
                 <div className="ma-panel">
+                  <div className="ma-draft-order-strip" aria-label={`Wave ${state.draftWave} draft order`}>
+                    <span className="ma-draft-order-label">Wave {state.draftWave} Order:</span>
+                    {state.draftOrder.map((pid, idx) => {
+                      const p = getPlayer(state, pid);
+                      if (!p) return null;
+                      const done = idx < state.draftCursor;
+                      const current = idx === state.draftCursor;
+                      return (
+                        <span
+                          key={`screen-do-${idx}-${pid}`}
+                          className={`ma-draft-slot${current ? ' is-current' : ''}${done ? ' is-done' : ''}`}
+                          style={{ borderColor: current ? '#fde047' : p.color }}
+                          aria-current={current ? 'step' : undefined}
+                        >
+                          <span className="ma-draft-slot-num">{done ? '✓' : idx + 1}</span>
+                          {p.emblem} {p.name}
+                        </span>
+                      );
+                    })}
+                  </div>
                   <div className="ma-card-grid">
                     {state.draftPool.map((rid, idx) => (
                       <RacerCard

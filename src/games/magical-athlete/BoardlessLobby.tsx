@@ -174,6 +174,10 @@ export const BoardlessLobby: React.FC<BoardlessLobbyProps> = ({
               })}
             </div>
 
+            <div style={{ fontSize: 12, color: '#94a3b8' }}>
+              Draft order is randomized when the tournament starts.
+            </div>
+
             {isHost ? (
               <>
                 <strong className="ma-lobby-label">EDITION &amp; TRACKS</strong>

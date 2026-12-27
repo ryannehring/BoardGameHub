@@ -59,6 +59,7 @@ function makeRacingSandbox(
     players: playerIds.map((id, idx) => ({ id, name: `P${idx + 1}`, isAi: false })),
     edition: 'combined',
     seed,
+    preserveOrder: true,
   });
   s.phase = 'racing';
   s.trackId = trackId;
@@ -259,15 +260,132 @@ describe('Draft & Secret Selection Rules', () => {
     s = applyAction(s, {
       type: 'LOCK_RACE_SELECTION',
       playerId: 'p_1',
-      racerIds: s.players[0].handRacerIds.slice(0, 2),
+      racerIds: getPlayer(s, 'p_1')!.handRacerIds.slice(0, 2),
     });
     expect(s.phase).toBe('race_select');
     s = applyAction(s, {
       type: 'LOCK_RACE_SELECTION',
       playerId: 'p_2',
-      racerIds: s.players[1].handRacerIds.slice(0, 2),
+      racerIds: getPlayer(s, 'p_2')!.handRacerIds.slice(0, 2),
     });
     expect(s.activeRacers).toHaveLength(4);
+  });
+
+  it('randomizes draft & seating order by default instead of following join order', () => {
+    const joined = [
+      { id: 'p_1', name: 'Host', isAi: false },
+      { id: 'p_2', name: 'Alice', isAi: false },
+      { id: 'p_3', name: 'Bob', isAi: false },
+      { id: 'p_4', name: 'Bot', isAi: true },
+    ];
+    const firstCounts: Record<string, number> = { p_1: 0, p_2: 0, p_3: 0, p_4: 0 };
+    const seenOrders = new Set<string>();
+    for (let seed = 1; seed <= 1200; seed += 1) {
+      const s = createMagicalAthleteGame({ players: joined, edition: 'combined', seed });
+      const firstId = s.draftOrder[0];
+      firstCounts[firstId] += 1;
+      seenOrders.add(s.players.map((p) => p.id).join(','));
+    }
+    // Every player should draft 1st ~300 times out of 1200 (never locked to whoever joined first).
+    for (const id of ['p_1', 'p_2', 'p_3', 'p_4']) {
+      expect(firstCounts[id], id).toBeGreaterThan(220);
+      expect(firstCounts[id], id).toBeLessThan(380);
+    }
+    // All 4! = 24 permutations should appear across 1200 seeds.
+    expect(seenOrders.size).toBe(24);
+
+    // Same seed reproduces the exact same shuffled draft order deterministically.
+    const a = createMagicalAthleteGame({ players: joined, edition: 'combined', seed: 777 });
+    const b = createMagicalAthleteGame({ players: joined, edition: 'combined', seed: 777 });
+    expect(a.draftOrder).toEqual(b.draftOrder);
+    expect(a.players.map((p) => p.id)).toEqual(b.players.map((p) => p.id));
+
+    // Twist deck stays independent of player list / order (twistMemory invariant).
+    const emptyDeck = createMagicalAthleteGame({ players: [], edition: 'combined', seed: 777 }).twistDeck;
+    expect(a.twistDeck).toEqual(emptyDeck);
+  });
+
+  it('respects preserveOrder when an explicit order is chosen', () => {
+    const joined = [
+      { id: 'p_1', name: 'First', isAi: false },
+      { id: 'p_2', name: 'Second', isAi: true },
+      { id: 'p_3', name: 'Third', isAi: true },
+    ];
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const s = createMagicalAthleteGame({
+        players: joined,
+        edition: 'combined',
+        seed,
+        preserveOrder: true,
+      });
+      expect(s.players.map((p) => p.id)).toEqual(['p_1', 'p_2', 'p_3']);
+      expect(s.draftOrder).toEqual(['p_1', 'p_2', 'p_3', 'p_3', 'p_2', 'p_1']);
+    }
+  });
+
+  it('rotates Wave 2 snake draft to start with the next player clockwise (and reverses in 2P)', () => {
+    // 4P: Wave 1 = [a, b, c, d, d, c, b, a]; Wave 2 = [b, c, d, a, a, d, c, b]
+    let s4 = createMagicalAthleteGame({
+      players: [
+        { id: 'p_1', name: 'A', isAi: true },
+        { id: 'p_2', name: 'B', isAi: true },
+        { id: 'p_3', name: 'C', isAi: true },
+        { id: 'p_4', name: 'D', isAi: true },
+      ],
+      edition: 'original',
+      seed: 101,
+    });
+    const [a, b, c, d] = s4.players.map((p) => p.id);
+    expect(s4.draftOrder).toEqual([a, b, c, d, d, c, b, a]);
+    while (s4.phase === 'draft' && s4.draftWave === 1) {
+      s4 = applyAction(s4, chooseAiAction(s4)!);
+    }
+    expect(s4.draftWave).toBe(2);
+    expect(s4.draftOrder).toEqual([b, c, d, a, a, d, c, b]);
+
+    // 2P: Wave 1 = [x, y, y, x, x, y, y, x]; Wave 2 = [y, x, x, y, y, x, x, y]
+    let s2 = createMagicalAthleteGame({
+      players: [
+        { id: 'p_1', name: 'A', isAi: true },
+        { id: 'p_2', name: 'B', isAi: true },
+      ],
+      edition: 'combined',
+      seed: 202,
+    });
+    const [x, y] = s2.players.map((p) => p.id);
+    expect(s2.draftOrder).toEqual([x, y, y, x, x, y, y, x]);
+    while (s2.phase === 'draft' && s2.draftWave === 1) {
+      s2 = applyAction(s2, chooseAiAction(s2)!);
+    }
+    expect(s2.draftWave).toBe(2);
+    expect(s2.draftOrder).toEqual([y, x, x, y, y, x, x, y]);
+  });
+
+  it('starts Race 1 with the randomly drawn Wave 1 first drafter, not always join-order p_1', () => {
+    const joined = [
+      { id: 'p_1', name: 'FirstJoin', isAi: false },
+      { id: 'p_2', name: 'SecondJoin', isAi: false },
+      { id: 'p_3', name: 'ThirdJoin', isAi: false },
+    ];
+    // Find a seed where p_1 did not draw 1st seat
+    let s!: MagicalAthleteState;
+    for (let seed = 1; seed <= 50; seed += 1) {
+      const candidate = createMagicalAthleteGame({ players: joined, edition: 'original', seed });
+      if (candidate.players[0].id !== 'p_1') {
+        s = candidate;
+        break;
+      }
+    }
+    expect(s.players[0].id).not.toBe('p_1');
+    const drawnOrder = s.players.map((p) => p.id);
+    s.phase = 'race_select';
+    s.players[0].handRacerIds = ['gunk'];
+    s.players[1].handRacerIds = ['banana'];
+    s.players[2].handRacerIds = ['coach'];
+    for (const p of s.players) {
+      s = applyAction(s, { type: 'LOCK_RACE_SELECTION', playerId: p.id, racerIds: [p.handRacerIds[0]] });
+    }
+    expect(s.turnOrderIds.map((id) => getRacer(s, id)?.ownerId)).toEqual(drawnOrder);
   });
 });
 
@@ -326,6 +444,7 @@ describe('Core Movement & Power Invariants', () => {
       ],
       edition: 'second_wind',
       seed: 303,
+      preserveOrder: true,
     });
     s.players[0].handRacerIds = ['nepo_baby'];
     s.players[1].handRacerIds = ['legs'];
@@ -1021,6 +1140,7 @@ describe('Who goes first, and players with two racers', () => {
       players: Array.from({ length: count }, (_, i) => ({ id: `p_${i + 1}`, name: `P${i + 1}`, isAi: false })),
       edition: 'original',
       seed: 7,
+      preserveOrder: true,
     });
   const lineUp = (s: MagicalAthleteState, picks: RacerId[][]) => {
     s.phase = 'race_select';

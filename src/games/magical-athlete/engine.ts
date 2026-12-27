@@ -1635,6 +1635,8 @@ export function createMagicalAthleteGame(options: {
   players: Array<{ id: string; name: string; isAi: boolean; colorId?: string }>;
   edition?: EditionMode;
   seed?: number | string;
+  /** Keep the given seating/draft order instead of shuffling it (e.g. Solo "You 1st" / "AI 1st" or tests). */
+  preserveOrder?: boolean;
 }): MagicalAthleteState {
   const count = Math.max(MIN_PLAYERS, Math.min(MAX_PLAYERS, options.players.length));
   const edition: EditionMode = options.edition ?? 'combined';
@@ -1650,7 +1652,7 @@ export function createMagicalAthleteGame(options: {
   );
   const schedule = [...EDITION_META[edition].schedule];
 
-  const players: PlayerState[] = options.players.slice(0, count).map((p, idx) => {
+  const basePlayers: PlayerState[] = options.players.slice(0, count).map((p, idx) => {
     const color =
       PLAYER_COLORS.find((c) => c.id === p.colorId) ??
       PLAYER_COLORS[idx % PLAYER_COLORS.length];
@@ -1671,6 +1673,7 @@ export function createMagicalAthleteGame(options: {
       bronzePoints: 0,
     };
   });
+  const players = options.preserveOrder ? basePlayers : shuffleArray(basePlayers, floatFn);
 
   // Draft order: wave 1 snake draft (2 picks per player per wave; 4 picks per player in 2P double-racer variant)
   const picksPerPlayerPerWave = doubleRacerMode ? 4 : 2;
@@ -1735,6 +1738,13 @@ export function createMagicalAthleteGame(options: {
       doubleRacerMode ? '2P Double-Racer variant: 8 racers each!' : '4 racers each'
     }).`
   );
+  if (players.length > 0) {
+    addLog(
+      state,
+      'info',
+      `Draft order: ${players.map((p) => p.name).join(' → ')} (snakes back).`
+    );
+  }
 
   return state;
 }
@@ -3056,12 +3066,16 @@ function reduceAction(
         if (s.draftWave < 2 && s.racerDeck.length >= nextWaveSize) {
           s.draftWave = 2;
           s.draftPool = s.racerDeck.splice(0, nextWaveSize);
-          s.draftOrder = buildSnakeOrder(
-            s.players.map((pl) => pl.id),
-            picksPerPlayerPerWave
-          );
+          const ids = s.players.map((pl) => pl.id);
+          const wave2Seats = ids.length > 1 ? [...ids.slice(1), ids[0]] : ids;
+          s.draftOrder = buildSnakeOrder(wave2Seats, picksPerPlayerPerWave);
           s.draftCursor = 0;
-          addLog(s, 'info', `Snake Draft Wave 2! Draft ${plural(picksPerPlayerPerWave, 'more racer')} each.`);
+          const wave2Names = wave2Seats.map((id) => getPlayer(s, id)?.name ?? id).join(' → ');
+          addLog(
+            s,
+            'info',
+            `Snake Draft Wave 2! Order: ${wave2Names} (snakes back). Draft ${plural(picksPerPlayerPerWave, 'more racer')} each.`
+          );
         } else {
           s.phase = 'race_select';
           addLog(s, 'info', `Draft complete! Everyone secretly picks ${plural(getRequiredSelectCount(s), 'racer')} for Race 1.`);

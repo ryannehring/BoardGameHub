@@ -663,6 +663,57 @@
   margin-bottom: 10px;
 }
 
+.ma-draft-order-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ma-draft-order-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-right: 2px;
+}
+
+.ma-draft-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.45);
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ma-draft-slot.is-current {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fef08a;
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.5);
+}
+
+.ma-draft-slot.is-done {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.ma-draft-slot-num {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.ma-draft-slot.is-current .ma-draft-slot-num {
+  color: #fde047;
+}
+
 .ma-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));

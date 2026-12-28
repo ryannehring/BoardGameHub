@@ -42,29 +42,59 @@ describe('racer hops', () => {
       ['b', 5],
       ['c', 9],
     ]);
-    const paths = planHops(drawn, [
+    const steps = planHops(drawn, [
       { instanceId: 'a', space: 4, eliminated: false },
       { instanceId: 'b', space: 5, eliminated: false },
       { instanceId: 'c', space: 2, eliminated: true },
       { instanceId: 'd', space: 1, eliminated: false }, // joined mid-race: drawn where it is
     ]);
-    expect(paths).toEqual({ a: [1, 2, 3, 4].map((space) => ({ space, kind: 'hop' })) });
+    expect(steps).toEqual([1, 2, 3, 4].map((space) => ({ instanceId: 'a', space, kind: 'hop' })));
   });
 
-  it('stops on a Whirl, then rides the tube, even if the state arrives again on the way', () => {
+  it('replays multiple racers in chronological leg order with a short pause between movements', () => {
+    const drawn = new Map([
+      ['lackey', 3],
+      ['centaur', 2],
+    ]);
+    const racers = [
+      { instanceId: 'lackey', space: 3, eliminated: false },
+      { instanceId: 'centaur', space: 6, eliminated: false },
+    ];
+    const legs = [
+      { id: 1, instanceId: 'lackey', from: 3, to: 5 },
+      { id: 2, instanceId: 'centaur', from: 2, to: 6 },
+      { id: 3, instanceId: 'lackey', from: 5, to: 3 },
+    ];
+    expect(planHops(drawn, racers, legs)).toEqual([
+      { instanceId: 'lackey', space: 4, kind: 'hop' },
+      { instanceId: 'lackey', space: 5, kind: 'hop' },
+      { kind: 'pause' },
+      { instanceId: 'centaur', space: 3, kind: 'hop' },
+      { instanceId: 'centaur', space: 4, kind: 'hop' },
+      { instanceId: 'centaur', space: 5, kind: 'hop' },
+      { instanceId: 'centaur', space: 6, kind: 'hop' },
+      { kind: 'pause' },
+      { instanceId: 'lackey', space: 4, kind: 'hop' },
+      { instanceId: 'lackey', space: 3, kind: 'hop' },
+    ]);
+    expect(ROLL_TIMING.full.betweenMs).toBeGreaterThan(ROLL_TIMING.fast.betweenMs);
+    expect(ROLL_TIMING.fast.betweenMs).toBeGreaterThan(0);
+  });
+
+  it('stops on a Whirl, then rides the tube without an extra pause, even if the state arrives again on the way', () => {
     const racer = { instanceId: 'a', space: 6, eliminated: false };
     const legs = [
       { id: 1, instanceId: 'a', from: 2, to: 4 },
       { id: 2, instanceId: 'a', from: 4, to: 6, tube: true },
     ];
-    const { a } = planHops(new Map([['a', 2]]), [racer], legs);
-    expect(a).toEqual([
-      { space: 3, kind: 'hop' },
-      { space: 4, kind: 'hop' },
-      { space: 4, kind: 'rest' },
-      { space: 6, kind: 'tube' },
+    const steps = planHops(new Map([['a', 2]]), [racer], legs);
+    expect(steps).toEqual([
+      { instanceId: 'a', space: 3, kind: 'hop' },
+      { instanceId: 'a', space: 4, kind: 'hop' },
+      { instanceId: 'a', space: 4, kind: 'rest' },
+      { instanceId: 'a', space: 6, kind: 'tube' },
     ]);
-    expect(planHops(new Map([['a', 4]]), [racer], [], { a: a.slice(2) })).toEqual({ a: a.slice(2) });
+    expect(planHops(new Map([['a', 4]]), [racer], [], steps.slice(2))).toEqual(steps.slice(2));
   });
 });
 

@@ -369,6 +369,11 @@ export type PendingPrompt =
       actorPlayerId: string;
       racerInstanceId: string;
       targetInstanceIds: string[];
+    }
+  | {
+      kind: 'the_hose_spray';
+      actorPlayerId: string;
+      racerInstanceId: string;
     };
 
 export interface TurnContext {
@@ -397,8 +402,14 @@ export interface TurnContext {
   /** Remaining triggers already fired this turn */
   awaitingRollResolution: boolean;
   startOfTurnDone: boolean;
-  /** End-of-turn powers (Heckler, The Hose, the escaped monster) already happened this turn. */
+  /** End-of-turn powers already happened this turn (granular flags so prompts resume cleanly). */
   endStepsDone?: boolean;
+  selfHecklerDone?: boolean;
+  hecklerDone?: boolean;
+  hoseDone?: boolean;
+  hopfrogDone?: boolean;
+  switcharooDone?: boolean;
+  weremouthDone?: boolean;
   /** Scoocher moves already set off this turn, to spot loops. */
   scoochSeen?: string[];
   /** Suckerfish rides already offered this turn, to spot loops. */
@@ -604,6 +615,7 @@ export type MagicalAthleteAction =
   | { type: 'COPY_CAT_PICK'; playerId: string; targetInstanceId: string }
   | { type: 'MASTERMIND_PICK'; playerId: string; targetInstanceId: string }
   | { type: 'ROLL_MAIN_MOVE'; playerId: string }
+  | { type: 'ROLL_THE_HOSE'; playerId: string }
   | { type: 'USE_LEGS'; playerId: string }
   | { type: 'USE_MOLE'; playerId: string }
   | { type: 'USE_FLIP_FLOP'; playerId: string; targetInstanceId: string }

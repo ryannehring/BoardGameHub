@@ -13,10 +13,12 @@ const BOARD_RATIO = 975 / 3180;
  * see the hops in their hand whichever tab they are on. Display only: taps go through it.
  */
 export const PhoneMoveCam: React.FC<{ state: MagicalAthleteState; hops: HopFrame }> = ({ state, hops }) => {
-  // Follow the racer whose turn it is when it is moving; otherwise stay with one of the movers.
+  // Follow whichever racer is actively stepping in the sequence; otherwise stay with one of the movers.
   const followRef = useRef<string | null>(null);
   const ids = Object.keys(hops.at);
-  if (!followRef.current || !ids.includes(followRef.current)) {
+  if (hops.activeId && ids.includes(hops.activeId)) {
+    followRef.current = hops.activeId;
+  } else if (!followRef.current || !ids.includes(followRef.current)) {
     const active = state.turn?.activeRacerId;
     followRef.current = active && ids.includes(active) ? active : ids[0] ?? null;
   }

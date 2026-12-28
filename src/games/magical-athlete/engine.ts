@@ -263,7 +263,7 @@ function findActiveRacersWithPower(
   );
 }
 
-function isStunned(s: MagicalAthleteState, racer: ActiveRacer): boolean {
+export function isStunned(s: MagicalAthleteState, racer: ActiveRacer): boolean {
   return getActiveUnfinishedRacers(s).some(
     (other) =>
       other.instanceId !== racer.instanceId &&
@@ -301,8 +301,10 @@ function rollPlayerDie(s: MagicalAthleteState, racer: ActiveRacer | undefined): 
  */
 function rollForRacer(s: MagicalAthleteState, racer: ActiveRacer): number | null {
   let roll = rollDieForRacer(s, racer);
-  // A locked die (Randomness Has Randomly Ceased) would just roll the same 6 again.
-  for (let n = 0; roll === 6 && lockedDie(racer) === null && n < MAX_PARTY_POOPER_REROLLS; n++) {
+  // Under "Randomness Has Randomly Ceased", a locked 6 would reroll to 6 forever: per the
+  // infinite-loop rule, complete the loop once (Party Pooper moves +1) and keep the 6.
+  const maxRerolls = lockedDie(racer) !== null ? 1 : MAX_PARTY_POOPER_REROLLS;
+  for (let n = 0; roll === 6 && n < maxRerolls; n++) {
     const poopers = findActiveRacersWithPower(s, 'party_pooper');
     if (poopers.length === 0) break;
     addLog(s, 'power', `Party Pooper cries "Noise Complaint!" — ${getRacerDisplayName(s, racer)}'s 6 must be rerolled!`);
@@ -378,8 +380,10 @@ function applyHugeBabyBump(s: MagicalAthleteState, mover: ActiveRacer, chain: La
       (r) => r.instanceId !== mover.instanceId && r.space === mover.space
     );
     for (const o of others) {
+      const from = o.space;
       const target = Math.max(0, Math.min(30, mover.space + backDir));
       o.space = target;
+      recordLeg(s, o, from);
       addLog(s, 'power', `Huge Baby bumped ${getRacerDisplayName(s, o)} back to space ${target}!`);
     }
     // Card: "it's like they just stopped on that space instead."
@@ -388,8 +392,10 @@ function applyHugeBabyBump(s: MagicalAthleteState, mover: ActiveRacer, chain: La
   } else {
     for (const baby of hugeBabies) {
       if (baby.space === mover.space) {
+        const from = mover.space;
         const target = Math.max(0, Math.min(30, baby.space + backDir));
         mover.space = target;
+        recordLeg(s, mover, from);
         addLog(s, 'power', `Huge Baby blocked space ${baby.space} — ${getRacerDisplayName(s, mover)} slid to space ${target}!`);
         notifyPowerTriggered(s, baby, 'Really Huge');
         break;
@@ -561,7 +567,11 @@ function applyTwist(
     case 'conveyor_belt': {
       const target = s.raceDirection === 1 ? 1 : 29;
       const warped = getActiveUnfinishedRacers(s);
-      for (const r of warped) r.space = target;
+      for (const r of warped) {
+        const from = r.space;
+        r.space = target;
+        recordLeg(s, r, from);
+      }
       s.globalMoveBonus += 3;
       addLog(s, 'twist', `All active racers warped to space ${target} and gain +3 main move!`);
       const chain: LandingChain = new Set();
@@ -1158,7 +1168,11 @@ function landTogether(s: MagicalAthleteState, racers: ActiveRacer[], chain: Land
 /** Swaps two racers' spaces. Both warp at once, so they never share a space; then both land. */
 function swapSpaces(s: MagicalAthleteState, a: ActiveRacer, b: ActiveRacer): void {
   if (a.space === b.space) return;
-  [a.space, b.space] = [b.space, a.space];
+  const oldA = a.space;
+  const oldB = b.space;
+  [a.space, b.space] = [oldB, oldA];
+  recordLeg(s, a, oldA);
+  recordLeg(s, b, oldB);
   const aSpace = a.space;
   const bSpace = b.space;
   const chain: LandingChain = new Set();
@@ -2739,7 +2753,9 @@ function warpAllTo(s: MagicalAthleteState, racers: ActiveRacer[], space: number,
     return;
   }
   for (const r of arriving) {
+    const from = r.space;
     r.space = space;
+    recordLeg(s, r, from);
     addLog(s, 'power', `${getRacerDisplayName(s, r)} warped to space ${space} (${reason}).`);
   }
   const chain: LandingChain = new Set();
@@ -2810,108 +2826,157 @@ function resolveMagicalAthleteTable(s: MagicalAthleteState, racer: ActiveRacer, 
   }
 }
 
-/** Powers that happen as a turn ends, once per turn. */
-function runEndOfTurnPowers(s: MagicalAthleteState, racer: ActiveRacer | undefined): void {
-  // 1. Heckler: any racer ending within 1 space of where they started → Heckler +2
-  if (racer && !racer.eliminated && racer.finishedPlace === null) {
-    if (Math.abs(racer.space - racer.turnStartSpace) <= 1) {
-      const hecklers = findActiveRacersWithPower(s, 'heckler'); // its own turns count too
-      for (const hk of hecklers) {
-        if (s.phase !== 'racing') break;
-        addLog(s, 'power', `Heckler laughs at ${hk === racer ? 'itself' : getRacerDisplayName(s, racer)} going nowhere (+2)!`);
-        moveRacer(s, hk, 2, { cause: 'power' });
-        notifyPowerTriggered(s, hk, 'Schadenfreude');
-      }
-    }
-  }
-
-  // 2. The Hose: roll 1d6, trip every racer within that many spaces ahead
-  if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'the_hose')) {
-    const spray = rollForRacer(s, racer);
-    if (spray === null) return;
-    recordDie(s, spray, getRacerDisplayName(s, racer), `Power Wash spray: ${spray}`, 'chaos');
-    const myProg = getTrackProgress(s, racer.space);
-    const soaked = getActiveUnfinishedRacers(s).filter((o) => {
-      if (o.instanceId === racer.instanceId) return false;
-      const d = getTrackProgress(s, o.space) - myProg;
-      return d > 0 && d <= spray;
-    });
-    addLog(s, 'power', `The Hose sprays ${plural(spray, 'space')} ahead (${soaked.length} tripped)!`);
-    for (const v of soaked) v.tripped = true;
-    notifyPowerTriggered(s, racer, 'Power Wash');
-  }
-
-  // 3. Autonomous W.E.R.E.M.O.U.T.H. monster from Twist #1
-  if (s.weremouthSpace !== null && s.phase === 'racing') {
-    const mRoll = rollPlayerDie(s, racer);
-    const startM = s.weremouthSpace;
-    const endM = Math.max(0, Math.min(30, startM + mRoll * s.raceDirection));
-    s.weremouthSpace = endM;
-    addLog(s, 'twist', `W.E.R.E.M.O.U.T.H. prowled ${startM} → ${endM} (rolled ${mRoll})!`);
-    const lo = Math.min(startM, endM);
-    const hi = Math.max(startM, endM);
-    for (const r of [...getActiveUnfinishedRacers(s)]) {
-      if (r.space >= lo && r.space <= hi && r.space !== 0) {
-        eliminateRacer(s, r, 'devoured by the escaped W.E.R.E.M.O.U.T.H.!', undefined, true);
-      }
-    }
-  }
-}
-
 function endCurrentTurn(s: MagicalAthleteState): void {
   if (s.phase !== 'racing' || !s.turn) return;
-  // Decisions still open (a duel, a Nemesis roll): resumeAfterPrompt ends the turn afterwards.
+  // Decisions still open (a duel, a Nemesis roll, Power Wash, Copy Cat tie): resumeAfterPrompt ends the turn afterwards.
   if (s.promptQueue.length > 0) return;
   const racer = getRacer(s, s.turn.activeRacerId);
   const ctx = s.turn;
-  if (!ctx.endStepsDone) {
-    ctx.endStepsDone = true;
-    runEndOfTurnPowers(s, racer);
-    // Heckler's move may have started a duel; the turn ends once it is settled.
-    if (s.phase !== 'racing' || s.promptQueue.length > 0) return;
-  }
 
-  // 4. Hopfrog: ended turn exactly 1 space behind another racer → extra turn!
-  if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'hopfrog')) {
-    const myProg = getTrackProgress(s, racer.space);
-    const rightInFront = getActiveUnfinishedRacers(s).some(
-      (o) => o.instanceId !== racer.instanceId && getTrackProgress(s, o.space) - myProg === 1
-    );
-    // A trip has to cost something: no bonus turn while down, or for the turn spent standing up.
-    if (rightInFront && (racer.tripped || ctx.stoodUp)) {
-      addLog(s, 'hazard', `Hopfrog gets no extra turn: it ${racer.tripped ? 'tripped' : 'was standing up'}.`);
-    } else if (rightInFront) {
-      ctx.extraTurnGranted = true;
-      addLog(s, 'power', `Hopfrog says "Boioioing!" — extra turn earned!`);
-      notifyPowerTriggered(s, racer, 'Boioioing');
-      if (s.phase !== 'racing') return;
-    }
-  }
-
-  // 5. Switcharoo: within 1 space of another player's racer → may swap who controls which
-  //    racer. With several in range the Switcharoo player picks one (rulebook: "If there are
-  //    multiple racers within a space, I pick").
-  if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'switcharoo')) {
-    const near = getActiveUnfinishedRacers(s)
-      .filter(
-        (o) => o.instanceId !== racer.instanceId && o.ownerId !== racer.ownerId && Math.abs(o.space - racer.space) <= 1
-      )
-      .sort((a, b) => getTrackProgress(s, b.space) - getTrackProgress(s, a.space));
-    if (near.length > 0) {
-      const names = near.map((o) => `${getRacerDisplayName(s, o)} (${getPlayer(s, o.ownerId)?.name ?? ''})`);
-      const nameList =
-        names.length <= 2 ? names.join(' or ') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+  // If a mid-turn move created a new lead tie for an active Copy Cat, let its player pick before
+  // checking end-of-turn powers like The Hose / Hopfrog / Switcharoo.
+  if (
+    !ctx.endStepsDone &&
+    racer &&
+    !racer.eliminated &&
+    racer.finishedPlace === null &&
+    hasPower(s, racer, 'copy_cat')
+  ) {
+    const leaders = copyCatLeaders(s, racer);
+    if (leaders.length > 1 && !leaders.some((l) => l.instanceId === racer.copyCatTargetId)) {
       s.promptQueue.push({
-        kind: 'reaction_choice',
+        kind: 'copy_cat_pick',
         actorPlayerId: racer.ownerId,
-        reactionKind: 'switcharoo',
-        sourceInstanceId: racer.instanceId,
-        targetInstanceId: near[0].instanceId,
-        targetOptions: near.map((o) => o.instanceId),
-        label: `Swap control of ${getRacerDisplayName(s, racer)} with ${nameList}?`,
+        racerInstanceId: racer.instanceId,
+        tiedLeaderIds: leaders.map((l) => l.instanceId),
       });
       return;
     }
+  }
+
+  // Simultaneous end-of-turn powers resolve active player first, then opponents clockwise,
+  // followed by "after every turn" twists (W.E.R.E.M.O.U.T.H. monster).
+  if (!ctx.endStepsDone) {
+    // 1. Active racer's own Heckler (if it ended within 1 space of where it started)
+    if (!ctx.selfHecklerDone && !ctx.hecklerDone) {
+      ctx.selfHecklerDone = true;
+      if (
+        racer &&
+        !racer.eliminated &&
+        racer.finishedPlace === null &&
+        Math.abs(racer.space - racer.turnStartSpace) <= 1 &&
+        hasPower(s, racer, 'heckler')
+      ) {
+        addLog(s, 'power', `Heckler laughs at itself going nowhere (+2)!`);
+        moveRacer(s, racer, 2, { cause: 'power' });
+        notifyPowerTriggered(s, racer, 'Schadenfreude');
+        if (s.phase !== 'racing' || s.promptQueue.length > 0) return;
+      }
+    }
+
+    // 2. Active racer's The Hose: roll 1d6 as its own step so the main-move roll & hops play out
+    //    first instead of being overwritten in `state.lastDie` by the Power Wash spray roll.
+    if (!ctx.hoseDone) {
+      ctx.hoseDone = true;
+      if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'the_hose')) {
+        s.promptQueue.push({
+          kind: 'the_hose_spray',
+          actorPlayerId: racer.ownerId,
+          racerInstanceId: racer.instanceId,
+        });
+        return;
+      }
+    }
+
+    // 3. Active racer's Hopfrog: ended turn exactly 1 space behind another racer → extra turn!
+    if (!ctx.hopfrogDone) {
+      ctx.hopfrogDone = true;
+      if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'hopfrog')) {
+        const myProg = getTrackProgress(s, racer.space);
+        const rightInFront = getActiveUnfinishedRacers(s).some(
+          (o) => o.instanceId !== racer.instanceId && getTrackProgress(s, o.space) - myProg === 1
+        );
+        // A trip has to cost something: no bonus turn while down, or for the turn spent standing up.
+        if (rightInFront && (racer.tripped || ctx.stoodUp)) {
+          addLog(s, 'hazard', `Hopfrog gets no extra turn: it ${racer.tripped ? 'tripped' : 'was standing up'}.`);
+        } else if (rightInFront) {
+          ctx.extraTurnGranted = true;
+          addLog(s, 'power', `Hopfrog says "Boioioing!" — extra turn earned!`);
+          notifyPowerTriggered(s, racer, 'Boioioing');
+          if (s.phase !== 'racing' || s.promptQueue.length > 0) return;
+        }
+      }
+    }
+
+    // 4. Active racer's Switcharoo: within 1 space of another player's racer → may swap control.
+    if (!ctx.switcharooDone) {
+      ctx.switcharooDone = true;
+      if (racer && !racer.eliminated && racer.finishedPlace === null && hasPower(s, racer, 'switcharoo')) {
+        const near = getActiveUnfinishedRacers(s)
+          .filter(
+            (o) => o.instanceId !== racer.instanceId && o.ownerId !== racer.ownerId && Math.abs(o.space - racer.space) <= 1
+          )
+          .sort((a, b) => getTrackProgress(s, b.space) - getTrackProgress(s, a.space));
+        if (near.length > 0) {
+          const names = near.map((o) => `${getRacerDisplayName(s, o)} (${getPlayer(s, o.ownerId)?.name ?? ''})`);
+          const nameList =
+            names.length <= 2 ? names.join(' or ') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+          s.promptQueue.push({
+            kind: 'reaction_choice',
+            actorPlayerId: racer.ownerId,
+            reactionKind: 'switcharoo',
+            sourceInstanceId: racer.instanceId,
+            targetInstanceId: near[0].instanceId,
+            targetOptions: near.map((o) => o.instanceId),
+            label: `Swap control of ${getRacerDisplayName(s, racer)} with ${nameList}?`,
+          });
+          return;
+        }
+      }
+    }
+
+    // 5. Opposing Hecklers (clockwise from active racer): racer ended within 1 space of start → +2
+    if (!ctx.hecklerDone) {
+      ctx.hecklerDone = true;
+      if (racer && !racer.eliminated && racer.finishedPlace === null) {
+        if (Math.abs(racer.space - racer.turnStartSpace) <= 1) {
+          const len = s.turnOrderIds.length || 1;
+          const from = s.turnOrderIds.indexOf(racer.instanceId);
+          const seat = (r: ActiveRacer) => (s.turnOrderIds.indexOf(r.instanceId) - from + len) % len;
+          const hecklers = findActiveRacersWithPower(s, 'heckler', racer.instanceId).sort((a, b) => seat(a) - seat(b));
+          for (const hk of hecklers) {
+            if (s.phase !== 'racing') break;
+            addLog(s, 'power', `Heckler laughs at ${getRacerDisplayName(s, racer)} going nowhere (+2)!`);
+            moveRacer(s, hk, 2, { cause: 'power' });
+            notifyPowerTriggered(s, hk, 'Schadenfreude');
+          }
+        }
+      }
+      // Heckler's move may have ended the race or started a duel; resume once settled.
+      if (s.phase !== 'racing' || s.promptQueue.length > 0) return;
+    }
+
+    // 6. Autonomous W.E.R.E.M.O.U.T.H. monster ("after every turn", Twist #1)
+    if (!ctx.weremouthDone) {
+      ctx.weremouthDone = true;
+      if (s.weremouthSpace !== null && s.phase === 'racing') {
+        const mRoll = rollPlayerDie(s, racer);
+        const startM = s.weremouthSpace;
+        const endM = Math.max(0, Math.min(30, startM + mRoll * s.raceDirection));
+        s.weremouthSpace = endM;
+        addLog(s, 'twist', `W.E.R.E.M.O.U.T.H. prowled ${startM} → ${endM} (rolled ${mRoll})!`);
+        const lo = Math.min(startM, endM);
+        const hi = Math.max(startM, endM);
+        for (const r of [...getActiveUnfinishedRacers(s)]) {
+          if (r.space >= lo && r.space <= hi && r.space !== 0) {
+            eliminateRacer(s, r, 'devoured by the escaped W.E.R.E.M.O.U.T.H.!', undefined, true);
+          }
+        }
+      }
+      if (s.phase !== 'racing' || s.promptQueue.length > 0) return;
+    }
+
+    ctx.endStepsDone = true;
   }
 
   finishAdvanceTurnCursor(s, ctx, racer);
@@ -3657,12 +3722,7 @@ function reduceAction(
         }
       }
 
-      // If this was a switcharoo prompt at end of turn, finish advancing turn cursor now
-      if (top.reactionKind === 'switcharoo' && s.turn && s.promptQueue.length === 0) {
-        finishAdvanceTurnCursor(s, s.turn, getRacer(s, s.turn.activeRacerId));
-      } else {
-        resumeAfterPrompt(s);
-      }
+      resumeAfterPrompt(s);
       return s;
     }
 
@@ -3698,6 +3758,50 @@ function reduceAction(
       s.promptQueue.shift();
       if (r && t) {
         warpAndTrip(s, r, t);
+      }
+      resumeAfterPrompt(s);
+      return s;
+    }
+
+    case 'ROLL_THE_HOSE': {
+      const top = s.promptQueue[0];
+      if (!top || top.kind !== 'the_hose_spray' || top.actorPlayerId !== action.playerId) return prevState;
+      s.promptQueue.shift();
+      const r = getRacer(s, top.racerInstanceId);
+      if (r && !r.eliminated && r.finishedPlace === null && hasPower(s, r, 'the_hose')) {
+        const spray = rollForRacer(s, r);
+        if (spray === null || raceEnded(s)) return s;
+        recordDie(s, spray, getRacerDisplayName(s, r), `Power Wash spray: ${spray}`, 'chaos');
+        for (const st of isStunned(s, r) ? findActiveRacersWithPower(s, 'stunner', r.instanceId) : []) {
+          if (Math.abs(st.space - r.space) <= 1) notifyPowerTriggered(s, st, 'stun');
+          if (raceEnded(s)) return s;
+        }
+        // Party Pooper or Stunner/Scoocher side effects during the roll may have eliminated r,
+        // finished r, or stripped its copied The Hose power (e.g. Copy Cat / <NULL>).
+        if (r.eliminated || r.finishedPlace !== null || !hasPower(s, r, 'the_hose')) {
+          resumeAfterPrompt(s);
+          return s;
+        }
+        const myProg = getTrackProgress(s, r.space);
+        const soaked = getActiveUnfinishedRacers(s).filter((o) => {
+          if (o.instanceId === r.instanceId) return false;
+          const d = getTrackProgress(s, o.space) - myProg;
+          return d > 0 && d <= spray;
+        });
+        const newlyTripped = soaked.filter((v) => !v.tripped);
+        for (const v of soaked) v.tripped = true;
+        const outcome =
+          newlyTripped.length > 0
+            ? `tripped ${newlyTripped.map((v) => getRacerDisplayName(s, v)).join(', ')}`
+            : soaked.length > 0
+            ? `${soaked.map((v) => getRacerDisplayName(s, v)).join(', ')} already tripped`
+            : '0 tripped';
+        addLog(
+          s,
+          'power',
+          `${getRacerDisplayName(s, r)} sprays ${plural(spray, 'space')} ahead (${outcome})!`
+        );
+        notifyPowerTriggered(s, r, 'Power Wash');
       }
       resumeAfterPrompt(s);
       return s;

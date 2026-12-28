@@ -430,7 +430,7 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
         ? 420
         : state.phase === 'race_select'
         ? 480
-        : paced && state.promptQueue[0]?.kind === 'post_roll'
+        : paced && (state.promptQueue[0]?.kind === 'post_roll' || state.promptQueue[0]?.kind === 'the_hose_spray')
         ? 200
         : paced
         ? 480
@@ -524,7 +524,10 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
       } else if (e.key === '0') {
         e.preventDefault();
         setZoom(1);
-      } else if (e.key === 'Enter' && controlledPlayerId) {
+      } else if (
+        (e.key === 'Enter' || (e.key === ' ' && !(e.target instanceof HTMLButtonElement))) &&
+        controlledPlayerId
+      ) {
         if (settling) return;
         const top = state.promptQueue[0];
         if (top && top.actorPlayerId === controlledPlayerId) {
@@ -535,6 +538,9 @@ export const MagicalAthleteApp: React.FC<GameAppProps> = ({ initialRoomCode, onB
           } else if (top.kind === 'post_roll' && !top.mrDiceChoices) {
             e.preventDefault();
             dispatchAction({ type: 'CONFIRM_MAIN_MOVE', playerId: controlledPlayerId });
+          } else if (top.kind === 'the_hose_spray') {
+            e.preventDefault();
+            dispatchAction({ type: 'ROLL_THE_HOSE', playerId: controlledPlayerId });
           }
         } else if (state.phase === 'race_summary') {
           e.preventDefault();

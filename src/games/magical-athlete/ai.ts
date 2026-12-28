@@ -330,6 +330,10 @@ export function chooseAiAction(
       const best = pickBestRacerTarget(state, top.targetInstanceIds, true);
       return { type: 'MAGICAL_ATHLETE_PICK_TARGET', playerId: pid, targetInstanceId: best };
     }
+
+    case 'the_hose_spray': {
+      return { type: 'ROLL_THE_HOSE', playerId: pid };
+    }
   }
 }
 
@@ -343,6 +347,8 @@ function describeAction(state: MagicalAthleteState, action: MagicalAthleteAction
       return `${pName} locked in Race ${state.raceNumber} lineup`;
     case 'ROLL_MAIN_MOVE':
       return `${pName} rolled main move`;
+    case 'ROLL_THE_HOSE':
+      return `${pName} sprayed Power Wash!`;
     case 'USE_LEGS':
       return `${pName} jogged 5 with Legs`;
     case 'USE_MOLE':

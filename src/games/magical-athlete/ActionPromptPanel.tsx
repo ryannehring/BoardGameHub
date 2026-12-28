@@ -3,12 +3,15 @@ import { Check, Dices, Lock, Sparkles, Zap } from 'lucide-react';
 import { getGoldTokenAsset, getSilverTokenAsset } from './assets';
 import { getRacerDef, plural } from './data';
 import {
+  getActiveUnfinishedRacers,
   getPlayer,
   getBorrowedPower,
   getRacer,
   getRacerCards,
   getRacerDisplayName,
   getRequiredSelectCount,
+  getTrackProgress,
+  isStunned,
 } from './engine';
 import { RacerCard } from './RacerCard';
 import type {
@@ -810,6 +813,55 @@ export const ActionPromptPanel: React.FC<ActionPromptPanelProps> = ({
             )}
             <button type="button" className="ma-btn" onClick={() => onAction({ type: 'REACTION_DECIDE', playerId: pid, accept: false })}>
               Pass
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    case 'the_hose_spray': {
+      const r = getRacer(state, top.racerInstanceId);
+      const rName = r ? getRacerDisplayName(state, r) : 'The Hose';
+      const stunned = Boolean(r && isStunned(state, r));
+      const fixedRoll = stunned ? 1 : typeof r?.fixedDieRoll === 'number' ? r.fixedDieRoll : null;
+      const maxRange = fixedRoll ?? 6;
+      const myProg = r ? getTrackProgress(state, r.space) : 0;
+      const targetsAhead = r
+        ? getActiveUnfinishedRacers(state)
+            .filter((o) => {
+              if (o.instanceId === r.instanceId) return false;
+              const d = getTrackProgress(state, o.space) - myProg;
+              return d > 0 && d <= maxRange;
+            })
+            .sort((a, b) => getTrackProgress(state, a.space) - getTrackProgress(state, b.space))
+        : [];
+      const rangeLabel = fixedRoll !== null ? `1–${fixedRoll}` : '1–6';
+      return (
+        <div className="ma-panel ma-action-panel">
+          <div className="ma-action-head">
+            <div>
+              <span className="ma-pill is-gold">END OF TURN • {rName.toUpperCase()}</span>
+              <h3 style={{ margin: '4px 0 0' }}>
+                {stunned
+                  ? 'Power Wash — Stunned (rolls 1)!'
+                  : fixedRoll !== null
+                  ? `Power Wash — Locked die (rolls ${fixedRoll})!`
+                  : 'Power Wash — Roll 1d6 to trip racers ahead!'}
+              </h3>
+              <div style={{ fontSize: 12.5, color: '#cbd5e1', marginTop: 3 }}>
+                {targetsAhead.length > 0
+                  ? `In range (${rangeLabel} ahead): ${targetsAhead
+                      .map((o) => `${getRacerDisplayName(state, o)} (+${getTrackProgress(state, o.space) - myProg})`)
+                      .join(', ')}`
+                  : `No racers within ${plural(maxRange, 'space')} ahead — roll to finish Power Wash.`}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="ma-btn is-roll"
+              onClick={() => onAction({ type: 'ROLL_THE_HOSE', playerId: pid })}
+            >
+              <Dices size={18} /> Roll Power Wash!
             </button>
           </div>
         </div>

@@ -1544,3 +1544,140 @@ describe('A racer shows the power it has', () => {
     expect(cards('cat')).toEqual(['copy_cat']);
   });
 });
+
+describe('The Hose (Power Wash)', () => {
+  const at = (s: MagicalAthleteState, id: string) => getRacer(s, id)!.space;
+
+  it('keeps the main-move die roll in lastDie and pauses for Power Wash before spraying', () => {
+    const base = makeRacingSandbox([
+      racer('hose', 'the_hose', 'p_1', 2),
+      plain('ahead_near', 'p_2', 7),
+      plain('ahead_far', 'p_3', 15),
+    ]);
+    base.promptQueue = [preRoll('p_1', 'hose')];
+
+    // Step 1: Roll main move — lastDie MUST show the main-move roll matching the actual movement!
+    const afterMove = applyAction(base, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    const movedBy = at(afterMove, 'hose') - 2;
+    expect(afterMove.lastDie?.value).toBe(movedBy);
+    expect(afterMove.lastDie?.label).toBe(`Rolled ${movedBy}`);
+    expect(afterMove.promptQueue[0]).toEqual({
+      kind: 'the_hose_spray',
+      actorPlayerId: 'p_1',
+      racerInstanceId: 'hose',
+    });
+    // Nobody tripped yet before Power Wash is rolled!
+    expect(getRacer(afterMove, 'ahead_near')!.tripped).toBe(false);
+
+    // Step 2: AI or human triggers ROLL_THE_HOSE — records spray die separately & trips racers in range
+    expect(chooseAiAction(afterMove, 'p_1')).toEqual({ type: 'ROLL_THE_HOSE', playerId: 'p_1' });
+    const afterSpray = applyAction(afterMove, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
+    const spray = afterSpray.lastDie!.value;
+    expect(afterSpray.lastDie?.label).toBe(`Power Wash spray: ${spray}`);
+    expect(afterSpray.lastDie?.seq).toBe((afterMove.lastDie?.seq ?? 0) + 1);
+    const hosePos = at(afterSpray, 'hose');
+    const distNear = at(afterSpray, 'ahead_near') - hosePos;
+    expect(getRacer(afterSpray, 'ahead_near')!.tripped).toBe(distNear > 0 && distNear <= spray);
+    expect(getRacer(afterSpray, 'ahead_far')!.tripped).toBe(false);
+    // Turn advanced to next player
+    expect(afterSpray.promptQueue[0]).toMatchObject({ kind: 'pre_roll', actorPlayerId: 'p_2' });
+  });
+
+  it('does not prompt Power Wash if The Hose finishes the race on its main move', () => {
+    const s = makeRacingSandbox([
+      racer('hose', 'the_hose', 'p_1', 29),
+      plain('b', 'p_2', 10),
+    ]);
+    s.promptQueue = [preRoll('p_1', 'hose')];
+    const after = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(getRacer(after, 'hose')!.finishedPlace).toBe(1);
+    expect(after.promptQueue.some((p) => p.kind === 'the_hose_spray')).toBe(false);
+  });
+
+  it('triggers Scoocher only when Power Wash is rolled, and never overwrites a Nemesis roll', () => {
+    const s = makeRacingSandbox([
+      racer('hose', 'the_hose', 'p_1', 2),
+      racer('nem', 'nemesis', 'p_2', 5),
+      racer('sc', 'scoocher', 'p_3', 1),
+    ]);
+    s.promptQueue = [preRoll('p_1', 'hose')];
+    const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    // Nemesis reaction comes first
+    expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'reaction_choice', reactionKind: 'nemesis' });
+    const afterNem = applyAction(afterMove, { type: 'REACTION_DECIDE', playerId: 'p_2', accept: true });
+    // Nemesis roll is preserved in lastDie, and now The Hose gets its Power Wash prompt
+    expect(afterNem.lastDie?.rollerName).toBe('Nemesis');
+    expect(afterNem.promptQueue[0]).toMatchObject({ kind: 'the_hose_spray', actorPlayerId: 'p_1' });
+    const scBefore = at(afterNem, 'sc');
+    const afterSpray = applyAction(afterNem, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
+    expect(afterSpray.lastDie?.label).toMatch(/^Power Wash spray:/);
+    expect(at(afterSpray, 'sc')).toBeGreaterThan(scBefore);
+  });
+
+  it('resolves active The Hose before opposing Heckler so Heckler behind it cannot jump ahead into the spray', () => {
+    const s = makeRacingSandbox([
+      racer('hose', 'the_hose', 'p_1', 5, { fixedDieRoll: 1 }),
+      racer('hk', 'heckler', 'p_2', 5),
+    ]);
+    s.promptQueue = [preRoll('p_1', 'hose')];
+    const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    // Hose moved 5 -> 6 (within 1 of start), Heckler is still behind at 5 waiting its turn in clockwise order
+    expect(at(afterMove, 'hose')).toBe(6);
+    expect(at(afterMove, 'hk')).toBe(5);
+    expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'the_hose_spray', actorPlayerId: 'p_1' });
+
+    const afterSpray = applyAction(afterMove, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
+    // Power Wash fired while Heckler was still behind (untripped), THEN Heckler laughed and moved 5 -> 7!
+    expect(getRacer(afterSpray, 'hk')!.tripped).toBe(false);
+    expect(at(afterSpray, 'hk')).toBe(7);
+  });
+
+  it('resolves Switcharoo before the after-every-turn W.E.R.E.M.O.U.T.H. monster prowls', () => {
+    const s = makeRacingSandbox([
+      racer('sw', 'switcharoo', 'p_1', 3, { fixedDieRoll: 1 }),
+      plain('b', 'p_2', 5),
+    ]);
+    s.weremouthSpace = 2;
+    s.promptQueue = [preRoll('p_1', 'sw')];
+    const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    // Switcharoo moved 3 -> 4 (within 1 of b at 5), and prompts BEFORE the monster prowls!
+    expect(afterMove.promptQueue[0]).toMatchObject({ kind: 'reaction_choice', reactionKind: 'switcharoo' });
+    expect(afterMove.weremouthSpace).toBe(2);
+
+    const afterSwap = applyAction(afterMove, { type: 'REACTION_DECIDE', playerId: 'p_1', accept: true, targetInstanceId: 'b' });
+    expect(afterSwap.weremouthSpace).toBe(3); // Monster prowled 2 -> 3 after Switcharoo resolved
+    expect(getRacer(afterSwap, 'b')!.ownerId).toBe('p_1');
+  });
+
+  it('stops spraying if Copy Cat loses The Hose mid-Power-Wash roll (e.g. Party Pooper moves into solo lead on a 6)', () => {
+    const s = makeRacingSandbox([
+      racer('cc', 'copy_cat', 'p_1', 2, { copyCatTargetId: 'hose', fixedDieRoll: 6 }),
+      racer('hose', 'the_hose', 'p_2', 10),
+      racer('pp', 'party_pooper', 'p_3', 10),
+      plain('ahead', 'p_4', 5),
+    ]);
+    s.promptQueue = [{ kind: 'the_hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'cc' }];
+    const after = applyAction(s, { type: 'ROLL_THE_HOSE', playerId: 'p_1' });
+    // Locked 6 triggered Party Pooper once (10 -> 11), taking solo lead so Copy Cat lost The Hose!
+    expect(at(after, 'pp')).toBe(11);
+    expect(getRacer(after, 'ahead')!.tripped).toBe(false);
+  });
+
+  it('prompts Copy Cat on a mid-turn lead tie before checking end-of-turn powers', () => {
+    const s = makeRacingSandbox([
+      racer('cc', 'copy_cat', 'p_1', 2, { fixedDieRoll: 6 }),
+      racer('hose', 'the_hose', 'p_2', 15),
+      racer('lk', 'lackey', 'p_3', 13),
+    ]);
+    s.promptQueue = [preRoll('p_1', 'cc')];
+    // Copy Cat rolls 6 -> Lackey cheers +2 (13 -> 15), creating a new tie with The Hose!
+    const afterMove = applyAction(s, { type: 'ROLL_MAIN_MOVE', playerId: 'p_1' });
+    expect(afterMove.promptQueue[0]).toMatchObject({
+      kind: 'copy_cat_pick',
+      actorPlayerId: 'p_1',
+      tiedLeaderIds: expect.arrayContaining(['hose', 'lk']),
+    });
+    const pickedHose = applyAction(afterMove, { type: 'COPY_CAT_PICK', playerId: 'p_1', targetInstanceId: 'hose' });
+    expect(pickedHose.promptQueue[0]).toMatchObject({ kind: 'the_hose_spray', actorPlayerId: 'p_1', racerInstanceId: 'cc' });
+  });
+});
